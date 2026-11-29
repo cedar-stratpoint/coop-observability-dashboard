@@ -37,17 +37,19 @@ export function DocumentConfidence({
   return (
     <section
       aria-label="Reading confidence"
-      className="flex flex-col gap-5 rounded-2xl border p-5"
+      className="flex flex-col gap-3 rounded-2xl border px-4 py-3.5 sm:px-5"
       style={
         tone
           ? {borderColor: `color-mix(in oklab, ${tone} 35%, transparent)`, background: `color-mix(in oklab, ${tone} 6%, transparent)`}
           : undefined
       }
     >
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <div className="flex items-baseline gap-1" style={tone ? {color: tone} : undefined}>
-          <span className={cn(metricValueClass, 'text-6xl')}>{s.score == null ? '—' : Math.round(s.score * 100)}</span>
-          {s.score != null && <span className="text-2xl font-medium">%</span>}
+      {/* Compact (Nov 29): the page review's table should show on first open, so the score is a
+          headline, not a hero, and the "estimate" caveat lives in the info tooltip. */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex items-baseline gap-0.5" style={tone ? {color: tone} : undefined}>
+          <span className={cn(metricValueClass, 'text-4xl')}>{s.score == null ? '—' : Math.round(s.score * 100)}</span>
+          {s.score != null && <span className="text-lg font-medium">%</span>}
         </div>
         <div className="flex min-w-[14rem] flex-1 flex-col gap-1">
           <span
@@ -56,7 +58,7 @@ export function DocumentConfidence({
           >
             {s.verdict}
           </span>
-          <p className="text-sm text-foreground">{s.guidance}</p>
+          <p className="text-[13px] leading-snug text-foreground">{s.guidance}</p>
         </div>
         {s.flagged > 0 && (
           <Button variant="outline" size="sm" onClick={onReviewFlagged}>
@@ -67,9 +69,9 @@ export function DocumentConfidence({
       </div>
 
       {s.total > 0 && (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <div
-            className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full"
+            className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full"
             role="img"
             aria-label={`Rows by confidence: ${s.counts.high} high, ${s.counts.medium} medium, ${s.counts.low} low, of ${s.total}`}
           >
@@ -86,9 +88,13 @@ export function DocumentConfidence({
                 <span className="font-medium text-foreground tabular-nums">{s.counts[b]}</span> {BAND_LABEL[b].toLowerCase()}
               </span>
             ))}
-            <span className="ml-auto inline-flex items-center gap-1">
+            <span
+              className="ml-auto inline-flex cursor-help items-center gap-1"
+              title="The reader's own estimate, not a guarantee. The scan is the source of truth."
+            >
               <Info className="size-3" aria-hidden />
-              The reader&apos;s own estimate, not a guarantee. The scan is the source of truth.
+              Reader&apos;s estimate
+              <span className="sr-only">: not a guarantee. The scan is the source of truth.</span>
             </span>
           </div>
         </div>
