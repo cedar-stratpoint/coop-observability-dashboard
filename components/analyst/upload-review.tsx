@@ -4,7 +4,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from '
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, EqualNot, Info, PencilLine, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
+import {ArrowDown, ArrowLeft, ArrowRight, CalendarClock, History, Check, CheckCircle2, EqualNot, Info, PencilLine, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
 import type {ExtractionRecord, FormPageStrip, StoreCheck, StoreOption, UploadRow} from '@/src/goldline-data';
 import {storeCheckNote} from '@/src/store-check-note';
 import {titleName} from '@/src/goldline-ui';
@@ -16,6 +16,8 @@ import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
+import {FloatingCommitBar, useLeaveGuard} from '@/components/analyst/review-leave-guard';
+import {packPage, unpackPage, type DraftPage} from '@/src/review-draft';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
 import {gapFixes} from '@/src/goldline-total-check';
 import {onHandOf} from '@/src/goldline-inventory';
@@ -29,7 +31,7 @@ import {DocumentConfidence} from '@/components/analyst/document-confidence';
 import {ConfidenceSticky} from '@/components/analyst/confidence-sticky';
 import {ScanPageViewer, type ScanHighlight} from '@/components/analyst/scan-page-viewer';
 import {scanPointBox, useScanRotation} from '@/components/analyst/scan-rotation';
-import {estimateRowBoxes} from '@/src/row-box-fill';
+import {estimateRowBoxes, totalBoxEstimate} from '@/src/row-box-fill';
 import {sendReread} from '@/src/upload-transport';
 import {reviewRowEl, ReviewRows, type ColKey, type ReviewView} from '@/components/analyst/review-rows';
 import {ReviewFlagsProvider} from '@/components/analyst/review-flags';
@@ -79,6 +81,8 @@ export type PageSuggestionView = {
   consultantRead?: string | null;
   /** The year the page read when Coop moved its period to the scan's year (QA Nov 27), else null. */
   periodYearRead?: number | null;
+  /** The end day as written when it was past the month's last ("Sept 16 to 31"), else null. */
+  periodEndDayRead?: number | null;
 };
 
 // What the last committed page of a scan used, so the next page (pages 2 to 5 rarely print a
@@ -166,7 +170,7 @@ export function UploadReview({
   /** Coop's prefill for store / period / BA in the one-page view. */
   suggestion?: PageSuggestionView | null;
   /** The period to prefill (YYYY-MM-DD) when there is no suggestion (page opened on its own). */
-  periodDefault?: {start: string | null; end: string | null; yearRead?: number | null} | null;
+  periodDefault?: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number} | null;
   /** Row index → a history-check note (the store's last count can't explain the row); flagged. */
   rowNotes?: Record<number, string>;
   /** The BA list (each store's current BA and every name), for the BA field. */
@@ -189,6 +193,8 @@ export function UploadReview({
   // The row the reviewer points at (hover or focus): boxed on the scan beside the rows when the read
   // located it.
   const [pointRow, setPointRow] = useState<number | null>(null);
+  // Hovering the totals points the scan at the paper's TOTAL box, under the last row (QA Nov 29).
+  const [pointTotal, setPointTotal] = useState(false);
   const rereadPage = () => {
     setRereading(true);
     sendReread({company, uploadId: upload.id})
@@ -220,6 +226,9 @@ export function UploadReview({
   const [periodEnd, setPeriodEnd] = useState(savedAs?.period_end ?? suggestion?.periodEnd ?? periodDefault?.end ?? '');
   // The BA written on the form. Blank saves under the store's BA from earlier forms.
   const [ba, setBa] = useState(savedAs?.consultant ?? suggestion?.consultant ?? head?.consultant ?? '');
+  const initialHeader = useRef({storeCode, periodStart, periodEnd, ba});
+  // The leave guard's navigate, for the ← / → keys (the guard is set up further down, with the draft).
+  const goRef = useRef<((href: string, replace?: boolean) => void) | null>(null);
   // What the BA field started as: a name the reviewer typed over it is saved as typed (QA Nov 29).
   const [baStart] = useState(ba);
   const [reopenOpen, setReopenOpen] = useState(false);
@@ -232,6 +241,7 @@ export function UploadReview({
   useEffect(() => settleCommitHandoff(upload.id), [upload.id]);
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
+  const endDayRead = reopened ? null : (suggestion?.periodEndDayRead ?? periodDefault?.endDayRead ?? null);
   const storeBa = bas?.byStore[storeCode] ?? null;
   // The BA picker's list (Nov 29): when the name on the field isn't a recorded spelling, the closest
   // recorded names first ("closest match"), then this store's BA, then the rest of the roster.
@@ -288,7 +298,8 @@ export function UploadReview({
       const href = e.key === 'ArrowLeft' ? nav.prevHref : e.key === 'ArrowRight' ? nav.nextHref : null;
       if (!href) return;
       e.preventDefault();
-      router.replace(href);
+      if (goRef.current) goRef.current(href, true);
+      else router.replace(href);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -324,6 +335,82 @@ export function UploadReview({
   // Rows a reviewer already committed before a reopen start answered. A committed page had every
   // flag answered (commit waits for that), so it shows them all resolved (QA Nov 29).
   const [resolved, setResolved] = useState<Set<number>>(() => (committed ? new Set(flagged) : reviewedRows(head?.rows)));
+  // Unsaved edits (QA Nov 29): kept as a draft in this browser as they happen, restored on return,
+  // and leaving with any asks first. Store, period and BA count only once the reviewer changes them
+  // (not when Coop carries them over from the page before). Dropped on commit.
+  const draftKeyPage = `gl-page-draft:${upload.id}`;
+  const initialResolved = useRef(resolved);
+  const [headerTouched, setHeaderTouched] = useState(false);
+  const [restoredAt, setRestoredAt] = useState<number | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const draftReady = useRef(false);
+  useEffect(() => {
+    draftReady.current = true;
+    if (committed || !canEdit || !head?.rows) return;
+    try {
+      const raw = window.localStorage.getItem(draftKeyPage);
+      if (!raw) return;
+      const d = JSON.parse(raw) as {v: 1; savedAt: number; page: DraftPage | null; header?: {storeCode: string; periodStart: string; periodEnd: string; ba: string} | null};
+      const back = d.page ? unpackPage(head.rows, d.page) : null;
+      if (!back && !d.header) return window.localStorage.removeItem(draftKeyPage);
+      /* eslint-disable react-hooks/set-state-in-effect -- one-time restore from localStorage after hydration */
+      if (back) {
+        setRows(back.rows);
+        setResolved(new Set([...initialResolved.current, ...back.resolved]));
+      }
+      if (d.header) {
+        setStoreCode(d.header.storeCode);
+        setPeriodStart(d.header.periodStart);
+        setPeriodEnd(d.header.periodEnd);
+        setBa(d.header.ba);
+        setHeaderTouched(true);
+      }
+      setRestoredAt(d.savedAt);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    } catch {
+      /* storage blocked or a bad draft: start from the read */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page (the route keys this component by upload id)
+  }, []);
+  useEffect(() => {
+    if (!draftReady.current || committed || !canEdit || !head?.rows) return;
+    const page = packPage(head.rows, rows, [...resolved].filter((i) => !initialResolved.current.has(i)));
+    const header = headerTouched ? {storeCode, periodStart, periodEnd, ba} : null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- derived from the draft just packed
+    setDirty(Boolean(page || header));
+    const t = window.setTimeout(() => {
+      try {
+        if (!page && !header) window.localStorage.removeItem(draftKeyPage);
+        else window.localStorage.setItem(draftKeyPage, JSON.stringify({v: 1, savedAt: Date.now(), page, header}));
+      } catch {
+        /* storage blocked: the leave guard still asks */
+      }
+    }, 300);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- head, committed, canEdit and the key are fixed per page
+  }, [rows, resolved, headerTouched, storeCode, periodStart, periodEnd, ba]);
+  const guard = useLeaveGuard(dirty && !committed && canEdit);
+  useEffect(() => {
+    goRef.current = guard.go;
+  }, [guard.go]);
+  const dropDraft = () => {
+    try {
+      window.localStorage.removeItem(draftKeyPage);
+    } catch {
+      /* storage blocked */
+    }
+  };
+  const discardDraft = () => {
+    dropDraft();
+    setRows((head?.rows ?? []).map((r) => ({...r})));
+    setResolved(new Set(initialResolved.current));
+    setStoreCode(initialHeader.current.storeCode);
+    setPeriodStart(initialHeader.current.periodStart);
+    setPeriodEnd(initialHeader.current.periodEnd);
+    setBa(initialHeader.current.ba);
+    setHeaderTouched(false);
+    setRestoredAt(null);
+  };
   const [active, setActive] = useState<number | null>(null);
   // Jumping to a flag (the navigator) points the scan at that row too.
   useEffect(() => {
@@ -356,6 +443,7 @@ export function UploadReview({
   const totals = useMemo(() => pageTotal(rows, catalog), [rows, catalog]);
   // Rows the position request missed still get a (dashed) pointer, placed between their neighbours.
   const boxEstimates = useMemo(() => estimateRowBoxes(head?.rows ?? [], (c) => catalog[c]?.productLine, (c) => productNames[c]), [head, catalog, productNames]);
+  const totalBox = useMemo(() => totalBoxEstimate((head?.rows ?? []).map((r, i) => r.box ?? boxEstimates[i] ?? null)), [head, boxEstimates]);
   const check = reconcile(totals.total, formTotal);
   // Count changes that would close the totals gap exactly (one row, or two), best first.
   const gapHelp = useMemo(
@@ -414,6 +502,8 @@ export function UploadReview({
     setBusy(false);
     if (res.ok) {
       setCommittedNow(true);
+      dropDraft();
+      guard.allow(); // committed: moving on (or reloading) needn't ask
       const rowsText = `${res.committed} ${res.committed === 1 ? 'row' : 'rows'} into Store ${storeCode.trim()}`;
       if (nav) {
         // One page at a time: remember this header for the next page, then move on to it.
@@ -476,6 +566,25 @@ export function UploadReview({
           ? {pill: 'Couldn’t read', title: 'Coop couldn’t read this page', body: upload.reject_reason ?? 'Coop couldn’t read this scan reliably. Re-read it, or review it by hand.', tone: 'var(--status-crit)'}
           : {pill: 'Set aside', title: 'Set aside', body: upload.reject_reason ?? 'This page was set aside, so there is nothing to review or commit here.', tone: 'var(--muted-foreground)'};
 
+  const commitBarRef = useRef<HTMLDivElement>(null);
+  const commitButton = (
+    <Button
+      onClick={commit}
+      disabled={busy || committedNow || rows.length === 0 || open.length > 0}
+      // Done, not unavailable: keep full strength while it says "Committed".
+      className={cn(committedNow && 'disabled:opacity-100')}
+    >
+      {committedNow ? (
+        <Check key="done" className="size-4 transition-[opacity,transform] duration-200 ease-out starting:scale-50 starting:opacity-0 motion-reduce:transition-none" strokeWidth={3} />
+      ) : busy ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : (
+        <CheckCircle2 className="size-4" />
+      )}
+      {committedNow ? 'Committed' : busy ? 'Committing…' : nav ? (nav.nextHref ? 'Commit and go to next page' : 'Commit this page') : 'Confirm & commit'}
+    </Button>
+  );
+
   return (
     <div className="mx-auto flex w-full max-w-[140rem] flex-col gap-5 px-4 py-6 xl:px-6">
       {nav ? (
@@ -494,6 +603,8 @@ export function UploadReview({
                   // without the Navigation API keep the old history-length check.
                   const prev = previousEntryUrl();
                   const canStep = 'navigation' in window ? prev?.startsWith('/uploads') : window.history.length > 1;
+                  // Edits not committed yet: ask first (the leave guard), then go to the list.
+                  if (dirty && !committed && canEdit) return guard.go(returnTarget('scan', nav.backHref, '/uploads/'));
                   markReturn('scan');
                   if (canStep) router.back();
                   // Not one step behind (reloaded, or arrived another way): go to the list as
@@ -572,6 +683,17 @@ export function UploadReview({
           {justDone && (
             <p aria-live="polite" className="inline-flex items-center gap-1.5 text-xs" style={{color: toneText('var(--status-good)')}}>
               <CheckCircle2 className="size-3.5" /> {justDone}
+            </p>
+          )}
+          {restoredAt != null && !committed && (
+            <p aria-live="polite" className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#3d6a99] dark:text-[#8eb2d9]">
+              <span className="inline-flex items-center gap-1.5">
+                <History className="size-3.5" aria-hidden /> Restored your changes from{' '}
+                {new Date(restoredAt).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'})}, not committed yet.
+              </span>
+              <button type="button" onClick={discardDraft} className="font-medium underline-offset-4 hover:underline">
+                Discard them
+              </button>
             </p>
           )}
         </div>
@@ -730,7 +852,11 @@ export function UploadReview({
                     setLightboxHighlight(undefined);
                     setLightboxOpen(true);
                   }}
-                  pointBox={scanPointBox(pointRow != null ? rows[pointRow] : null, head?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null)}
+                  pointBox={
+                    pointTotal && totalBox
+                      ? scanPointBox({item_code: 'TOTAL', box: totalBox}, head?.slant, rot.flipped)
+                      : scanPointBox(pointRow != null ? rows[pointRow] : null, head?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null)
+                  }
                   tilt={head?.slant?.angle}
                   className={cn('rounded-md border border-border', extraction ? 'h-[45dvh] lg:h-[calc(100dvh-12rem)]' : 'h-[20rem]')}
                 />
@@ -859,7 +985,13 @@ export function UploadReview({
                   <div className={cn('grid grid-cols-1 gap-x-5 gap-y-5 @lg:grid-cols-2', nav && '@2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)_minmax(0,1fr)]')}>
                     <div className="flex min-w-0 flex-col gap-2">
                       <span className="text-[13px] font-medium">Store</span>
-                      <StoreCodeField value={storeCode} onChange={setStoreCode} stores={stores} disabled={committed || !canEdit} fill />
+                      <StoreCodeField
+                        value={storeCode}
+                        onChange={(v) => {
+                          setStoreCode(v);
+                          setHeaderTouched(true);
+                        }}
+                        stores={stores} disabled={committed || !canEdit} fill readName={suggestion?.storeName ?? null} />
                     </div>
                     <div className="flex min-w-0 flex-col gap-2">
                       <span id="review-period" className="text-[13px] font-medium">
@@ -872,9 +1004,19 @@ export function UploadReview({
                         onChange={(s, e) => {
                           setPeriodStart(s);
                           setPeriodEnd(e);
+                          setHeaderTouched(true);
                         }}
                         disabled={committed || !canEdit}
                       />
+                      {endDayRead != null && !committed && periodEnd && Number(periodEnd.slice(8)) !== endDayRead && (
+                        <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed" style={{color: toneText('var(--status-warn)')}}>
+                          <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                          <span>
+                            Written as {new Date(`${periodEnd}T00:00:00`).toLocaleString('en-US', {month: 'short'})} {endDayRead}; using the{' '}
+                            {Number(periodEnd.slice(8))}th, the month&apos;s last day.
+                          </span>
+                        </span>
+                      )}
                       {yearRead != null && !committed && periodStart && periodStart.slice(0, 4) !== String(yearRead) && (
                         <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed" style={{color: toneText('var(--status-warn)')}}>
                           <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -895,7 +1037,10 @@ export function UploadReview({
                         <SearchableSelect
                           ariaLabel="BA on the form"
                           value={ba}
-                          onChange={(v) => setBa(v.slice(0, 80))}
+                          onChange={(v) => {
+                            setBa(v.slice(0, 80));
+                            setHeaderTouched(true);
+                          }}
                           allowCustom
                           disabled={committed || !canEdit}
                           placeholder={storeBa ?? 'Full name'}
@@ -948,7 +1093,11 @@ export function UploadReview({
                     <h3 id="totals-check-title" className="text-[13px] font-medium">
                       Totals check
                     </h3>
-                    <span className="text-xs text-muted-foreground">
+                    <span
+                      className="cursor-default text-xs text-muted-foreground"
+                      onPointerEnter={() => setPointTotal(true)}
+                      onPointerLeave={() => setPointTotal(false)}
+                    >
                       Coop counted{' '}
                       <span className="font-mono text-sm font-medium text-foreground tabular-nums" title={`Each count × its price${totals.unpriced ? `; ${totals.unpriced} counted ${totals.unpriced === 1 ? 'item has' : 'items have'} no price` : ''}`}>
                         {peso(totals.total)}
@@ -960,6 +1109,10 @@ export function UploadReview({
                       Paper TOTAL, from the bottom of the form
                     </label>
                     <div
+                      onPointerEnter={() => setPointTotal(true)}
+                      onPointerLeave={() => setPointTotal(false)}
+                      onFocus={() => setPointTotal(true)}
+                      onBlur={() => setPointTotal(false)}
                       className={cn(
                         'group flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border bg-background px-3 transition-[border-color,box-shadow] duration-150 @xl:w-60',
                         'hover:border-foreground/30 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40',
@@ -1132,24 +1285,24 @@ export function UploadReview({
           />
           </ReviewFlagsProvider>
 
-          {/* Commit bar */}
+          {/* Commit bar. While it's below the fold on a long review, a copy floats at the bottom
+              (FloatingCommitBar) and slides away once this one is in view (QA Nov 29). */}
           {!committed && canEdit && (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                onClick={commit}
-                disabled={busy || committedNow || rows.length === 0 || open.length > 0}
-                // Done, not unavailable: keep full strength while it says "Committed".
-                className={cn(committedNow && 'disabled:opacity-100')}
-              >
-                {committedNow ? (
-                  <Check key="done" className="size-4 transition-[opacity,transform] duration-200 ease-out starting:scale-50 starting:opacity-0 motion-reduce:transition-none" strokeWidth={3} />
-                ) : busy ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="size-4" />
-                )}
-                {committedNow ? 'Committed' : busy ? 'Committing…' : nav ? (nav.nextHref ? 'Commit and go to next page' : 'Commit this page') : 'Confirm & commit'}
-              </Button>
+            <FloatingCommitBar target={commitBarRef}>
+              <span className="px-1 text-xs tabular-nums" style={open.length ? {color: toneText('var(--status-warn)')} : {color: toneText('var(--status-good)')}}>
+                {open.length ? `${open.length} flagged ${open.length === 1 ? 'row' : 'rows'} to resolve` : flagged.length ? 'All flags resolved' : 'Ready to commit'}
+              </span>
+              {open.length > 0 && (
+                <Button variant="outline" size="sm" onClick={() => goToFlag(open[0])}>
+                  <ArrowDown className="size-3.5" aria-hidden /> Next flag
+                </Button>
+              )}
+              {commitButton}
+            </FloatingCommitBar>
+          )}
+          {!committed && canEdit && (
+            <div ref={commitBarRef} className="flex flex-wrap items-center gap-3">
+              {commitButton}
               {open.length > 0 && !notice && (
                 <button type="button" onClick={() => goToFlag(open[0])} className="text-xs text-muted-foreground underline-offset-4 hover:underline">
                   Resolve {open.length} flagged {open.length === 1 ? 'row' : 'rows'} to commit
@@ -1169,6 +1322,8 @@ export function UploadReview({
       )}
         </div>
       </div>
+
+      {guard.dialog}
 
       {/* Enlarged scan — full-screen lightbox. Escape / click backdrop / × to close. */}
       {scanUrl && lightboxOpen && createPortal(

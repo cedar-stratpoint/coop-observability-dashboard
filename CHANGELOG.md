@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Page review: point at the paper TOTAL, "Sept 16 to 31" is Sept 30, drafts + leave warning, floating commit bar, closest stores (Nov 29)
+
+Owner QA, prod Oct 30 scan.
+- **Point at the TOTAL:** hovering "Coop counted" or the paper TOTAL box draws the scan pointer on the form's TOTAL, estimated just under the last printed row (`totalBoxEstimate`; dashed, since it's an estimate).
+- **Period past the month end:** "Sept 16 to 31" now reads as Sep 16 to 30 with an amber "Written as Sep 31; using the 30th, the month's last day." Before, the impossible 2026-09-31 passed the format check and the year snap turned it into the 28th. `isoPeriod` clamps an END past the month's last day (`endDayRead` keeps the written day); `firstIsoDate` only takes real dates; `snapPeriodYear` clamps to the month's last day instead of the 28th. Batch and scan pages get the clamp too. 3 new tests.
+- **Drafts + leave warning:** every change (cells, resolved flags, added rows, and store, period or BA the reviewer changes) is kept as a draft in this browser (`gl-page-draft:<upload>`, the tested `review-draft` pack/unpack, tied to the reading). Coming back shows "Restored your changes from 9:29 PM, not committed yet · Discard them". With edits, leaving asks first: links and the Back arrow open "Leave without committing?" (Stay and finish / Leave page); a reload or closing the tab gets the browser's own prompt; the ← / → keys ask too. Commit drops the draft and lets the move to the next page through.
+- **Floating commit bar:** while the commit bar is below the fold, a small bar floats at the bottom ("1 flagged row to resolve · Next flag · Commit and go to next page") and slides away once the real bar is in view.
+- **Closest stores:** the store picker leads with known codes one digit off (or two digits swapped) when the code on the field isn't a known store ("87" → 88, 89, 82 · closest match), and with the store whose name matches what the form wrote; typing a code or name offers the same (`closestStoreCodes`, 3 tests).
+- Verified on Nichido Staging (local state only): the pointer box at 71.7% on p29, the Other 87 store list, a draft saved → leave modal → reload restores the 7 → discard clears it, and the floating bar hides at the bottom.
+
 ## Unreleased — BA picker: every recorded BA, and no closest match across first names (Nov 29)
 
 Owner QA (prod, Oct 30 page 82): typing "Vanessa Diumampo" offered "Marilyn Dumampo · closest match" (a misread that had been saved to the roster) and not Vanessa herself.

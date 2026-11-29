@@ -82,3 +82,22 @@ export function suggestStore(readName: string | null | undefined, stores: Array<
   if (!scored.length || (scored[1] && scored[1].score === scored[0].score)) return null;
   return scored[0].code;
 }
+
+/**
+ * Store codes close to a typed or read one (QA Nov 29: "851 isn't a known store; did you mean
+ * 852?"), for the store picker: same length with one digit different, or two neighbouring digits
+ * swapped ("825" for "852"). Numerically nearest first; at most `limit`. Digits only, else []. Pure.
+ */
+export function closestStoreCodes(code: string | null | undefined, stores: ReadonlyArray<{code: string}>, limit = 3): string[] {
+  const c = (code ?? '').trim();
+  if (!/^\d{2,}$/.test(c)) return [];
+  const near = stores
+    .map((s) => s.code)
+    .filter((s) => {
+      if (s === c || s.length !== c.length || !/^\d+$/.test(s)) return false;
+      const diff = [...s].flatMap((ch, i) => (ch === c[i] ? [] : [i]));
+      if (diff.length === 1) return true;
+      return diff.length === 2 && diff[1] === diff[0] + 1 && s[diff[0]] === c[diff[1]] && s[diff[1]] === c[diff[0]];
+    });
+  return [...new Set(near)].sort((a, b) => Math.abs(Number(a) - Number(c)) - Math.abs(Number(b) - Number(c)) || Number(a) - Number(b)).slice(0, limit);
+}
