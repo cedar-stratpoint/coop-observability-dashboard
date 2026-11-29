@@ -53,3 +53,24 @@ describe('formConsultants', () => {
     expect(names(formConsultants(ps, at))).toEqual(['Carmie M. Caridad', 'Carmie M. Caridad', 'Nanette Saladaga', null]);
   });
 });
+
+// QA Nov 29: store 854's BA read 17 ways over 25 pages. One form voted "Vanessa Diampo" and the roster
+// learned it; across the store's whole scan "Diomampo" is the spelling most pages read.
+describe('formConsultants spelling across the store', () => {
+  it('a form spells its winner the way the store\'s whole scan reads it most', () => {
+    const ps = [
+      page(1, 1, 'Vanessa Diampo', '854'), page(2, 2, 'Vanessa Diampo', '854'), page(3, 3, 'Vanessa Diomampo', '854'),
+      page(6, 1, 'Vanessa Diomampo', '854'), page(7, 2, 'Vanessa Diomampo', '854'), page(8, 3, 'Vanessa Dimampo', '854'),
+      page(11, 1, 'Vanessa Diomampo', '854'), page(12, 2, 'Vanessa Diamampo', '854'),
+    ];
+    const out = formConsultants(ps, at);
+    expect(names(out.slice(0, 3))).toEqual(Array(3).fill('Vanessa Diomampo'));
+  });
+  it('another store\'s readings never vote', () => {
+    const ps = [
+      page(1, 1, 'Vanessa Diampo', '854'), page(2, 2, 'Vanessa Diampo', '854'),
+      page(6, 1, 'Vanessa Diomampo', '473'), page(7, 2, 'Vanessa Diomampo', '473'), page(8, 3, 'Vanessa Diomampo', '473'),
+    ];
+    expect(names(formConsultants(ps, at).slice(0, 2))).toEqual(['Vanessa Diampo', 'Vanessa Diampo']);
+  });
+});

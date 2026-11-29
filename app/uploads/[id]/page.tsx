@@ -1,6 +1,8 @@
 import {pageItemNames} from '@/src/goldline-legacy-extract';
 import {rowNames} from '@/src/row-names';
 import {printedPageItems, withPrintedHeadings} from '@/src/goldline-printed-page';
+import {committedRowsFor} from '@/src/goldline-reopen-data';
+import {restoreCommitted} from '@/src/goldline-reopen';
 import {notFound, redirect} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
@@ -58,7 +60,15 @@ export default async function Page(props: {params: Promise<{id: string}>; search
     const batch = await getBatch(ctx.companyId, upload.batch_id);
     if (batch?.status === 'open' && batch.kind !== 'scan') redirect(`/uploads/batch/${batch.id}?page=${upload.id}${one('from') === 'flags' ? '&from=flags' : ''}`);
   }
-  const extraction = upload.kind === 'inventory_pdf' ? await getExtraction(ctx.companyId, id) : null;
+  const pageRead = upload.kind === 'inventory_pdf' ? await getExtraction(ctx.companyId, id) : null;
+  // A committed page shows what was committed, every field (QA Nov 29): the counts as saved in
+  // Inventory over the read's rows, and its store, period and BA, not what the reader saw. Same
+  // restore as Reopen for review; nothing is written.
+  const committedRows = pageRead?.data && upload.status === 'committed' ? await committedRowsFor(ctx.companyId, upload.id).catch(() => []) : [];
+  const extraction =
+    pageRead?.data && committedRows.length
+      ? {...pageRead, data: {...restoreCommitted(pageRead.data, committedRows, {version: upload.form_version, pageNo: pageRead.page, at: '', by: null}).page, reopened: null}}
+      : pageRead;
   // Same-origin proxy (streams the private file) so the browser can embed it in an
   // <iframe> under the app CSP; null when there's no stored file.
   const scanUrl = upload.storage_path ? `/api/goldline/uploads/${upload.id}/file` : null;
@@ -219,6 +229,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       productNames={productNames}
       rowNames={rowNames(extraction?.data?.rows ?? [], upload.form_version, extraction?.page)}
       inventoryHref={inventoryHref}
+      committedHead={snap}
       catalog={catalog}
       pageStrip={pageStrip}
       stores={stores}
