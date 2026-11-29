@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.2: a committed page shows its flags as resolved (Nichido)
+
+PROD release (cherry-picked onto the v1.33.1 release, after #858). Owner QA (prod, Oct 30 scan page 77): a committed page read "0 of 4 resolved" with "Needs review 4" and red-tinted rows.
+
+- **Committed page** (#859): commit only goes through once every flag is answered, so a committed page starts with all flags resolved: "✓ All N resolved", tab "Flagged N", no red tint, and a green "Resolved" by each flagged row's Flag button. "All N resolved" also shows on a page in review once the last flag is answered.
+- No SQL, env vars or flags.
+
 ## 2026-11-29 — Release v1.33.1: BA names: your typed spelling wins, Fix spelling on the BAs page, scan-wide spelling; committed pages show what was committed (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.0). Owner QA Nov 29: store 854's BA "Vanessa Diomampo" read 17 ways over 25 pages; the roster kept the first committed misspelling ("Vanessa Diampo") and swapped reviewers' corrections back to it.
