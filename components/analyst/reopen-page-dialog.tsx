@@ -145,7 +145,7 @@ export function ReopenPageDialog({
             <AlertDialog.Close render={<Button variant="ghost" disabled={pending} />}>Cancel</AlertDialog.Close>
             <Button onClick={confirm} disabled={pending || !loaded}>
               {pending && <Loader2 className="size-4 animate-spin" />}
-              Reopen page
+              {pending ? 'Reopening…' : 'Reopen page'}
             </Button>
           </div>
         </AlertDialog.Popup>
