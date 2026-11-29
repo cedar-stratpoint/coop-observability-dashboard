@@ -132,6 +132,13 @@ export function ScanReadingProvider({
   return <ScanReadingContext.Provider value={{summary, finished, endMoments}}>{children}</ScanReadingContext.Provider>;
 }
 
+/** Start on the pages already read while the rest of the scan reads (peak-end plan P3): the
+ *  one-page review commits one page at a time, so it's safe mid-read; later pages join its
+ *  ‹ › list as they land. Null when nothing is read yet or the flag is off. */
+function startHref(s: ScanReadingSummary, endMoments?: boolean): string | null {
+  return endMoments && s.firstToReview ? `/uploads/${s.firstToReview}?from=file&status=needs_review` : null;
+}
+
 const READY_PREFIX = '(Ready) ';
 const NOTIFY_KEY = 'coop-notify-scan-ready';
 
@@ -219,7 +226,7 @@ function readingCount(s: ScanReadingSummary): number {
  * and it stands aside for the in-session upload indicator so only one ever shows.
  */
 export function ScanReadingDock() {
-  const {summary, finished} = useScanReading();
+  const {summary, finished, endMoments} = useScanReading();
   const q = useUploadQueue();
   const pathname = usePathname() || '/';
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -234,8 +241,11 @@ export function ScanReadingDock() {
 
   const pct = scanReadingPercent(show);
   const title = isActive ? `Reading ${readingCount(show)} of ${show.total}` : 'Scan ready';
+  const start = isActive ? startHref(show, endMoments) : null;
   const sub = isActive
-    ? stage
+    ? start
+      ? `${show.needsReview} ready to review now`
+      : stage
     : show.needsReview > 0
       ? `${show.needsReview} page${show.needsReview === 1 ? '' : 's'} to review`
       : 'Open to review and commit';
@@ -262,8 +272,8 @@ export function ScanReadingDock() {
             <span className="truncate text-sm font-medium">{title}</span>
             <span className="truncate text-xs text-muted-foreground">{sub}</span>
           </div>
-          <Link href="/uploads" className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted">
-            {isActive ? 'View' : 'Review'}
+          <Link href={start ?? '/uploads'} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted">
+            {start ? 'Start reviewing' : isActive ? 'View' : 'Review'}
           </Link>
           {!isActive && (
             <button
@@ -316,8 +326,11 @@ export function ScanReadingCard({scan}: {scan?: string}) {
 
   const pct = scanReadingPercent(show);
   const label = isActive ? 'Reading scan' : 'Scan ready';
+  const start = isActive ? startHref(show, endMoments) : null;
   const sub = isActive
-    ? 'Reads on the server, pages keep arriving. You can leave or refresh, it won’t stop.'
+    ? start
+      ? `${show.needsReview} ${show.needsReview === 1 ? 'page is' : 'pages are'} read already. Start on them; the rest keep arriving.`
+      : 'Reads on the server, pages keep arriving. You can leave or refresh, it won’t stop.'
     : show.needsReview > 0
       ? `${show.needsReview} page${show.needsReview === 1 ? '' : 's'} ready to review below.`
       : 'Every page is read. Open the scan to review and commit.';
@@ -356,6 +369,14 @@ export function ScanReadingCard({scan}: {scan?: string}) {
               <span aria-hidden>&#8230;</span>
             </span>
             <NotifyToggle />
+            {start && (
+              <Link
+                href={start}
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-out hover:bg-primary/85 active:scale-[0.97] motion-reduce:active:scale-100"
+              >
+                Start reviewing
+              </Link>
+            )}
           </span>
         ) : isActive ? (
           <span aria-live="polite" className="ml-auto hidden shrink-0 text-xs text-muted-foreground sm:inline">

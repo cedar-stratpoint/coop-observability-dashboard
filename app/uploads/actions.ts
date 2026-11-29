@@ -872,7 +872,7 @@ export async function activeScanProgressAction(input: {
     // uploadSource keys the scan the same way the /uploads/scan/[source] page does, so its
     // banner can match its own scan exactly.
     const source = uploadSource(found.filename ?? found.batchId);
-    return {ok: true, scan: summarizeScanRows(found.statuses.map((status) => ({status})), found.batchId, source)};
+    return {ok: true, scan: {...summarizeScanRows(found.statuses.map((status) => ({status})), found.batchId, source), firstToReview: found.firstToReview}};
   } catch (e) {
     console.error('activeScanProgressAction', e);
     return {ok: false, error: 'Couldn’t check scan progress.'};
