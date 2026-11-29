@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Page review opens faster: next page preloaded, no whole-table rebuild after a commit (Nov 30)
+
+P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by Vercel server timings, no Speed Insights yet). Prod baseline Nov 23 to 30: `/uploads/[id]` p95 1,406ms (p75 112ms), so the problem is the tail.
+- **Cause of the tail:** the one-page review took its ‹ › neighbours and page picker from `listUploads`, the whole company's uploads table (2,266 rows on staging). Every commit expires that cache on purpose, so "Commit and go to next page" rebuilt the full list (about 3s cold, measured locally) to find two neighbours. New `listScanFiles(company, source)` reads only this scan's files with the six columns the stepper uses; always fresh, no cache. Same 25 links as before on a 30-page scan (diffed).
+- **Waterfall:** the page ran ~10 reads one after another. The upload and its read now load together, and the duplicate check, review flags, addable products, committed snapshot, catalog/stores and the stepper inputs all start at once. Local A/B against Nichido Staging (median of 9): Per file review 0.99s to 0.76s, a page opened on its own 1.61s to 1.04s.
+- **Next page preloaded:** once the review is idle it fetches the next page in full (`router.prefetch(next, {kind: 'full'})`); the arrow links alone only prefetch the loading skeleton. In a local production build › opens the next page with no server request; without it the click waits on a ~0.6s render. A commit still clears the router cache, so "Commit and go to next page" renders fresh (and now skips the table rebuild above).
+- **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 
 Owner QA (prod): opening "View all 52" on Top categories made the shared grid row as tall as the full list, so the "Units sold, last 12 months" bars stretched down the page. Side by side (xl), the card now holds its height and the list scrolls inside it (faded last row); stacked below xl it grows as before. "Show top 5" scrolls back to the top.
