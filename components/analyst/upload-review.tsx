@@ -4,6 +4,8 @@ import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from '
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
+// Type only: the enum's runtime module is internal to Next, the value is the string 'full'.
+import type {PrefetchKind} from 'next/dist/client/components/router-reducer/router-reducer-types';
 import {ArrowDown, ArrowLeft, ArrowRight, CalendarClock, History, Check, CheckCircle2, EqualNot, Info, PencilLine, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
 import type {ExtractionRecord, FormPageStrip, StoreCheck, StoreOption, UploadRow} from '@/src/goldline-data';
 import {storeCheckNote} from '@/src/store-check-note';
@@ -244,6 +246,21 @@ export function UploadReview({
   const [committedNow, setCommittedNow] = useState(false);
   // Arriving from "Commit and go to next page": let the "committed" card go now this page is here.
   useEffect(() => settleCommitHandoff(upload.id), [upload.id]);
+  // Speed (Nov 30): load the next page in full once this one is idle, so › and the arrow key
+  // open it at once instead of waiting on the server. The arrow <Link>s only prefetch down to
+  // the loading skeleton on their own (a dynamic page). A commit clears the router cache, so
+  // "Commit and go to next page" still renders fresh; this covers stepping and looking.
+  const nextHref = nav?.nextHref ?? null;
+  useEffect(() => {
+    if (!nextHref) return;
+    const go = () => router.prefetch(nextHref, {kind: 'full' as PrefetchKind});
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(go, {timeout: 2000});
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(go, 600);
+    return () => clearTimeout(t);
+  }, [nextHref, router]);
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
   const endDayRead = reopened ? null : (suggestion?.periodEndDayRead ?? periodDefault?.endDayRead ?? null);
