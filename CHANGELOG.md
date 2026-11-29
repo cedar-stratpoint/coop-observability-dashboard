@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.10: drawer in WORK and CHECK sections with live counts; jump to any page from "Page n of N" (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.9). No SQL, env vars or flags.
+
+- **Drawer** (#878): Overview, WORK (Uploads, Inventory, Restock, Orders), CHECK (Flags, Reconcile), More (SKU linking, BAs, Stores, Actions, Health), Settings at the bottom. Live counts on Uploads (pages to review) and Flags (open to act on, red when any need you). Phone bar: Uploads, Inventory, Flags, Reconcile, More.
+- **Page picker** (#878): "Page n of N" opens "Go to page" plus a status-colored grid of the pages the arrows walk.
+
 ## 2026-11-29 — Release v1.33.9: review corrections log; TOTAL pointer, month-end dates, drafts + leave warning, floating commit bar, closest stores (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.8). **SQL applied on Nichido prod before this release (owner OK):** `p11_review_corrections.sql` (new table, RLS on, service role only) and the `p11b` backfill: 27 count corrections on 17 pages, 4 store codes, 32 BA spellings.
