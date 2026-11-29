@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Totals check redesigned; a page whose paper TOTAL doesn't match is flagged (Nov 29)
+
+Owner QA: "Off by ₱556: the page reads higher than the form" next to two unlabelled numbers was confusing.
+- **Totals check** (page review): a titled section ("Does Coop's count add up to the TOTAL written on the form?") with two tiles, **Coop counted** (each count × its price) and **Paper TOTAL** (typed in place, "Saved with the page"), an = / ≠ between them, and one status pill: "Not checked yet", "✓ Matches the paper" or "₱556 more than the paper". When they differ, a panel says which way ("Coop counted ₱556 more than the BA's total"), the usual causes, and **the count changes that would close the gap exactly** (`gapFixes`: one row changed by up to 3, else two rows by up to 2; exact to the centavo; one per price, naming the other rows at that price, e.g. "TWC01151 (or TWC01152, TWC01153 +1) one fewer · ₱185"). Clicking one opens All rows and jumps to it.
+- **Flag:** a committed page whose paper TOTAL is more than ₱1 from Coop's value of its committed counts (the committed price, else the catalog price) gets one page-level review mark, **"Paper total doesn't match"** (`kind 'total'`, reason "Paper TOTAL ₱129,870, Coop counted ₱130,426 (₱556 more than the paper)."), in the Flags hub ("Find the gap", Σ icon). Coop re-syncs it when the total is saved, on commit (single and batch) and on reopen; a match, a cleared total or a page back in review removes it. A review mark never counts against the BA.
+- **SQL:** `p10_review_marks_total.sql` widens `review_marks.kind` with `'total'` (additive). Applied on Nichido Staging; prod needs it before this ships.
+- Pure helpers in `src/goldline-total-check.ts` (tested); the sync is `src/goldline-total-mark.ts`.
+- Verified on Nichido Staging, committed Oct 30 p98: an off total → pill, panel and an open mark in `review_marks`; a ₱185 gap → one fix chip that jumps to TWC01151; a matching total → "Matches the paper" and the mark removed; cleared afterwards (no `total` marks or `form_total` left).
+
 ## Unreleased — The total written on the form is saved with the page (Nov 29)
 
 Owner QA (prod, Oct 30 scan page 79): the total typed into "Total written on the form" was gone after commit. It was only a live check in the browser and never saved anywhere, so every total typed before this release is lost (nothing to recover).

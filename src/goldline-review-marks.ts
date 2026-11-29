@@ -6,11 +6,11 @@
 // page (upload) and the row (item code); null item = the whole page. Syl: flag that a note
 // exists, never capture what it says.
 
-export type MarkKind = 'illegible' | 'note' | 'damage' | 'column_changed' | 'added_row' | 'other' | 'price';
+export type MarkKind = 'illegible' | 'note' | 'damage' | 'column_changed' | 'added_row' | 'other' | 'price' | 'total';
 export type MarkSource = 'reviewer' | 'reader';
 export type MarkStatus = 'open' | 'cleared';
 
-export const MARK_KINDS: MarkKind[] = ['illegible', 'note', 'damage', 'column_changed', 'added_row', 'other', 'price'];
+export const MARK_KINDS: MarkKind[] = ['illegible', 'note', 'damage', 'column_changed', 'added_row', 'other', 'price', 'total'];
 
 /** What a reviewer can pick on a row, in menu order. */
 export const ROW_KINDS: MarkKind[] = ['illegible', 'note', 'damage', 'other'];
@@ -25,6 +25,7 @@ export const MARK_LABEL: Record<MarkKind, string> = {
   added_row: 'Product written in',
   other: 'Other',
   price: 'Price written',
+  total: 'Paper total doesn’t match',
 };
 
 /** One line under each choice, so the reviewer picks the right one. */
@@ -36,6 +37,7 @@ export const MARK_HINT: Record<MarkKind, string> = {
   added_row: 'A product hand-written between printed rows',
   other: 'Anything else worth a second look',
   price: 'The paper prices a band differently from the printed price',
+  total: 'The TOTAL written on the form differs from Coop’s count (set by Coop, Nov 29)',
 };
 
 export const REASON_MAX = 200;

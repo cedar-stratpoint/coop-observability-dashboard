@@ -33,6 +33,7 @@ import {
   PackageX,
   PenLine,
   Search,
+  Sigma,
   StickyNote,
   Tag,
   TriangleAlert,
@@ -68,6 +69,7 @@ const ICON: Record<string, LucideIcon> = {
   'mark:column_changed': Columns3,
   'mark:added_row': ListPlus,
   'mark:price': Tag,
+  'mark:total': Sigma,
   'mark:other': Flag,
 };
 const iconFor = (kind: string | null) => (kind ? (ICON[kind] ?? Flag) : CircleCheck);
