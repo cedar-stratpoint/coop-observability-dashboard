@@ -10,6 +10,12 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.33.15: Flags rows with colored prices, action tooltips, and Open page that jumps to the product (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.14). No SQL, env vars or flags. #886 (review perf) stays on staging.
+
+- **Flags rows** (#890): the BA's price is green like "Use ₱X", the printed price outlined like "Keep ₱Y"; tooltips on Use, Keep, Clear, Remark, Reopen and the open arrow say what happens; Open page scrolls the review to the flagged product's row, outlined, with the scan pointed at it.
+
 ## 2026-11-30 — Release v1.33.14: hover a Flags tile for what it means, with a real example (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.13). No SQL, env vars or flags. #886 (review perf) stays on staging, not in this release.

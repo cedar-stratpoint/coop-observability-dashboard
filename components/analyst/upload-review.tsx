@@ -184,7 +184,8 @@ export function UploadReview({
   const router = useRouter();
   // Opened from the Flags hub (?from=flags): Back names the flags view it came from and returns
   // there; the page strip and the batch link keep the trip going.
-  const fromFlags = useSearchParams().get('from') === 'flags';
+  const search = useSearchParams();
+  const fromFlags = search.get('from') === 'flags';
   const keepFrom = fromFlags ? '?from=flags' : '';
   const committed = upload.status === 'committed' || extraction?.status === 'confirmed';
   // Re-read a failed page in place (synchronous, heartbeat-kept-alive), then refresh to pick up
@@ -484,6 +485,27 @@ export function UploadReview({
       row?.querySelector<HTMLInputElement>('input')?.focus({preventScroll: true});
     });
   }
+
+  // Opened from a flag (?item=CODE&row=N; Flags hub, Nov 30): jump to that product's row once,
+  // outlined, with the scan pointed at it. The row index wins when it still holds that code
+  // (a code can appear twice on a page); else the first row with the code. A row that isn't
+  // flagged switches the table to All rows so it's there to scroll to.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current) return;
+    jumped.current = true;
+    const code = search.get('item');
+    if (!code) return;
+    const rowParam = search.get('row');
+    const at = rowParam != null && /^\d+$/.test(rowParam) ? Number(rowParam) : -1;
+    const index = at >= 0 && rows[at]?.item_code === code ? at : rows.findIndex((r) => r.item_code === code);
+    if (index < 0) return;
+    if (!flagged.includes(index)) setView('all');
+    // No cleanup: the ref already says "done", so a Strict Mode re-run must not cancel the jump.
+    window.setTimeout(() => goToFlag(index), 80);
+    // Once, on open: later edits never move the reviewer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function commit() {
     setBusy(true);
