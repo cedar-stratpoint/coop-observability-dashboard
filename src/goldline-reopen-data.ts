@@ -3,6 +3,7 @@ import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {getExtraction, getUpload} from './goldline-data';
 import {committedCodes, restoreCommitted, type CommittedRow} from './goldline-reopen';
+import {readOriginalToKeep} from './goldline-review-corrections';
 
 // Reopen for review (Nov 27): server reads + the one write. Every query is fenced by company_id
 // (the service-role key bypasses RLS). Plan: knowledge/tasks/2026-11-27-reopen-flare-band-wording.md.
@@ -99,7 +100,10 @@ export async function reopenUpload(companyId: string, uploadId: string, by: stri
   const head = committed[0];
   const missing = committedCodes(ex.data, upload.form_version, ex.page).filter((c) => !committed.some((r) => r.item_code === c));
   const keptElsewhere = await keptElsewhereFor(companyId, uploadId, head, missing);
-  const {page} = restoreCommitted(ex.data, committed, {version: upload.form_version, pageNo: ex.page, at: new Date().toISOString(), by, keptElsewhere});
+  const {page: restored} = restoreCommitted(ex.data, committed, {version: upload.form_version, pageNo: ex.page, at: new Date().toISOString(), by, keptElsewhere});
+  // Keep the first read (once): the restore overwrites the rows, and the corrections log compares
+  // against what the reader saw (Nov 29).
+  const page = {...restored, read_original: readOriginalToKeep(ex.data)};
   const {data, error} = await db().rpc('reopen_upload', {p_company: companyId, p_upload: uploadId, p_page: page});
   if (error) {
     const msg = error.message ?? '';

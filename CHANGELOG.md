@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Review corrections log: every value a reviewer changed, kept for per-BA learning (Nov 29)
+
+Owner ask: are review changes (handwritten numbers, price, date, store code, BA) logged, so Coop can later learn each BA's handwriting? They weren't: only the read and the committed result, with no who or when, and a reopen overwrote the read. Plan: `knowledge/tasks/2026-11-29-review-corrections-log.md`.
+- **`review_corrections`** (Nichido, `p11`, additive, service role only): one row per change at commit (single page and batch), with the item, the field (the 5 count cells, `added_row`, `store_code`, `period_start`, `period_end`, `consultant`, `band_price`), what the reader saw, what was committed, the reader's confidence and alternative reading, the BA, store, period, page, form version, reviewer and time. A recommit replaces the page's rows; a reopen clears them; logging never fails a commit.
+- **The first read is never lost:** reopen keeps it as `read_original` on the page's read, and corrections compare against it (`baselineOf`).
+- **Header fields count only when the page read one** (pages 2 to 5 don't print the store or BA, so filling a blank isn't a misread). A blank count cell filled in counts (a missed number).
+- **Backfill** (`p11b`): pages committed before this that still hold their first read. Staging: 57 pages → 1 cell (drawer 52 → 82), 3 store codes (654 → 854, 851 → 854, 2146 → 2166) and 28 BA spellings.
+- Verified on Nichido Staging, p26: edit + commit logged HSGCC delivery (empty → 1, confidence 0.9, BA, store, period, page 2, V2); reopen kept `read_original` and cleared the rows; a recommit with no edits logged the same correction against the first read (not doubled, not lost); the page was restored afterwards. 5 tests.
+- Not in this build (the plan's next step): the learning itself (per-BA digit confusion, a per-BA hint for the reader), once enough corrections are collected.
 ## Unreleased — Page review: point at the paper TOTAL, "Sept 16 to 31" is Sept 30, drafts + leave warning, floating commit bar, closest stores (Nov 29)
 
 Owner QA, prod Oct 30 scan.
