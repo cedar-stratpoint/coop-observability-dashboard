@@ -3,7 +3,7 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
-import {CheckCircle2, Loader2, X} from 'lucide-react';
+import {Bell, BellRing, CheckCircle2, Loader2, X} from 'lucide-react';
 import {activeScanProgressAction} from '@/app/uploads/actions';
 import {useUploadQueue} from '@/components/analyst/upload-queue';
 import {isScanActive, scanReadingPercent, scanReadingStage, type ScanReadingSummary} from '@/src/scan-reading';
@@ -21,7 +21,7 @@ const ACTIVE_MS = 3_000; // reading now: keep the count + bar moving
 const DONE_LINGER_MS = 6_000; // hold the "ready" state briefly after the last page settles
 const STAGE_MS = 2_500; // rotate the labor-illusion label
 
-type ScanReadingState = {summary: ScanReadingSummary | null; finished: ScanReadingSummary | null};
+type ScanReadingState = {summary: ScanReadingSummary | null; finished: ScanReadingSummary | null; endMoments?: boolean};
 const ScanReadingContext = createContext<ScanReadingState>({summary: null, finished: null});
 
 /** The reading scan now in flight (`summary`) and, briefly after it settles, the one that
@@ -33,10 +33,12 @@ export function useScanReading(): ScanReadingState {
 export function ScanReadingProvider({
   company,
   serverUpload,
+  endMoments = false,
   children,
 }: {
   company: string | null;
   serverUpload: boolean;
+  endMoments?: boolean;
   children: React.ReactNode;
 }) {
   const [summary, setSummary] = useState<ScanReadingSummary | null>(null);
@@ -110,7 +112,89 @@ export function ScanReadingProvider({
     };
   }, [company, serverUpload]);
 
-  return <ScanReadingContext.Provider value={{summary, finished}}>{children}</ScanReadingContext.Provider>;
+  // Scan ready while the tab is in the background (peak-end plan P2): say so in the tab title
+  // until the reviewer comes back, and send the notice they opted into. Nothing when visible:
+  // the dock and the card already show it.
+  useEffect(() => {
+    if (!endMoments || !finished || typeof document === 'undefined' || !document.hidden) return;
+    const was = document.title;
+    if (!was.startsWith(READY_PREFIX)) document.title = `${READY_PREFIX}${was}`;
+    notifyScanReady(finished);
+    const back = () => {
+      if (document.hidden) return;
+      if (document.title.startsWith(READY_PREFIX)) document.title = document.title.slice(READY_PREFIX.length);
+      document.removeEventListener('visibilitychange', back);
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [endMoments, finished]);
+
+  return <ScanReadingContext.Provider value={{summary, finished, endMoments}}>{children}</ScanReadingContext.Provider>;
+}
+
+const READY_PREFIX = '(Ready) ';
+const NOTIFY_KEY = 'coop-notify-scan-ready';
+
+function notifyWanted(): boolean {
+  try {
+    return window.localStorage.getItem(NOTIFY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function notifyScanReady(s: ScanReadingSummary) {
+  if (!notifyWanted() || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification('Scan ready', {
+      body: s.needsReview > 0 ? `${s.needsReview} page${s.needsReview === 1 ? '' : 's'} ready to review in Coop.` : 'Every page is read. Open Coop to review it.',
+      tag: `scan-ready-${s.batchId}`,
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch {
+    // Some browsers only allow notices from a service worker; the tab title still says it.
+  }
+}
+
+/** "Notify me when it's ready": opt-in, asks the browser only when pressed (owner, Nov 30). */
+function NotifyToggle() {
+  const [on, setOn] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    if (typeof Notification === 'undefined') return setBlocked(true);
+    setBlocked(Notification.permission === 'denied');
+    setOn(Notification.permission === 'granted' && notifyWanted());
+  }, []);
+  if (blocked) return null;
+  const toggle = async () => {
+    if (on) {
+      try {
+        window.localStorage.removeItem(NOTIFY_KEY);
+      } catch {}
+      setOn(false);
+      return;
+    }
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission().catch(() => 'denied' as const);
+    if (perm !== 'granted') return setBlocked(perm === 'denied');
+    try {
+      window.localStorage.setItem(NOTIFY_KEY, '1');
+    } catch {}
+    setOn(true);
+  };
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-pressed={on}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.97] motion-reduce:active:scale-100"
+    >
+      {on ? <BellRing className="size-3.5 text-primary" aria-hidden /> : <Bell className="size-3.5" aria-hidden />}
+      {on ? 'We’ll notify you' : 'Notify me when it’s ready'}
+    </button>
+  );
 }
 
 /** A rotating labor-illusion label, advancing only while a scan is actively reading. */
@@ -218,7 +302,7 @@ export function ScanReadingDock() {
  * the surface is continuous. Stands aside for the in-session uploader (which shows its own).
  */
 export function ScanReadingCard({scan}: {scan?: string}) {
-  const {summary, finished} = useScanReading();
+  const {summary, finished, endMoments} = useScanReading();
   const q = useUploadQueue();
   const isActive = Boolean(summary);
   const stage = useStageLabel(isActive);
@@ -265,7 +349,15 @@ export function ScanReadingCard({scan}: {scan?: string}) {
           </span>
           <span className="truncate text-xs text-muted-foreground">{sub}</span>
         </div>
-        {isActive ? (
+        {isActive && endMoments ? (
+          <span className="ml-auto flex shrink-0 items-center gap-3">
+            <span aria-live="polite" className="hidden text-xs text-muted-foreground lg:inline">
+              {stage}
+              <span aria-hidden>&#8230;</span>
+            </span>
+            <NotifyToggle />
+          </span>
+        ) : isActive ? (
           <span aria-live="polite" className="ml-auto hidden shrink-0 text-xs text-muted-foreground sm:inline">
             {stage}
             <span aria-hidden>&#8230;</span>

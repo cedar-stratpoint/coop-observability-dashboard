@@ -20,6 +20,7 @@ import {marksForUploads} from '@/src/goldline-review-marks-data';
 import {addableProducts} from '@/src/goldline-add-row-data';
 import {DuplicateBanner} from '@/components/analyst/duplicate-banner';
 import {snapPeriodYear, firstIsoDate, isoPeriod} from '@/src/period-date';
+import {endMomentsEnabled} from '@/src/goldline-scan-filed';
 
 export const dynamic = 'force-dynamic';
 
@@ -167,6 +168,9 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       nextHref: next ? `/uploads/${next.id}?${query}` : null,
       // The picker behind "Page n of N": the same pages the arrows walk.
       pages: filePages(files, filter).map((p) => ({...p, href: `/uploads/${p.id}?${query}`})),
+      // Peak-end plan P2: every page of this scan (or store/BA scope), whatever the list filter,
+      // for the progress strip and the halfway note. Only with the end-moments flag.
+      progress: endMomentsEnabled(ctx.companyId) ? filePages(files, parseFileFilter({})).map(({id, n, status, kind}) => ({id, n, status, kind})) : undefined,
       backHref,
       // The clickable trail: the scan, then the chosen store/BA (when scoped).
       crumbs: [{label: source, href: scope ? scanHref : backHref}, ...(scope ? [{label: scopeLabel!, href: scopeHref!}] : [])],
