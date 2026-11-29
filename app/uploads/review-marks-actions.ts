@@ -1,10 +1,12 @@
 'use server';
 
+import {revalidateTag} from 'next/cache';
 import {auth} from '@/auth';
 import {getDataContext} from '@/src/active-context';
 import {canEditData, outOfScopeStores} from '@/src/company';
 import {getUpload, uploadStores} from '@/src/goldline-data';
 import {parseFlagInput, type ReviewMark} from '@/src/goldline-review-marks';
+import {glTags} from '@/src/goldline-ref-data';
 import {clearMark, markUpload, marksUploads, reopenMark, saveReviewerMark, setMarksStatus} from '@/src/goldline-review-marks-data';
 
 // The review page's Flag action (NICH-42): flag a row or the whole page, or clear a flag.
@@ -34,7 +36,9 @@ export async function flagAction(input: {company: string | null; flag: unknown})
     const denied = await pageInScope(ctx.companyId, ctx.storeScope, parsed.input.uploadId);
     if (denied) return {ok: false, error: denied};
     const by = (await auth())?.user?.email ?? null;
-    return {ok: true, mark: await saveReviewerMark(ctx.companyId, parsed.input, by)};
+    const mark = await saveReviewerMark(ctx.companyId, parsed.input, by);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
+    return {ok: true, mark};
   } catch (e) {
     console.error('flagAction', e);
     return {ok: false, error: 'Couldn’t save the flag. Try again.'};
@@ -54,6 +58,7 @@ export async function clearMarkAction(input: {company: string | null; id: string
     if (denied) return {ok: false, error: denied};
     const by = (await auth())?.user?.email ?? null;
     const mark = await clearMark(ctx.companyId, id, by);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
     return mark ? {ok: true, mark} : {ok: false, error: 'That flag could not be found.'};
   } catch (e) {
     console.error('clearMarkAction', e);
@@ -74,6 +79,7 @@ export async function reopenMarkAction(input: {company: string | null; id: strin
     const denied = await pageInScope(ctx.companyId, ctx.storeScope, uploadId);
     if (denied) return {ok: false, error: denied};
     const mark = await reopenMark(ctx.companyId, id);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
     return mark ? {ok: true, mark} : {ok: false, error: 'That flag could not be found.'};
   } catch (e) {
     console.error('reopenMarkAction', e);
@@ -107,7 +113,9 @@ export async function setMarksAction(input: {company: string | null; ids: string
       }
     }
     const by = (await auth())?.user?.email ?? null;
-    return {ok: true, count: await setMarksStatus(ctx.companyId, ids, input.open === true, by)};
+    const count = await setMarksStatus(ctx.companyId, ids, input.open === true, by);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
+    return {ok: true, count};
   } catch (e) {
     console.error('setMarksAction', e);
     return {ok: false, error: 'Couldn’t update the flags. Try again.'};

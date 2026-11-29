@@ -10,6 +10,12 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.33.12: Flags in To do and Handled, in categories named for the job (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.11). No SQL, env vars or flags.
+
+- **Flags To do / Handled** (#882): To do opens first; a committed page hands its flags to Handled (owner, Nov 30), so Coop's checks live there and still count on the BA scorecard (unchanged). Categories: Prices to pick (blocks commit), Counts don't add up, Stock vs POS sales, Hard to read, Damage and other, Worth knowing (collapsed). Handled rows say how. Drawer Flags count = To do without notes, refreshed by a `gl-flags` cache tag. Fix: the hub's Export CSV now follows the view and includes closed flags. Prod at release: To do 73 (68 band prices) + 389 worth knowing, Handled 795.
+
 ## 2026-11-30 — Release v1.33.11: a period that ends before it starts uses the form's half-month (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.10). No SQL, env vars or flags.
