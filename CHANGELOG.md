@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — A committed page shows its flags as resolved (Nov 29)
+
+Owner QA (prod, Oct 30 scan page 77): a committed page's Rows card still read "0 of 4 resolved", with "Needs review 4" and every flagged row tinted red, as if the page still needed work. Commit only goes through once every flag is answered, so a committed page now starts with all its flags resolved: the counter reads "✓ All 4 resolved", the tab reads "Flagged 4", flagged rows lose the red tint, and each shows a green "Resolved" next to its Flag button (read-only pages have no "Looks right" column). "All N resolved" also shows on a page in review once the last flag is answered. A reopened page still starts from its reviewed rows.
+
 ## Unreleased — Page review: "Reopening" shows progress, the calendar jumps to a month or year, and a commit says it landed (Nov 29)
 
 Owner QA: after confirming Reopen nothing seemed to happen for a few seconds; reaching an older year in the Period calendar took a run of chevron clicks; "Commit and go to next page" flickered to a skeleton with no sign the commit had landed.

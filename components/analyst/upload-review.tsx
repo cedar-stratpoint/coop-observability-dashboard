@@ -290,8 +290,9 @@ export function UploadReview({
     for (const p of picks) answerBand(res.bands.find((x) => x.group === p.group)?.first_index);
     return null;
   }
-  // Rows a reviewer already committed before a reopen start answered.
-  const [resolved, setResolved] = useState<Set<number>>(() => reviewedRows(head?.rows));
+  // Rows a reviewer already committed before a reopen start answered. A committed page had every
+  // flag answered (commit waits for that), so it shows them all resolved (QA Nov 29).
+  const [resolved, setResolved] = useState<Set<number>>(() => (committed ? new Set(flagged) : reviewedRows(head?.rows)));
   const [active, setActive] = useState<number | null>(null);
   // Jumping to a flag (the navigator) points the scan at that row too.
   useEffect(() => {
