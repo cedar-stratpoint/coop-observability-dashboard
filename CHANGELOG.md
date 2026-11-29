@@ -10,6 +10,12 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.33.14: hover a Flags tile for what it means, with a real example (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.13). No SQL, env vars or flags. #886 (review perf) stays on staging, not in this release.
+
+- **Flags tile hover** (#887): a small card with one plain sentence on what the flag means, one real flag from the owners' forms (product, what was seen, store · page · BA), and the count with where it is. Clicking still opens the tile.
+
 ## 2026-11-30 — Release v1.33.13: "View all" categories no longer stretches the units chart (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.12). No SQL, env vars or flags.
