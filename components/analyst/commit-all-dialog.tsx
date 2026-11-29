@@ -8,7 +8,8 @@ import {AlertTriangle, ArrowRight, Check, CheckCheck, ChevronsUpDown, CircleSlas
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
-import {commitAllAction, fileFormAction, planCommitAllAction, setAsideAction, type BulkCommitForm} from '@/app/uploads/actions';
+import {commitAllAction, fileFormAction, planCommitAllAction, scanFiledAction, setAsideAction, type BulkCommitForm} from '@/app/uploads/actions';
+import {showScanFiled} from '@/components/analyst/scan-filed';
 import {suggestStore} from '@/src/store-suggest';
 import type {StoreOption} from '@/src/goldline-data';
 import {draftKey, parseDraft} from '@/src/review-draft';
@@ -192,6 +193,15 @@ export function CommitAllDialog({
     }
     setPhase('done');
     router.refresh();
+    // Peak-end plan P1: when this run filed the last of the scan, end on "Scan filed" (its
+    // own receipt) instead of this dialog. Null when the flag is off or something is left.
+    if (dropId && out.length > 0 && out.every((r) => r.ok)) {
+      const filed = await scanFiledAction({company, batchId: dropId}).catch(() => null);
+      if (filed) {
+        setOpen(false);
+        showScanFiled(filed);
+      }
+    }
   }
 
   const close = () => {
