@@ -57,7 +57,7 @@ describe('isoPeriod', () => {
   });
 });
 
-import {storableDate} from '../src/period-date';
+import {storableDate, snapPeriodYear} from '../src/period-date';
 
 describe('storableDate', () => {
   it('keeps valid dates and turns an end day past the month into its last day', () => {
@@ -72,5 +72,21 @@ describe('storableDate', () => {
     expect(storableDate('2026-09-32', true)).toBeNull();
     expect(storableDate('09/15', true)).toBeNull();
     expect(storableDate(null)).toBeNull();
+  });
+});
+
+describe('period end past the month (QA Nov 29: "Sept 16 to 31")', () => {
+  it('reads a written end past the last day as the month end, and says what was written', () => {
+    expect(isoPeriod(['9/16/2026'], ['9/31/2026'])).toEqual({start: '2026-09-16', end: '2026-09-30', endDayRead: 31});
+    expect(isoPeriod(['2026-09-16'], ['2026-09-31'])).toEqual({start: '2026-09-16', end: '2026-09-30', endDayRead: 31});
+    expect(isoPeriod(['SEPTEMBER 16, 2026'], ['SEPTEMBER 31, 2026'])).toEqual({start: '2026-09-16', end: '2026-09-30', endDayRead: 31});
+  });
+  it('leaves a start past the month end alone, and a real end untouched', () => {
+    expect(isoPeriod(['2026-09-31'], ['2026-10-15']).start).toBeNull();
+    expect(isoPeriod(['2026-10-16'], ['2026-10-31'])).toEqual({start: '2026-10-16', end: '2026-10-31'});
+  });
+  it('the year snap clamps to the month end, never the 28th', () => {
+    expect(snapPeriodYear({start: '2024-09-16', end: '2024-09-30'}, 2026)).toMatchObject({start: '2026-09-16', end: '2026-09-30', yearRead: 2024});
+    expect(snapPeriodYear({start: '2024-02-16', end: '2024-02-29'}, 2026)).toMatchObject({end: '2026-02-28'});
   });
 });
