@@ -16,7 +16,7 @@ import {cleanBands, type PaperBand} from './band-prices';
 const db = nichidoDb;
 const ISO = /^\d{4}-\d{2}-\d{2}/;
 
-type MarkRow = {id: string; upload_id: string; item_code: string | null; kind: MarkKind; source: 'reader' | 'reviewer'; reason: string | null; status: string; created_at: string};
+type MarkRow = {id: string; upload_id: string; item_code: string | null; row_index: number | null; kind: MarkKind; source: 'reader' | 'reviewer'; reason: string | null; status: string; created_at: string};
 type CheckRow = {id: string; kind: string; status: string; details: Record<string, unknown> | null; store_code: string; item_code: string; period_end: string; consultant: string | null; source_upload_id: string | null; remark: string | null; created_at: string};
 type PageInfo = {filename: string; batchId: string | null; batchName: string | null; status: string | null};
 type FormInfo = {store: string | null; periodEnd: string | null};
@@ -46,7 +46,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
     getGlCatalog(companyId),
     getGlStores(companyId),
     fetchAllRows('review_marks', (from, to) =>
-      db().from('review_marks').select('id,upload_id,item_code,kind,source,reason,status,created_at').eq('company_id', companyId).order('created_at', {ascending: false}).order('id').range(from, to),
+      db().from('review_marks').select('id,upload_id,item_code,row_index,kind,source,reason,status,created_at').eq('company_id', companyId).order('created_at', {ascending: false}).order('id').range(from, to),
     ) as unknown as Promise<MarkRow[]>,
     fetchAllRows('flags', (from, to) => {
       let q = db().from('flags').select('id,kind,status,details,store_code,item_code,period_end,consultant,source_upload_id,remark,created_at').eq('company_id', companyId); // pagination-ok: paged by fetchAllRows (.range below)
@@ -120,6 +120,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       kind: m.kind,
       uploadStatus: w.pg.status,
       closedAs: m.status === 'open' ? null : 'cleared',
+      rowIndex: m.row_index,
       band: m.kind === 'price' && m.status === 'open' && w.pg.status === 'needs_review' ? bandFor(w.bands, m.item_code) : null,
     });
   }

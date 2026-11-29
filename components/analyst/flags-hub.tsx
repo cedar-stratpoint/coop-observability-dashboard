@@ -19,10 +19,11 @@
 //   the same filters and view.
 
 import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
-import type {ReactNode} from 'react';
+import type {ReactElement, ReactNode} from 'react';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
 import {PreviewCard} from '@base-ui/react/preview-card';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -333,6 +334,7 @@ export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData
   const blocking = tiles.prices.reduce((s, t) => s + t.blocking, 0) + (view === 'todo' ? tiles.reading.reduce((s, t) => s + t.blocking, 0) : 0);
 
   return (
+    <Tooltip.Provider delay={300} closeDelay={60}>
     <div ref={top} className="flex w-full min-w-0 max-w-[80rem] scroll-mt-24 flex-col gap-8 [--flag-info:#3d6a99] dark:[--flag-info:#8eb2d9]">
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -375,6 +377,61 @@ export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData
 
       <ToastBar toast={toast} onDone={() => setToast(null)} />
     </div>
+    </Tooltip.Provider>
+  );
+}
+
+/** A short tooltip saying what a button does before it's pressed (Nov 30). The trigger is a span
+ *  around the control, so any button or link works without forwarding a ref. */
+function Hint({label, children}: {label: string; children: ReactElement}) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={<span className="inline-flex" />}>{children}</Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="top" sideOffset={8} collisionPadding={12} className="z-50">
+          <Tooltip.Popup className="max-w-[17rem] origin-[var(--transform-origin)] rounded-lg bg-foreground px-2.5 py-1.5 text-xs leading-snug text-pretty text-background shadow-[0_8px_24px_-8px_rgb(0_0_0/0.45)] transition-[opacity,transform] duration-150 ease-out data-[ending-style]:opacity-0 data-[instant]:transition-none data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:transition-none">
+            {label}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+const amount = (s: string) => s.replace(/[₱,\s]/g, '');
+
+/** A flag's reason with its numbers lifted out of the grey (Nov 30, owner: "more colors so the
+ *  users know what to actually do"). On a band price flag the BA's price wears the "Use" button's
+ *  green and the printed price the "Keep" button's outline, so the sentence points at the button
+ *  that answers it; every other number reads in full ink. */
+function ReasonText({l, text}: {l: FlagLine; text: string}) {
+  const offer = l.band?.offer ?? null;
+  const printed = l.band?.printed ?? null;
+  const parts = text.split(/(₱\s?[\d,]+(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\b)/g);
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (i % 2 === 0) return p;
+        const v = Number(amount(p));
+        if (offer != null && p.startsWith('₱') && v === offer)
+          return (
+            <span key={i} className="rounded-[0.3rem] bg-primary/14 px-1 font-semibold text-primary tabular-nums">
+              {p}
+            </span>
+          );
+        if (printed != null && p.startsWith('₱') && v === printed)
+          return (
+            <span key={i} className="rounded-[0.3rem] px-1 font-medium text-foreground tabular-nums ring-1 ring-border ring-inset">
+              {p}
+            </span>
+          );
+        return (
+          <span key={i} className="font-medium text-foreground tabular-nums">
+            {p}
+          </span>
+        );
+      })}
+    </>
   );
 }
 
@@ -834,6 +891,20 @@ function reasonOf(l: FlagLine): string | null {
   return l.source === 'reviewer' ? `“${l.note}”` : l.note;
 }
 
+/** The page link: from the flag, to its product's row (the review page scrolls there, outlined). */
+function pageHref(l: FlagLine): string {
+  const q = new URLSearchParams({from: 'flags'});
+  if (l.itemCode) q.set('item', l.itemCode);
+  if (l.rowIndex != null) q.set('row', String(l.rowIndex));
+  return `/uploads/${l.uploadId}?${q}`;
+}
+
+/** What "Open page" will do, in words. */
+function openHint(l: FlagLine): string {
+  const page = l.page != null ? (l.pageOf ? `page ${l.page} of ${l.pageOf}` : `page ${l.page}`) : 'the page';
+  return l.itemCode ? `Opens ${page} and scrolls to ${l.product && l.product !== 'Whole page' ? l.product : l.itemCode}, outlined.` : `Opens ${page}.`;
+}
+
 function Row({l, onOpen, canEdit, pending, leaving, act}: {l: FlagLine; onOpen: (href: string) => void} & ViewProps) {
   const [editing, setEditing] = useState(false);
   const out = leaving.has(l.key);
@@ -862,7 +933,11 @@ function Row({l, onOpen, canEdit, pending, leaving, act}: {l: FlagLine; onOpen: 
             </p>
             <div className="mt-0.5 flex min-w-0 items-start gap-2">
               <TodoPill meta={meta} className="mt-px" />
-              {reason && <p className="line-clamp-2 min-w-0 text-[0.8125rem] leading-snug text-muted-foreground">{reason}</p>}
+              {reason && (
+                <p className="line-clamp-2 min-w-0 text-[0.8125rem] leading-snug text-muted-foreground">
+                  <ReasonText l={l} text={reason} />
+                </p>
+              )}
             </div>
             {isCheck && l.note && <p className="truncate text-[0.8125rem] text-foreground/75">Remark: {l.note}</p>}
           </div>
@@ -883,15 +958,16 @@ function Row({l, onOpen, canEdit, pending, leaving, act}: {l: FlagLine; onOpen: 
           <div className="flex items-center gap-2 md:justify-end">
             <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
             {l.uploadId && (
-              <Link
-                href={`/uploads/${l.uploadId}?from=flags`}
-                onClick={() => onOpen(`/uploads/${l.uploadId}`)}
-                aria-label={`Open ${where || 'the page'}`}
-                title="Open page"
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors duration-150 pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40"
-              >
-                <ArrowUpRight aria-hidden className="size-4" />
-              </Link>
+              <Hint label={openHint(l)}>
+                <Link
+                  href={pageHref(l)}
+                  onClick={() => onOpen(`/uploads/${l.uploadId}`)}
+                  aria-label={openHint(l)}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-[background-color,color,scale] duration-150 pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 active:scale-[0.94] motion-reduce:active:scale-100"
+                >
+                  <ArrowUpRight aria-hidden className="size-4" />
+                </Link>
+              </Hint>
             )}
           </div>
         </div>
@@ -906,16 +982,20 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
   if (l.source === 'check') {
     if (!l.open) return null;
     return (
-      <Button size="sm" variant="ghost" aria-expanded={editing} onClick={() => setEditing(!editing)}>
-        {l.note ? 'Edit remark' : 'Remark'}
-      </Button>
+      <Hint label="Add a note for the next person. The flag still counts against the BA.">
+        <Button size="sm" variant="ghost" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+          {l.note ? 'Edit remark' : 'Remark'}
+        </Button>
+      </Hint>
     );
   }
   if (!l.open) {
     return (
-      <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopen(l)}>
-        Reopen
-      </Button>
+      <Hint label="Moves this flag back to To do.">
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopen(l)}>
+          Reopen
+        </Button>
+      </Hint>
     );
   }
   // Open, but its page is committed (or set aside): handled by the commit, nothing to clear.
@@ -924,6 +1004,7 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
     const b = l.band;
     return (
       <span className="inline-flex items-center rounded-lg border border-border p-0.5">
+        <Hint label={`Values this band at ${peso(b.offer)} a piece on this form, the price the BA wrote. The flag moves to Handled; you can still change it on the page before you commit.`}>
         <button
           type="button"
           disabled={pending}
@@ -932,6 +1013,8 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
         >
           Use {peso(b.offer)}
         </button>
+        </Hint>
+        <Hint label={`Values this band at the printed ${peso(b.printed)} a piece on this form. The flag moves to Handled; you can still change it on the page before you commit.`}>
         <button
           type="button"
           disabled={pending}
@@ -940,13 +1023,16 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
         >
           Keep {peso(b.printed)}
         </button>
+        </Hint>
       </span>
     );
   }
   return (
-    <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.clear(l)}>
-      Clear
-    </Button>
+    <Hint label="Moves this flag to Handled. Nothing on the page changes, and you can undo it for a few seconds.">
+      <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.clear(l)}>
+        Clear
+      </Button>
+    </Hint>
   );
 }
 

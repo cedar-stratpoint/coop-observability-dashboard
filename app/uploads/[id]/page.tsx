@@ -62,7 +62,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
   // The Per file list opts out as well: there a page is reviewed and committed on its own.
   if (!fromFile && upload.kind === 'inventory_pdf' && upload.status === 'needs_review' && upload.batch_id) {
     const batch = await getBatch(ctx.companyId, upload.batch_id);
-    if (batch?.status === 'open' && batch.kind !== 'scan') redirect(`/uploads/batch/${batch.id}?page=${upload.id}${one('from') === 'flags' ? '&from=flags' : ''}`);
+    if (batch?.status === 'open' && batch.kind !== 'scan') redirect(`/uploads/batch/${batch.id}?page=${upload.id}${one('from') === 'flags' ? '&from=flags' : ''}${one('item') ? `&item=${encodeURIComponent(one('item') as string)}` : ''}${one('row') ? `&row=${encodeURIComponent(one('row') as string)}` : ''}`);
   }
   const pageRead = upload.kind === 'inventory_pdf' ? pageReadAny : null;
   // Needs only the upload row: started now, awaited just before render.
