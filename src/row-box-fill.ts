@@ -45,3 +45,15 @@ export function estimateRowBoxes(rows: Row[], headingOf: (code: string) => strin
   });
   return out;
 }
+
+/** Where the form's TOTAL box sits (QA Nov 29: hovering the ending value points the scan at the
+ *  paper's total): right under the last printed row, about a row and a half tall. From the located
+ *  boxes (else the estimates); null when fewer than 3 rows are placed. Pure. */
+export function totalBoxEstimate(boxes: ReadonlyArray<Box | null | undefined>): Box | null {
+  const placed = boxes.filter(usable);
+  if (placed.length < 3) return null;
+  const bottom = Math.max(...placed.map((b) => b.y_bottom));
+  const h = median(placed.map((b) => b.y_bottom - b.y_top));
+  const top = Math.min(0.97, bottom + h * 0.15);
+  return {y_top: top, y_bottom: Math.min(0.995, top + Math.max(h * 1.6, 0.018))};
+}

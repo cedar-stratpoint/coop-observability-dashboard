@@ -1,6 +1,7 @@
 'use client';
 
-import {useState} from 'react';
+import {useMemo, useState} from 'react';
+import {closestStoreCodes, suggestStore} from '@/src/store-suggest';
 import type {StoreOption} from '@/src/goldline-data';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {cn} from '@/lib/utils';
@@ -12,6 +13,10 @@ import {cn} from '@/lib/utils';
 
 const OTHER = '__other__';
 
+// Closest stores first (Nov 29, like the BA picker): when the code on the field isn't a known store
+// ("851"), the known codes one digit off ("850", "852") and the store whose name matches what the
+// form wrote lead the list; typing a code or a name offers the same.
+
 export function StoreCodeField({
   value,
   onChange,
@@ -19,6 +24,7 @@ export function StoreCodeField({
   disabled,
   className,
   fill = false,
+  readName = null,
 }: {
   value: string;
   onChange: (code: string) => void;
@@ -27,10 +33,33 @@ export function StoreCodeField({
   className?: string;
   /** Fill the width it is given (a form grid cell), at the grid's taller field height. */
   fill?: boolean;
+  /** The store name written on the form, if read: its match leads the list. */
+  readName?: string | null;
 }) {
   const listed = stores.some((s) => s.code === value);
   const [other, setOther] = useState(Boolean(value) && !listed);
   const showOther = other || (Boolean(value) && !listed);
+  const label = (code: string) => {
+    const st = stores.find((x) => x.code === code);
+    return st ? `${st.code} · ${st.name}` : code;
+  };
+  const options = useMemo(() => {
+    const named = suggestStore(readName, stores);
+    const lead = [
+      ...(!listed ? closestStoreCodes(value, stores) : []).map((c) => ({value: c, label: label(c), hint: 'closest match'})),
+      ...(named && named !== value && !(!listed && closestStoreCodes(value, stores).includes(named)) ? [{value: named, label: label(named), hint: 'name on the form'}] : []),
+    ];
+    return [
+      ...lead,
+      ...stores.filter((st) => !lead.some((l) => l.value === st.code)).map((st) => ({value: st.code, label: `${st.code} · ${st.name}`})),
+      {value: OTHER, label: 'Other store code…', hint: 'not in the list yet', short: 'Other'},
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- label reads stores
+  }, [stores, value, listed, readName]);
+  const suggest = (q: string) => {
+    const codes = /^\d+$/.test(q.trim()) ? closestStoreCodes(q, stores) : [suggestStore(q, stores)].filter((c): c is string => Boolean(c));
+    return codes.map((c) => ({value: c, label: label(c), hint: 'closest match'}));
+  };
 
   return (
     <div className={cn('flex items-center gap-2', fill ? 'w-full' : 'flex-wrap', className)}>
@@ -48,10 +77,8 @@ export function StoreCodeField({
             setOther(false);
             onChange(v);
           }}
-          options={[
-            ...stores.map((s) => ({value: s.code, label: `${s.code} · ${s.name}`})),
-            {value: OTHER, label: 'Other store code…', hint: 'not in the list yet', short: 'Other'},
-          ]}
+          options={options}
+          suggest={suggest}
           className={fill ? 'h-10' : 'h-9'}
         />
       </div>
