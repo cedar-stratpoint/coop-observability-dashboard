@@ -7,16 +7,27 @@
 // Escape, or a click outside closes it. The panel is portalled with fixed positioning
 // (like the row · menu) so it escapes the modal's overflow container and flips above
 // the trigger when there is no room below. Styled to match the incumbent selects.
+//
+// Nov 29: the panel is at least 20rem wide (it used to copy the trigger's width, so a narrow
+// trigger, like the store picker's "Other…" next to a code box, squeezed every option to
+// "1 · CU…"). `allowCustom` turns it into a combobox for free text too: a typed value that
+// isn't listed is offered as "Use “…”", and a value that isn't an option still shows on the
+// trigger (the BA field: pick from the roster or type a new name).
 
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Check, ChevronsUpDown, Search, X} from 'lucide-react';
+import {Check, ChevronsUpDown, CornerDownLeft, Search, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
+
+/** The narrowest the panel gets (20rem), so options stay readable under a narrow trigger. */
+const PANEL_MIN = 320;
 
 export interface SearchableOption {
   value: string;
   label: string;
   hint?: string;
+  /** What the trigger shows when this is picked, if shorter than the list label. */
+  short?: string;
 }
 
 export function SearchableSelect({
@@ -26,6 +37,9 @@ export function SearchableSelect({
   placeholder = 'Select…',
   ariaLabel,
   className,
+  allowCustom = false,
+  searchPlaceholder = 'Search…',
+  disabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -33,10 +47,15 @@ export function SearchableSelect({
   placeholder?: string;
   ariaLabel?: string;
   className?: string;
+  /** Free text too: offer a typed value that isn't listed, and show an unlisted value as is. */
+  allowCustom?: boolean;
+  searchPlaceholder?: string;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const selected = options.find((o) => o.value === value);
+  const shown = (selected?.short ?? selected?.label) ?? (allowCustom && value ? value : null);
 
   return (
     <>
@@ -44,16 +63,18 @@ export function SearchableSelect({
         ref={btnRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
         className={cn(
-          'flex w-full items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-2 text-left text-sm outline-none focus-visible:border-ring',
-          !selected && 'text-muted-foreground',
+          'flex w-full items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-2 text-left text-sm outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring disabled:cursor-default disabled:opacity-60 disabled:hover:border-border',
+          !shown && 'text-muted-foreground',
+          open && 'border-ring',
           className,
         )}
       >
-        <span className="truncate">{selected ? selected.label : placeholder}</span>
+        <span className="truncate">{shown ?? placeholder}</span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
       {open && (
@@ -61,6 +82,8 @@ export function SearchableSelect({
           anchor={btnRef.current}
           options={options}
           value={value}
+          allowCustom={allowCustom}
+          searchPlaceholder={searchPlaceholder}
           onPick={(v) => {
             onChange(v);
             setOpen(false);
@@ -76,12 +99,16 @@ function SearchablePanel({
   anchor,
   options,
   value,
+  allowCustom,
+  searchPlaceholder,
   onPick,
   onClose,
 }: {
   anchor: HTMLElement | null;
   options: SearchableOption[];
   value: string;
+  allowCustom: boolean;
+  searchPlaceholder: string;
   onPick: (value: string) => void;
   onClose: () => void;
 }) {
@@ -93,16 +120,20 @@ function SearchablePanel({
   const [pos, setPos] = useState<{left: number; top: number; width: number} | null>(null);
 
   const q = query.trim().toLowerCase();
-  const filtered = q
+  const matches = q
     ? options.filter((o) => `${o.label} ${o.hint ?? ''}`.toLowerCase().includes(q))
     : options;
+  // A typed value that isn't exactly an option is offered first, so Enter uses what was typed.
+  const typed = query.trim();
+  const custom = allowCustom && typed && !options.some((o) => o.label.toLowerCase() === typed.toLowerCase() || o.value.toLowerCase() === typed.toLowerCase());
+  const filtered: Array<SearchableOption & {custom?: boolean}> = custom ? [{value: typed, label: typed, custom: true}, ...matches] : matches;
 
   useLayoutEffect(() => {
     if (!anchor || !ref.current) return;
     const a = anchor.getBoundingClientRect();
     const m = ref.current.getBoundingClientRect();
     const gap = 6, pad = 8;
-    const width = a.width;
+    const width = Math.min(Math.max(a.width, PANEL_MIN), window.innerWidth - pad * 2);
     const left = Math.max(pad, Math.min(a.left, window.innerWidth - width - pad));
     let top = a.bottom + gap;
     if (top + m.height > window.innerHeight - pad) {
@@ -112,9 +143,12 @@ function SearchablePanel({
     setPos({left, top, width});
   }, [anchor, filtered.length]);
 
+  // Focus the search once the panel is placed: on the first render it is visibility:hidden
+  // (waiting for its position), and a hidden input can't take focus.
+  const placed = pos != null;
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (placed) inputRef.current?.focus({preventScroll: true});
+  }, [placed]);
 
   // Keep wheel scrolling inside the list. overscroll-contain covers the list's own
   // edges, but wheeling over the search row (or a list too short to scroll) would
@@ -192,12 +226,12 @@ function SearchablePanel({
               if (o) onPick(o.value);
             }
           }}
-          placeholder="Search…"
+          placeholder={searchPlaceholder}
           aria-label="Search options"
           className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
-      <ul ref={listRef} className="max-h-60 overflow-y-auto overscroll-contain py-1">
+      <ul ref={listRef} className="max-h-72 overflow-y-auto overscroll-contain py-1">
         {value && !q && (
           <li>
             <button
@@ -213,7 +247,7 @@ function SearchablePanel({
           <li className="px-3 py-2 text-sm text-muted-foreground">No matches.</li>
         ) : (
           filtered.map((o, i) => (
-            <li key={o.value}>
+            <li key={o.custom ? `custom:${o.value}` : o.value}>
               <button
                 type="button"
                 role="option"
@@ -225,11 +259,24 @@ function SearchablePanel({
                   i === active ? 'bg-muted' : 'hover:bg-muted',
                 )}
               >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Check className={cn('size-3.5 shrink-0 text-primary', o.value === value ? 'opacity-100' : 'opacity-0')} />
-                  <span className="truncate">{o.label}</span>
-                </span>
-                {o.hint && <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{o.hint}</span>}
+                {o.custom ? (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="truncate">
+                      Use <span className="font-medium">“{o.label}”</span>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Check className={cn('size-3.5 shrink-0 text-primary', o.value === value ? 'opacity-100' : 'opacity-0')} />
+                    <span className="truncate">{o.label}</span>
+                  </span>
+                )}
+                {o.custom ? (
+                  <span className="shrink-0 text-[11px] text-muted-foreground">new name</span>
+                ) : (
+                  o.hint && <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{o.hint}</span>
+                )}
               </button>
             </li>
           ))

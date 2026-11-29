@@ -50,7 +50,7 @@ export function StoreCodeField({
           }}
           options={[
             ...stores.map((s) => ({value: s.code, label: `${s.code} · ${s.name}`})),
-            {value: OTHER, label: 'Other store code…', hint: 'not in the list yet'},
+            {value: OTHER, label: 'Other store code…', hint: 'not in the list yet', short: 'Other'},
           ]}
           className={fill ? 'h-10' : 'h-9'}
         />

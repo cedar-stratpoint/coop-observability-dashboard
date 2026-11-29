@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — BA is a real picker; store list stays readable; pickers focus their search (Nov 29)
+
+Owner QA: the BA field's ▼ looked like a dropdown but was Chrome's datalist (an unstyled popup that only listed names matching what was already typed, so a filled field showed just itself). On pages like 71 (store not in the list, "Other" + code box) the store list was squeezed to the trigger's ~90px ("1 · CU…").
+- **BA on the form:** the same searchable picker as Store. It opens with this store's BA first ("this store"), then the roster; typing filters; a name that isn't listed is offered as "Use “…” · new name" (Enter uses it). Clear selection empties it.
+- **Pickers (`SearchableSelect`, used by Store, BA and the stock, supply, order and prize dialogs):** the panel is at least 20rem wide (kept on screen), the list is a little taller, and the search box now really gets focus on open. It was focused while the panel was still hidden for positioning, so typing went nowhere until you clicked into it. The store picker's "Other store code…" reads "Other" on its button.
+- The BA wrapper is a div, not a label (a label hands focus back to the trigger on click).
+- Verified on Nichido Staging (local state only): the Other-mode trigger is 90px and the panel 320px; the store search focuses and "megam" gives 3 stores; the BA list leads with "Carmie M. Caridad · this store"; typing a new name then Enter sets it.
+
 ## Unreleased — A committed page shows its flags as resolved (Nov 29)
 
 Owner QA (prod, Oct 30 scan page 77): a committed page's Rows card still read "0 of 4 resolved", with "Needs review 4" and every flagged row tinted red, as if the page still needed work. Commit only goes through once every flag is answered, so a committed page now starts with all its flags resolved: the counter reads "✓ All 4 resolved", the tab reads "Flagged 4", flagged rows lose the red tint, and each shows a green "Resolved" next to its Flag button (read-only pages have no "Looks right" column). "All N resolved" also shows on a page in review once the last flag is answered. A reopened page still starts from its reviewed rows.
