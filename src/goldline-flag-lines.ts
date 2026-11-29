@@ -38,6 +38,8 @@ export type FlagLine = {
   page: number | null;
   pageOf: number | null;
   createdAt: string;
+  /** The row on the page a mark sits on (review_marks.row_index), so "Open page" can jump to it. */
+  rowIndex?: number | null;
   /** The mark's or check's own id (no prefix), for the hub's inline actions. */
   id?: string;
   /** The raw kind: a MarkKind for marks, a check kind for checks. */
