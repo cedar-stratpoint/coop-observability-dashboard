@@ -35,3 +35,22 @@ describe('endMomentsEnabled', () => {
     expect(endMomentsEnabled('goldline', undefined)).toBe(false);
   });
 });
+
+import {monthBounds, monthCoverage} from '../src/goldline-scan-filed';
+
+describe('month counted (P4)', () => {
+  it('is complete when every BA store has a form', () => {
+    expect(monthCoverage('2026-10', ['473', '2414'], new Set(['473', '2414', '999']))).toEqual({month: '2026-10', expected: 2, counted: 2, missing: [], complete: true});
+  });
+  it('names the stores still missing', () => {
+    const c = monthCoverage('2026-10', ['473', '854', '854 '], new Set(['473']), (code) => (code === '854' ? 'Robinsons Malolos' : null));
+    expect(c).toEqual({month: '2026-10', expected: 2, counted: 1, missing: ['Robinsons Malolos'], complete: false});
+  });
+  it('is null when no store had a BA', () => {
+    expect(monthCoverage('2026-10', [], new Set())).toBeNull();
+  });
+  it('knows month ends', () => {
+    expect(monthBounds('2026-02')).toEqual({start: '2026-02-01', end: '2026-02-28'});
+    expect(monthBounds('2026-10')).toEqual({start: '2026-10-01', end: '2026-10-31'});
+  });
+});

@@ -4,7 +4,9 @@ import {fetchAllRows} from './pos-fetch-paginate';
 import {batchLinks} from './goldline-data';
 import {dropOf} from './upload-drops';
 import {uploadSource} from './goldline-upload-groups';
-import {scanFiledFrom, type ScanFiledSummary} from './goldline-scan-filed';
+import {monthBounds, monthCoverage, scanFiledFrom, type MonthCount, type ScanFiledSummary} from './goldline-scan-filed';
+import {knownStores} from './goldline-store-registry';
+import {titleName} from './goldline-ui';
 
 // Gathers what "Scan filed" needs after a commit: every page of the upload's drop (the batch it
 // came in, plus batches split from it by store sorting), the inventory rows its committed pages
@@ -70,5 +72,48 @@ export async function scanFiledForBatch(companyId: string, batchId: string, revi
 
   const first = pages[0];
   const name = pages.find((p) => p.batch_name?.trim())?.batch_name?.trim() || uploadSource(first?.filename ?? '');
-  return scanFiledFrom({name, pages, inventory, fixes});
+  const summary = scanFiledFrom({name, pages, inventory, fixes});
+  if (!summary) return null;
+  const monthCount = summary.month ? await monthCounted(companyId, summary.month).catch((e) => (console.error('monthCounted', e), null)) : null;
+  return {...summary, dropId: drop, monthCount};
+}
+
+/** P4: the month against its BA stores (owner rule Nov 30). Null when no store had a BA then. */
+export async function monthCounted(companyId: string, month: string): Promise<MonthCount | null> {
+  const {start, end} = monthBounds(month);
+  const assigned = await db()
+    .from('store_bas')
+    .select('store_code')
+    .eq('company_id', companyId)
+    .lte('started_on', end)
+    .or(`ended_on.is.null,ended_on.gte.${start}`)
+    .limit(1000); // pagination-ok: a handful of BA stores; far under the cap
+  if (assigned.error) throw new Error(assigned.error.message);
+  const expected = [...new Set((assigned.data ?? []).map((r) => String(r.store_code).trim()).filter(Boolean))];
+  if (!expected.length) return null;
+  const counted = new Set<string>();
+  for (const code of expected) {
+    const r = await db()
+      .from('inventory')
+      .select('id', {count: 'exact', head: true})
+      .eq('company_id', companyId)
+      .eq('store_code', code)
+      .gte('period_start', start)
+      .lte('period_start', end);
+    if (r.error) throw new Error(r.error.message);
+    if ((r.count ?? 0) > 0) counted.add(code);
+  }
+  const names = new Map((await knownStores(companyId).catch(() => [])).map((s) => [s.code, s.name]));
+  return monthCoverage(month, expected, counted, (c) => {
+    const n = names.get(c);
+    return n ? titleName(n) : null;
+  });
+}
+
+/** P4: one reviewer's answer for one scan drop (a second tap changes it). */
+export async function saveScanPulse(companyId: string, dropId: string, reviewer: string, answer: 'smooth' | 'okay' | 'rough', pages: number | null): Promise<void> {
+  const r = await db()
+    .from('scan_pulse')
+    .upsert({company_id: companyId, drop_id: dropId, reviewer, answer, pages, updated_at: new Date().toISOString()}, {onConflict: 'company_id,drop_id,reviewer'});
+  if (r.error) throw new Error(r.error.message);
 }
