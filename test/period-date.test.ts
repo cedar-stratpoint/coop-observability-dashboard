@@ -90,3 +90,22 @@ describe('period end past the month (QA Nov 29: "Sept 16 to 31")', () => {
     expect(snapPeriodYear({start: '2024-02-16', end: '2024-02-29'}, 2026)).toMatchObject({end: '2026-02-28'});
   });
 });
+
+describe('period end before its start (QA Nov 29: "October-16 to October-01")', () => {
+  it('uses the start half-month and says what was read', () => {
+    expect(isoPeriod(['10/16/2026'], ['10/01/2026'])).toEqual({start: '2026-10-16', end: '2026-10-31', readAs: {start: '2026-10-16', end: '2026-10-01'}});
+    expect(isoPeriod(['2026-09-01'], ['2026-08-31'])).toEqual({start: '2026-09-01', end: '2026-09-15', readAs: {start: '2026-09-01', end: '2026-08-31'}});
+  });
+  it('swaps an odd inverted pair, and leaves a normal period alone', () => {
+    expect(isoPeriod(['2026-10-10'], ['2026-10-05'])).toMatchObject({start: '2026-10-05', end: '2026-10-10'});
+    expect(isoPeriod(['2026-10-16'], ['2026-10-31'])).toEqual({start: '2026-10-16', end: '2026-10-31'});
+  });
+});
+
+describe('month name with hyphens (the form header: "October-16-2026")', () => {
+  it('reads it, and fixes the backwards period', () => {
+    expect(toIsoDate('October-16-2026')).toBe('2026-10-16');
+    expect(toIsoDate('Oct-01-26')).toBe('2026-10-01');
+    expect(isoPeriod(['October-16-2026'], ['October-01-2026'])).toEqual({start: '2026-10-16', end: '2026-10-31', readAs: {start: '2026-10-16', end: '2026-10-01'}});
+  });
+});
