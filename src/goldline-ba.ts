@@ -147,23 +147,28 @@ function likeness(a: string, b: string): number {
  * doubts the spelling picks the recorded one. Only names from `roster`, never invented. Compared on
  * baSlug (case, dots, middle initials and "Ma." ignored); a matching surname counts extra, since the
  * first name is where handwriting slips most. An exact match (same slug) is not a suggestion.
- * Returns up to `limit` names scoring at least `min`, best first. Pure.
+ * A name whose FIRST name is unrelated is never offered (QA Nov 29: "Vanessa Diumampo" got
+ * "Marilyn Dumampo" from the surname alone); a misread one ("Cirra" for "Carmie") still is, after
+ * the same-first-name matches. Returns up to `limit` names scoring at least `min`, best first. Pure.
  */
 export function closestBas(written: string, roster: readonly string[], opts: {limit?: number; min?: number} = {}): string[] {
   const {limit = 3, min = 0.6} = opts;
   const w = baSlug(written);
   if (w.length < 3) return [];
   const wLast = w.split(' ').at(-1) ?? '';
-  const scored: Array<{name: string; score: number}> = [];
+  const wFirst = w.split(' ')[0] ?? '';
+  const scored: Array<{name: string; score: number; tier: number}> = [];
   for (const name of distinctBas([...roster])) {
     const c = baSlug(name);
     if (!c || c === w) continue;
     const cLast = c.split(' ').at(-1) ?? '';
+    const firstLike = likeness(wFirst, c.split(' ')[0] ?? '');
+    if (firstLike < 0.3) continue; // a different person, however alike the surname
     const surname = wLast.length > 2 && cLast.length > 2 && likeness(wLast, cLast) >= 0.8 ? 0.15 : 0;
     // A partly typed name ("carmie cari") scores against the same length of the candidate too.
     const prefix = w.length < c.length ? likeness(w, c.slice(0, w.length)) - 0.05 : 0;
     const score = Math.max(likeness(w, c), prefix) + surname;
-    if (score >= min) scored.push({name, score});
+    if (score >= min) scored.push({name, score, tier: firstLike >= 0.75 ? 0 : 1});
   }
-  return scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit).map((x) => x.name);
+  return scored.sort((a, b) => a.tier - b.tier || b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit).map((x) => x.name);
 }
