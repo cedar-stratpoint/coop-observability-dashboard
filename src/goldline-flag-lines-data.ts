@@ -119,6 +119,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       id: m.id,
       kind: m.kind,
       uploadStatus: w.pg.status,
+      closedAs: m.status === 'open' ? null : 'cleared',
       band: m.kind === 'price' && m.status === 'open' && w.pg.status === 'needs_review' ? bandFor(w.bands, m.item_code) : null,
     });
   }
@@ -145,6 +146,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       kind: c.kind,
       uploadStatus: w.pg?.status ?? null,
       details: c.details ?? null,
+      closedAs: c.status === 'withdrawn' ? 'withdrawn' : c.status === 'open' ? null : 'resolved',
     });
   }
   const inStores = [...new Set(lines.map((l) => l.storeCode).filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));

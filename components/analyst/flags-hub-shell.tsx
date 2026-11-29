@@ -23,7 +23,7 @@ const TABS: Array<{v: HubTab; label: string; href: string}> = [
 ];
 
 const INTRO: Record<HubTab, string> = {
-  all: 'Everything Coop’s checks, the reader and reviewers raised across your stores, with what needs you first. Only Coop’s checks count against a BA.',
+  all: 'To do holds what still needs a look on pages in review. Once a page is committed, its flags move to Handled. Only Coop’s checks count against a BA, on the scorecard.',
   ba: 'Every flag Coop raises counts against the BA on the form. One tile per store and BA; open it to see the form with each flagged cell boxed.',
 };
 

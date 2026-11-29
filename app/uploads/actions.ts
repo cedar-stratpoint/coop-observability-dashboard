@@ -350,6 +350,7 @@ export async function setFormTotalAction(input: {company: string | null; uploadI
     if (!(await setExtractionFormTotal(ctx.companyId, input.uploadId, total == null ? null : Math.round(total * 100) / 100))) return {ok: false, error: 'This page has no read to save it on.'};
     // A committed page that's off by more than ₱1 is flagged (Flags hub); a match clears it.
     await syncTotalMark(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
     revalidatePath(`/uploads/${input.uploadId}`);
     revalidatePath('/flags');
     return {ok: true};
@@ -394,6 +395,7 @@ export async function setBandPricesAction(input: {company: string | null; upload
     }
     revalidatePath(`/uploads/${input.uploadId}`);
     if (upload.batch_id) revalidatePath(`/uploads/batch/${upload.batch_id}`);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
     return {ok: true, bands};
   } catch (e) {
     console.error('setBandPricesAction', e);
