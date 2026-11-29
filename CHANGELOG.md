@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Inventory page shows a form's picked price, flagged, beside the catalog price (Nov 29)
+
+Owner QA: a band price picked on the page review ("Use ₱150") was saved on the committed counts but the Inventory page still valued and showed the catalog price, so Justin and his dad couldn't see it.
+- **Price column** (table and phone cards): when a store's latest count was committed at a picked price that differs from the catalog, the cell flags it in amber. One store: the form's price leads ("₱150", "Form price" tag, "catalog ₱368" under it). All stores: the catalog price leads, with "Form ₱150 · 1 store" (or "Form price · 3 stores" when they differ). The tooltip names each store and its price. Items without a pick show the catalog price as before.
+- **Stock on hand / Delivered:** each store's stock is valued at its form price when it has one, else the catalog price. The summary adds an amber "N items at a form price" tag.
+- Data: the board reads `inventory.extra` (`unit_price` is stamped at commit by `stampPickedPrices`); `BoardRow.formPrices`, `stockValue`, `deliveredValue`; `BoardSummary.formPriced`. 2 new tests.
+- Prod today: 34 items at 1 store carry a picked price (e.g. USMLLC01 to 10 at ₱180, catalog ₱225).
+- Verified on Nichido Staging with one temporary ₱150 pick on store 854 (restored to its original JSON null afterwards).
+
 ## Unreleased — Page review: compact top so the rows show on first open; paper TOTAL looks editable; version pill; no Flag n / N (Nov 29)
 
 Owner QA: the paper TOTAL tile didn't read as editable, the Document card was so tall a first-time reviewer never saw the rows table, the version wasn't shown, and the "Flag – / 3" stepper made no sense.
