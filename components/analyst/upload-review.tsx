@@ -27,6 +27,7 @@ import {onHandOf} from '@/src/goldline-inventory';
 import {closestBas} from '@/src/goldline-ba';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
+import {showScanFiled} from '@/components/analyst/scan-filed';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
@@ -532,7 +533,14 @@ export function UploadReview({
       if (nav) {
         // One page at a time: remember this header for the next page, then move on to it.
         const done = `${nav.label} committed: ${rowsText}.${res.note ? ` ${res.note}` : ''}`;
-        writeCarry(nav.source, {storeCode: storeCode.trim(), periodStart, periodEnd, ba: ba.trim(), done: nav.nextHref ? done : undefined});
+        writeCarry(nav.source, {storeCode: storeCode.trim(), periodStart, periodEnd, ba: ba.trim(), done: nav.nextHref && !res.scanFiled ? done : undefined});
+        // The scan's last page to review: end on "Scan filed" instead of opening another page.
+        if (res.scanFiled) {
+          showScanFiled(res.scanFiled);
+          setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows. Every page of this scan is filed.`});
+          router.refresh();
+          return;
+        }
         if (nav.nextHref) {
           setBusy(true); // stays disabled while the next page loads, so it can't commit twice
           // Say it landed and keep saying the next page is coming until it's on screen.
@@ -541,6 +549,7 @@ export function UploadReview({
           return;
         }
       }
+      if (res.scanFiled) showScanFiled(res.scanFiled);
       setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows.${res.note ? ` ${res.note}` : ''}`});
       router.refresh();
     } else {

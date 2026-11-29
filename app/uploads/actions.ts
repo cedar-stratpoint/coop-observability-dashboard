@@ -1,4 +1,6 @@
 'use server';
+import {endMomentsEnabled, type ScanFiledSummary} from '@/src/goldline-scan-filed';
+import {scanFiledSummary} from '@/src/goldline-scan-filed-data';
 import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
 import {syncTotalMark} from '@/src/goldline-total-mark';
 import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
@@ -64,7 +66,7 @@ import {
 // writes inventory and closes the upload. All the authorization that the upload
 // route enforces is enforced again here — the two are independent entry points.
 
-export type CommitResult = {ok: true; committed: number; note?: string} | {ok: false; error: string};
+export type CommitResult = {ok: true; committed: number; note?: string; scanFiled?: ScanFiledSummary | null} | {ok: false; error: string};
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 2000; // a Nichido cycle is ~500 SKUs/page; well under this.
@@ -309,7 +311,12 @@ export async function commitReview(input: {
     revalidatePath(`/uploads/${input.uploadId}`);
     revalidatePath('/flags');
     revalidatePath('/bas');
-    return {ok: true, committed, ...(renamedFrom && consultant ? {note: `BA list updated: ${renamedFrom} is now ${consultant}, on every saved form.`} : {})};
+    // Peak-end plan P1: when this was the scan's last page to review, say so with the scan's
+    // real tally (the review shows the "Scan filed" card). Never fails the commit.
+    const scanFiled = endMomentsEnabled(ctx.companyId)
+      ? await scanFiledSummary(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledSummary', e), null))
+      : null;
+    return {ok: true, committed, scanFiled, ...(renamedFrom && consultant ? {note: `BA list updated: ${renamedFrom} is now ${consultant}, on every saved form.`} : {})};
   } catch (e) {
     // Don't leak Postgres/schema detail to the browser; log it server-side.
     console.error('commitReview failed', e);
