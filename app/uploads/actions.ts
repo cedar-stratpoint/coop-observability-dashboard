@@ -5,7 +5,7 @@ import {stampOutOfStock} from '@/src/out-of-stock';
 import {revalidatePath, revalidateTag} from 'next/cache';
 import {expireSalesTotals, glTags} from '@/src/goldline-ref-data';
 import {runChecks} from '@/src/goldline-checks-data';
-import {learnFormBa, resolveFormBa} from '@/src/goldline-ba-data';
+import {adoptTypedBa, learnFormBa, resolveFormBa} from '@/src/goldline-ba-data';
 import {getDataContext} from '@/src/active-context';
 import {canEditData, outOfScopeStores} from '@/src/company';
 import {isSettledStatus, type ServerBatchProgress, type ServerPageProgress} from '@/src/server-upload-progress';
@@ -60,7 +60,7 @@ import {
 // writes inventory and closes the upload. All the authorization that the upload
 // route enforces is enforced again here — the two are independent entry points.
 
-export type CommitResult = {ok: true; committed: number} | {ok: false; error: string};
+export type CommitResult = {ok: true; committed: number; note?: string} | {ok: false; error: string};
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 2000; // a Nichido cycle is ~500 SKUs/page; well under this.
@@ -212,6 +212,8 @@ export async function commitReview(input: {
   periodStart: string;
   periodEnd: string;
   consultant?: string | null;
+  /** The reviewer typed or changed the BA name (QA Nov 29): their spelling is saved as typed. */
+  baTyped?: boolean;
   rows: unknown[];
 }): Promise<CommitResult> {
   const ctx = await getDataContext(input.company);
@@ -261,7 +263,18 @@ export async function commitReview(input: {
   }
 
   try {
-    const consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
+    // A typed BA name is saved as typed, and a roster misspelling of the same person takes it
+    // (QA Nov 29); an untouched prefill is matched to the roster as before.
+    let renamedFrom: string | null = null;
+    let consultant: string | null;
+    const typed = (input.consultant ?? '').trim();
+    if (input.baTyped && typed) {
+      const adopted = await adoptTypedBa(ctx.companyId, typed, ctx.storeScope ?? null);
+      consultant = adopted.name;
+      renamedFrom = adopted.renamedFrom;
+    } else {
+      consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
+    }
     const committed = await commitInventory({
       companyId: ctx.companyId,
       uploadId: input.uploadId,
@@ -278,7 +291,7 @@ export async function commitReview(input: {
     revalidatePath(`/uploads/${input.uploadId}`);
     revalidatePath('/flags');
     revalidatePath('/bas');
-    return {ok: true, committed};
+    return {ok: true, committed, ...(renamedFrom && consultant ? {note: `BA list updated: ${renamedFrom} is now ${consultant}, on every saved form.`} : {})};
   } catch (e) {
     // Don't leak Postgres/schema detail to the browser; log it server-side.
     console.error('commitReview failed', e);
