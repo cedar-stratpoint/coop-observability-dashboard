@@ -238,9 +238,19 @@ export function DashboardShell({
     ? FLAT_TABS
     : isCoopAdminView
       ? [usersTab, healthReportTab, ...(multiView ? [settingsTab] : [])]
-      : [overviewTab, uploadsTab, stockTab, restockTab, ordersTab, skuLinksTab, basTab];
+      : [];
+  // Company view (owner decision, Nov 29): grouped by the daily loop. WORK is the scan to
+  // inventory to restock loop, CHECK is the forecast and insights pages (Flags, Reconcile); the
+  // setup and rarer pages sit under More. Section labels in the expanded rail, dividers collapsed.
+  const companySections: Array<{label: string | null; items: NavItem[]}> = isCompanyView
+    ? [
+        {label: null, items: [overviewTab]},
+        {label: 'Work', items: [uploadsTab, stockTab, restockTab, ordersTab]},
+        {label: 'Check', items: [flagsTab, auditTab]},
+      ]
+    : [];
   // The less-used company tabs, collapsed under a single "More" disclosure in the rail.
-  const moreTabs: NavItem[] = isCompanyView ? [storesTab, auditTab, flagsTab, actionsTab, healthTab] : [];
+  const moreTabs: NavItem[] = isCompanyView ? [skuLinksTab, basTab, storesTab, actionsTab, healthTab] : [];
   // Settings sits below the More group (pinned to the bottom) for the company view; Zoomy
   // and the Coop Admin console keep it inside flatTabs as before.
   const moreTail: NavItem[] = isCompanyView && multiView ? [settingsTab] : [];
@@ -266,10 +276,10 @@ export function DashboardShell({
           {href: '/admin/users', label: 'Users', icon: Users, active: leafActive('/admin/users', pathname, channel)},
         ]
       : [
-          {href: '/overview', label: 'Overview', icon: BarChart3, active: leafActive('/overview', pathname, channel)},
           {href: '/uploads', label: 'Uploads', icon: Upload, active: leafActive('/uploads', pathname, channel)},
           {href: '/stock', label: 'Inventory', icon: Package, active: leafActive('/stock', pathname, channel)},
-          {href: '/stock/restock', label: 'Restock', icon: CalendarRange, active: leafActive('/stock/restock', pathname, channel)},
+          {href: '/flags', label: 'Flags', icon: Flag, active: leafActive('/flags', pathname, channel)},
+          {href: '/stock/audit', label: 'Reconcile', icon: ClipboardCheck, active: leafActive('/stock/audit', pathname, channel)},
         ];
   const moreItems: NavItem[] = isZoomy
     ? [
@@ -285,8 +295,82 @@ export function DashboardShell({
       ]
     : isCoopAdminView
       ? [healthReportTab, ...(multiView ? [settingsTab] : [])]
-      : [ordersTab, skuLinksTab, basTab, storesTab, auditTab, flagsTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
+      : [overviewTab, restockTab, ordersTab, skuLinksTab, basTab, storesTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
   const moreActive = moreItems.some((i) => leafActive(i.href, pathname, channel));
+
+
+  // Live counts beside Uploads and Flags (company view): fetched after the page shows, refreshed
+  // on navigation, so they never hold a page up.
+  const [badges, setBadges] = useState<{uploads: number; flagsOpen: number; flagsNeeds: number} | null>(null);
+  useEffect(() => {
+    if (!isCompanyView) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      fetch('/api/goldline/nav-badges', {cache: 'no-store'})
+        .then((r) => (r.ok ? r.json() : null))
+        .then((b) => {
+          if (live && b) setBadges(b);
+        })
+        .catch(() => {});
+    }, 400);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [isCompanyView, pathname, nav?.companyId]);
+  const badgeFor = (href: string): {n: number; tone: 'crit' | 'neutral'; title: string} | null => {
+    if (!badges) return null;
+    if (href === '/uploads' && badges.uploads > 0) return {n: badges.uploads, tone: 'neutral', title: `${badges.uploads} ${badges.uploads === 1 ? 'page' : 'pages'} to review`};
+    if (href === '/flags' && badges.flagsOpen > 0)
+      return {n: badges.flagsOpen, tone: badges.flagsNeeds > 0 ? 'crit' : 'neutral', title: `${badges.flagsOpen} open ${badges.flagsOpen === 1 ? 'flag' : 'flags'}${badges.flagsNeeds ? `, ${badges.flagsNeeds} need you` : ''}`};
+    return null;
+  };
+  const badgeText = (n: number) => (n > 99 ? '99+' : String(n));
+  // The collapsed rail and the phone bar have room for one or two characters on the icon.
+  const badgeShort = (n: number) => (n > 9 ? '9+' : String(n));
+  const badgeStyle = (tone: 'crit' | 'neutral') =>
+    tone === 'crit' ? {color: 'var(--status-crit)', background: 'color-mix(in oklab, var(--status-crit) 14%, transparent)'} : undefined;
+  /** One rail link: icon, label when expanded, the accent rail when active, and its live count. */
+  const renderTab = (t: NavItem) => {
+    const active = leafActive(t.href, pathname, channel);
+    const badge = badgeFor(t.href);
+    return (
+      <Link
+        key={t.href}
+        href={withWeek(t.href)}
+        title={navExpanded ? badge?.title : badge ? `${t.label} · ${badge.title}` : t.label}
+        aria-label={badge ? `${t.label}, ${badge.title}` : t.label}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'relative flex h-10 items-center rounded-xl transition-colors',
+          navExpanded ? 'w-full gap-3 px-3' : 'size-10 justify-center',
+          active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground',
+        )}
+      >
+        {active && <span className="absolute -left-3 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />}
+        <t.icon className="size-[18px] shrink-0" />
+        {navExpanded && <span className="truncate text-[13px] font-medium">{t.label}</span>}
+        {badge &&
+          (navExpanded ? (
+            <span
+              aria-hidden
+              className={cn('ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums', badge.tone === 'neutral' && 'bg-muted text-muted-foreground')}
+              style={badgeStyle(badge.tone)}
+            >
+              {badgeText(badge.n)}
+            </span>
+          ) : (
+            <span
+              aria-hidden
+              className={cn('absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-sidebar', badge.tone === 'neutral' && 'bg-foreground/80 text-background')}
+              style={badge.tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : undefined}
+            >
+              {badgeShort(badge.n)}
+            </span>
+          ))}
+      </Link>
+    );
+  };
 
   return (
     <PlaybookProvider>
@@ -627,34 +711,25 @@ export function DashboardShell({
             </div>
           ))}
 
-          {flatTabs.map((t) => {
-            const active = leafActive(t.href, pathname, channel);
-            return (
-              <Link
-                key={t.href}
-                href={withWeek(t.href)}
-                title={navExpanded ? undefined : t.label}
-                aria-label={t.label}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'relative flex h-10 items-center rounded-xl transition-colors',
-                  navExpanded ? 'w-full gap-3 px-3' : 'size-10 justify-center',
-                  active
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground',
-                )}
-              >
-                {active && <span className="absolute -left-3 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />}
-                <t.icon className="size-[18px] shrink-0" />
-                {navExpanded && <span className="truncate text-[13px] font-medium">{t.label}</span>}
-              </Link>
-            );
-          })}
+          {flatTabs.map((t) => renderTab(t))}
+
+          {companySections.map((sec) => (
+            <div key={sec.label ?? 'top'} className={cn('flex flex-col gap-1', navExpanded ? 'items-stretch' : 'items-center')}>
+              {sec.label &&
+                (navExpanded ? (
+                  <p className="px-3 pt-3 pb-0.5 text-[10.5px] font-semibold tracking-[0.08em] text-muted-foreground/70 uppercase">{sec.label}</p>
+                ) : (
+                  <span aria-hidden className="my-1.5 h-px w-6 bg-sidebar-border" />
+                ))}
+              {sec.items.map((t) => renderTab(t))}
+            </div>
+          ))}
 
           {/* "More" group — the less-used company tabs behind one disclosure (Hick's Law).
               Expanded rail: an accordion. Collapsed rail: an icon that opens a flyout, the
               same pattern as Zoomy's Overview group. Nav is frequent, so no entrance motion —
               only the chevron rotates and colors transition. */}
+          {moreTabs.length > 0 && isCompanyView && (navExpanded ? <span aria-hidden className="mx-3 mt-2 mb-1 h-px bg-sidebar-border" /> : <span aria-hidden className="my-1.5 h-px w-6 bg-sidebar-border" />)}
           {moreTabs.length > 0 && (navExpanded ? (
             <div className="flex flex-col">
               <button
@@ -749,28 +824,12 @@ export function DashboardShell({
             </div>
           ))}
 
-          {/* Settings, pinned below the More group for the company view. */}
-          {moreTail.map((t) => {
-            const active = leafActive(t.href, pathname, channel);
-            return (
-              <Link
-                key={t.href}
-                href={withWeek(t.href)}
-                title={navExpanded ? undefined : t.label}
-                aria-label={t.label}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'relative flex h-10 items-center rounded-xl transition-colors',
-                  navExpanded ? 'w-full gap-3 px-3' : 'size-10 justify-center',
-                  active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground',
-                )}
-              >
-                {active && <span className="absolute -left-3 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />}
-                <t.icon className="size-[18px] shrink-0" />
-                {navExpanded && <span className="truncate text-[13px] font-medium">{t.label}</span>}
-              </Link>
-            );
-          })}
+          {/* Settings, pinned to the bottom of the rail for the company view. */}
+          {moreTail.length > 0 && (
+            <div className={cn('mt-auto flex flex-col gap-1 border-t border-sidebar-border pt-3', navExpanded ? 'items-stretch' : 'items-center')}>
+              {moreTail.map((t) => renderTab(t))}
+            </div>
+          )}
 
           {/* Expand / collapse toggle — straddles the rail's right edge, vertically centered. */}
           <button
@@ -811,7 +870,18 @@ export function DashboardShell({
               t.active ? 'text-primary' : 'text-muted-foreground',
             )}
           >
-            <t.icon className="size-[26px]" strokeWidth={2} />
+            <span className="relative">
+              <t.icon className="size-[26px]" strokeWidth={2} />
+              {badgeFor(t.href) && (
+                <span
+                  aria-hidden
+                  className={cn('absolute -top-1 -right-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-card', badgeFor(t.href)!.tone === 'neutral' && 'bg-foreground/80 text-background')}
+                  style={badgeFor(t.href)!.tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : undefined}
+                >
+                  {badgeShort(badgeFor(t.href)!.n)}
+                </span>
+              )}
+            </span>
             <span>{t.label}</span>
           </Link>
         ))}
