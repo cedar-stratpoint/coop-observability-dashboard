@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Progress strip, "Halfway there", and "(Ready)" in the tab title (Nov 30)
+
+P2 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`). The peaks along the way: the finish line in view, one marked milestone, and word when a scan is ready while you're elsewhere.
+- **Progress strip** under "Page n of N" in the one-page review: one cell per page of the scan (or the store/BA scope), whatever the list filter. Committed pages are green, pages to review grey, set-aside pages faint, unreadable ones red, this page a taller ink tick; "12 of 52 done · 40 to go" beside it. Hover a cell for its page and state. No motion: it changes on every commit.
+- **Handoff card:** "Commit and go to next page" now says "13 of 52 done · opening the next page", and its title reads "Page 26 of 98 committed. Halfway there" on the one commit that crosses halfway (scans of 4+ pages). The last page still ends on "Scan filed".
+- **Scan ready in the background:** when a scan finishes reading while the tab is hidden, the tab title gets "(Ready)" until you come back. On the Uploads card while a scan reads, "Notify me when it's ready" asks the browser once (opt-in, owner decision Nov 30) and sends a notice when it's ready; the choice is kept in this browser. Hidden when the browser has notices blocked.
+
 ## Unreleased — Commit all can end on "Scan filed"; Flags has a cleared state (Nov 30)
 
 P1 of the peak-end plan, continued (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
