@@ -10,6 +10,12 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.33.13: "View all" categories no longer stretches the units chart (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.12). No SQL, env vars or flags.
+
+- **Overview** (#884): side by side, "View all" on Top categories keeps the card's height and scrolls the list inside it, so the "Units sold, last 12 months" bars no longer stretch down the page. Stacked below xl the list grows as before.
+
 ## 2026-11-30 — Release v1.33.12: Flags in To do and Handled, in categories named for the job (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.11). No SQL, env vars or flags.
