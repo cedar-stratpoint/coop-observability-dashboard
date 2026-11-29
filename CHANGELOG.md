@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Flags: To do and Handled, in categories named for the job (Nov 30)
+
+Owner: the Flags page mixed handled and unhandled flags. To do opens first (Hick's law); Handled is one switch away. Decision: once a page is reviewed and committed, its flags count as handled (review answers too); Coop's checks are raised on committed counts, so they live in Handled and still count on the BA scorecard (unchanged). Worked out on every read, no SQL; a reopen brings a page's flags back. Plan: `knowledge/tasks/2026-11-30-flags-todo-handled.md`.
+- Categories: Prices to pick (blocks commit, the only tinted one), Counts don't add up, Stock vs POS sales, Hard to read, Damage and other, Worth knowing (collapsed in To do). Rows of a color rail, name, count and hint beside square tiles.
+- Handled rows say how: Page committed, Price picked, Cleared, Resolved, Withdrawn by reopen.
+- Drawer Flags count is To do without notes; a `gl-flags` cache tag refreshes it when a flag changes.
+- Fix: Export CSV from the hub sent no status and left out closed flags; it now follows the view and adds a "Handled" column.
+
 ## Unreleased — A period that ends before it starts uses the form's half-month (Nov 29)
 
 Owner QA (prod, Nov 20 scan page 7): the BA wrote "October-16-2026 to October-01-2026" and the review showed "Oct 16 to 1, 2026". A Nichido form covers the 1st to the 15th or the 16th to the month's end, so `fixInvertedPeriod` (inside `isoPeriod`) uses the start's cut-off: a start on the 16th or later runs to the month's end, a start on the 1st to the 15th; any other backwards pair is swapped. The review says so in amber: "Written as Oct 16 to Oct 1, which ends before it starts; using Oct 16 to 31 (a form covers the 1st to the 15th, or the 16th to the month's end)." No re-read needed: uncommitted pages get it on open. Batch and scan pages (which use `isoPeriod`) too.

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {CLEARED_TILE, clearableIds, flagsHubEnabled, kindMeta, lineMeta, hubTiles, isTileKey, kindKey, lineTitle, pageOf, tierOf, tileKeyOf, tileLines} from '../src/goldline-flag-hub';
+import {blocksCommit, categoryOf, clearableIds, flagsHubEnabled, hubTiles, isTileKey, kindKey, kindMeta, lineMeta, lineTitle, linesIn, pageOf, parseHubView, tileKeyOf, tileLines, todoCounts, viewOf} from '../src/goldline-flag-hub';
 import type {FlagLine} from '../src/goldline-flag-lines';
 
 let n = 0;
@@ -34,22 +34,54 @@ describe('flagsHubEnabled', () => {
   });
 });
 
-describe('tierOf', () => {
-  it('puts closed lines in cleared, checks included', () => {
-    expect(tierOf(line({open: false}))).toBe('cleared');
-    expect(tierOf(line({source: 'check', kind: 'row_math', open: false}))).toBe('cleared');
+describe('views', () => {
+  it('reads the view from the URL, To do by default', () => {
+    expect(parseHubView('handled')).toBe('handled');
+    expect(parseHubView(null)).toBe('todo');
+    expect(parseHubView('x')).toBe('todo');
   });
-  it('never puts a check anywhere but open while open, even on a page in review', () => {
-    expect(tierOf(line({source: 'check', kind: 'unreadable', uploadStatus: 'needs_review'}))).toBe('open');
+  it('hands every flag on a committed page to Handled, Coop checks included', () => {
+    expect(viewOf(line({kind: 'note', uploadStatus: 'committed'}))).toBe('handled');
+    expect(viewOf(line({source: 'check', kind: 'sales_gap', uploadStatus: 'committed'}))).toBe('handled');
   });
-  it('puts notes, columns changed and written-in products in fyi', () => {
-    for (const kind of ['note', 'column_changed', 'added_row']) expect(tierOf(line({kind, uploadStatus: 'needs_review'}))).toBe('fyi');
+  it('keeps open flags on a page in review in To do, and closed ones in Handled', () => {
+    expect(viewOf(line({kind: 'price', uploadStatus: 'needs_review'}))).toBe('todo');
+    expect(viewOf(line({kind: 'price', uploadStatus: 'needs_review', open: false}))).toBe('handled');
   });
-  it('blocks on an unanswered price or an unreadable cell only while the page is in review', () => {
-    expect(tierOf(line({kind: 'price', uploadStatus: 'needs_review'}))).toBe('needs');
-    expect(tierOf(line({source: 'reviewer', kind: 'illegible', uploadStatus: 'needs_review'}))).toBe('needs');
-    expect(tierOf(line({kind: 'price', uploadStatus: 'committed'}))).toBe('open');
-    expect(tierOf(line({source: 'reviewer', kind: 'damage', uploadStatus: 'needs_review'}))).toBe('open');
+  it('splits lines by view', () => {
+    const ls = [line({uploadStatus: 'needs_review'}), line({uploadStatus: 'committed'})];
+    expect(linesIn(ls, 'todo')).toHaveLength(1);
+    expect(linesIn(ls, 'handled')).toHaveLength(1);
+  });
+});
+
+describe('categories and blocking', () => {
+  it('files each kind under the job it asks for', () => {
+    expect(categoryOf(line({kind: 'price'}))).toBe('prices');
+    expect(categoryOf(line({source: 'check', kind: 'row_math'}))).toBe('math');
+    expect(categoryOf(line({kind: 'total'}))).toBe('math');
+    expect(categoryOf(line({source: 'check', kind: 'zero_or_below'}))).toBe('stock');
+    expect(categoryOf(line({source: 'check', kind: 'sales_gap'}))).toBe('stock');
+    expect(categoryOf(line({source: 'reviewer', kind: 'illegible'}))).toBe('reading');
+    expect(categoryOf(line({kind: 'damage'}))).toBe('other');
+    expect(categoryOf(line({kind: 'something_new'}))).toBe('other');
+    for (const kind of ['note', 'added_row', 'column_changed']) expect(categoryOf(line({kind}))).toBe('fyi');
+  });
+  it('blocks a commit on an open price or unreadable mark on a page in review only', () => {
+    expect(blocksCommit(line({kind: 'price', uploadStatus: 'needs_review'}))).toBe(true);
+    expect(blocksCommit(line({source: 'reviewer', kind: 'illegible', uploadStatus: 'needs_review'}))).toBe(true);
+    expect(blocksCommit(line({kind: 'price', uploadStatus: 'committed'}))).toBe(false);
+    expect(blocksCommit(line({kind: 'price', uploadStatus: 'needs_review', open: false}))).toBe(false);
+    expect(blocksCommit(line({source: 'check', kind: 'unreadable', uploadStatus: 'needs_review'}))).toBe(false);
+  });
+  it('counts the drawer badge as To do without notes, with how many block', () => {
+    const ls = [
+      line({kind: 'price', uploadStatus: 'needs_review'}),
+      line({kind: 'other', uploadStatus: 'needs_review'}),
+      line({kind: 'note', uploadStatus: 'needs_review'}),
+      line({source: 'check', kind: 'sales_gap', uploadStatus: 'committed'}),
+    ];
+    expect(todoCounts(ls)).toEqual({todo: 2, blocking: 1});
   });
 });
 
@@ -57,40 +89,39 @@ describe('tiles', () => {
   const lines = [
     line({source: 'check', kind: 'zero_or_below', why: 'Count at 0 or below', storeCode: '473', uploadId: 'a'}),
     line({source: 'check', kind: 'zero_or_below', why: 'Count at 0 or below', storeCode: '5300', uploadId: 'b'}),
+    line({source: 'check', kind: 'sales_gap', why: 'Counts and POS sales disagree', uploadId: 'a'}),
     line({source: 'check', kind: 'row_math', why: 'Row doesn’t add up', uploadId: 'a'}),
     line({kind: 'damage', why: 'Damage written'}),
     line({source: 'reviewer', kind: 'damage', why: 'Damage written'}),
     line({kind: 'price', why: 'Price written', uploadStatus: 'needs_review'}),
-    line({kind: 'price', why: 'Price written', uploadStatus: 'committed'}),
-    line({kind: 'note', open: false}),
-    line({source: 'check', kind: 'row_math', open: false}),
+    line({kind: 'note', why: 'Note or revision'}),
   ];
   const tiles = hubTiles(lines);
   it('keys a kind by check or mark, so reader and reviewer marks of a kind share a tile', () => {
-    expect(kindKey(lines[3])).toBe(kindKey(lines[4]));
-    expect(tileKeyOf(lines[0])).toBe('open.check:zero_or_below');
+    expect(kindKey(lines[4])).toBe(kindKey(lines[5]));
+    expect(tileKeyOf(lines[0])).toBe('check:zero_or_below');
   });
-  it('makes one tile per kind within its tier, biggest first, with stores and pages', () => {
-    expect(tiles.open.map((t) => [t.label, t.count])).toEqual([
+  it('makes one tile per kind within its category, biggest first, with stores and pages', () => {
+    expect(tiles.stock.map((t) => [t.label, t.count])).toEqual([
       ['Count at 0 or below', 2],
-      ['Damage written', 2],
-      ['Price written', 1],
-      ['Row doesn’t add up', 1],
+      ['Counts and POS sales disagree', 1],
     ]);
-    expect(tiles.open[0]).toMatchObject({stores: 2, pages: 2});
+    expect(tiles.stock[0]).toMatchObject({stores: 2, pages: 2, blocking: 0});
+    expect(tiles.math.map((t) => t.key)).toEqual(['check:row_math']);
+    expect(tiles.other).toEqual([expect.objectContaining({key: 'mark:damage', count: 2})]);
+    expect(tiles.fyi).toEqual([expect.objectContaining({key: 'mark:note', count: 1})]);
   });
-  it('splits one kind across tiers: an unanswered price on a page in review needs you', () => {
-    expect(tiles.needs).toEqual([expect.objectContaining({key: 'needs.mark:price', count: 1})]);
+  it('counts what blocks a commit on a tile', () => {
+    expect(tiles.prices).toEqual([expect.objectContaining({key: 'mark:price', count: 1, blocking: 1})]);
   });
-  it('puts every closed line in one Cleared tile', () => {
-    expect(tiles.cleared).toEqual([expect.objectContaining({key: CLEARED_TILE, count: 2, kind: null})]);
-    expect(tileLines(lines, CLEARED_TILE)).toHaveLength(2);
+  it('finds a tile’s lines by its kind', () => {
+    expect(tileLines(lines, 'mark:damage')).toHaveLength(2);
   });
   it('accepts only tile keys it can make', () => {
-    expect(isTileKey('needs.mark:price')).toBe(true);
-    expect(isTileKey(CLEARED_TILE)).toBe(true);
-    expect(isTileKey('cleared.mark:note')).toBe(false);
-    expect(isTileKey('open.mark:<x>')).toBe(false);
+    expect(isTileKey('mark:price')).toBe(true);
+    expect(isTileKey('check:row_math')).toBe(true);
+    expect(isTileKey('needs.mark:price')).toBe(false);
+    expect(isTileKey('mark:<x>')).toBe(false);
     expect(isTileKey(null)).toBe(false);
   });
 });
@@ -120,21 +151,27 @@ describe('clearableIds and lineTitle', () => {
 
 describe('kindMeta and lineMeta', () => {
   it('uses the scorecard cause tones for checks', () => {
-    expect(kindMeta('check:zero_or_below', 'open')).toMatchObject({tone: 'crit', cause: 'Padding'});
-    expect(kindMeta('check:row_math', 'open')).toMatchObject({tone: 'warn', cause: 'Incorrect total', todo: 'Fix the total'});
-    expect(kindMeta('check:unreadable', 'open')).toMatchObject({tone: 'info', cause: 'Messy handwriting'});
+    expect(kindMeta('check:zero_or_below')).toMatchObject({tone: 'crit', cause: 'Padding'});
+    expect(kindMeta('check:row_math')).toMatchObject({tone: 'warn', cause: 'Incorrect total', todo: 'Fix the total'});
+    expect(kindMeta('check:unreadable')).toMatchObject({tone: 'info', cause: 'Messy handwriting'});
   });
-  it('makes Needs you critical and Cleared good', () => {
-    expect(kindMeta('mark:illegible', 'needs').tone).toBe('crit');
-    expect(kindMeta('mark:illegible', 'open').tone).toBe('warn');
-    expect(kindMeta(null, 'cleared')).toMatchObject({tone: 'good', todo: 'Done'});
+  it('makes a blocking mark critical', () => {
+    expect(kindMeta('mark:illegible', {blocking: true}).tone).toBe('crit');
+    expect(kindMeta('mark:illegible').tone).toBe('warn');
   });
   it('keeps the quiet kinds neutral', () => {
-    expect(kindMeta('mark:note', 'fyi').tone).toBe('neutral');
+    expect(kindMeta('mark:note').tone).toBe('neutral');
   });
-  it('splits a sales gap by direction', () => {
-    expect(lineMeta(line({source: 'check', kind: 'sales_gap', details: {gap: -3}}))).toMatchObject({tone: 'crit', cause: 'Padding'});
-    expect(lineMeta(line({source: 'check', kind: 'sales_gap', details: {gap: 2}}))).toMatchObject({tone: 'warn', cause: 'Incorrect total'});
-    expect(lineMeta(line({source: 'check', kind: 'sales_gap', open: false, details: {gap: 2}})).tone).toBe('good');
+  it('says how a handled line was handled, keeping a check’s cause', () => {
+    expect(lineMeta(line({uploadStatus: 'committed'}))).toMatchObject({tone: 'good', todo: 'Page committed'});
+    expect(lineMeta(line({kind: 'price', open: false, closedAs: 'cleared', uploadStatus: 'committed'}))).toMatchObject({tone: 'good', todo: 'Price picked'});
+    expect(lineMeta(line({source: 'check', kind: 'zero_or_below', uploadStatus: 'committed'}))).toMatchObject({tone: 'good', todo: 'Page committed', cause: 'Padding'});
+    expect(lineMeta(line({source: 'check', kind: 'zero_or_below', open: false, closedAs: 'withdrawn'})).todo).toBe('Withdrawn by reopen');
+  });
+  it('splits a sales gap by direction while it is to do', () => {
+    const inReview = {source: 'check' as const, kind: 'sales_gap', uploadStatus: 'needs_review'};
+    expect(lineMeta(line({...inReview, details: {gap: -3}}))).toMatchObject({tone: 'crit', cause: 'Padding'});
+    expect(lineMeta(line({...inReview, details: {gap: 2}}))).toMatchObject({tone: 'warn', cause: 'Incorrect total'});
+    expect(lineMeta(line({source: 'check', kind: 'sales_gap', open: false, details: {gap: 2}}))).toMatchObject({tone: 'good', cause: 'Incorrect total'});
   });
 });

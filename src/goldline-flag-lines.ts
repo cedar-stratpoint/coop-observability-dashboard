@@ -49,7 +49,41 @@ export type FlagLine = {
   band?: {group: string; printed: number; offer: number} | null;
   /** A check's stored details (what Coop saw), for its one-sentence reason. */
   details?: Record<string, unknown> | null;
+  /** How a closed line was closed: a check 'resolved' or 'withdrawn', a mark 'cleared'. */
+  closedAs?: 'resolved' | 'withdrawn' | 'cleared' | null;
 };
+
+// ---- To do or Handled (owner, Nov 30) ----------------------------------------------------
+// "Once a page is reviewed and committed, it should automatically be counted as handled." A
+// line is handled when it was closed (a cleared mark, a resolved or withdrawn check), or when
+// its page is committed: the reviewer saw the page whole to commit it. Coop's checks are raised
+// on committed counts, so they are handled from the start; they still count on the BA
+// scorecard, which this never touches. Worked out on every read, so a reopened page brings its
+// flags back to To do with nothing to update.
+
+export type HandledHow = 'committed' | 'answered' | 'cleared' | 'resolved' | 'withdrawn' | 'set_aside' | 'no_page';
+export const HANDLED_LABEL: Record<HandledHow, string> = {
+  committed: 'Page committed',
+  answered: 'Price picked',
+  cleared: 'Cleared',
+  resolved: 'Resolved',
+  withdrawn: 'Withdrawn by reopen',
+  set_aside: 'Page set aside',
+  no_page: 'Page deleted',
+};
+
+/** How a line was handled, or null when it is still to do. */
+export function handledHow(l: Pick<FlagLine, 'source' | 'open' | 'kind' | 'uploadStatus' | 'closedAs'>): HandledHow | null {
+  if (!l.open) {
+    if (l.source === 'check') return l.closedAs === 'withdrawn' ? 'withdrawn' : 'resolved';
+    return l.kind === 'price' ? 'answered' : 'cleared';
+  }
+  if (l.uploadStatus === 'needs_review') return null;
+  if (l.uploadStatus === 'committed') return 'committed';
+  if (l.uploadStatus == null) return 'no_page';
+  return 'set_aside';
+}
+export const isHandled = (l: Parameters<typeof handledHow>[0]) => handledHow(l) !== null;
 
 export const markWhy = (kind: MarkKind) => MARK_LABEL[kind];
 export const checkWhy = (kind: string) => CHECK_LABEL[kind] ?? kind;
@@ -64,7 +98,10 @@ export function filePage(filename: string | null | undefined, batchName?: string
 /** "Page 7 of 98", "Page 7", or null. */
 export const pageLabel = (l: Pick<FlagLine, 'page' | 'pageOf'>) => (l.page == null ? null : l.pageOf ? `Page ${l.page} of ${l.pageOf}` : `Page ${l.page}`);
 
-export type FlagFilter = {store: string | null; month: string | null; source: FlagSource | null; open: 'open' | 'all'; q: string};
+/** 'open' and 'all' are the flag list's (/flags/review); 'todo' and 'handled' the hub's. */
+export type FlagStatusFilter = 'open' | 'all' | 'todo' | 'handled';
+export type FlagFilter = {store: string | null; month: string | null; source: FlagSource | null; open: FlagStatusFilter; q: string};
+const STATUS_FILTERS: FlagStatusFilter[] = ['open', 'all', 'todo', 'handled'];
 
 export function parseFlagFilter(p: Record<string, string | null | undefined>): FlagFilter {
   const store = (p.store ?? '').trim();
@@ -73,9 +110,15 @@ export function parseFlagFilter(p: Record<string, string | null | undefined>): F
     store: store && store !== 'all' ? store.slice(0, 32) : null,
     month: /^\d{4}-\d{2}$/.test(month) ? month : null,
     source: FLAG_SOURCES.includes(p.source as FlagSource) ? (p.source as FlagSource) : null,
-    open: p.status === 'all' ? 'all' : 'open',
+    open: STATUS_FILTERS.includes(p.status as FlagStatusFilter) ? (p.status as FlagStatusFilter) : 'open',
     q: (p.q ?? '').trim().slice(0, 80),
   };
+}
+
+function statusKeeps(status: FlagStatusFilter, l: FlagLine): boolean {
+  if (status === 'all') return true;
+  if (status === 'open') return l.open;
+  return status === 'todo' ? !isHandled(l) : isHandled(l);
 }
 
 const storeOrder = (a: string | null, b: string | null) => (a ?? '￿').localeCompare(b ?? '￿', undefined, {numeric: true});
@@ -86,7 +129,7 @@ export function filterLines(lines: readonly FlagLine[], f: FlagFilter): FlagLine
   return lines
     .filter(
       (l) =>
-        (f.open === 'all' || l.open) &&
+        statusKeeps(f.open, l) &&
         (!f.store || l.storeCode === f.store) &&
         (!f.month || l.month === f.month) &&
         (!f.source || l.source === f.source) &&
@@ -101,7 +144,7 @@ export function filterLines(lines: readonly FlagLine[], f: FlagFilter): FlagLine
     );
 }
 
-export const EXPORT_HEAD = ['Store code', 'Store', 'BA', 'Month', 'Item code', 'Product', 'Why', 'Note', 'Source', 'File', 'Page', 'Status', 'Flagged on'];
+export const EXPORT_HEAD = ['Store code', 'Store', 'BA', 'Month', 'Item code', 'Product', 'Why', 'Note', 'Source', 'File', 'Page', 'Status', 'Flagged on', 'Handled'];
 
 /** One CSV row per line, in the head's order. */
 export function exportRow(l: FlagLine): (string | number)[] {
@@ -119,6 +162,10 @@ export function exportRow(l: FlagLine): (string | number)[] {
     pageLabel(l) ?? '',
     l.open ? 'Open' : l.source === 'check' ? 'Resolved' : 'Cleared',
     l.createdAt.slice(0, 10),
+    (() => {
+      const how = handledHow(l);
+      return how ? HANDLED_LABEL[how] : 'To do';
+    })(),
   ];
 }
 

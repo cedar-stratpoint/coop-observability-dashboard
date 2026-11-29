@@ -22,7 +22,7 @@ export async function GET(req: Request): Promise<Response> {
     console.error('flag-lines-export', err);
     return new Response('Could not build the file. Please try again.', {status: 500});
   }
-  const name = ['flags', f.store ? `store-${f.store.replace(/[^\w-]+/g, '_')}` : 'all-stores', f.month ?? null, f.open === 'all' ? 'with-closed' : null].filter(Boolean).join('-');
+  const name = ['flags', f.store ? `store-${f.store.replace(/[^\w-]+/g, '_')}` : 'all-stores', f.month ?? null, f.open === 'all' ? 'with-closed' : f.open === 'todo' ? 'to-do' : f.open === 'handled' ? 'handled' : null].filter(Boolean).join('-');
   return new Response(`﻿${toCsv([EXPORT_HEAD, ...lines.map(exportRow)])}\n`, {
     headers: {'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}.csv"`, 'cache-control': 'no-store'},
   });
