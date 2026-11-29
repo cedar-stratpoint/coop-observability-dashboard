@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.9: review corrections log; TOTAL pointer, month-end dates, drafts + leave warning, floating commit bar, closest stores (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.8). **SQL applied on Nichido prod before this release (owner OK):** `p11_review_corrections.sql` (new table, RLS on, service role only) and the `p11b` backfill: 27 count corrections on 17 pages, 4 store codes, 32 BA spellings.
+
+- **Review corrections log** (#876): every value a reviewer changes (counts, added products, store, period, BA, band price) is logged at commit against the page's first read (kept on reopen), with the reader's confidence and alternative, the BA, reviewer and time. This collects data for a later per-BA handwriting learner.
+- **Page review** (#875): hovering the totals points the scan at the paper's TOTAL; "Sept 16 to 31" reads as Sep 30 (was the 28th) with a note; edits autosave as a draft with "Leave without committing?" on navigation; a floating commit bar on long reviews; closest-store suggestions in the store picker.
+
 ## 2026-11-29 — Release v1.33.8: BA picker lists every recorded BA; no closest match across first names (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.7). No SQL, env vars or flags.
