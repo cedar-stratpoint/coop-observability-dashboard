@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — The total written on the form is saved with the page (Nov 29)
+
+Owner QA (prod, Oct 30 scan page 79): the total typed into "Total written on the form" was gone after commit. It was only a live check in the browser and never saved anywhere, so every total typed before this release is lost (nothing to recover).
+- **Saved now:** `form_total` on the page's read (`extractions.rows`, no schema change). It saves when the field loses focus or on Enter ("Saved with the page"), and again just before a commit. It can be filled in on a committed page too, since it's a reference beside Coop's ending value, not a count. Clearing the field removes it. A re-read keeps it; a reopen keeps it.
+- **Unchanged:** the ending value is still counts × price; the written total only drives "✓ Reconciled" / "Off by ₱…". Counts, store, period, BA and band price picks were already saved.
+- `setFormTotalAction`, `setExtractionFormTotal`, `parseWrittenTotal` (tested).
+- Verified on Nichido Staging (in-review p29, committed p98): type, Enter, "Saved with the page", reload keeps "129,870"; cleared afterwards.
+
 ## Unreleased — BA picker suggests the closest recorded name (Nov 29)
 
 Owner QA: when a reviewer doubts a BA's spelling, the picker should put the closest recorded name on top.

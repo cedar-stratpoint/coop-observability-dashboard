@@ -616,12 +616,15 @@ export async function saveExtraction(input: {
   docConfidence: number;
 }): Promise<void> {
   const supa = db();
+  // A re-read replaces the read, but the total the reviewer typed from the paper still holds.
+  const prior = await getExtraction(input.companyId, input.uploadId).catch(() => null);
+  const formTotal = prior?.data?.form_total;
   const res = await supa.from('extractions').upsert(
     {
       company_id: input.companyId,
       upload_id: input.uploadId,
       page: input.page,
-      rows: input.extracted,
+      rows: formTotal != null && input.extracted.form_total == null ? {...input.extracted, form_total: formTotal} : input.extracted,
       doc_confidence: input.docConfidence,
       status: 'pending_review',
     },
@@ -658,6 +661,22 @@ export async function setExtractionBandPrices(companyId: string, uploadId: strin
     .eq('page', ex.page);
   if (res.error) throw new Error(`extractions band price update failed: ${res.error.message}`);
   return next;
+}
+
+/** Save the total written on the form (form_total; null clears it) on the page's read. Not counts,
+ *  so it can be set on a committed page too. Returns false when the page has no read. */
+export async function setExtractionFormTotal(companyId: string, uploadId: string, total: number | null): Promise<boolean> {
+  const ex = await getExtraction(companyId, uploadId);
+  if (!ex?.data) return false;
+  const {form_total: _drop, ...rest} = ex.data;
+  const res = await db()
+    .from('extractions') // pagination-ok: an update of one page's read, no rows returned
+    .update({rows: total == null ? rest : {...rest, form_total: total}})
+    .eq('company_id', companyId)
+    .eq('upload_id', uploadId)
+    .eq('page', ex.page);
+  if (res.error) throw new Error(`extractions form total update failed: ${res.error.message}`);
+  return true;
 }
 
 /** One upload, scoped to a company (null if not found / not this company's). */
