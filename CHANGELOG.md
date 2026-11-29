@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — BA picker suggests the closest recorded name (Nov 29)
+
+Owner QA: when a reviewer doubts a BA's spelling, the picker should put the closest recorded name on top.
+- **`closestBas(written, roster)`** (`src/goldline-ba.ts`, unit-tested): ranks only the recorded roster names by likeness on `baSlug` (case, dots, middle initials and "Ma." ignored), with a bonus for a matching surname and a prefix score for a partly typed name. At least 0.6 alike, at most 3, and never the same name back.
+- **On open:** when the field's name isn't a recorded spelling (the reader's "Cirra M. Caridad"), the closest recorded names lead the list ("Carmie M. Caridad · closest · this store"), then this store's BA, then the roster.
+- **While typing:** close matches the text filter would miss come first ("Leonisa Ramis" → "Leonisa Ramos · closest match"), then plain matches, then "Use “…” · new name". With no close match, "Use “…”" is first, as before.
+- `SearchableSelect` gains an optional `suggest(query)`.
+
 ## Unreleased — BA is a real picker; store list stays readable; pickers focus their search (Nov 29)
 
 Owner QA: the BA field's ▼ looked like a dropdown but was Chrome's datalist (an unstyled popup that only listed names matching what was already typed, so a filled field showed just itself). On pages like 71 (store not in the list, "Other" + code box) the store list was squeezed to the trigger's ~90px ("1 · CU…").
