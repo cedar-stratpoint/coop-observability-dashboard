@@ -135,6 +135,9 @@ export type ExtractedPage = {
   /** Reopen for review (Nov 27): the page was committed, then reopened. What it was committed as
    *  (the review prefills from it) and who reopened it. Absent on pages never reopened. */
   reopened?: ReopenRecord | null;
+  /** The total the BA wrote in the form's TOTAL box, as the reviewer typed it (Nov 29). A check on
+   *  Coop's own ending value (counts × price), never a replacement for it. Kept across a re-read. */
+  form_total?: number | null;
 };
 
 /** A reopened page's last commit and the reopen itself (src/goldline-reopen.ts). */
