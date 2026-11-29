@@ -16,7 +16,7 @@ import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {Pagination} from '@/components/analyst/pagination';
-import {NativeSelect} from '@/components/ui/native-select';
+import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
@@ -405,20 +405,15 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   ]}
                 />
                 </div>
-                <NativeSelect
-                  aria-label="Product line"
+                <SearchableSelect
+                  ariaLabel="Product line"
                   value={line}
-                  onChange={(e) => {
-                    setLp({line: e.target.value, page: '1'});
-                  }}
-                >
-                  <option value="">All product lines</option>
-                  {data.productLines.map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={[{value: '', label: 'All product lines'}, ...data.productLines.map((l) => ({value: l, label: l}))]}
+                  placeholder="All product lines"
+                  searchPlaceholder="Product line"
+                  className="h-8 w-56 py-0 max-sm:w-full"
+                  onChange={(v) => setLp({line: v, page: '1'})}
+                />
                 {hiddenCount > 0 && (
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                     <input type="checkbox" checked={showHidden} onChange={(e) => setLp({hidden: e.target.checked ? '1' : '0'})} className="size-3.5 accent-[var(--primary)]" />
