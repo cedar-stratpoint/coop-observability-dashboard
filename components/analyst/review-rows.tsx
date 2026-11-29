@@ -325,6 +325,14 @@ export function ReviewRows({
   const ownPrice = new Set(groups?.filter((g) => g.price == null).flatMap((g) => g.items.map((r) => r.i)) ?? []);
   const priceOf = (code: string) => catalog[code]?.unitPrice ?? null;
   const resolvedCount = flagged.filter((i) => resolved.has(i)).length;
+  const allResolved = flagged.length > 0 && resolvedCount === flagged.length;
+  // Read-only (a committed page): a flagged row that was answered says so, since there's no
+  // "Looks right" column to carry it.
+  const resolvedMark = (
+    <span className="inline-flex items-center gap-1 text-xs font-medium" style={{color: toneText('var(--status-good)')}}>
+      <Check className="size-3.5" aria-hidden /> Resolved
+    </span>
+  );
   const pos = active == null ? 0 : flagged.indexOf(active) + 1;
 
   const header = (
@@ -430,6 +438,7 @@ export function ReviewRows({
               {bandPrice(r)}
               <FlagChips marks={flagsOf(r.item_code)} className="mt-1" />
             </div>
+            {!editable && isFlag && done && <span className="mt-0.5 shrink-0">{resolvedMark}</span>}
             {removeButton(r)}
             {flagTarget(r) && <FlagButton target={flagTarget(r)!} count={flagsOf(r.item_code).length} />}
           </div>
@@ -547,6 +556,7 @@ export function ReviewRows({
             </label>
           ))}
         </div>
+        {!editable && isFlag && done && <div className="flex justify-end">{resolvedMark}</div>}
         {editable && isFlag && !bandOnly(r) && (
           <div className="flex justify-end">
             {done ? (
@@ -576,9 +586,15 @@ export function ReviewRows({
           </div>
           {flagged.length > 0 && (
             <div className="flex items-center gap-3">
-              <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-                {resolvedCount} of {flagged.length} resolved
-              </span>
+              {allResolved ? (
+                <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums" style={{color: toneText('var(--status-good)')}} aria-live="polite">
+                  <Check className="size-3.5" aria-hidden /> All {flagged.length} resolved
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                  {resolvedCount} of {flagged.length} resolved
+                </span>
+              )}
               <div className="inline-flex items-center rounded-md border border-border" role="group" aria-label="Flag navigator">
                 <Button variant="ghost" size="icon-sm" aria-label="Previous flag" onClick={() => onStep(-1)}>
                   <ChevronLeft className="size-4" />
@@ -600,7 +616,7 @@ export function ReviewRows({
             value={view}
             onChange={onView}
             options={[
-              {value: 'needs', label: `Needs review ${flagged.length}`},
+              {value: 'needs', label: `${allResolved && !editable ? 'Flagged' : 'Needs review'} ${flagged.length}`},
               {value: 'all', label: `All ${rows.length} · form grid`},
             ]}
           />
