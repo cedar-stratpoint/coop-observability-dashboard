@@ -134,3 +134,11 @@ export function fileListParams(filter: FileFilter, version: FormVersion | null):
   if (filter.fv !== 'all') qs.set('fv', filter.fv);
   return qs;
 }
+
+/** The pages the review's stepper walks, in order, for the page picker (Nov 29: jump to page 53
+ *  from 97 without stepping): one per scan page, its best upload, inside the list's filter. */
+export function filePages<T extends NavFile>(files: T[], filter: FileFilter): Array<{id: string; n: number; status: string; kind: PageType | null}> {
+  return groupFiles(files)
+    .filter((g) => matchesFilter(g.best, filter))
+    .map((g) => ({id: g.best.id, n: g.idx, status: g.best.status, kind: pageType(g.best)}));
+}

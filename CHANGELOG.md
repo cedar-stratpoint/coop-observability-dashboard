@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Drawer in sections with live counts; jump to any page from "Page n of N" (Nov 29)
+
+Owner decisions (Nov 29):
+- **Drawer (company view)** in sections that follow the daily loop: Overview, then **WORK** (Uploads, Inventory, Restock, Orders) and **CHECK** (Flags, Reconcile: the forecast and insights pages, out of More). More holds SKU linking, BAs, Stores, Actions and Health; Settings is pinned to the bottom. The expanded rail shows small section labels; the collapsed rail shows thin dividers.
+- **Live counts:** Uploads shows pages waiting for review; Flags shows open flags to act on (the hub's Needs you and Open tiers), red when any need you, with a tooltip ("12 open flags, 3 need you"). They load after the page shows (`/api/goldline/nav-badges`, cached a minute and dropped when uploads change) and refresh on navigation. The collapsed rail and phone bar show up to "9+".
+- **Phone bar:** Uploads, Inventory, Flags, Reconcile, More (Overview, Restock, Orders and the rest are in the More sheet).
+- **Page picker:** "Page 97 of 98" in the page review opens a picker: a "Go to page" box (Enter jumps; a page this list skips goes to the nearest) and a grid of every page in the same filter and store or BA scope as the arrows, colored by status (to review, committed, sales or blank), with counts. Jumps are links, so the unsaved-changes guard still asks first. `filePages` in `scan-file-nav.ts`.
+- Verified on Nichido Staging (headless): the expanded and collapsed rail with counts, and on the 30-page Nov 20 scan, typing 5 + Enter jumped from page 29 to page 5.
+
 ## Unreleased — Review corrections log: every value a reviewer changed, kept for per-BA learning (Nov 29)
 
 Owner ask: are review changes (handwritten numbers, price, date, store code, BA) logged, so Coop can later learn each BA's handwriting? They weren't: only the read and the committed result, with no who or when, and a reopen overwrote the read. Plan: `knowledge/tasks/2026-11-29-review-corrections-log.md`.
