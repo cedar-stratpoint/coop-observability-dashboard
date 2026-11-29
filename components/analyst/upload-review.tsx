@@ -16,6 +16,7 @@ import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
+import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -226,6 +227,12 @@ export function UploadReview({
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
   const storeBa = bas?.byStore[storeCode] ?? null;
+  // The BA picker's list: this store's BA first, then the rest of the roster.
+  const baOptions = useMemo(() => {
+    const names = bas?.names ?? [];
+    const first = storeBa && names.includes(storeBa) ? [{value: storeBa, label: storeBa, hint: 'this store'}] : [];
+    return [...first, ...names.filter((n) => n !== storeBa).map((n) => ({value: n, label: n}))];
+  }, [bas, storeBa]);
   // Which header fields were carried over from the page committed just before this one.
   const [carried, setCarried] = useState(false);
   const [justDone, setJustDone] = useState<string | null>(null);
@@ -820,17 +827,23 @@ export function UploadReview({
                       )}
                     </div>
                     {nav && (
-                      <label className="flex min-w-0 flex-col gap-2">
+                      // A div, not a <label>: a label hands focus back to the trigger on click,
+                      // which pulled it out of the picker's search box.
+                      <div className="flex min-w-0 flex-col gap-2">
                         <span className="text-[13px] font-medium">BA on the form</span>
-                        <input
+                        {/* The roster as a combobox like the Store picker (Nov 29), not the browser's
+                            datalist (an unstyled popup that only listed names matching what was
+                            already typed). This store's BA first; a new name can still be typed. */}
+                        <SearchableSelect
+                          ariaLabel="BA on the form"
                           value={ba}
-                          onChange={(e) => setBa(e.target.value)}
-                          list="ba-names"
-                          maxLength={80}
-                          placeholder={storeBa ?? 'Full name'}
-                          autoComplete="off"
+                          onChange={(v) => setBa(v.slice(0, 80))}
+                          allowCustom
                           disabled={committed || !canEdit}
-                          className={FIELD}
+                          placeholder={storeBa ?? 'Full name'}
+                          searchPlaceholder="Search or type a name…"
+                          options={baOptions}
+                          className="h-10"
                         />
                         {suggestion?.consultantRead !== undefined && ba === suggestion?.consultant && !committed && (
                           <span className="text-xs leading-relaxed text-muted-foreground">
@@ -839,12 +852,7 @@ export function UploadReview({
                               : 'No BA name on this page; the rest of the form agrees on this name.'}
                           </span>
                         )}
-                        <datalist id="ba-names">
-                          {(bas?.names ?? []).map((n) => (
-                            <option key={n} value={n} />
-                          ))}
-                        </datalist>
-                      </label>
+                      </div>
                     )}
 
                   </div>
