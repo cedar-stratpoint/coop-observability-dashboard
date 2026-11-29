@@ -8,6 +8,18 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — "Scan filed": the last page of a scan ends on a moment, not a line of text (Nov 30)
+
+P1 of the peak-end plan (owner decisions Nov 30: warm tone, real figures only, no "time saved" claim; Nichido only behind a flag). The end of a scan is what a reviewer remembers, and it used to be "Committed N inventory rows." under the commit button.
+- When the page just committed was the scan's last one to review, `commitReview` returns the scan's tally (`scanFiled`) and the review shows a card instead of opening another page: the sheets drop into a tray, a "Counted" stamp presses down, and the figures count up: pages, committed, rows, stores, plus "You fixed N readings on this scan" (from `review_corrections`, this reviewer only) and how many pages were set aside or couldn't be read. Buttons: Open Reconcile (on the scan's main month) and Back to uploads.
+- "The scan" is the whole drop: the batch the page came in plus batches split from it by store sorting. It's filed when no page is waiting for review or still being read (a re-read of a failed page counts as open) and at least one page was committed; an older open copy of a page that was committed since doesn't hold it up.
+- Seen about once per scan, so it can take ~1.2s: transform and opacity only, a click on the card skips to the end, Escape or the backdrop closes it, reduced motion shows it finished. The host sits in the /uploads layout next to the commit handoff, so it survives the review remounting after the commit.
+- Flag: `GOLDLINE_END_MOMENTS_COMPANIES=goldline` (on for staging, off for prod). Off = no extra reads after a commit and today's behaviour.
+- Checked on Nichido Staging, read-only: a fully committed 5-page form gives 263 rows and 1 store (matches SQL); a piece of the 98-page drop gives no card (24 pages of that drop still open). 6 new tests.
+## Unreleased — Flags: hover a tile to see what it means, with a real example (Nov 30)
+
+Owner: Justin and his dad should know what each flag means at a glance. Hovering a tile (350 ms) opens a small card: one plain sentence on what the flag means (`KIND_MEANING`), then one real flag from their own forms (product, what Coop or the reviewer saw, store · page · BA; `sampleLine` prefers one with a reason and a known product), then the count and where it is. Clicking the tile still opens its list. Replaces the bare browser tooltip.
+
 ## Unreleased — Page review opens faster: next page preloaded, no whole-table rebuild after a commit (Nov 30)
 
 P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by Vercel server timings, no Speed Insights yet). Prod baseline Nov 23 to 30: `/uploads/[id]` p95 1,406ms (p75 112ms), so the problem is the tail.
