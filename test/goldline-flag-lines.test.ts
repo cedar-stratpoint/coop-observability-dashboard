@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {exportRow, EXPORT_HEAD, filePage, filterLines, pageLabel, parseFlagFilter, type FlagLine} from '../src/goldline-flag-lines';
+import {exportRow, handledHow, EXPORT_HEAD, filePage, filterLines, pageLabel, parseFlagFilter, type FlagLine} from '../src/goldline-flag-lines';
 
 const line = (p: Partial<FlagLine>): FlagLine => ({
   key: 'k',
@@ -63,8 +63,39 @@ describe('exportRow', () => {
   it('matches the head and says what to do with no dashes', () => {
     const r = exportRow(line({note: 'Under Ending'}));
     expect(r).toHaveLength(EXPORT_HEAD.length);
-    expect(r).toEqual(['473', 'Watsons SM San Pablo', 'Leonisa Ramos', '2026-09', 'TCES17317', 'True Colors Eye Shadow · Electric Pink', 'Damage written', 'Under Ending', 'Reviewer', 'Oct scan', 'Page 11 of 98', 'Open', '2026-11-25']);
+    expect(r).toEqual(['473', 'Watsons SM San Pablo', 'Leonisa Ramos', '2026-09', 'TCES17317', 'True Colors Eye Shadow · Electric Pink', 'Damage written', 'Under Ending', 'Reviewer', 'Oct scan', 'Page 11 of 98', 'Open', '2026-11-25', 'Page deleted']);
     expect(exportRow(line({source: 'check', open: false}))[11]).toBe('Resolved');
     expect(exportRow(line({open: false}))[11]).toBe('Cleared');
   });
 });
+
+describe('handledHow (To do or Handled, Nov 30)', () => {
+  const base = {source: 'reader' as const, open: true, kind: 'note', uploadStatus: 'needs_review', closedAs: null};
+  it('is to do while the flag is open on a page in review', () => expect(handledHow(base)).toBeNull());
+  it('hands an open flag on a committed page to Handled, a check too', () => {
+    expect(handledHow({...base, uploadStatus: 'committed'})).toBe('committed');
+    expect(handledHow({...base, source: 'check', kind: 'sales_gap', uploadStatus: 'committed'})).toBe('committed');
+  });
+  it('names how a closed flag was closed', () => {
+    expect(handledHow({...base, open: false, closedAs: 'cleared'})).toBe('cleared');
+    expect(handledHow({...base, kind: 'price', open: false, closedAs: 'cleared'})).toBe('answered');
+    expect(handledHow({...base, source: 'check', open: false, closedAs: 'resolved'})).toBe('resolved');
+    expect(handledHow({...base, source: 'check', open: false, closedAs: 'withdrawn'})).toBe('withdrawn');
+  });
+  it('counts a set-aside or deleted page as handled', () => {
+    expect(handledHow({...base, uploadStatus: 'rejected'})).toBe('set_aside');
+    expect(handledHow({...base, uploadStatus: null})).toBe('no_page');
+  });
+  it('filters by To do and Handled, and parses both from the URL', () => {
+    expect(parseFlagFilter({status: 'todo'}).open).toBe('todo');
+    expect(parseFlagFilter({status: 'handled'}).open).toBe('handled');
+    const ls = [line({key: 't', uploadStatus: 'needs_review'}), line({key: 'h', uploadStatus: 'committed'})];
+    expect(filterLines(ls, {...parseFlagFilter({}), open: 'todo'}).map((l) => l.key)).toEqual(['t']);
+    expect(filterLines(ls, {...parseFlagFilter({}), open: 'handled'}).map((l) => l.key)).toEqual(['h']);
+  });
+  it('exports how each flag was handled', () => {
+    expect(exportRow(line({uploadStatus: 'needs_review'})).at(-1)).toBe('To do');
+    expect(exportRow(line({uploadStatus: 'committed'})).at(-1)).toBe('Page committed');
+  });
+});
+
