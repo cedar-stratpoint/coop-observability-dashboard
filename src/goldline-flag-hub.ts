@@ -59,6 +59,39 @@ const KIND_CATEGORY: Record<string, HubCategory> = {
 export const categoryOfKind = (kind: string): HubCategory => KIND_CATEGORY[kind] ?? 'other';
 export const categoryOf = (l: FlagLine): HubCategory => categoryOfKind(kindKey(l));
 
+/** What each kind of flag means, in one plain sentence for the owners (tile hover, Nov 30).
+ *  The hover pairs it with a real flag from their own forms. */
+export const KIND_MEANING: Record<string, string> = {
+  'mark:price': 'The BA wrote a price beside a group of products that differs from the printed one.',
+  'mark:total': 'The TOTAL written at the bottom of the form doesn’t match what the counts add up to.',
+  'mark:illegible': 'A number on the form is too messy to read for sure.',
+  'mark:damage': 'The BA wrote that some pieces were damaged.',
+  'mark:other': 'A reviewer marked something on the page to look at.',
+  'mark:note': 'The BA wrote a note or a correction on the form.',
+  'mark:added_row': 'The BA wrote in a product that isn’t printed on the form.',
+  'mark:column_changed': 'The BA crossed out a column heading and wrote a new one.',
+  'check:row_math': 'Stockroom, drawer and selling area don’t add up to the ending the BA wrote.',
+  'check:zero_or_below': 'The BA wrote 0 or less on hand. Either it sold out, or the count is off.',
+  'check:sales_gap': 'What the counts say sold this month doesn’t match what Watsons POS sold.',
+  'check:unreadable': 'The reader marked a number as written over or unclear.',
+};
+export const meaningOf = (kind: string): string => KIND_MEANING[kind] ?? 'Something on the form worth a look.';
+
+/** One real flag to show as the example for a tile: the first with something to say (a reason
+ *  from `reasonOf`), preferring one with a known product; else the first line. */
+export function sampleLine<T extends Pick<FlagLine, 'product'>>(lines: readonly T[], reasonOf: (l: T) => string | null): T | null {
+  let fallback: T | null = null;
+  for (const l of lines) {
+    if (!reasonOf(l)) {
+      fallback ??= l;
+      continue;
+    }
+    if (l.product && l.product !== 'Whole page') return l;
+    fallback = fallback && reasonOf(fallback) ? fallback : l;
+  }
+  return fallback ?? null;
+}
+
 /** Mark kinds that stop a page's value from being right until someone answers. */
 const BLOCKING_KINDS = new Set(['price', 'illegible']);
 

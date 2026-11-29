@@ -22,6 +22,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from '
 import type {ReactNode} from 'react';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
+import {PreviewCard} from '@base-ui/react/preview-card';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -61,8 +62,11 @@ import {
   kindMeta,
   lineMeta,
   linesIn,
+  meaningOf,
   pageOf,
   parseHubView,
+  sampleLine,
+  tileKeyOf,
   tileLines,
   type FlagMeta,
   type FlagTone,
@@ -225,6 +229,17 @@ export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData
   const tiles = useMemo(() => hubTiles(inView), [inView]);
   const tile = tileKey ? (HUB_CATEGORIES.flatMap((c) => tiles[c]).find((t) => t.key === tileKey) ?? null) : null;
   const lines = useMemo(() => (tileKey ? tileLines(inView, tileKey) : []), [inView, tileKey]);
+  // One real flag per tile, for its hover card.
+  const samples = useMemo(() => {
+    const by = new Map<string, FlagLine[]>();
+    for (const l of inView) {
+      const k = tileKeyOf(l);
+      const list = by.get(k);
+      if (list) list.push(l);
+      else by.set(k, [l]);
+    }
+    return new Map([...by].map(([k, ls]) => [k, sampleLine(ls, reasonOf)]));
+  }, [inView]);
 
   const say = (text: string, undo?: () => void) => setToast({id: Date.now(), text, undo});
   const fail = (text: string) => {
@@ -355,7 +370,7 @@ export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData
           act={act}
         />
       ) : (
-        <Overview tiles={tiles} view={view} total={inView.length} other={byView[view === 'todo' ? 'handled' : 'todo'].length} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} />
+        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={byView[view === 'todo' ? 'handled' : 'todo'].length} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} />
       )}
 
       <ToastBar toast={toast} onDone={() => setToast(null)} />
@@ -443,6 +458,7 @@ function Filters({data, f, setF, filtersOn, reset, csv}: {data: FlagLinesData; f
 
 function Overview({
   tiles,
+  samples,
   view,
   total,
   other,
@@ -452,6 +468,7 @@ function Overview({
   onView,
 }: {
   tiles: Record<HubCategory, HubTile[]>;
+  samples: Samples;
   view: HubView;
   total: number;
   other: number;
@@ -509,7 +526,7 @@ function Overview({
       {work.length > 0 && (
         <div className="flex flex-col gap-12">
           {work.map((c) => (
-            <CategorySection key={c} cat={c} tiles={tiles[c]} view={view} onOpen={onOpen} />
+            <CategorySection key={c} cat={c} tiles={tiles[c]} samples={samples} view={view} onOpen={onOpen} />
           ))}
         </div>
       )}
@@ -536,12 +553,12 @@ function Overview({
             </button>
             <div id="cat-fyi-tiles" className={cn('grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none', EASE, fyiOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')} inert={!fyiOpen}>
               <div className="min-h-0 overflow-hidden">
-                <TileGrid tiles={fyi} view={view} onOpen={onOpen} className="pt-5 pl-9" />
+                <TileGrid tiles={fyi} samples={samples} view={view} onOpen={onOpen} className="pt-5 pl-9" />
               </div>
             </div>
           </section>
         ) : (
-          <CategorySection cat="fyi" tiles={fyi} view={view} onOpen={onOpen} />
+          <CategorySection cat="fyi" tiles={fyi} samples={samples} view={view} onOpen={onOpen} />
         ))}
     </div>
   );
@@ -549,7 +566,7 @@ function Overview({
 
 /** One category as a row: a color rail, its name, count and hint on the left, its tiles on the
  *  right (stacked on a phone). Rows stack top to bottom in the order of the work. */
-function CategorySection({cat, tiles, view, onOpen}: {cat: HubCategory; tiles: HubTile[]; view: HubView; onOpen: (key: string) => void}) {
+function CategorySection({cat, tiles, samples, view, onOpen}: {cat: HubCategory; tiles: HubTile[]; samples: Samples; view: HubView; onOpen: (key: string) => void}) {
   const meta = CATEGORY[cat];
   const count = tiles.reduce((s, t) => s + t.count, 0);
   const blocking = tiles.reduce((s, t) => s + t.blocking, 0);
@@ -569,25 +586,28 @@ function CategorySection({cat, tiles, view, onOpen}: {cat: HubCategory; tiles: H
         )}
         <p className="max-w-[34rem] text-sm leading-relaxed text-pretty text-muted-foreground">{live ? meta.hint : meta.doneHint}</p>
       </div>
-      <TileGrid tiles={tiles} view={view} onOpen={onOpen} />
+      <TileGrid tiles={tiles} samples={samples} view={view} onOpen={onOpen} />
     </section>
   );
 }
 
-function TileGrid({tiles, view, onOpen, className}: {tiles: HubTile[]; view: HubView; onOpen: (key: string) => void; className?: string}) {
+function TileGrid({tiles, samples, view, onOpen, className}: {tiles: HubTile[]; samples: Samples; view: HubView; onOpen: (key: string) => void; className?: string}) {
   return (
     <ul className={cn('grid grid-cols-2 gap-4 sm:flex sm:flex-wrap', className)}>
       {tiles.map((t) => (
         <li key={t.key} data-kept-id={keptId(t.key)} className="sm:w-[11.5rem]">
-          <TileButton t={t} view={view} onOpen={onOpen} />
+          <TileButton t={t} sample={samples.get(t.key) ?? null} view={view} onOpen={onOpen} />
         </li>
       ))}
     </ul>
   );
 }
 
-/** A square tile: the kind's icon, one big number, its name, and what to do (or Handled). */
-function TileButton({t, view, onOpen}: {t: HubTile; view: HubView; onOpen: (key: string) => void}) {
+type Samples = Map<string, FlagLine | null>;
+
+/** A square tile: the kind's icon, one big number, its name, and what to do (or Handled).
+ *  Hovering it shows what the flag means and one real example from the owners' forms. */
+function TileButton({t, sample, view, onOpen}: {t: HubTile; sample: FlagLine | null; view: HubView; onOpen: (key: string) => void}) {
   const handled = view === 'handled';
   const kind = kindMeta(t.key, {blocking: t.blocking > 0});
   const meta: FlagMeta = handled ? {tone: 'good', todo: 'Handled', cause: kind.cause} : kind;
@@ -595,10 +615,12 @@ function TileButton({t, view, onOpen}: {t: HubTile; view: HubView; onOpen: (key:
   const quiet = handled || t.category === 'fyi';
   const where = [t.stores ? plural(t.stores, 'store') : null, t.pages ? plural(t.pages, 'page') : null].filter(Boolean).join(' · ');
   return (
-    <button
-      type="button"
+    <PreviewCard.Root>
+    <PreviewCard.Trigger
+      delay={350}
+      closeDelay={100}
+      render={<button type="button" />}
       data-row
-      title={where ? `${t.label} · ${where}` : t.label}
       onClick={() => onOpen(t.key)}
       className={cn(
         'group/tile relative flex aspect-square w-full flex-col rounded-2xl border p-4.5 text-left outline-none',
@@ -626,7 +648,51 @@ function TileButton({t, view, onOpen}: {t: HubTile; view: HubView; onOpen: (key:
         <span className="line-clamp-2 text-[0.8125rem] leading-snug font-medium text-balance">{t.label}</span>
         <TodoPill meta={meta} className="mt-0.5 self-start" />
       </span>
-    </button>
+    </PreviewCard.Trigger>
+    <PreviewCard.Portal>
+      <PreviewCard.Positioner side="right" align="start" sideOffset={12} collisionPadding={16} className="z-50">
+        <PreviewCard.Popup className="flex w-[19.5rem] origin-[var(--transform-origin)] flex-col gap-3 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-[0_16px_40px_-16px_rgb(0_0_0/0.5)] outline-none transition-[opacity,transform] duration-150 ease-out data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:transition-none">
+          <FlagTip t={t} sample={sample} tone={handled ? 'good' : kind.tone} where={where} />
+        </PreviewCard.Popup>
+      </PreviewCard.Positioner>
+    </PreviewCard.Portal>
+    </PreviewCard.Root>
+  );
+}
+
+/** The hover card: one plain sentence on what the flag means, then one real flag from the
+ *  owners' forms (product, what was seen, where), then how many and where to click. Short on
+ *  purpose: a glance, not a read. */
+function FlagTip({t, sample, tone, where}: {t: HubTile; sample: FlagLine | null; tone: FlagTone; where: string}) {
+  const reason = sample ? reasonOf(sample) : null;
+  const place = sample
+    ? [
+        sample.storeName ? titleName(sample.storeName) : sample.storeCode ? `Store ${sample.storeCode}` : null,
+        sample.page != null ? `Page ${sample.page}` : null,
+        sample.ba ? titleName(sample.ba) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <p className="text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase">What it means</p>
+        <p className="text-sm leading-snug text-pretty">{meaningOf(t.key)}</p>
+      </div>
+      {sample && (
+        <div className="relative flex flex-col gap-1 overflow-hidden rounded-lg bg-muted/50 py-2.5 pr-3 pl-3.5">
+          <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-full" style={{background: tone === 'neutral' ? 'var(--border)' : TONE[tone]}} />
+          <p className="text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase">Example from your forms</p>
+          <p className="line-clamp-1 text-[0.8125rem] font-medium">{sample.product ?? sample.itemCode ?? 'Whole page'}</p>
+          {reason && <p className="line-clamp-3 text-[0.8125rem] leading-snug text-foreground/85">{reason}</p>}
+          {place && <p className="line-clamp-1 text-xs text-muted-foreground">{place}</p>}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {[plural(t.count, 'flag'), where].filter(Boolean).join(' · ')}. Click to see all.
+      </p>
+    </>
   );
 }
 
