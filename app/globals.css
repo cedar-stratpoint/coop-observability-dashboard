@@ -496,10 +496,12 @@ td.bhr-tgt::after { content: attr(data-tip); position: absolute; right: 4px; top
 @keyframes filed-ring { from { transform: scale(0.92); opacity: 0.8; } to { transform: scale(1.5); opacity: 0; } }
 /* The tally rises in as its numbers start counting, so it never reads "0 pages". */
 .filed-tally { animation: filed-rise 280ms cubic-bezier(0.23, 1, 0.32, 1) 600ms both; }
+/* Month counted rises in after the tally has counted (P4). */
+.filed-month { animation: filed-rise 320ms cubic-bezier(0.23, 1, 0.32, 1) 1250ms both; }
 @keyframes filed-rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
-.filed[data-skip] .filed-sheet, .filed[data-skip] .filed-stamp, .filed[data-skip] .filed-ring, .filed[data-skip] .filed-tally { animation: none; }
+.filed[data-skip] .filed-sheet, .filed[data-skip] .filed-stamp, .filed[data-skip] .filed-ring, .filed[data-skip] .filed-tally, .filed[data-skip] .filed-month { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .filed-sheet, .filed-stamp, .filed-ring, .filed-tally { animation: none; }
+  .filed-sheet, .filed-stamp, .filed-ring, .filed-tally, .filed-month { animation: none; }
 }
 
 /* "Cleared" flags state (Nov 30): when the reviewer clears the last flag, the card rises and the

@@ -3,7 +3,10 @@
 import {useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import Link from 'next/link';
 import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
-import type {ScanFiledSummary} from '@/src/goldline-scan-filed';
+import type {MonthCount, ScanFiledSummary} from '@/src/goldline-scan-filed';
+import {scanPulseAction} from '@/app/uploads/actions';
+import {CalendarCheck} from 'lucide-react';
+import {cn} from '@/lib/utils';
 
 // "Scan filed" (peak-end plan P1, Nov 30). The end of a scan is what a reviewer remembers, so
 // the last commit gets a moment of its own: the sheets drop into a tray, a "Counted" stamp
@@ -107,7 +110,7 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
       closing={closing}
       onBackdropClick={close}
       labelledBy={titleId}
-      panelClassName="w-full max-w-[26rem] rounded-2xl border border-border bg-popover px-6 pt-6 pb-5 text-center text-popover-foreground shadow-[0_24px_60px_-24px_rgb(0_0_0/0.45)]"
+      panelClassName="max-h-[calc(100dvh-2rem)] w-full max-w-[26rem] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover px-6 pt-6 pb-5 text-center text-popover-foreground shadow-[0_24px_60px_-24px_rgb(0_0_0/0.45)]"
     >
       {/* A click on the card while it plays skips to the end (the buttons still work). */}
       <div data-skip={skip || undefined} className="filed group/filed flex flex-col items-center" onPointerDown={() => setSkip(true)}>
@@ -139,6 +142,8 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
             ))}
           </p>
         )}
+        {s.monthCount && <MonthBand m={s.monthCount} />}
+        {s.dropId && <Pulse dropId={s.dropId} pages={s.pages} />}
         <div className="mt-6 flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-center">
           <Link
             href="/uploads"
@@ -204,5 +209,74 @@ function FiledIllustration() {
         </g>
       </g>
     </svg>
+  );
+}
+
+/** "Month counted" (P4): the month against its BA stores. Complete is the rare, biggest moment:
+ *  a filled band that rises in after the tally. Otherwise the goal in view: who's left. */
+function MonthBand({m}: {m: MonthCount}) {
+  const name = monthName(m.month) ?? m.month;
+  const left = m.missing.slice(0, 2).join(' and ') + (m.missing.length > 2 ? ` and ${m.missing.length - 2} more` : '');
+  return (
+    <div
+      className={cn('filed-month mt-4 flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left', m.complete ? '' : 'bg-muted/60')}
+      style={m.complete ? {background: 'color-mix(in oklab, var(--status-good) 14%, transparent)'} : undefined}
+    >
+      <span
+        className="grid size-9 shrink-0 place-items-center rounded-full"
+        style={{background: m.complete ? 'var(--status-good)' : 'color-mix(in oklab, var(--foreground) 8%, transparent)', color: m.complete ? 'var(--card)' : 'var(--muted-foreground)'}}
+      >
+        <CalendarCheck className="size-4.5" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-sm font-semibold">
+          {m.complete ? `${name} is counted` : `${name}: ${m.counted} of ${m.expected} stores counted`}
+        </span>
+        <span className="text-xs text-pretty text-muted-foreground">
+          {m.complete ? `Every store with a BA sent its form (${m.expected} of ${m.expected}).` : `Still to come: ${left}.`}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** P4: one tap, no form. The answer is saved for this scan and can be changed. */
+function Pulse({dropId, pages}: {dropId: string; pages: number}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const pick = (answer: 'smooth' | 'okay' | 'rough') => {
+    setPicked(answer);
+    setSaved(null);
+    scanPulseAction({company: null, dropId, answer, pages})
+      .then((r) => setSaved(r.ok))
+      .catch(() => setSaved(false));
+  };
+  const opts = [
+    {k: 'smooth', label: 'Smooth'},
+    {k: 'okay', label: 'Okay'},
+    {k: 'rough', label: 'Rough'},
+  ] as const;
+  return (
+    <div className="mt-4 flex w-full flex-col items-center gap-2">
+      <span className="text-xs text-muted-foreground" id={`pulse-${dropId}`}>
+        {saved ? 'Thanks. That helps us make the next one smoother.' : saved === false ? 'Couldn’t save that. Try again?' : 'How did this scan go?'}
+      </span>
+      <div role="group" aria-labelledby={`pulse-${dropId}`} className="flex gap-1.5">
+        {opts.map((o) => (
+          <button
+            key={o.k}
+            type="button"
+            aria-pressed={picked === o.k}
+            onClick={() => pick(o.k)}
+            className={cn(
+              'h-8 rounded-full border px-3.5 text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100',
+              picked === o.k ? 'border-transparent bg-foreground text-background' : 'border-border bg-background hover:bg-muted',
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
