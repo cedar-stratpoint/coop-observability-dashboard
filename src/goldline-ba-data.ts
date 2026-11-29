@@ -115,12 +115,15 @@ export async function learnFormBa(companyId: string, input: {store: string; peri
 /** Each store's current BA, and every BA name, for the review screen's BA field. Cached:
  *  it's read on every scan navigation (store + BA views), BA data changes only when a form
  *  is saved/committed (which revalidates glTags.uploads), and a 60s window covers the rest. */
-export async function getCurrentBas(companyId: string): Promise<{byStore: Record<string, string>; names: string[]}> {
-  if (!nichidoConfigured()) return {byStore: {}, names: []};
+/** byStore: each store's current BA. names: every BA ever assigned to a store (the reader's hint).
+ *  roster: every recorded BA, assigned or not, for the pickers (QA Nov 29: "Vanessa Diumampo" had no
+ *  store, so the BA picker couldn't offer her). */
+export async function getCurrentBas(companyId: string): Promise<{byStore: Record<string, string>; names: string[]; roster: string[]}> {
+  if (!nichidoConfigured()) return {byStore: {}, names: [], roster: []};
   return unstable_cache(
     async () => {
       try {
-        const dir = await getStoreBas(companyId);
+        const [dir, known] = await Promise.all([getStoreBas(companyId), knownBas(companyId)]);
         const byStore: Record<string, string> = {};
         const names = new Set<string>();
         for (const [store, rows] of dir) {
@@ -128,13 +131,13 @@ export async function getCurrentBas(companyId: string): Promise<{byStore: Record
           const cur = rows.find((r) => r.ended_on == null);
           if (cur) byStore[store] = cur.name;
         }
-        return {byStore, names: [...names].sort()};
+        return {byStore, names: [...names].sort(), roster: [...new Set([...known, ...names])].sort()};
       } catch (e) {
         console.error('getCurrentBas', e);
-        return {byStore: {}, names: [] as string[]};
+        return {byStore: {}, names: [] as string[], roster: [] as string[]};
       }
     },
-    ['gl-current-bas', companyId],
+    ['gl-current-bas-v2', companyId],
     {tags: [glTags.uploads(companyId), glTags.stores(companyId)], revalidate: 60},
   )();
 }

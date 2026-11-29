@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.8: BA picker lists every recorded BA; no closest match across first names (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.7). No SQL, env vars or flags.
+
+- **BA picker** (#873): every recorded BA is pickable (not only those assigned to a store); "closest match" never crosses to an unrelated first name (Vanessa Diumampo no longer gets Marilyn Dumampo).
+- **Prod data** (owner OK, done before this release): store 854 Jul 16 to 31 → Vanessa Diumampo; the misread "Marilyn Dumampo" was removed from the roster.
+
 ## 2026-11-29 — Release v1.33.7: compact page review; Inventory flags a form's picked price (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.6). No SQL, env vars or flags.
