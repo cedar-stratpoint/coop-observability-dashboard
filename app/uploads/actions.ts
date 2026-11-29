@@ -25,6 +25,7 @@ import {
   fileFormPages,
   setAsidePages,
   setExtractionBandPrices,
+  setExtractionFormTotal,
   batchFamily,
   BatchConflictError,
   BatchStateError,
@@ -312,6 +313,30 @@ export type BandPriceResult = {ok: true; bands: PaperBand[]} | {ok: false; error
  */
 export async function setBandPriceAction(input: {company: string | null; uploadId: string; group: string; price: number | null}): Promise<BandPriceResult> {
   return setBandPricesAction({company: input.company, uploadId: input.uploadId, picks: [{group: input.group, price: input.price}]});
+}
+
+/** Save the total written on the form's TOTAL box (Nov 29: it was only a live check, so every total
+ *  typed was lost on reload). Any status: it's a reference beside Coop's ending value, not a count,
+ *  so it can be filled in on a committed page too. null clears it. */
+export async function setFormTotalAction(input: {company: string | null; uploadId: string; total: number | null}): Promise<{ok: true} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot edit reviews.'};
+  if (typeof input.uploadId !== 'string' || !UUID.test(input.uploadId)) return {ok: false, error: 'That page could not be found.'};
+  const total = input.total;
+  if (total != null && (typeof total !== 'number' || !Number.isFinite(total) || total < 0 || total > 1e9)) return {ok: false, error: 'Type the total as a number.'};
+  try {
+    const out = await outOfScopeFor(ctx, input.uploadId);
+    if (out) return {ok: false, error: out};
+    const upload = await getUpload(ctx.companyId, input.uploadId);
+    if (!upload || upload.kind !== 'inventory_pdf') return {ok: false, error: 'That page could not be found.'};
+    if (!(await setExtractionFormTotal(ctx.companyId, input.uploadId, total == null ? null : Math.round(total * 100) / 100))) return {ok: false, error: 'This page has no read to save it on.'};
+    revalidatePath(`/uploads/${input.uploadId}`);
+    return {ok: true};
+  } catch (e) {
+    console.error('setFormTotalAction', e);
+    return {ok: false, error: 'Could not save the total. Please try again.'};
+  }
 }
 
 /** Several band picks on one page at once ("Use the paper prices on this page"). Same rules as

@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.5: the total written on the form is saved with the page (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.4). Owner QA: totals typed into "Total written on the form" were lost (the box was a browser-only check). Totals typed before this release can't be recovered.
+
+- **Written total** (#866): saved on the page's read (`form_total`, no schema change) when the field loses focus, on Enter, and before commit; can be filled in on committed pages; kept across re-read and reopen. The ending value is unchanged (counts × price).
+- No SQL, env vars or flags.
+
 ## 2026-11-29 — Release v1.33.4: the BA picker suggests the closest recorded name (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.3).
