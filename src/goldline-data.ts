@@ -1460,7 +1460,7 @@ export type BatchPage = {
  */
 export async function latestActiveScan(
   companyId: string,
-): Promise<{batchId: string; filename: string | null; statuses: string[]} | null> {
+): Promise<{batchId: string; filename: string | null; statuses: string[]; firstToReview: string | null} | null> {
   if (!goldlineConfigured()) return null;
   const supa = db();
   // The newest batch with at least one page still waiting or being read (queued_batch = its read
@@ -1481,16 +1481,20 @@ export async function latestActiveScan(
   // Every page of that batch — the whole denominator, not just the in-flight ones.
   const res = await supa
     .from('uploads')
-    .select('status,filename,created_at')
+    .select('id,status,filename,created_at')
     .eq('company_id', companyId)
     .eq('batch_id', batchId)
     .eq('kind', 'inventory_pdf')
     .order('created_at', {ascending: true})
     .limit(300); // ingest caps a whole-scan batch at 250 pages; 300 stays under the 1000 row cap
   if (res.error) throw new Error(`active scan rows read failed: ${res.error.message}`);
-  const data = (res.data ?? []) as Array<{status: string; filename: string | null}>;
+  const data = (res.data ?? []) as Array<{id: string; status: string; filename: string | null}>;
   if (!data.length) return null;
-  return {batchId, filename: data[0]?.filename ?? null, statuses: data.map((r) => r.status)};
+  // The earliest page already read, so the reviewer can start while the rest is read (P3).
+  const ready = data
+    .filter((r) => r.status === 'needs_review')
+    .sort((a, b) => (scanPosition(a.filename ?? '')?.index ?? 1e9) - (scanPosition(b.filename ?? '')?.index ?? 1e9));
+  return {batchId, filename: data[0]?.filename ?? null, statuses: data.map((r) => r.status), firstToReview: ready[0]?.id ?? null};
 }
 
 export async function getBatchPages(companyId: string, batchId: string): Promise<BatchPage[]> {

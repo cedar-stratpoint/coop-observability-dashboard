@@ -256,6 +256,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       suggestion={suggestion}
       periodDefault={periodDefault}
       rowNotes={rowNotes}
+      endMoments={endMomentsEnabled(ctx.companyId)}
       bas={bas}
     />
     </div>
