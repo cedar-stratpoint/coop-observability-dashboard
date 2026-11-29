@@ -154,6 +154,18 @@ export function formConsultants<T extends ClassifiedPage>(
 ): T[] {
   const out = [...pages];
   const words = (s: string) => baSlug(s).split(' ').filter((w) => w.length >= 5);
+  // Every name read per store across the scan (QA Nov 29): one form's 5 pages can favour a misread
+  // ("Vanessa Diampo"), while the store's whole scan shows the real spelling most often
+  // ("Diomampo" 6 of 25). The winner's spelling is voted on across these.
+  const byStore = new Map<string, string[]>();
+  for (const p of pages) {
+    const name = p.consultant?.trim();
+    if (p.store_code && name && baSlug(name)) byStore.set(p.store_code, [...(byStore.get(p.store_code) ?? []), name]);
+  }
+  const alike = (a: string, b: string) => {
+    const sa = baSlug(a), sb = baSlug(b);
+    return Boolean(sa && sb) && (sa === sb || (sa.split(' ')[0] === sb.split(' ')[0] && sameBa(sa, sb)));
+  };
   for (const run of formRuns(out, positionOf)) {
     const codes = [...new Set(run.map((x) => x.p.store_code).filter((c): c is string => Boolean(c)))];
     const storeWords = codes.flatMap((c) => words(storeNameOf(c) ?? ''));
@@ -170,7 +182,8 @@ export function formConsultants<T extends ClassifiedPage>(
     if (!ranked.length || ranked[0][1] < 2 || (ranked[1] && ranked[1][1] === ranked[0][1])) continue;
     const winner = ranked[0][0];
     const members = named.map((x) => (x.p.consultant ?? '').trim()).filter((n) => canon.get(n) === winner);
-    const spelled = known.some((k) => k.trim() === winner) ? winner : agreedSpelling(members);
+    const across = codes.flatMap((c) => byStore.get(c) ?? []).filter((r) => !isStoreName(r) && members.some((m) => alike(m, r)));
+    const spelled = known.some((k) => k.trim() === winner) ? winner : agreedSpelling(across.length > members.length ? across : members);
     for (const x of run) {
       const read = x.p.consultant?.trim() || null;
       const takes = !read || isStoreName(read) || canon.get(read) === winner;
