@@ -10,6 +10,14 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.3: BA is a real picker; store list stays readable; pickers focus their search (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.2).
+
+- **BA on the form** (#862): the same searchable picker as Store (this store's BA first, the roster, "Use “…” · new name"), replacing the browser's datalist ▼.
+- **Pickers** (#862): the panel is at least 20rem wide (the store list on "Other" pages like 71 was ~90px), and the search box really gets focus on open (it didn't, anywhere this picker is used). The store's "Other store code…" reads "Other" on its button.
+- No SQL, env vars or flags.
+
 ## 2026-11-29 — Release v1.33.2: a committed page shows its flags as resolved (Nichido)
 
 PROD release (cherry-picked onto the v1.33.1 release, after #858). Owner QA (prod, Oct 30 scan page 77): a committed page read "0 of 4 resolved" with "Needs review 4" and red-tinted rows.
