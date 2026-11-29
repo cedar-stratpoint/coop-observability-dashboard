@@ -4,7 +4,7 @@ import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {getGlStores, glTags} from './goldline-ref-data';
 import {runChecks} from './goldline-checks-data';
-import {cleanName, normName, resolveBa, sameBaPerson, shouldRecordBa, type StoreBa} from './goldline-ba';
+import {cleanName, normName, resolveBa, sameBaPerson, shouldRecordBa, typedBaPlan, type StoreBa} from './goldline-ba';
 import {baScores, baTags, type BaScore, type FlagCause} from './goldline-checks';
 
 // The BA directory (A1): every BA (bas) and who covers which store from when
@@ -45,6 +45,36 @@ export async function getStoreBas(companyId: string, stores?: string[]): Promise
 async function knownBas(companyId: string): Promise<string[]> {
   const rows = (await fetchAllRows('bas', (from, to) => db().from('bas').select('name').eq('company_id', companyId).order('name').range(from, to))) as unknown as Array<{name: string}>;
   return rows.map((r) => r.name);
+}
+
+/** Rename a roster BA and the name on every count and check saved under it, in one transaction
+ *  (rename_ba, p9_rename_ba.sql). Throws BaError with a message the screen can show. */
+export async function renameBa(companyId: string, from: string, to: string): Promise<{name: string; counts: number; checks: number}> {
+  if (!nichidoConfigured()) throw new BaError('The database is not connected.');
+  const {data, error} = await db().rpc('rename_ba', {p_company: companyId, p_from: from, p_to: to});
+  if (error) {
+    const msg = error.message ?? '';
+    if (msg.includes('ba_exists')) throw new BaError(`A BA named “${cleanName(to)}” is already on the list.`);
+    if (msg.includes('ba_not_found')) throw new BaError(`“${from}” is no longer on the BA list.`);
+    if (msg.includes('name_invalid')) throw new BaError('Enter the BA’s full name.');
+    throw new Error(`rename_ba failed: ${msg}`);
+  }
+  const r = data as {name: string; counts: number; checks: number};
+  return {name: r.name, counts: Number(r.counts) || 0, checks: Number(r.checks) || 0};
+}
+
+/**
+ * The BA to save when the reviewer TYPED the name (QA Nov 29): their spelling wins. When exactly one
+ * roster BA is the same person under another spelling, the roster (and everything saved under it)
+ * takes the typed spelling, for roles that see every store; a store-scoped role's spelling is saved
+ * on its form without renaming the shared roster. Returns the name to save and any rename made.
+ */
+export async function adoptTypedBa(companyId: string, typed: string, scope: string[] | null): Promise<{name: string; renamedFrom: string | null}> {
+  const plan = typedBaPlan(typed, await knownBas(companyId));
+  if (plan.kind !== 'respell') return {name: plan.name, renamedFrom: null};
+  if (scope) return {name: plan.to, renamedFrom: null};
+  const r = await renameBa(companyId, plan.from, plan.to);
+  return {name: r.name, renamedFrom: plan.from};
 }
 
 /**

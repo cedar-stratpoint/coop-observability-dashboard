@@ -10,6 +10,16 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.1: BA names: your typed spelling wins, Fix spelling on the BAs page, scan-wide spelling; committed pages show what was committed (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.0). Owner QA Nov 29: store 854's BA "Vanessa Diomampo" read 17 ways over 25 pages; the roster kept the first committed misspelling ("Vanessa Diampo") and swapped reviewers' corrections back to it.
+
+- **Typed spelling wins** (#858): a BA name the reviewer changes is saved as typed; when exactly one roster BA is the same person spelled differently, it is renamed everywhere (roster, counts, checks), with a note on commit.
+- **Fix spelling** on the BAs page (#858): one-transaction rename of a BA, its counts and checks; refuses a name another BA has. **Needs `supabase/nichido/p9_rename_ba.sql` on Nichido prod: applied Nov 29 (owner OK).**
+- **Scan-wide spelling** (#858): a form's BA is spelled the way the store's whole scan reads it most, not just that form's 5 pages.
+- **Committed pages show what was committed** (#858): store, period, BA and each row's counts as saved, not the raw read.
+- Prod data fixed by hand Nov 29 (owner OK): "Vanessa Diampo" renamed "Vanessa Diomampo" on the roster, 241 counts and 87 checks.
+
 ## 2026-11-29 — Release v1.33.0: page review says what it's doing (Reopening, Committed), and the calendar jumps to a month or year (Coop, Nichido)
 
 PROD release (cherry-picked onto main after v1.32.0). Owner QA Nov 29: Reopen looked like nothing happened, older years took many chevron clicks, and "Commit and go to next page" flickered with no sign it landed.

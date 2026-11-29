@@ -65,17 +65,17 @@ export async function getCountSources(companyId: string, store: string | null, s
 export async function committedSnapshotFor(
   companyId: string,
   uploadId: string,
-): Promise<{store_code: string; period_start: string; period_end: string} | null> {
+): Promise<{store_code: string; period_start: string; period_end: string; consultant: string | null} | null> {
   if (!nichidoConfigured()) return null;
   // pagination-ok: single row.
   const res = await db()
     .from('inventory')
-    .select('store_code,period_start,period_end')
+    .select('store_code,period_start,period_end,consultant')
     .eq('company_id', companyId)
     .eq('source_upload_id', uploadId)
     .limit(1)
     .maybeSingle();
-  return (res.data as {store_code: string; period_start: string; period_end: string} | null) ?? null;
+  return (res.data as {store_code: string; period_start: string; period_end: string; consultant: string | null} | null) ?? null;
 }
 
 /**

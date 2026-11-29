@@ -8,7 +8,7 @@ import type {BaDirectory, BaScorecard, BaScoreRow, BaStoreRow} from '@/src/goldl
 import {FLAG_CAUSES, type BaTag} from '@/src/goldline-checks';
 import {CAUSE, TAG, tint, toneVar} from '@/components/analyst/goldline-flags';
 import {NativeSelect} from '@/components/ui/native-select';
-import {assignBaAction, type BaActionResult} from '@/app/bas/actions';
+import {assignBaAction, renameBaAction, type BaActionResult} from '@/app/bas/actions';
 import {Button} from '@/components/ui/button';
 import {Pagination} from '@/components/analyst/pagination';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
@@ -284,7 +284,10 @@ function Avatar({name, round = true, muted = false}: {name: string; round?: bool
 type Act = (fn: () => Promise<BaActionResult>, after?: () => void) => void;
 
 function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company: string; canEdit: boolean; pending: boolean; act: Act}) {
-  const [editing, setEditing] = useState(false);
+  // 'change': give the store another BA from a date. 'spell': fix how this BA's name is spelled everywhere.
+  const [mode, setMode] = useState<null | 'change' | 'spell'>(null);
+  const editing = mode !== null;
+  const [spelling, setSpelling] = useState(s.ba ?? '');
   const [name, setName] = useState(s.ba ?? '');
   const [from, setFrom] = useState(s.since ?? monthStart());
   const noBa = !s.ba && s.formsNoBa > 0;
@@ -336,14 +339,45 @@ function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company:
 
         <div className="md:text-right">
           {canEdit && !editing && (
-            <Button size="sm" variant={noBa ? 'default' : 'outline'} onClick={() => setEditing(true)}>
-              {s.ba ? 'Change' : 'Set BA'}
-            </Button>
+            <span className="inline-flex flex-wrap gap-2 md:justify-end">
+              {s.ba && (
+                <Button size="sm" variant="ghost" onClick={() => { setSpelling(s.ba ?? ''); setMode('spell'); }}>
+                  Fix spelling
+                </Button>
+              )}
+              <Button size="sm" variant={noBa ? 'default' : 'outline'} onClick={() => setMode('change')}>
+                {s.ba ? 'Change' : 'Set BA'}
+              </Button>
+            </span>
           )}
         </div>
       </div>
 
-      {editing && (
+      {mode === 'spell' && s.ba && (
+        <div className="flex flex-col gap-4 bg-muted/30 px-6 pt-1 pb-5">
+          <label className="flex max-w-[22rem] flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            Correct spelling of {s.ba}
+            <input value={spelling} onChange={(e) => setSpelling(e.target.value)} maxLength={80} autoComplete="off" autoFocus className={field} />
+          </label>
+          <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
+            Changes how this BA&apos;s name is spelled everywhere: the BA list, every saved count and Coop&apos;s checks. It is still the same
+            person. To give the store a different BA, use Change.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={pending || spelling.trim().length < 2 || spelling.replace(/\s+/g, ' ').trim() === s.ba}
+              onClick={() => act(() => renameBaAction({company, from: s.ba!, to: spelling}), () => setMode(null))}
+            >
+              {pending ? 'Saving…' : 'Save spelling'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+      {mode === 'change' && (
         <div className="flex flex-col gap-4 bg-muted/30 px-6 pt-1 pb-5">
           <div className="grid gap-3 sm:grid-cols-[minmax(0,22rem)_11rem]">
             <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
@@ -368,10 +402,10 @@ function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company:
             Forms from this date with no BA name are saved under this BA, and their flags count against them. Names written on a form stay as written.
           </p>
           <div className="flex gap-2">
-            <Button size="sm" disabled={pending || name.trim().length < 2 || !from} onClick={() => act(() => assignBaAction({company, store: s.code, name, from}), () => setEditing(false))}>
+            <Button size="sm" disabled={pending || name.trim().length < 2 || !from} onClick={() => act(() => assignBaAction({company, store: s.code, name, from}), () => setMode(null))}>
               {pending ? 'Saving…' : 'Save'}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+            <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
               Cancel
             </Button>
           </div>

@@ -120,6 +120,7 @@ export function UploadReview({
   productNames = {},
   rowNames,
   inventoryHref = null,
+  committedHead = null,
   catalog: baseCatalog = {},
   pageStrip = null,
   stores = [],
@@ -147,6 +148,8 @@ export function UploadReview({
   rowNames?: (string | null)[];
   /** Inventory page for the store + period this scan was committed to, once committed. */
   inventoryHref?: string | null;
+  /** What this page was committed as (its Inventory rows), so a committed page shows that, not the read. */
+  committedHead?: {store_code: string; period_start: string; period_end: string; consultant: string | null} | null;
   /** item_code → printed product line + price (catalog), for the form grid and totals check. */
   catalog?: Record<string, CatalogLite>;
   /** Form pages 1–5 of THIS form (same count, or the same upload batch), with flags. */
@@ -201,12 +204,17 @@ export function UploadReview({
   const [rows, setRows] = useState<EditRow[]>(() => (head?.rows ?? []).map((r) => ({...r})));
   // A reopened page (Nov 27) starts from what it was committed as: store, period and BA.
   const reopened = !committed ? head?.reopened ?? null : null;
-  const [storeCode, setStoreCode] = useState(reopened?.store_code ?? suggestion?.storeCode ?? head?.store_code ?? '');
+  // A committed page shows what it was committed as (QA Nov 29: it showed the page's raw read, so a
+  // corrected BA looked unsaved). Same shape as the reopened record.
+  const savedAs = reopened ?? (committed && committedHead ? committedHead : null);
+  const [storeCode, setStoreCode] = useState(savedAs?.store_code ?? suggestion?.storeCode ?? head?.store_code ?? '');
   // Never the reader's raw text ("10/16/2026"): a date box blanks any value not YYYY-MM-DD.
-  const [periodStart, setPeriodStart] = useState(reopened?.period_start ?? suggestion?.periodStart ?? periodDefault?.start ?? '');
-  const [periodEnd, setPeriodEnd] = useState(reopened?.period_end ?? suggestion?.periodEnd ?? periodDefault?.end ?? '');
+  const [periodStart, setPeriodStart] = useState(savedAs?.period_start ?? suggestion?.periodStart ?? periodDefault?.start ?? '');
+  const [periodEnd, setPeriodEnd] = useState(savedAs?.period_end ?? suggestion?.periodEnd ?? periodDefault?.end ?? '');
   // The BA written on the form. Blank saves under the store's BA from earlier forms.
-  const [ba, setBa] = useState(reopened?.consultant ?? suggestion?.consultant ?? head?.consultant ?? '');
+  const [ba, setBa] = useState(savedAs?.consultant ?? suggestion?.consultant ?? head?.consultant ?? '');
+  // What the BA field started as: a name the reviewer typed over it is saved as typed (QA Nov 29).
+  const [baStart] = useState(ba);
   const [reopenOpen, setReopenOpen] = useState(false);
   // After "Reopen page" the dialog closes and the page reloads with the page back in review;
   // that reload takes a few seconds, so the banner says it's under way (Nov 29).
@@ -347,6 +355,7 @@ export function UploadReview({
       periodStart,
       periodEnd,
       consultant: nav ? ba.trim() || null : head?.consultant ?? null,
+      baTyped: Boolean(nav) && ba.trim() !== baStart.trim(),
       rows: rows.map((r) => ({
         item_code: r.item_code,
         stockroom: r.stockroom,
@@ -362,17 +371,17 @@ export function UploadReview({
       const rowsText = `${res.committed} ${res.committed === 1 ? 'row' : 'rows'} into Store ${storeCode.trim()}`;
       if (nav) {
         // One page at a time: remember this header for the next page, then move on to it.
-        const done = `${nav.label} committed: ${rowsText}.`;
+        const done = `${nav.label} committed: ${rowsText}.${res.note ? ` ${res.note}` : ''}`;
         writeCarry(nav.source, {storeCode: storeCode.trim(), periodStart, periodEnd, ba: ba.trim(), done: nav.nextHref ? done : undefined});
         if (nav.nextHref) {
           setBusy(true); // stays disabled while the next page loads, so it can't commit twice
           // Say it landed and keep saying the next page is coming until it's on screen.
-          startCommitHandoff({title: `${nav.label} committed`, detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}`, next: 'Opening the next page', to: uploadIdOf(nav.nextHref)});
+          startCommitHandoff({title: `${nav.label} committed`, detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}.${res.note ? ` ${res.note}` : ''}`, next: 'Opening the next page', to: uploadIdOf(nav.nextHref)});
           router.replace(nav.nextHref);
           return;
         }
       }
-      setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows.`});
+      setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows.${res.note ? ` ${res.note}` : ''}`});
       router.refresh();
     } else {
       setNotice({kind: 'err', text: res.error});

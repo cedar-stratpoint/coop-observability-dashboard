@@ -117,3 +117,19 @@ export function distinctBas(names: string[]): string[] {
   const caps = (s: string) => s === s.toUpperCase();
   return groups.map((g) => g.slice().sort((a, b) => b.split(' ').length - a.split(' ').length || Number(caps(a)) - Number(caps(b)) || b.length - a.length)[0]);
 }
+
+/**
+ * What a BA name the reviewer typed means for the roster (QA Nov 29: "Vanessa Diomampo" typed over
+ * the roster's misread "Vanessa Diampo" was swapped back to it at commit). `same`: the roster already
+ * has this spelling. `respell`: exactly one roster BA is the same person under another spelling, so
+ * the roster takes the typed one. `new`: no one like it (a new BA, learned as before). Two or more
+ * look-alikes: `new`, never guess which to rename. Pure.
+ */
+export type TypedBaPlan = {kind: 'same'; name: string} | {kind: 'respell'; from: string; to: string} | {kind: 'new'; name: string};
+export function typedBaPlan(typed: string, known: readonly string[]): TypedBaPlan {
+  const to = cleanName(typed);
+  const exact = known.find((k) => normName(k) === normName(to));
+  if (exact) return {kind: 'same', name: exact};
+  const alike = known.filter((k) => sameBaPerson(k, to));
+  return alike.length === 1 ? {kind: 'respell', from: alike[0], to} : {kind: 'new', name: to};
+}
