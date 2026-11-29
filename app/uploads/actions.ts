@@ -1,5 +1,6 @@
 'use server';
 import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
+import {syncTotalMark} from '@/src/goldline-total-mark';
 import {stampOutOfStock} from '@/src/out-of-stock';
 
 import {revalidatePath, revalidateTag} from 'next/cache';
@@ -190,6 +191,7 @@ export async function reopenUploadAction(input: {company: string | null; uploadI
     const {store, removed} = await reopenUpload(ctx.companyId, input.uploadId, by);
     // The page's own checks close as withdrawn; a failing check run never fails the reopen.
     if (store) await runChecks(ctx.companyId, [store], {withdrawFor: input.uploadId, by}).catch((e) => console.error('runChecks after reopen', e));
+    await syncTotalMark(ctx.companyId, input.uploadId, by); // back in review: its paper-total flag goes
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
     revalidatePath('/uploads');
     revalidatePath(`/uploads/${input.uploadId}`);
@@ -286,6 +288,7 @@ export async function commitReview(input: {
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
     // The P2 checks follow every change to counts; a failing check never fails the commit.
+    await syncTotalMark(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null);
     await runChecks(ctx.companyId, [store]).catch((e) => console.error('runChecks after commit', e));
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
     revalidatePath('/uploads');
@@ -331,7 +334,10 @@ export async function setFormTotalAction(input: {company: string | null; uploadI
     const upload = await getUpload(ctx.companyId, input.uploadId);
     if (!upload || upload.kind !== 'inventory_pdf') return {ok: false, error: 'That page could not be found.'};
     if (!(await setExtractionFormTotal(ctx.companyId, input.uploadId, total == null ? null : Math.round(total * 100) / 100))) return {ok: false, error: 'This page has no read to save it on.'};
+    // A committed page that's off by more than ₱1 is flagged (Flags hub); a match clears it.
+    await syncTotalMark(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null);
     revalidatePath(`/uploads/${input.uploadId}`);
+    revalidatePath('/flags');
     return {ok: true};
   } catch (e) {
     console.error('setFormTotalAction', e);
@@ -508,6 +514,7 @@ export async function commitBatchAction(input: {
       pages,
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
+    for (const p of pages) await syncTotalMark(ctx.companyId, p.uploadId, (await auth())?.user?.email ?? null);
     // The P2 checks follow every change to counts; a failing check never fails the commit.
     await runChecks(ctx.companyId, [store]).catch((e) => console.error('runChecks after commit', e));
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
