@@ -15,6 +15,7 @@
 //   5. otherwise none (the tile reads "BA not named on the form").
 
 import {baSlug, sameBa} from './goldline-ba-reconcile';
+import {editDistance} from './goldline-segment';
 
 export type StoreBa = {name: string; started_on: string; ended_on: string | null};
 
@@ -132,4 +133,37 @@ export function typedBaPlan(typed: string, known: readonly string[]): TypedBaPla
   if (exact) return {kind: 'same', name: exact};
   const alike = known.filter((k) => sameBaPerson(k, to));
   return alike.length === 1 ? {kind: 'respell', from: alike[0], to} : {kind: 'new', name: to};
+}
+
+/** How alike two slugs are, 0 to 1 (1 = identical): edit distance over the longer length. */
+function likeness(a: string, b: string): number {
+  if (!a || !b) return 0;
+  return 1 - editDistance(a, b) / Math.max(a.length, b.length);
+}
+
+/**
+ * The recorded BA names closest to what was written or typed (Nov 29, the BA picker): for a
+ * misspelling ("Cirra M. Caridad") the roster's "Carmie M. Caridad" comes first, so a reviewer who
+ * doubts the spelling picks the recorded one. Only names from `roster`, never invented. Compared on
+ * baSlug (case, dots, middle initials and "Ma." ignored); a matching surname counts extra, since the
+ * first name is where handwriting slips most. An exact match (same slug) is not a suggestion.
+ * Returns up to `limit` names scoring at least `min`, best first. Pure.
+ */
+export function closestBas(written: string, roster: readonly string[], opts: {limit?: number; min?: number} = {}): string[] {
+  const {limit = 3, min = 0.6} = opts;
+  const w = baSlug(written);
+  if (w.length < 3) return [];
+  const wLast = w.split(' ').at(-1) ?? '';
+  const scored: Array<{name: string; score: number}> = [];
+  for (const name of distinctBas([...roster])) {
+    const c = baSlug(name);
+    if (!c || c === w) continue;
+    const cLast = c.split(' ').at(-1) ?? '';
+    const surname = wLast.length > 2 && cLast.length > 2 && likeness(wLast, cLast) >= 0.8 ? 0.15 : 0;
+    // A partly typed name ("carmie cari") scores against the same length of the candidate too.
+    const prefix = w.length < c.length ? likeness(w, c.slice(0, w.length)) - 0.05 : 0;
+    const score = Math.max(likeness(w, c), prefix) + surname;
+    if (score >= min) scored.push({name, score});
+  }
+  return scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit).map((x) => x.name);
 }
