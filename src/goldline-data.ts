@@ -1055,6 +1055,32 @@ export function listUploads(companyId: string): Promise<UploadRow[]> {
   )();
 }
 
+/** The files of ONE scan (its split pages, or the single file named `source`), with only the
+ *  columns the page review's ‹ › stepper and page picker read. Speed (Nov 30): the review used
+ *  to take these from listUploads, the whole company's table; every commit expires that cache,
+ *  so "Commit and go to next page" rebuilt all of it (2,000+ rows, seconds) to find two
+ *  neighbours. This is one small query, always fresh. Newest first, as listUploads orders. */
+export async function listScanFiles(
+  companyId: string,
+  source: string,
+): Promise<Array<Pick<UploadRow, 'id' | 'filename' | 'status' | 'created_at' | 'page_kind' | 'form_version'>>> {
+  if (!goldlineConfigured()) return [];
+  const supa = db();
+  const pattern = `${source.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = (await fetchAllRows('uploads', (from, to) =>
+    supa
+      .from('uploads')
+      .select('id,filename,status,created_at,page_kind,form_version')
+      .eq('company_id', companyId)
+      .like('filename', pattern)
+      .order('created_at', {ascending: false})
+      .order('id', {ascending: true})
+      .range(from, to),
+  )) as unknown as Array<Pick<UploadRow, 'id' | 'filename' | 'status' | 'created_at' | 'page_kind' | 'form_version'>>;
+  // The LIKE prefix also catches another scan whose name starts the same; keep this one only.
+  return rows.filter((r) => uploadSource(r.filename) === source);
+}
+
 /** Catalog line + printed price for the given item codes (the review page's family
  *  grouping and totals check). Served from the cached full catalog (gl-catalog) so the
  *  review page no longer queries products on every load. Company-scoped. */
