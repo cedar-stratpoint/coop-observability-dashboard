@@ -10,6 +10,15 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.0: page review says what it's doing (Reopening, Committed), and the calendar jumps to a month or year (Coop, Nichido)
+
+PROD release (cherry-picked onto main after v1.32.0). Owner QA Nov 29: Reopen looked like nothing happened, older years took many chevron clicks, and "Commit and go to next page" flickered with no sign it landed.
+
+- **Reopen** (#856): the dialog reads "Reopening…", then the committed banner becomes "Reopening for review…" with a spinner and a sweep until the page is back in review.
+- **Calendar** (#856): the month and year in the header open a month grid and a 12-year grid (future and out-of-range greyed out). Shared by Period, Transactions, Events and the other date pickers.
+- **Commit** (#856): the button turns "Committed"; with a next page, a card (self-drawing check, "Page 26 of 30 committed · 58 rows into Store 88", "Opening the next page") stays up until the next page is on screen (new `app/uploads/layout.tsx`, 15s fallback).
+- Reduced motion: static, fades only. No SQL, env vars or flags.
+
 ## 2026-11-27 — Release v1.32.0: rows fade and slide instead of jumping, with Undo (Coop, Nichido)
 
 PROD release (cherry-picked onto main after v1.31.2). From a UI tip the owner shared (The Glide Studio reel: "Fade the row, slide the rest up, offer undo."). Decided: no Undo on Uploads deletes (keep the confirm dialog), View Transitions for grids, 6s Undo toast.
