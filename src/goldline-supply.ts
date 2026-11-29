@@ -86,6 +86,13 @@ export type BoardRow = {
   name: string;
   productLine: string | null;
   price: number | null;
+  /** Stores whose latest count was committed at a price picked on the form ("Use ₱150") that
+   *  differs from the catalog price (Nov 29). Their stock is valued at that price. */
+  formPrices: Array<{storeCode: string; storeName: string | null; price: number}>;
+  /** On hand × price, each store at its own form price when it has one, else the catalog price. */
+  stockValue: number;
+  /** Latest count's delivery × the same price. */
+  deliveredValue: number;
   bestseller: boolean;
   hidden: boolean;
   retired: boolean; // no longer sold: left out of SKU matching and the restock (F2)
@@ -123,9 +130,10 @@ export type BoardSummary = {
   shipNow: number;
   warehouseShort: number;
   produceSoon: number; // produce by within PRODUCE_SOON_DAYS (or now)
-  // F9 · peso value at selling price (the catalog price; no cost or margin in v1).
+  // F9 · peso value at selling price (the catalog price, or a form's picked price; no cost or margin in v1).
   stockValue: number; // on hand × price, counted and priced rows
   deliveredValue: number; // latest count's delivery × price
+  formPriced: number; // items valued at a form's picked price at one store or more
   deliveredUnits: number;
   unpriced: number; // counted rows with no price (left out of the values)
 };
@@ -229,6 +237,24 @@ export function buildBoard(input: {
 
     const counted = cells.filter((x) => x.mv.onHand != null);
     const onHand = sum(counted.map((x) => x.mv.onHand));
+    // A band price picked on the form ("Use ₱150") rides on the committed row; that store's stock is
+    // valued at it, and the row says so (Nov 29).
+    const formPriceOf = (x: (typeof cells)[number]) => {
+      const p = x.row?.extra?.unit_price;
+      return typeof p === 'number' && Number.isFinite(p) ? p : null;
+    };
+    const formPrices = cells
+      .map((x) => ({storeCode: x.store.storeCode, storeName: x.store.storeName, price: formPriceOf(x)}))
+      .filter((f): f is {storeCode: string; storeName: string | null; price: number} => f.price != null && f.price !== c.price);
+    const priceAt = (x: (typeof cells)[number]) => formPriceOf(x) ?? c.price;
+    const stockValue = counted.reduce((a, x) => {
+      const p = priceAt(x);
+      return a + (p != null && x.mv.onHand != null && x.mv.onHand > 0 ? x.mv.onHand * p : 0);
+    }, 0);
+    const deliveredValue = counted.reduce((a, x) => {
+      const p = priceAt(x);
+      return a + (p != null && x.row?.delivery ? x.row.delivery * p : 0);
+    }, 0);
     const perDay = cells.some((x) => x.perDay != null) ? cells.reduce((a, x) => a + (x.perDay ?? 0), 0) : null;
     const monthly = months.map((m) => sum(cells.map((x) => (x.monthly.has(m) ? (x.monthly.get(m) as number) : null))));
     const status = cells.map((x) => x.status).sort((a, b) => STATUS_RANK[a] - STATUS_RANK[b])[0];
@@ -241,6 +267,9 @@ export function buildBoard(input: {
       name: c.name,
       productLine: c.productLine,
       price: c.price,
+      formPrices,
+      stockValue,
+      deliveredValue,
       bestseller: c.bestseller,
       hidden: c.hidden,
       retired: Boolean(c.retired),
@@ -306,8 +335,9 @@ export function boardSummary(rows: BoardRow[], today: string): BoardSummary {
     shipNow: count('shipNow'),
     warehouseShort: count('warehouseShort'),
     produceSoon: count('produceSoon'),
-    stockValue: visible.reduce((a, r) => a + (r.price != null && r.onHand != null && r.onHand > 0 ? r.onHand * r.price : 0), 0),
-    deliveredValue: visible.reduce((a, r) => a + (r.price != null && r.delivered ? r.delivered * r.price : 0), 0),
+    stockValue: visible.reduce((a, r) => a + r.stockValue, 0),
+    deliveredValue: visible.reduce((a, r) => a + r.deliveredValue, 0),
+    formPriced: visible.filter((r) => r.formPrices.length > 0).length,
     deliveredUnits: visible.reduce((a, r) => a + (r.delivered ?? 0), 0),
     unpriced: visible.filter((r) => r.price == null && r.onHand != null).length,
   };

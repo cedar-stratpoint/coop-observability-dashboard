@@ -66,7 +66,7 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     (from, to) => {
       let q = supa
         .from('inventory') // pagination-ok: paged by fetchAllRows (.range below)
-        .select('store_code,item_code,period_start,period_end,stockroom,drawer,selling_area,delivery,ending_on_hand')
+        .select('store_code,item_code,period_start,period_end,stockroom,drawer,selling_area,delivery,ending_on_hand,extra')
         .eq('company_id', companyId)
         .gte('period_end', since);
       if (storeScope) q = q.in('store_code', storeScope);

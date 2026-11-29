@@ -23,6 +23,8 @@ export type InventoryRowIn = {
   selling_area: number | null;
   delivery: number | null;
   ending_on_hand: number | null;
+  /** Committed extras; `unit_price` is a band's picked price ("Use ₱150"), stamped at commit. */
+  extra?: {unit_price?: number | null} | null;
 };
 
 export type CatalogEntry = {productLine: string | null; variant: string | null; unitPrice: number | null; bestseller: boolean};

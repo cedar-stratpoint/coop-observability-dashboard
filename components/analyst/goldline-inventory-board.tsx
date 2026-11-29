@@ -10,7 +10,7 @@ import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Truck, Upload, Warehouse, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -331,9 +331,21 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                 <span className="font-sans text-sm font-normal text-muted-foreground">{summary.deliveredUnits.toLocaleString('en-US')} units</span>
               </dd>
             </div>
-            <p className="self-end text-xs text-muted-foreground sm:ml-auto">
-              At selling price
-              {summary.unpriced ? ` · ${summary.unpriced} counted item${summary.unpriced === 1 ? '' : 's'} without a price left out` : ''}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 self-end text-xs text-muted-foreground sm:ml-auto">
+              <span>
+                At selling price
+                {summary.unpriced ? ` · ${summary.unpriced} counted item${summary.unpriced === 1 ? '' : 's'} without a price left out` : ''}
+              </span>
+              {summary.formPriced > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
+                  style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
+                  title="A form picked a different price for these items (“Use ₱150” on the page review). Those stores' stock is valued at the form's price."
+                >
+                  <Tag className="size-3" aria-hidden />
+                  {summary.formPriced} {summary.formPriced === 1 ? 'item' : 'items'} at a form price
+                </span>
+              )}
             </p>
           </dl>
 
@@ -500,7 +512,9 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             <td className="py-2 pr-3">
                               <StatusCell r={r} all={!store} />
                             </td>
-                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{r.price == null ? '—' : peso(r.price)}</td>
+                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">
+                              <PriceCell r={r} single={Boolean(store)} />
+                            </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
                               <span className="block font-mono text-xs font-semibold tabular-nums">{num(r.onHand)}</span>
                               {r.onHand != null && (
@@ -590,7 +604,12 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <Stat k="Need" v={r.need ? String(r.need) : '—'} />
                           {showWarehouse ? <Stat k="Warehouse" v={num(r.warehouse)} warn={r.warehouseShort} /> : <Stat k="Last mo" v={num(r.lastMonth)} />}
                           <Stat k="Ship by" v={r.shipBy == null ? '—' : r.shipBy.kind === 'now' ? 'Now' : fmtDay(r.shipBy.date)} warn={r.shipBy?.kind === 'now'} />
-                          <Stat k="Price" v={r.price == null ? '—' : peso(r.price)} />
+                          <div className="flex flex-col">
+                            <dt className="text-[10.5px] text-muted-foreground">Price</dt>
+                            <dd className="font-mono tabular-nums">
+                              <PriceCell r={r} single={Boolean(store)} align="start" />
+                            </dd>
+                          </div>
                         </dl>
                       </li>
                     ))}
@@ -806,6 +825,50 @@ function ShipByCell({r}: {r: BoardRow}) {
       ) : (
         <span className="font-mono text-xs tabular-nums">{fmtDay(r.shipBy.date)}</span>
       )}
+    </span>
+  );
+}
+
+/**
+ * The price cell (Nov 29). Normally the catalog price. When a store's latest form was committed at a
+ * band price picked on the page review ("Use ₱150"), the cell flags it in amber so it's seen at once,
+ * and still shows the catalog price. One store: the form's price leads ("₱150 · Form price", catalog
+ * below). All stores: the catalog price leads, with "Form ₱150 · 1 store" (or "Form price · 3 stores"
+ * when they differ); the tooltip names each store and its price.
+ */
+function PriceCell({r, single, align = 'end'}: {r: BoardRow; single: boolean; align?: 'start' | 'end'}) {
+  const catalog = r.price == null ? '—' : peso(r.price);
+  if (!r.formPrices.length) return <>{catalog}</>;
+  const prices = [...new Set(r.formPrices.map((f) => f.price))];
+  const one = prices.length === 1 ? prices[0] : null;
+  const who = r.formPrices.map((f) => `${f.storeName ?? `Store ${f.storeCode}`} ${peso(f.price)}`).join('; ');
+  const title = `Priced on the form: ${who}. Catalog price ${catalog}. ${single ? 'This store’s' : 'Those stores’'} stock is valued at the form’s price.`;
+  const chip = (text: string) => (
+    <span
+      className="inline-flex items-center gap-1 rounded-full px-1.5 py-px font-sans text-[10.5px] font-medium whitespace-nowrap"
+      style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
+    >
+      <Tag className="size-2.5" aria-hidden />
+      {text}
+    </span>
+  );
+  return (
+    <span className={cn('inline-flex flex-col gap-0.5', align === 'end' ? 'items-end' : 'items-start')} title={title}>
+      {single && one != null ? (
+        <>
+          <span className="font-semibold" style={{color: 'var(--status-warn)'}}>
+            {peso(one)}
+          </span>
+          {chip('Form price')}
+          <span className="font-sans text-[10.5px] text-muted-foreground">catalog {catalog}</span>
+        </>
+      ) : (
+        <>
+          <span>{catalog}</span>
+          {chip(one != null ? `Form ${peso(one)} · ${r.formPrices.length} ${r.formPrices.length === 1 ? 'store' : 'stores'}` : `Form price · ${r.formPrices.length} stores`)}
+        </>
+      )}
+      <span className="sr-only">{title}</span>
     </span>
   );
 }

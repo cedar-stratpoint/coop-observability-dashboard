@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Check, ChevronLeft, ChevronRight, Plus, Search, Trash2} from 'lucide-react';
+import {Check, Plus, Search, Trash2} from 'lucide-react';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {bandOf, LOW_BELOW, rowConfidence, toneText, type Band} from '@/src/review-confidence';
 import {groupByFamily, pageTotal, printedNameConflict, type CatalogLite} from '@/src/review-workbench';
@@ -102,7 +102,8 @@ type Props = {
   onView: (v: ReviewView) => void;
   onCell: (index: number, key: ColKey, raw: string) => void;
   onResolve: (index: number) => void;
-  onStep: (dir: 1 | -1) => void;
+  /** Unused since the Flag n / N stepper was removed (QA Nov 29); kept so callers compile. */
+  onStep?: (dir: 1 | -1) => void;
   /** The row the reviewer is pointing at (hover or keyboard focus), so the scan beside the rows can
    *  box it. Absent when there's no scan pane. */
   onPoint?: (index: number) => void;
@@ -167,7 +168,6 @@ export function ReviewRows({
   onView,
   onCell,
   onResolve,
-  onStep,
   onPoint,
   pointed,
   uploadId,
@@ -333,7 +333,6 @@ export function ReviewRows({
       <Check className="size-3.5" aria-hidden /> Resolved
     </span>
   );
-  const pos = active == null ? 0 : flagged.indexOf(active) + 1;
 
   const header = (
     <tr className="border-b border-border text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
@@ -595,17 +594,6 @@ export function ReviewRows({
                   {resolvedCount} of {flagged.length} resolved
                 </span>
               )}
-              <div className="inline-flex items-center rounded-md border border-border" role="group" aria-label="Flag navigator">
-                <Button variant="ghost" size="icon-sm" aria-label="Previous flag" onClick={() => onStep(-1)}>
-                  <ChevronLeft className="size-4" />
-                </Button>
-                <span className="px-1 text-xs font-medium tabular-nums">
-                  Flag {pos || '–'} / {flagged.length}
-                </span>
-                <Button variant="ghost" size="icon-sm" aria-label="Next flag" onClick={() => onStep(1)}>
-                  <ChevronRight className="size-4" />
-                </Button>
-              </div>
             </div>
           )}
         </div>

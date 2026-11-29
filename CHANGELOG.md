@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.7: compact page review; Inventory flags a form's picked price (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.6). No SQL, env vars or flags.
+
+- **Page review** (#870): the top is compact, so the rows show on first open (first row at 788px on 1440×900). The paper TOTAL is a real input (pencil, dashed while empty, "✓ Saved") beside Coop's count, with one colored pill. A slimmer confidence card; the year correction in amber and the BA note in blue; "Inventory form · V2 · page 5 of 5"; the Flag n / N stepper removed.
+- **Inventory page** (#871): a store whose latest count was committed at a picked band price ("Use ₱150") shows it in amber ("₱150 · Form price · catalog ₱368", or "Form ₱150 · 1 store" across stores), and its stock is valued at that price. The summary says "N items at a form price". On prod today: 34 items at 1 store.
+
 ## 2026-11-29 — Release v1.33.6: Totals check redesigned; pages whose paper TOTAL doesn't match are flagged (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.5). **p10_review_marks_total.sql applied on Nichido prod before this release** (widens `review_marks.kind` with `'total'`; 569 existing marks untouched).
