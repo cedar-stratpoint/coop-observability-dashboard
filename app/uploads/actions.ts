@@ -1,6 +1,6 @@
 'use server';
 import {endMomentsEnabled, type ScanFiledSummary} from '@/src/goldline-scan-filed';
-import {scanFiledSummary} from '@/src/goldline-scan-filed-data';
+import {scanFiledForBatch, scanFiledSummary} from '@/src/goldline-scan-filed-data';
 import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
 import {syncTotalMark} from '@/src/goldline-total-mark';
 import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
@@ -211,6 +211,16 @@ export async function reopenUploadAction(input: {company: string | null; uploadI
     console.error('reopenUploadAction', e);
     return {ok: false, error: 'Could not reopen the page. Please try again.'};
   }
+}
+
+/**
+ * "Scan filed" after Commit all (peak-end plan P1): the drop's tally once nothing in it is left
+ * to review, else null. Read-only; null while the end-moments flag is off for this company.
+ */
+export async function scanFiledAction(input: {company: string | null; batchId: string}): Promise<ScanFiledSummary | null> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return null;
+  return scanFiledForBatch(ctx.companyId, input.batchId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledAction', e), null));
 }
 
 export async function commitReview(input: {
