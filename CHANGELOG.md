@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
+
+Owner QA (prod): opening "View all 52" on Top categories made the shared grid row as tall as the full list, so the "Units sold, last 12 months" bars stretched down the page. Side by side (xl), the card now holds its height and the list scrolls inside it (faded last row); stacked below xl it grows as before. "Show top 5" scrolls back to the top.
+
 ## Unreleased — Flags: To do and Handled, in categories named for the job (Nov 30)
 
 Owner: the Flags page mixed handled and unhandled flags. To do opens first (Hick's law); Handled is one switch away. Decision: once a page is reviewed and committed, its flags count as handled (review answers too); Coop's checks are raised on committed counts, so they live in Handled and still count on the BA scorecard (unchanged). Worked out on every read, no SQL; a reopen brings a page's flags back. Plan: `knowledge/tasks/2026-11-30-flags-todo-handled.md`.
