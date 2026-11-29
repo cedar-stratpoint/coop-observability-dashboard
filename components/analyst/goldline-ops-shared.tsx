@@ -1,7 +1,7 @@
 'use client';
 
 import {usePathname, useRouter} from 'next/navigation';
-import {NativeSelect} from '@/components/ui/native-select';
+import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {cn} from '@/lib/utils';
 import type {ItemMovement} from '@/src/goldline-movement';
 
@@ -36,28 +36,31 @@ export function StorePicker({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  // The styled, searchable combobox (Nov 30, owner): 325 stores in a native list was a long
+  // scroll; typing a code or a name narrows it.
+  const options = [
+    ...(allLabel ? [{value: '', label: allLabel}] : []),
+    ...stores.map((s) => ({value: s.code, label: s.name ? `${s.code} · ${s.name}` : `Store ${s.code}`})),
+  ];
   return (
-    <NativeSelect
-      aria-label="Store"
+    <SearchableSelect
+      ariaLabel="Store"
       value={value ?? ''}
+      options={options}
+      placeholder={allLabel ?? 'Pick a store'}
+      searchPlaceholder="Store code or name"
+      className="h-8 w-64 py-0 max-sm:w-full"
       // A store is a filter on this page, not a step: replace, so Back leaves the page instead of
       // walking back through every store you looked at.
-      onChange={(e) => {
+      onChange={(v) => {
         // Keep the page's other params (its filters) and change only the store.
         const q = new URLSearchParams(window.location.search);
-        if (e.target.value) q.set(param, e.target.value);
+        if (v) q.set(param, v);
         else q.delete(param);
         q.delete('page');
         router.replace(q.size ? `${pathname}?${q}` : pathname, {scroll: false});
       }}
-    >
-      {allLabel && <option value="">{allLabel}</option>}
-      {stores.map((s) => (
-        <option key={s.code} value={s.code}>
-          {s.name ? `${s.code} · ${s.name}` : `Store ${s.code}`}
-        </option>
-      ))}
-    </NativeSelect>
+    />
   );
 }
 
