@@ -170,7 +170,7 @@ export function UploadReview({
   /** Row index → a history-check note (the store's last count can't explain the row); flagged. */
   rowNotes?: Record<number, string>;
   /** The BA list (each store's current BA and every name), for the BA field. */
-  bas?: {byStore: Record<string, string>; names: string[]};
+  bas?: {byStore: Record<string, string>; names: string[]; roster?: string[]};
 }) {
   const router = useRouter();
   // Opened from the Flags hub (?from=flags): Back names the flags view it came from and returns
@@ -236,7 +236,7 @@ export function UploadReview({
   // The BA picker's list (Nov 29): when the name on the field isn't a recorded spelling, the closest
   // recorded names first ("closest match"), then this store's BA, then the rest of the roster.
   const baOptions = useMemo(() => {
-    const names = bas?.names ?? [];
+    const names = bas?.roster ?? bas?.names ?? [];
     const onRoster = names.some((n) => n.toLowerCase() === ba.trim().toLowerCase());
     const close = onRoster ? [] : closestBas(ba, names);
     const lead = [
@@ -246,7 +246,7 @@ export function UploadReview({
     return [...lead, ...names.filter((n) => !lead.some((l) => l.value === n)).map((n) => ({value: n, label: n}))];
   }, [bas, storeBa, ba]);
   const suggestBa = useCallback(
-    (query: string) => closestBas(query, bas?.names ?? []).map((n) => ({value: n, label: n, hint: 'closest match'})),
+    (query: string) => closestBas(query, bas?.roster ?? bas?.names ?? []).map((n) => ({value: n, label: n, hint: 'closest match'})),
     [bas],
   );
   // Which header fields were carried over from the page committed just before this one.

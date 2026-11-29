@@ -27,4 +27,12 @@ describe('closestBas', () => {
     expect(out.length).toBeLessThanOrEqual(2);
     for (const n of out) expect(['Leonisa Ramos', 'LEONISA RAMOR']).toContain(n);
   });
+  it('never crosses to an unrelated first name (Vanessa is not Marilyn)', () => {
+    const r = ['Marilyn Dumampo', 'Vanessa Diumampo'];
+    expect(closestBas('Vanessa Diomampo', r)).toEqual(['Vanessa Diumampo']);
+    expect(closestBas('Vanessa Diumampo', ['Marilyn Dumampo'])).toEqual([]);
+  });
+  it('ranks a same-first-name match above a misread first name', () => {
+    expect(closestBas('Carmie Caridat', ['Carmie M. Caridad', 'Cirra Caridad'])[0]).toBe('Carmie M. Caridad');
+  });
 });

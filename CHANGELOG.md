@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — BA picker: every recorded BA, and no closest match across first names (Nov 29)
+
+Owner QA (prod, Oct 30 page 82): typing "Vanessa Diumampo" offered "Marilyn Dumampo · closest match" (a misread that had been saved to the roster) and not Vanessa herself.
+- **Every recorded BA is pickable:** `getCurrentBas` gains `roster` (every `bas` name, assigned to a store or not); the page review picker and the batch review list use it. `names` (BAs ever assigned to a store) still feeds the reader's hint, unchanged. Vanessa had no store assignment then, so she wasn't offered.
+- **Closest match:** a name whose first name is unrelated (under 30% alike: Vanessa against Marilyn is about 14%) is never suggested, however alike the surname; same or near-same first names rank first; a misread first name ("Cirra" for "Carmie", about 33%, same surname) is still offered after them. 2 new tests.
+- **Prod data (owner OK):** store 854's Jul 16 to 31 assignment moved from "Marilyn Dumampo" to "Vanessa Diumampo" (the forms for that period say Vanessa), and "Marilyn Dumampo" removed from the roster (no counts, flags or other assignments used it). Left as is: Aug 1 to 15 is assigned to Alexiana Balase while that period's forms (pp. 76 to 79) say Vanessa Diumampo.
+
 ## Unreleased — Inventory page shows a form's picked price, flagged, beside the catalog price (Nov 29)
 
 Owner QA: a band price picked on the page review ("Use ₱150") was saved on the committed counts but the Inventory page still valued and showed the catalog price, so Justin and his dad couldn't see it.

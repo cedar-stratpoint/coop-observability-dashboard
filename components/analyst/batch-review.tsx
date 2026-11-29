@@ -115,7 +115,7 @@ export function BatchReview({
   catalog: Record<string, CatalogLite>;
   stores: StoreOption[];
   /** The BA list: each store's current BA and every name, for the BA field. */
-  bas?: {byStore: Record<string, string>; names: string[]};
+  bas?: {byStore: Record<string, string>; names: string[]; roster?: string[]};
   otherFiles: UploadRow[];
   /** The page (upload id) to open on: set when the reviewer came in from one file. */
   initialPageId?: string | null;
@@ -489,7 +489,7 @@ export function BatchReview({
                   className={fieldCls}
                 />
                 <datalist id="ba-names">
-                  {(bas?.names ?? []).map((n) => (
+                  {(bas?.roster ?? bas?.names ?? []).map((n) => (
                     <option key={n} value={n} />
                   ))}
                 </datalist>
