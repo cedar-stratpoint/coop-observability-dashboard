@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — A period that ends before it starts uses the form's half-month (Nov 29)
+
+Owner QA (prod, Nov 20 scan page 7): the BA wrote "October-16-2026 to October-01-2026" and the review showed "Oct 16 to 1, 2026". A Nichido form covers the 1st to the 15th or the 16th to the month's end, so `fixInvertedPeriod` (inside `isoPeriod`) uses the start's cut-off: a start on the 16th or later runs to the month's end, a start on the 1st to the 15th; any other backwards pair is swapped. The review says so in amber: "Written as Oct 16 to Oct 1, which ends before it starts; using Oct 16 to 31 (a form covers the 1st to the 15th, or the 16th to the month's end)." No re-read needed: uncommitted pages get it on open. Batch and scan pages (which use `isoPeriod`) too.
+- The header's "October-16-2026" / "Oct-01-26" shape (month name with hyphens) is now read too.
+- 3 new tests. Verified on Nichido Staging on copies of the same page.
+
 ## Unreleased — Drawer in sections with live counts; jump to any page from "Page n of N" (Nov 29)
 
 Owner decisions (Nov 29):

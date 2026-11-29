@@ -47,6 +47,11 @@ export function toIsoDate(raw: string | null | undefined, fallbackYear?: number 
     const y = m[3] ? fullYear(m[3]) : fallbackYear;
     return mo && y ? build(y, mo, Number(m[2]), c) : null;
   }
+  // October-16-2026 · Oct-16-2026 · Oct/16/26 (how the BAs write it on the form's header line)
+  if ((m = /^([A-Za-z]+)\.?[-/](\d{1,2})[-/,](\d{2}|\d{4})$/.exec(s))) {
+    const mo = monthOf(m[1]);
+    return mo ? build(fullYear(m[3]), mo, Number(m[2]), c) : null;
+  }
   // 16 October 2024
   if ((m = /^(\d{1,2})\s+([A-Za-z]+)\.?,?(?:\s+(\d{2}|\d{4}))?$/.exec(s))) {
     const mo = monthOf(m[2]);
@@ -62,6 +67,7 @@ function writtenDay(raw: string | null | undefined): number | null {
   const m =
     /^\d{4}[-/.]\d{1,2}[-/.](\d{1,2})$/.exec(s) ??
     /^\d{1,2}[-/.](\d{1,2})(?:[-/.](?:\d{2}|\d{4}))?$/.exec(s) ??
+    /^[A-Za-z]+\.?[-/](\d{1,2})[-/,](?:\d{2}|\d{4})$/.exec(s) ??
     /^[A-Za-z]+\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?(?:\s+(?:\d{2}|\d{4}))?$/.exec(s) ??
     /^(\d{1,2})\s+[A-Za-z]+/.exec(s);
   return m ? Number(m[1]) : null;
@@ -87,7 +93,7 @@ export function firstIsoDate(...candidates: Array<string | null | undefined>): s
 export function isoPeriod(
   start: Array<string | null | undefined>,
   end: Array<string | null | undefined>,
-): {start: string | null; end: string | null; endDayRead?: number} {
+): {start: string | null; end: string | null; endDayRead?: number; readAs?: {start: string; end: string}} {
   let s = firstIsoDate(...start);
   let e = firstIsoDate(...end);
   const yearOf = (iso: string | null) => (iso ? Number(iso.slice(0, 4)) : null);
@@ -105,7 +111,27 @@ export function isoPeriod(
       break;
     }
   }
-  return endDayRead != null && e && endDayRead !== Number(e.slice(8)) ? {start: s, end: e, endDayRead} : {start: s, end: e};
+  const fixed = fixInvertedPeriod({start: s, end: e});
+  return {
+    start: fixed.start,
+    end: fixed.end,
+    ...(endDayRead != null && e && endDayRead !== Number(e.slice(8)) ? {endDayRead} : {}),
+    ...(fixed.readAs ? {readAs: fixed.readAs} : {}),
+  };
+}
+
+/** A period whose end comes before its start (QA Nov 29: "October-16-2026 to October-01-2026").
+ *  A Nichido form covers the 1st to the 15th or the 16th to the month's end, so the start's cut-off
+ *  is used: a start on the 16th or later runs to the month's end, a start on the 1st to the 15th.
+ *  Any other start keeps the two dates, swapped. `readAs` is the period as read. Pure. */
+export function fixInvertedPeriod(p: {start: string | null; end: string | null}): {start: string | null; end: string | null; readAs?: {start: string; end: string}} {
+  const {start, end} = p;
+  if (!start || !end || end >= start) return {start, end};
+  const y = Number(start.slice(0, 4));
+  const m = Number(start.slice(5, 7));
+  const d = Number(start.slice(8, 10));
+  const fixedEnd = d >= 16 ? `${start.slice(0, 8)}${String(lastDay(y, m)).padStart(2, '0')}` : d === 1 ? `${start.slice(0, 8)}15` : null;
+  return fixedEnd ? {start, end: fixedEnd, readAs: {start, end}} : {start: end, end: start, readAs: {start, end}};
 }
 
 /** A date safe to store, from a read period. A valid YYYY-MM-DD passes; an end day past the

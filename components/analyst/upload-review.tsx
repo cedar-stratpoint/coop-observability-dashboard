@@ -86,6 +86,8 @@ export type PageSuggestionView = {
   periodYearRead?: number | null;
   /** The end day as written when it was past the month's last ("Sept 16 to 31"), else null. */
   periodEndDayRead?: number | null;
+  /** The period as read when its end came before its start ("Oct 16 to Oct 1"), else null. */
+  periodReadAs?: {start: string; end: string} | null;
 };
 
 // What the last committed page of a scan used, so the next page (pages 2 to 5 rarely print a
@@ -173,7 +175,7 @@ export function UploadReview({
   /** Coop's prefill for store / period / BA in the one-page view. */
   suggestion?: PageSuggestionView | null;
   /** The period to prefill (YYYY-MM-DD) when there is no suggestion (page opened on its own). */
-  periodDefault?: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number} | null;
+  periodDefault?: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number; readAs?: {start: string; end: string}} | null;
   /** Row index → a history-check note (the store's last count can't explain the row); flagged. */
   rowNotes?: Record<number, string>;
   /** The BA list (each store's current BA and every name), for the BA field. */
@@ -245,6 +247,8 @@ export function UploadReview({
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
   const endDayRead = reopened ? null : (suggestion?.periodEndDayRead ?? periodDefault?.endDayRead ?? null);
+  const periodReadAs = reopened ? null : (suggestion?.periodReadAs ?? periodDefault?.readAs ?? null);
+  const shortDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleString('en-US', {month: 'short', day: 'numeric'});
   const storeBa = bas?.byStore[storeCode] ?? null;
   // The BA picker's list (Nov 29): when the name on the field isn't a recorded spelling, the closest
   // recorded names first ("closest match"), then this store's BA, then the rest of the roster.
@@ -1015,6 +1019,15 @@ export function UploadReview({
                         }}
                         disabled={committed || !canEdit}
                       />
+                      {periodReadAs && !committed && periodStart && periodEnd && periodEnd !== periodReadAs.end && (
+                        <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed" style={{color: toneText('var(--status-warn)')}}>
+                          <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                          <span>
+                            Written as {shortDay(periodReadAs.start)} to {shortDay(periodReadAs.end)}, which ends before it starts; using {shortDay(periodStart)} to{' '}
+                            {Number(periodEnd.slice(8))} (a form covers the 1st to the 15th, or the 16th to the month&apos;s end).
+                          </span>
+                        </span>
+                      )}
                       {endDayRead != null && !committed && periodEnd && Number(periodEnd.slice(8)) !== endDayRead && (
                         <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed" style={{color: toneText('var(--status-warn)')}}>
                           <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
