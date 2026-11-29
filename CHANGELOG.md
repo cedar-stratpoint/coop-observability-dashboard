@@ -10,6 +10,12 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.33.11: a period that ends before it starts uses the form's half-month (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.10). No SQL, env vars or flags.
+
+- **Inverted period** (#880): "October-16-2026 to October-01-2026" now reads as Oct 16 to 31 with an amber note saying what was written. A start on the 16th or later runs to the month's end, a start on the 1st to the 15th; other backwards pairs are swapped. Worked out on page open, so uncommitted pages need no re-read. The hyphenated month-name date shape is read too.
+
 ## 2026-11-29 — Release v1.33.10: drawer in WORK and CHECK sections with live counts; jump to any page from "Page n of N" (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.9). No SQL, env vars or flags.
