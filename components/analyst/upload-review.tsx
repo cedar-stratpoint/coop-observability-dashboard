@@ -10,7 +10,7 @@ import {storeCheckNote} from '@/src/store-check-note';
 import {titleName} from '@/src/goldline-ui';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
-import {commitReview, setBandPriceAction, setBandPricesAction} from '@/app/uploads/actions';
+import {commitReview, setBandPriceAction, setBandPricesAction, setFormTotalAction} from '@/app/uploads/actions';
 import {bandFlagRows, cleanBands, withPickedPrices} from '@/src/band-prices';
 import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
@@ -34,7 +34,7 @@ import type {ReviewMark} from '@/src/goldline-review-marks';
 import type {AddableItem} from '@/src/review-add-row';
 import {markReturn, NamedReturnLink, previousEntryUrl, ReturnLink, returnTarget, useTrackReturnRow} from '@/components/analyst/back-nav';
 import {LOW_BELOW, rowConfidence, toneText} from '@/src/review-confidence';
-import {nextOpenFlag, pageTotal, reconcile, stepFlag, unresolvedFlags, type CatalogLite} from '@/src/review-workbench';
+import {nextOpenFlag, pageTotal, parseWrittenTotal, reconcile, stepFlag, unresolvedFlags, type CatalogLite} from '@/src/review-workbench';
 
 // Review workbench for one scanned inventory page. Shows the staged Claude Vision
 // read, pre-filled and editable; low-confidence rows are flagged so the reviewer
@@ -325,7 +325,23 @@ export function UploadReview({
     if (active != null) setPointRow(active);
   }, [active]);
   const [view, setView] = useState<ReviewView>(flagged.length ? 'needs' : 'all');
-  const [formTotal, setFormTotal] = useState('');
+  // The total written on the form (Nov 29): saved with the page, so it survives a reload and a
+  // commit, and can be filled in on a committed page. It's a check on Coop's ending value only.
+  const savedFormTotal = head?.form_total ?? null;
+  const [formTotal, setFormTotal] = useState(() => (savedFormTotal != null ? savedFormTotal.toLocaleString('en-US') : ''));
+  const [totalSaved, setTotalSaved] = useState<number | null>(savedFormTotal);
+  const [totalState, setTotalState] = useState<{kind: 'idle' | 'saving' | 'saved'} | {kind: 'error'; text: string}>({kind: 'idle'});
+  async function saveFormTotal(): Promise<void> {
+    if (!canEdit) return;
+    const value = parseWrittenTotal(formTotal);
+    if (formTotal.trim() && value == null) return setTotalState({kind: 'error', text: 'Type the total as a number.'});
+    if (value === totalSaved) return;
+    setTotalState({kind: 'saving'});
+    const res = await setFormTotalAction({company, uploadId: upload.id, total: value});
+    if (!res.ok) return setTotalState({kind: 'error', text: res.error});
+    setTotalSaved(value);
+    setTotalState({kind: 'saved'});
+  }
   const [query, setQuery] = useState(''); // the rows search, lifted so jumping to a flag can clear it
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
@@ -367,6 +383,7 @@ export function UploadReview({
   async function commit() {
     setBusy(true);
     setNotice(null);
+    await saveFormTotal(); // the written total goes with the page
     const res = await commitReview({
       company,
       uploadId: upload.id,
@@ -903,12 +920,26 @@ export function UploadReview({
                     <input
                       inputMode="decimal"
                       value={formTotal}
-                      onChange={(e) => setFormTotal(e.target.value)}
+                      onChange={(e) => {
+                        setFormTotal(e.target.value);
+                        if (totalState.kind !== 'idle') setTotalState({kind: 'idle'});
+                      }}
+                      onBlur={() => void saveFormTotal()}
+                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                      disabled={!canEdit}
+                      aria-describedby="form-total-state"
                       placeholder="₱ from the TOTAL box"
                       className="h-9 w-44 rounded-md border border-border bg-background px-2.5 font-mono text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
                     />
                   </label>
-                  <span aria-live="polite" className="pb-2 text-sm font-medium">
+                  <span id="form-total-state" aria-live="polite" className="flex flex-col pb-2 text-sm font-medium">
+                    {totalState.kind === 'saving' && <span className="text-xs font-normal text-muted-foreground">Saving…</span>}
+                    {totalState.kind === 'saved' && (
+                      <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground transition-opacity duration-200 starting:opacity-0">
+                        <Check className="size-3" aria-hidden /> Saved with the page
+                      </span>
+                    )}
+                    {totalState.kind === 'error' && <span className="text-xs font-normal text-destructive">{totalState.text}</span>}
                     {check.state === 'match' && <span style={{color: toneText('var(--status-good)')}}>✓ Reconciled</span>}
                     {check.state === 'off' && (
                       <span style={{color: toneText('var(--status-crit)')}}>
@@ -918,7 +949,7 @@ export function UploadReview({
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Optional. A mismatch usually means a misread count, so check the flagged rows and any row with a big value.
+                  Optional, saved with the page. A mismatch usually means a misread count, so check the flagged rows and any row with a big value.
                 </p>
               </section>
             </CardContent>

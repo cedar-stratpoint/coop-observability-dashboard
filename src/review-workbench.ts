@@ -91,6 +91,13 @@ export type Reconcile = {state: 'none' | 'match' | 'off'; diff: number};
 
 /** Compare the computed total with the total written on the form (₱1 tolerance for
  *  rounding on the paper). `none` until a written total is entered. */
+/** The written total as a number ("₱129,870" → 129870), or null when empty or not a number. */
+export function parseWrittenTotal(written: string): number | null {
+  if (!written.trim()) return null;
+  const n = Number(written.replace(/[₱,\s]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
+
 export function reconcile(computed: number, written: string): Reconcile {
   const n = Number(written.replace(/[₱,\s]/g, ''));
   if (!written.trim() || !Number.isFinite(n)) return {state: 'none', diff: 0};
