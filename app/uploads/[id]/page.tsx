@@ -9,7 +9,7 @@ import {canEditData} from '@/src/company';
 import {scanPeriodYear, catalogForCodes, formPageStrip, getBatch, getExtraction, getPageSuggestion, getUpload, listStores, listUploads} from '@/src/goldline-data';
 import {getCurrentBas} from '@/src/goldline-ba-data';
 import {uploadSource} from '@/src/goldline-upload-groups';
-import {fileListParams, fileNeighbours, fileReviewQuery, parseFileFilter} from '@/src/scan-file-nav';
+import {fileListParams, fileNeighbours, fileReviewQuery, parseFileFilter, filePages} from '@/src/scan-file-nav';
 import {scanPageLabel} from '@/src/upload-batch';
 import type {FormVersion} from '@/src/goldline-extract';
 import {duplicateMatchFor, scanScopeIds} from '@/src/goldline-triage-data';
@@ -144,6 +144,8 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       label: scanPageLabel(upload.filename).title,
       prevHref: prev ? `/uploads/${prev.id}?${query}` : null,
       nextHref: next ? `/uploads/${next.id}?${query}` : null,
+      // The picker behind "Page n of N": the same pages the arrows walk.
+      pages: filePages(files, filter).map((p) => ({...p, href: `/uploads/${p.id}?${query}`})),
       backHref,
       // The clickable trail: the scan, then the chosen store/BA (when scoped).
       crumbs: [{label: source, href: scope ? scanHref : backHref}, ...(scope ? [{label: scopeLabel!, href: scopeHref!}] : [])],

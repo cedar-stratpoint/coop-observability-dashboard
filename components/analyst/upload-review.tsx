@@ -16,6 +16,7 @@ import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
+import {PageJumper, type JumpPage} from '@/components/analyst/page-jumper';
 import {FloatingCommitBar, useLeaveGuard} from '@/components/analyst/review-leave-guard';
 import {packPage, unpackPage, type DraftPage} from '@/src/review-draft';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
@@ -60,6 +61,8 @@ export type PageNav = {
   prevHref: string | null;
   nextHref: string | null;
   backHref: string;
+  /** Every page the stepper walks (same filter and scope), for the "Page n of N" picker. */
+  pages?: JumpPage[];
   /** The clickable trail shown top-left: the scan, then the chosen store/BA when scoped. The
    *  last segment links to where Back goes. */
   crumbs: PageCrumb[];
@@ -663,13 +666,17 @@ export function UploadReview({
               ) : (
                 <span aria-hidden className="size-8" />
               )}
-              <span
-                aria-current="page"
-                className="inline-flex h-8 items-center rounded-full border px-3 text-xs font-semibold tabular-nums"
-                style={{color: toneText('var(--primary)'), background: 'color-mix(in oklab, var(--primary) 14%, transparent)', borderColor: 'color-mix(in oklab, var(--primary) 30%, transparent)'}}
-              >
-                {nav.label}
-              </span>
+              {nav.pages && nav.pages.length > 1 ? (
+                <PageJumper label={nav.label} currentId={upload.id} pages={nav.pages} />
+              ) : (
+                <span
+                  aria-current="page"
+                  className="inline-flex h-8 items-center rounded-full border px-3 text-xs font-semibold tabular-nums"
+                  style={{color: toneText('var(--primary)'), background: 'color-mix(in oklab, var(--primary) 14%, transparent)', borderColor: 'color-mix(in oklab, var(--primary) 30%, transparent)'}}
+                >
+                  {nav.label}
+                </span>
+              )}
               {nav.nextHref ? (
                 <Link href={nav.nextHref} replace aria-label="Next page" title="Next page (→)" className={navBtn}>
                   <ChevronRight className="size-4" />
