@@ -19,11 +19,17 @@ async function inChunks<T>(ids: string[], read: (chunk: string[]) => Promise<T[]
   return out;
 }
 
+/** After one page's commit: the summary for the scan that page belongs to. */
 export async function scanFiledSummary(companyId: string, uploadId: string, reviewer: string | null): Promise<ScanFiledSummary | null> {
   if (!nichidoConfigured()) return null;
-  const me = await db().from('uploads').select('batch_id,batch_name,filename').eq('company_id', companyId).eq('id', uploadId).maybeSingle();
+  const me = await db().from('uploads').select('batch_id').eq('company_id', companyId).eq('id', uploadId).maybeSingle();
   const batchId = (me.data?.batch_id as string | null) ?? null;
-  if (!batchId) return null;
+  return batchId ? scanFiledForBatch(companyId, batchId, reviewer) : null;
+}
+
+/** The summary for the scan a batch belongs to (any batch of the drop: "Commit all" passes the drop). */
+export async function scanFiledForBatch(companyId: string, batchId: string, reviewer: string | null): Promise<ScanFiledSummary | null> {
+  if (!nichidoConfigured()) return null;
 
   const links = await batchLinks(companyId);
   const drops = dropOf(links);
@@ -33,9 +39,9 @@ export async function scanFiledSummary(companyId: string, uploadId: string, revi
 
   const pages = await inChunks(batchIds, async (chunk) => {
     const rows = await fetchAllRows('uploads', (from, to) =>
-      db().from('uploads').select('id,filename,status').eq('company_id', companyId).in('batch_id', chunk).order('id').range(from, to),
+      db().from('uploads').select('id,filename,status,batch_name').eq('company_id', companyId).in('batch_id', chunk).order('id').range(from, to),
     );
-    return rows as unknown as Array<{id: string; filename: string; status: string}>;
+    return rows as unknown as Array<{id: string; filename: string; status: string; batch_name: string | null}>;
   });
   // Cheap exit before the heavier reads: a page still open (copies resolved to their best
   // outcome) or nothing committed means the scan isn't filed.
@@ -62,6 +68,7 @@ export async function scanFiledSummary(companyId: string, uploadId: string, revi
       : Promise.resolve(0),
   ]);
 
-  const name = (me.data?.batch_name as string | null)?.trim() || uploadSource((me.data?.filename as string) ?? '');
+  const first = pages[0];
+  const name = pages.find((p) => p.batch_name?.trim())?.batch_name?.trim() || uploadSource(first?.filename ?? '');
   return scanFiledFrom({name, pages, inventory, fixes});
 }

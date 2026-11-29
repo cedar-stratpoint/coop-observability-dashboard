@@ -4,6 +4,7 @@ import {getFlagsData} from '@/src/goldline-flags-data';
 import {flagLines} from '@/src/goldline-flag-lines-data';
 import {parseFlagFilter} from '@/src/goldline-flag-lines';
 import {flagsHubEnabled} from '@/src/goldline-flag-hub';
+import {endMomentsEnabled} from '@/src/goldline-scan-filed';
 import {GoldlineFlags} from '@/components/analyst/goldline-flags';
 import {FlagsHub} from '@/components/analyst/flags-hub';
 import {FlagsHubShell} from '@/components/analyst/flags-hub-shell';
@@ -38,7 +39,7 @@ export default async function Page(props: {searchParams: Promise<Search>}) {
     // switching or opening a tile is instant, in the same page, not a new request.
     return (
       <FlagsHubShell view="all" company={ctx.companyId} canEdit={canEdit}>
-        <FlagsHub data={data} initial={initial} company={ctx.companyId} canEdit={canEdit} />
+        <FlagsHub data={data} initial={initial} company={ctx.companyId} canEdit={canEdit} endMoments={endMomentsEnabled(ctx.companyId)} />
       </FlagsHubShell>
     );
   }
