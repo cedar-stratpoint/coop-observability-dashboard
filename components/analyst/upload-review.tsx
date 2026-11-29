@@ -19,6 +19,7 @@ import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
 import {PageJumper, type JumpPage} from '@/components/analyst/page-jumper';
+import {ScanProgressStrip, progressAfterCommit, type ProgressPage} from '@/components/analyst/scan-progress';
 import {FloatingCommitBar, useLeaveGuard} from '@/components/analyst/review-leave-guard';
 import {packPage, unpackPage, type DraftPage} from '@/src/review-draft';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
@@ -66,6 +67,8 @@ export type PageNav = {
   backHref: string;
   /** Every page the stepper walks (same filter and scope), for the "Page n of N" picker. */
   pages?: JumpPage[];
+  /** Every page of the scan (or scope) whatever the filter: the progress strip (end-moments flag). */
+  progress?: ProgressPage[];
   /** The clickable trail shown top-left: the scan, then the chosen store/BA when scoped. The
    *  last segment links to where Back goes. */
   crumbs: PageCrumb[];
@@ -566,7 +569,14 @@ export function UploadReview({
         if (nav.nextHref) {
           setBusy(true); // stays disabled while the next page loads, so it can't commit twice
           // Say it landed and keep saying the next page is coming until it's on screen.
-          startCommitHandoff({title: `${nav.label} committed`, detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}.${res.note ? ` ${res.note}` : ''}`, next: 'Opening the next page', to: uploadIdOf(nav.nextHref)});
+          // Peak-end plan P2: where the scan stands now, and "Halfway there" once, as it's crossed.
+          const step = nav.progress ? progressAfterCommit(nav.progress, upload.id) : null;
+          startCommitHandoff({
+            title: step?.halfway ? `${nav.label} committed. Halfway there` : `${nav.label} committed`,
+            detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}.${res.note ? ` ${res.note}` : ''}`,
+            next: step ? `${step.done} of ${step.total} done · opening the next page` : 'Opening the next page',
+            to: uploadIdOf(nav.nextHref),
+          });
           router.replace(nav.nextHref);
           return;
         }
@@ -738,6 +748,7 @@ export function UploadReview({
               )}
             </nav>
           </div>
+          {nav.progress && nav.progress.length > 1 && <ScanProgressStrip pages={nav.progress} currentId={upload.id} />}
           <h1 className="font-heading text-xl font-semibold tracking-tight">{committed ? 'This page is committed' : extraction ? 'Review this page' : 'This page'}</h1>
           {justDone && (
             <p aria-live="polite" className="inline-flex items-center gap-1.5 text-xs" style={{color: toneText('var(--status-good)')}}>

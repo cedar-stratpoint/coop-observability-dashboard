@@ -73,12 +73,15 @@ export function DashboardShell({
   user,
   nav,
   serverUpload = false,
+  endMoments = false,
   children,
 }: {
   digests: DigestArchiveRow[];
   usingMock?: boolean;
   /** The active company is on the server-driven scan-upload path (P2). Computed server-side. */
   serverUpload?: boolean;
+  /** Peak-end plan (GOLDLINE_END_MOMENTS_COMPANIES): "(Ready)" tab title and opt-in notice when a scan finishes reading. */
+  endMoments?: boolean;
   user?: {name?: string | null; email?: string | null; image?: string | null};
   /** Tenant chrome: active company + companies to switch between. Absent = the
    *  single-tenant (Zoomy) path, which renders exactly as before. */
@@ -381,7 +384,7 @@ export function DashboardShell({
     <UploadQueueProvider company={nav?.companyId ?? null} serverUpload={serverUpload}>
     {/* Refresh-surviving "still reading" awareness: polls DB state so the dock (here) and the
         Uploads-page card reappear after a refresh while the server reads a scan. */}
-    <ScanReadingProvider company={nav?.companyId ?? null} serverUpload={serverUpload}>
+    <ScanReadingProvider company={nav?.companyId ?? null} serverUpload={serverUpload} endMoments={endMoments}>
     <UploadQueueIndicator />
     <ScanReadingDock />
     <CoopChatProvider scopeLabel={scopeLabel || undefined}>
