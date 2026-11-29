@@ -31,7 +31,37 @@ export type ScanFiledSummary = {
   yourFixes: number;
   /** The month most of the rows count (YYYY-MM), for Reconcile. */
   month: string | null;
+  /** The scan's root upload batch: the key for its one-tap pulse (P4). */
+  dropId?: string;
+  /** That month against the stores expected to send a form (P4); null when none are expected. */
+  monthCount?: MonthCount | null;
 };
+
+/** "Month counted" (peak-end plan P4, owner rule Nov 30): a month is counted when every store
+ *  that had a BA assigned during it has a committed form for it. Watsons sales cover ~300
+ *  stores, but only BA stores send forms, so sales don't set the bar. */
+export type MonthCount = {month: string; expected: number; counted: number; missing: string[]; complete: boolean};
+
+/** Coverage of `month` from the BA stores expected and the stores with a committed form. */
+export function monthCoverage(month: string, expected: string[], counted: Set<string>, nameOf: (code: string) => string | null = () => null): MonthCount | null {
+  const want = [...new Set(expected.map((c) => c.trim()).filter(Boolean))].sort();
+  if (!want.length) return null;
+  const missing = want.filter((c) => !counted.has(c));
+  return {
+    month,
+    expected: want.length,
+    counted: want.length - missing.length,
+    missing: missing.map((c) => nameOf(c) ?? `Store ${c}`),
+    complete: missing.length === 0,
+  };
+}
+
+/** The first and last day of a YYYY-MM month (ISO dates). */
+export function monthBounds(month: string): {start: string; end: string} {
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {start: `${month}-01`, end: `${month}-${String(last).padStart(2, '0')}`};
+}
 
 type PageRow = {id: string; filename: string; status: string};
 type InvRow = {source_upload_id: string | null; store_code: string; period_start: string};

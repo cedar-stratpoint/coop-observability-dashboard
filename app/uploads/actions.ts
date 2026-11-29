@@ -1,6 +1,6 @@
 'use server';
 import {endMomentsEnabled, type ScanFiledSummary} from '@/src/goldline-scan-filed';
-import {scanFiledForBatch, scanFiledSummary} from '@/src/goldline-scan-filed-data';
+import {saveScanPulse, scanFiledForBatch, scanFiledSummary} from '@/src/goldline-scan-filed-data';
 import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
 import {syncTotalMark} from '@/src/goldline-total-mark';
 import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
@@ -221,6 +221,25 @@ export async function scanFiledAction(input: {company: string | null; batchId: s
   const ctx = await getDataContext(input.company);
   if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return null;
   return scanFiledForBatch(ctx.companyId, input.batchId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledAction', e), null));
+}
+
+/** P4: the one-tap "How did this scan go?" from the Scan filed card. Flag-gated, never blocks. */
+export async function scanPulseAction(input: {company: string | null; dropId: string; answer: string; pages?: number | null}): Promise<{ok: boolean}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return {ok: false};
+  const answer = input.answer === 'smooth' || input.answer === 'okay' || input.answer === 'rough' ? input.answer : null;
+  const reviewer = (await auth())?.user?.email ?? null;
+  if (!answer || !reviewer || !/^[0-9a-f-]{36}$/i.test(input.dropId ?? '')) return {ok: false};
+  // Only a drop of this company: the pulse is keyed by it.
+  const own = await getBatch(ctx.companyId, input.dropId).catch(() => null);
+  if (!own) return {ok: false};
+  try {
+    await saveScanPulse(ctx.companyId, input.dropId, reviewer, answer, typeof input.pages === 'number' ? Math.round(input.pages) : null);
+    return {ok: true};
+  } catch (e) {
+    console.error('scanPulseAction', e);
+    return {ok: false};
+  }
 }
 
 export async function commitReview(input: {
