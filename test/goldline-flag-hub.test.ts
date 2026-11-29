@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {blocksCommit, categoryOf, clearableIds, flagsHubEnabled, hubTiles, isTileKey, kindKey, kindMeta, lineMeta, lineTitle, linesIn, pageOf, parseHubView, tileKeyOf, tileLines, todoCounts, viewOf} from '../src/goldline-flag-hub';
+import {KIND_MEANING, meaningOf, sampleLine, blocksCommit, categoryOf, clearableIds, flagsHubEnabled, hubTiles, isTileKey, kindKey, kindMeta, lineMeta, lineTitle, linesIn, pageOf, parseHubView, tileKeyOf, tileLines, todoCounts, viewOf} from '../src/goldline-flag-hub';
 import type {FlagLine} from '../src/goldline-flag-lines';
 
 let n = 0;
@@ -175,3 +175,24 @@ describe('kindMeta and lineMeta', () => {
     expect(lineMeta(line({source: 'check', kind: 'sales_gap', open: false, details: {gap: 2}}))).toMatchObject({tone: 'good', cause: 'Incorrect total'});
   });
 });
+
+describe('hover meanings and samples', () => {
+  it('has a plain meaning for every kind a category knows, with no dashes', () => {
+    for (const k of ['mark:price', 'mark:total', 'mark:illegible', 'mark:damage', 'mark:other', 'mark:note', 'mark:added_row', 'mark:column_changed', 'check:row_math', 'check:zero_or_below', 'check:sales_gap', 'check:unreadable']) {
+      expect(KIND_MEANING[k]).toBeTruthy();
+      expect(KIND_MEANING[k]).not.toMatch(/[–—]/);
+    }
+    expect(meaningOf('mark:new_kind')).toMatch(/worth a look/);
+  });
+  it('picks a real flag with something to say, a known product first', () => {
+    const reason = (l: {note?: string | null}) => l.note ?? null;
+    const a = line({product: null, note: null});
+    const b = line({product: 'Whole page', note: 'Total circled'});
+    const c = line({product: 'Ultra Stay Matte', note: '₱180 written beside the band'});
+    expect(sampleLine([a, b, c], reason)).toBe(c);
+    expect(sampleLine([a, b], reason)).toBe(b);
+    expect(sampleLine([a], reason)).toBe(a);
+    expect(sampleLine([], reason)).toBeNull();
+  });
+});
+
