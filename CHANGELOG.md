@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Page review: "Reopening" shows progress, the calendar jumps to a month or year, and a commit says it landed (Nov 29)
+
+Owner QA: after confirming Reopen nothing seemed to happen for a few seconds; reaching an older year in the Period calendar took a run of chevron clicks; "Commit and go to next page" flickered to a skeleton with no sign the commit had landed.
+- **Reopen:** the dialog's button reads "Reopening…" while the server works. Once it closes, the green committed banner becomes **"Reopening for review…"** (spinner, "Taking its counts out of Inventory and bringing the read back.", a thin sweep along its bottom edge) until the page reloads in review.
+- **Calendar (all five pickers that share it):** the month and the year in the header are buttons. The month opens a 3 x 4 month grid; the year opens a 12-year grid ending on this year (chevrons page by 12). Months or years wholly outside the allowed range are disabled. Picking a year keeps the month (or the nearest open one) and returns to the days.
+- **Commit:** the button turns to **"Committed"** with a check. With a next page, a card covers the screen: a check that draws itself with one soft ring, "Page 26 of 30 committed", "58 rows into Store 88", then "Opening the next page" over a sweep. It stays across the navigation (new `/uploads` layout holding `CommitHandoffHost`) until the next page's review mounts (at least 0.9s so the check finishes), then fades. It also goes if the reviewer lands anywhere else, with a 15s fallback. A 6s fallback was tried first and was too short: a page took 6 to 9s locally, which brought the flicker back.
+- Reduced motion: no draw, ring or sweep (static bar); fades only.
+- Verified on Nichido Staging: committed and reopened pages 25 and 26 of the Nov 20 scan (both back in review, 0 inventory rows; they now show the "Reopened for review" note); the year grid reads 2015 to 2026 with 2026 selected; picking 2025 then March gives "Mar 1 to 15 / Mar 16 to 31".
+
 ## Unreleased — Uploads and the scan board: cards glide to their new spot (View Transitions) (Nov 27)
 
 P2 of the row-removal plan (decided: View Transitions for multi-column grids, no new dependency).
