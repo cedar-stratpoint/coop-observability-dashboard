@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Page review: compact top so the rows show on first open; paper TOTAL looks editable; version pill; no Flag n / N (Nov 29)
+
+Owner QA: the paper TOTAL tile didn't read as editable, the Document card was so tall a first-time reviewer never saw the rows table, the version wasn't shown, and the "Flag – / 3" stepper made no sense.
+- **Totals check** is one strip: "Totals check · Coop counted ₱6,648" (plain, read-only) and a real input for the paper TOTAL (border, pencil, "Type the paper TOTAL", dashed while empty, "✓ Saved" inside it), then one colored pill ("Not checked" / "✓ Matches" / "≠ ₱185 more"). The gap panel (cause, exact fixes, flagged note) appears only when the totals differ.
+- **Confidence card** (page and batch review): score at 4xl instead of 6xl, a thinner bar, tighter padding, and the "reader's own estimate" sentence in the info icon's tooltip ("Reader's estimate"). Card gaps 7 → 5, and a doubled gap under the card removed.
+- **Result:** at 1440×900 the first row starts at 788px (on screen); at 1280×800 the Rows heading is at 723px.
+- **Colored notes:** "Year read as 2016; using 2026…" in amber with a calendar icon (Coop corrected something), the BA "This page reads …" note in blue with an info icon.
+- **Version:** "Inventory form · V2 · page 5 of 5", with the version as a pill in its triage color ("V2?" when Coop couldn't confirm it).
+- **Removed** the Flag n / N stepper from the Rows header (page and batch review); "N of M resolved" and "Review N flagged rows" stay.
+
 ## Unreleased — Totals check redesigned; a page whose paper TOTAL doesn't match is flagged (Nov 29)
 
 Owner QA: "Off by ₱556: the page reads higher than the form" next to two unlabelled numbers was confusing.

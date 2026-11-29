@@ -4,7 +4,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from '
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {ArrowLeft, ArrowRight, Check, CheckCircle2, Equal, EqualNot, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
+import {ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, EqualNot, Info, PencilLine, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
 import type {ExtractionRecord, FormPageStrip, StoreCheck, StoreOption, UploadRow} from '@/src/goldline-data';
 import {storeCheckNote} from '@/src/store-check-note';
 import {titleName} from '@/src/goldline-ui';
@@ -16,6 +16,7 @@ import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
+import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
 import {gapFixes} from '@/src/goldline-total-check';
 import {onHandOf} from '@/src/goldline-inventory';
 import {closestBas} from '@/src/goldline-ba';
@@ -205,6 +206,8 @@ export function UploadReview({
   const confEnd = useRef<HTMLDivElement>(null);
 
   const head = extraction?.data;
+  // The form's layout, for the version pill beside "Inventory form · page n of 5" (QA Nov 29).
+  const formVersion = (['legacy', 'v1', 'v2', 'unknown'] as const).find((v) => v === upload.form_version) ?? null;
   const [rows, setRows] = useState<EditRow[]>(() => (head?.rows ?? []).map((r) => ({...r})));
   // A reopened page (Nov 27) starts from what it was committed as: store, period and BA.
   const reopened = !committed ? head?.reopened ?? null : null;
@@ -803,11 +806,28 @@ export function UploadReview({
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <CardTitle>Document</CardTitle>
                 {extraction.page ? (
-                  <span className="text-xs text-muted-foreground">Inventory form · page {extraction.page} of 5</span>
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                    Inventory form
+                    {formVersion && (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span
+                          className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                          style={{color: VERSION_COLOR[formVersion], background: `color-mix(in oklab, ${VERSION_COLOR[formVersion]} 14%, transparent)`}}
+                          title={suggestion?.versionUnsure ? 'Coop couldn’t confirm the version from the printed layout' : 'Form version'}
+                        >
+                          {VERSION_LABEL[formVersion]}
+                          {suggestion?.versionUnsure && formVersion !== 'unknown' ? '?' : ''}
+                        </span>
+                      </>
+                    )}
+                    <span aria-hidden>·</span>
+                    page {extraction.page} of 5
+                  </span>
                 ) : null}
               </div>
             </CardHeader>
-            <CardContent className="flex flex-col gap-7">
+            <CardContent className="flex flex-col gap-5">
               <DocumentConfidence
                 docConfidence={docConfidence}
                 rowConfidences={rows.map((r) => r.confidence)}
@@ -817,7 +837,7 @@ export function UploadReview({
                   goToFlag(open[0] ?? flagged[0] ?? null);
                 }}
               />
-              <div ref={confEnd} aria-hidden className="h-0" />
+              <div ref={confEnd} aria-hidden className="-mt-5 h-0" />
 
               {/* Store, period and BA (polish Nov 27): a top-aligned grid sized by the card, not the
                   window, so a wrapping hint under one field never pushes the others' labels out of line.
@@ -856,8 +876,11 @@ export function UploadReview({
                         disabled={committed || !canEdit}
                       />
                       {yearRead != null && !committed && periodStart && periodStart.slice(0, 4) !== String(yearRead) && (
-                        <span className="text-xs leading-relaxed text-muted-foreground">
-                          Year read as {yearRead}; using {periodStart.slice(0, 4)} like the rest of this scan.
+                        <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed" style={{color: toneText('var(--status-warn)')}}>
+                          <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                          <span>
+                            Year read as {yearRead}; using {periodStart.slice(0, 4)} like the rest of this scan.
+                          </span>
                         </span>
                       )}
                     </div>
@@ -882,10 +905,13 @@ export function UploadReview({
                           className="h-10"
                         />
                         {suggestion?.consultantRead !== undefined && ba === suggestion?.consultant && !committed && (
-                          <span className="text-xs leading-relaxed text-muted-foreground">
+                          <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed text-[#3d6a99] dark:text-[#8eb2d9]">
+                            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                            <span>
                             {suggestion.consultantRead
                               ? `This page reads “${suggestion.consultantRead}”; the rest of the form agrees on this name.`
                               : 'No BA name on this page; the rest of the form agrees on this name.'}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -912,64 +938,37 @@ export function UploadReview({
                 </div>
               </fieldset>
 
-              {/* Totals check (Nov 29 redesign): Coop's value of the page beside the TOTAL the BA wrote,
-                  one status, and when they differ, the count changes that would close the gap. */}
-              <section aria-labelledby="totals-check-title" className="flex flex-col gap-3 border-t border-border pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-col">
-                    <h3 id="totals-check-title" className="text-sm font-semibold">Totals check</h3>
-                    <p className="text-xs text-muted-foreground">Does Coop&apos;s count add up to the TOTAL written on the form?</p>
-                  </div>
-                  <span
-                    aria-live="polite"
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums transition-colors duration-200',
-                      check.state === 'none' && 'bg-muted text-muted-foreground',
-                    )}
-                    style={
-                      check.state === 'match'
-                        ? {color: toneText('var(--status-good)'), background: 'color-mix(in oklab, var(--status-good) 14%, transparent)'}
-                        : check.state === 'off'
-                          ? {color: toneText('var(--status-crit)'), background: 'color-mix(in oklab, var(--status-crit) 12%, transparent)'}
-                          : undefined
-                    }
-                  >
-                    {check.state === 'match' ? (
-                      <>
-                        <Check className="size-3.5" aria-hidden /> Matches the paper
-                      </>
-                    ) : check.state === 'off' ? (
-                      <>
-                        <EqualNot className="size-3.5" aria-hidden /> {peso(Math.abs(check.diff))} {check.diff > 0 ? 'more' : 'less'} than the paper
-                      </>
-                    ) : (
-                      'Not checked yet'
-                    )}
-                  </span>
-                </div>
-
-                <div className="grid items-stretch gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-                  <div className="flex flex-col gap-1 rounded-xl border border-border bg-muted/30 px-4 py-3">
-                    <span className="text-xs text-muted-foreground">Coop counted</span>
-                    <span className="font-mono text-xl font-medium tracking-tight tabular-nums">{peso(totals.total)}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Each count × its price{totals.unpriced ? ` · ${totals.unpriced} counted ${totals.unpriced === 1 ? 'item has' : 'items have'} no price` : ''}
+              {/* Totals check, compact (Nov 29, second pass): one strip so the rows table shows on first
+                  open. Coop's value is plain text (read-only); the paper TOTAL is an input that looks like
+                  one (border, pencil, prompt), so it reads as editable at a glance. One colored status;
+                  the gap panel only when the totals differ. */}
+              <section aria-labelledby="totals-check-title" className="@container flex flex-col gap-2 border-t border-border pt-4">
+                <div className="flex flex-col gap-3 @xl:flex-row @xl:items-center">
+                  <div className="flex min-w-0 items-baseline gap-x-3 gap-y-0.5 @max-xl:flex-wrap @xl:flex-1">
+                    <h3 id="totals-check-title" className="text-[13px] font-medium">
+                      Totals check
+                    </h3>
+                    <span className="text-xs text-muted-foreground">
+                      Coop counted{' '}
+                      <span className="font-mono text-sm font-medium text-foreground tabular-nums" title={`Each count × its price${totals.unpriced ? `; ${totals.unpriced} counted ${totals.unpriced === 1 ? 'item has' : 'items have'} no price` : ''}`}>
+                        {peso(totals.total)}
+                      </span>
                     </span>
                   </div>
-                  <span aria-hidden className="hidden place-items-center px-1 sm:grid">
-                    <span
-                      className="grid size-8 place-items-center rounded-full border border-border bg-background text-muted-foreground transition-colors duration-200"
-                      style={check.state === 'match' ? {color: toneText('var(--status-good)')} : check.state === 'off' ? {color: toneText('var(--status-crit)')} : undefined}
-                    >
-                      {check.state === 'off' ? <EqualNot className="size-4" /> : <Equal className="size-4" />}
-                    </span>
-                  </span>
-                  <div className="flex flex-col gap-1 rounded-xl border border-border bg-muted/30 px-4 py-3 transition-colors focus-within:border-ring">
-                    <label htmlFor="form-total" className="text-xs text-muted-foreground">
-                      Paper TOTAL <span className="text-muted-foreground/70">· from the bottom of the form</span>
+                  <div className="flex items-center gap-2.5">
+                    <label htmlFor="form-total" className="sr-only">
+                      Paper TOTAL, from the bottom of the form
                     </label>
-                    <div className="flex items-baseline gap-1">
-                      <span className="font-mono text-xl text-muted-foreground" aria-hidden>
+                    <div
+                      className={cn(
+                        'group flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border bg-background px-3 transition-[border-color,box-shadow] duration-150 @xl:w-60',
+                        'hover:border-foreground/30 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40',
+                        !formTotal && canEdit ? 'border-dashed border-foreground/30' : 'border-border',
+                        !canEdit && 'opacity-60',
+                      )}
+                    >
+                      <PencilLine className="size-3.5 shrink-0 text-muted-foreground transition-colors group-focus-within:text-foreground" aria-hidden />
+                      <span className="shrink-0 font-mono text-sm text-muted-foreground" aria-hidden>
                         ₱
                       </span>
                       <input
@@ -984,31 +983,54 @@ export function UploadReview({
                         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                         disabled={!canEdit}
                         aria-describedby="form-total-state"
-                        placeholder="Type it here"
-                        className="w-full min-w-0 bg-transparent font-mono text-xl font-medium tracking-tight tabular-nums outline-none placeholder:font-sans placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-muted-foreground/60 disabled:opacity-60"
+                        placeholder="Type the paper TOTAL"
+                        className="w-full min-w-0 bg-transparent font-mono text-sm font-medium tabular-nums outline-none placeholder:font-sans placeholder:font-normal placeholder:text-muted-foreground"
                       />
+                      <span id="form-total-state" className="shrink-0 text-[11px]" aria-live="polite">
+                        {totalState.kind === 'saving' ? (
+                          <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Saving" />
+                        ) : totalState.kind === 'saved' ? (
+                          <span className="inline-flex items-center gap-1 transition-opacity duration-200 starting:opacity-0" style={{color: toneText('var(--status-good)')}}>
+                            <Check className="size-3.5" aria-hidden /> Saved
+                          </span>
+                        ) : totalState.kind === 'error' ? (
+                          <span className="text-destructive" title={totalState.text}>
+                            Not saved
+                          </span>
+                        ) : null}
+                      </span>
                     </div>
-                    <span id="form-total-state" className="min-h-4 text-[11px] text-muted-foreground">
-                      {totalState.kind === 'saving' ? (
-                        'Saving…'
-                      ) : totalState.kind === 'saved' ? (
-                        <span className="inline-flex items-center gap-1 transition-opacity duration-200 starting:opacity-0" style={{color: toneText('var(--status-good)')}}>
-                          <Check className="size-3" aria-hidden /> Saved with the page
-                        </span>
-                      ) : totalState.kind === 'error' ? (
-                        <span className="text-destructive">{totalState.text}</span>
-                      ) : totalSaved != null ? (
-                        'Saved with the page'
+                    <span
+                      className={cn(
+                        'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors duration-200',
+                        check.state === 'none' && 'bg-muted text-muted-foreground',
+                      )}
+                      style={
+                        check.state === 'match'
+                          ? {color: toneText('var(--status-good)'), background: 'color-mix(in oklab, var(--status-good) 14%, transparent)'}
+                          : check.state === 'off'
+                            ? {color: toneText('var(--status-crit)'), background: 'color-mix(in oklab, var(--status-crit) 12%, transparent)'}
+                            : undefined
+                      }
+                    >
+                      {check.state === 'match' ? (
+                        <>
+                          <Check className="size-3.5" aria-hidden /> Matches
+                        </>
+                      ) : check.state === 'off' ? (
+                        <>
+                          <EqualNot className="size-3.5" aria-hidden /> {peso(Math.abs(check.diff))} {check.diff > 0 ? 'more' : 'less'}
+                        </>
                       ) : (
-                        'Optional. Saved with the page once you type it.'
+                        'Not checked'
                       )}
                     </span>
                   </div>
                 </div>
-
+                {totalState.kind === 'error' && <p className="text-xs text-destructive">{totalState.text}</p>}
                 {check.state === 'off' && (
                   <div
-                    className="flex flex-col gap-2 rounded-xl border px-4 py-3 text-sm transition-[opacity,transform] duration-200 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none"
+                    className="flex flex-col gap-2 rounded-lg border px-3.5 py-2.5 text-[13px] transition-[opacity,transform] duration-200 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none"
                     style={{borderColor: 'color-mix(in oklab, var(--status-crit) 28%, transparent)', background: 'color-mix(in oklab, var(--status-crit) 6%, transparent)'}}
                   >
                     <p className="font-medium">
