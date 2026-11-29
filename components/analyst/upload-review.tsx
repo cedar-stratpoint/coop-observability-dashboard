@@ -1,10 +1,10 @@
 'use client';
 
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
+import {ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
 import type {ExtractionRecord, FormPageStrip, StoreCheck, StoreOption, UploadRow} from '@/src/goldline-data';
 import {storeCheckNote} from '@/src/store-check-note';
 import {titleName} from '@/src/goldline-ui';
@@ -16,6 +16,7 @@ import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
+import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
@@ -207,6 +208,13 @@ export function UploadReview({
   // The BA written on the form. Blank saves under the store's BA from earlier forms.
   const [ba, setBa] = useState(reopened?.consultant ?? suggestion?.consultant ?? head?.consultant ?? '');
   const [reopenOpen, setReopenOpen] = useState(false);
+  // After "Reopen page" the dialog closes and the page reloads with the page back in review;
+  // that reload takes a few seconds, so the banner says it's under way (Nov 29).
+  const [reopening, startReopen] = useTransition();
+  // The commit landed: the button says so while the page moves on (or reloads as committed).
+  const [committedNow, setCommittedNow] = useState(false);
+  // Arriving from "Commit and go to next page": let the "committed" card go now this page is here.
+  useEffect(() => settleCommitHandoff(upload.id), [upload.id]);
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
   const storeBa = bas?.byStore[storeCode] ?? null;
@@ -350,12 +358,16 @@ export function UploadReview({
     });
     setBusy(false);
     if (res.ok) {
+      setCommittedNow(true);
+      const rowsText = `${res.committed} ${res.committed === 1 ? 'row' : 'rows'} into Store ${storeCode.trim()}`;
       if (nav) {
         // One page at a time: remember this header for the next page, then move on to it.
-        const done = `${nav.label} committed: ${res.committed} ${res.committed === 1 ? 'row' : 'rows'} into Store ${storeCode.trim()}.`;
+        const done = `${nav.label} committed: ${rowsText}.`;
         writeCarry(nav.source, {storeCode: storeCode.trim(), periodStart, periodEnd, ba: ba.trim(), done: nav.nextHref ? done : undefined});
         if (nav.nextHref) {
           setBusy(true); // stays disabled while the next page loads, so it can't commit twice
+          // Say it landed and keep saying the next page is coming until it's on screen.
+          startCommitHandoff({title: `${nav.label} committed`, detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}`, next: 'Opening the next page', to: uploadIdOf(nav.nextHref)});
           router.replace(nav.nextHref);
           return;
         }
@@ -573,7 +585,24 @@ export function UploadReview({
       </div>
       )}
 
-      {committed && (
+      {committed && reopening && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="relative flex flex-wrap items-center justify-between gap-x-4 gap-y-1 overflow-hidden rounded-md border px-3 py-2 text-sm transition-[opacity,filter] duration-200 ease-out starting:opacity-0 starting:blur-[2px] motion-reduce:transition-none"
+          style={{borderColor: 'color-mix(in oklab, var(--primary) 28%, transparent)', background: 'color-mix(in oklab, var(--primary) 8%, transparent)'}}
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent opacity-80 motion-reduce:animate-none" style={{color: 'var(--primary)'}} />
+            Reopening for review…
+          </span>
+          <span className="text-xs text-muted-foreground">Taking its counts out of Inventory and bringing the read back.</span>
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
+            <span className="review-sweep absolute inset-y-0 left-0 w-1/3 rounded-full" style={{background: 'var(--primary)'}} />
+          </span>
+        </div>
+      )}
+      {committed && !reopening && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-emerald-500/15 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
           <span className="inline-flex items-center gap-2">
             <CheckCircle2 className="size-4" /> This upload is committed.
@@ -605,7 +634,7 @@ export function UploadReview({
           onClose={() => setReopenOpen(false)}
           onReopened={() => {
             setReopenOpen(false);
-            router.refresh();
+            startReopen(() => router.refresh());
           }}
         />
       )}
@@ -916,9 +945,20 @@ export function UploadReview({
           {/* Commit bar */}
           {!committed && canEdit && (
             <div className="flex flex-wrap items-center gap-3">
-              <Button onClick={commit} disabled={busy || rows.length === 0 || open.length > 0}>
-                {busy ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                {busy ? 'Committing…' : nav ? (nav.nextHref ? 'Commit and go to next page' : 'Commit this page') : 'Confirm & commit'}
+              <Button
+                onClick={commit}
+                disabled={busy || committedNow || rows.length === 0 || open.length > 0}
+                // Done, not unavailable: keep full strength while it says "Committed".
+                className={cn(committedNow && 'disabled:opacity-100')}
+              >
+                {committedNow ? (
+                  <Check key="done" className="size-4 transition-[opacity,transform] duration-200 ease-out starting:scale-50 starting:opacity-0 motion-reduce:transition-none" strokeWidth={3} />
+                ) : busy ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="size-4" />
+                )}
+                {committedNow ? 'Committed' : busy ? 'Committing…' : nav ? (nav.nextHref ? 'Commit and go to next page' : 'Commit this page') : 'Confirm & commit'}
               </Button>
               {open.length > 0 && !notice && (
                 <button type="button" onClick={() => goToFlag(open[0])} className="text-xs text-muted-foreground underline-offset-4 hover:underline">
