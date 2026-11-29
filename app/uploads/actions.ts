@@ -1,6 +1,8 @@
 'use server';
 import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
 import {syncTotalMark} from '@/src/goldline-total-mark';
+import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
+import {clearCorrections, logCorrections} from '@/src/goldline-review-corrections-data';
 import {stampOutOfStock} from '@/src/out-of-stock';
 
 import {revalidatePath, revalidateTag} from 'next/cache';
@@ -192,6 +194,7 @@ export async function reopenUploadAction(input: {company: string | null; uploadI
     // The page's own checks close as withdrawn; a failing check run never fails the reopen.
     if (store) await runChecks(ctx.companyId, [store], {withdrawFor: input.uploadId, by}).catch((e) => console.error('runChecks after reopen', e));
     await syncTotalMark(ctx.companyId, input.uploadId, by); // back in review: its paper-total flag goes
+    await clearCorrections(ctx.companyId, input.uploadId); // back in review: the next commit logs them afresh
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
     revalidatePath('/uploads');
     revalidatePath(`/uploads/${input.uploadId}`);
@@ -287,6 +290,17 @@ export async function commitReview(input: {
       rows,
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
+    // Every value the reviewer changed from the first read, for per-BA learning (never fails the commit).
+    await logCorrections(ctx.companyId, input.uploadId, {
+      page: extraction?.page ?? null,
+      formVersion: upload.form_version ?? null,
+      store,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      consultant,
+      reviewer: (await auth())?.user?.email ?? null,
+      corrections: correctionsFor({baseline: baselineOf(extraction?.data), committed: rows, header: {store_code: store, period_start: input.periodStart, period_end: input.periodEnd, consultant}, bands: extraction?.data?.bands}),
+    });
     // The P2 checks follow every change to counts; a failing check never fails the commit.
     await syncTotalMark(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null);
     await runChecks(ctx.companyId, [store]).catch((e) => console.error('runChecks after commit', e));
@@ -514,7 +528,21 @@ export async function commitBatchAction(input: {
       pages,
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
-    for (const p of pages) await syncTotalMark(ctx.companyId, p.uploadId, (await auth())?.user?.email ?? null);
+    const reviewer = (await auth())?.user?.email ?? null;
+    for (const p of pages) {
+      await syncTotalMark(ctx.companyId, p.uploadId, reviewer);
+      const mine = owned.get(p.uploadId);
+      await logCorrections(ctx.companyId, p.uploadId, {
+        page: mine?.extraction?.page ?? null,
+        formVersion: mine?.upload.form_version ?? null,
+        store,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+        consultant,
+        reviewer,
+        corrections: correctionsFor({baseline: baselineOf(mine?.extraction?.data), committed: p.rows, header: {store_code: store, period_start: input.periodStart, period_end: input.periodEnd, consultant}, bands: mine?.extraction?.data?.bands}),
+      });
+    }
     // The P2 checks follow every change to counts; a failing check never fails the commit.
     await runChecks(ctx.companyId, [store]).catch((e) => console.error('runChecks after commit', e));
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
