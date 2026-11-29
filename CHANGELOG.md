@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.33.16: searchable Inventory pickers; modern sign-in screen
+
+PROD release (cherry-picked onto main after v1.33.15). No SQL, env vars or flags. #886, #888, #892 to #894 (other review work) stay on staging.
+
+- **Inventory pickers** (#895): the store picker (Inventory, product page, Actions) and the product line filter are the searchable combobox.
+- **Sign-in** (#896): two panes on a wide screen (brand with an illustrative showcase, sign-in with one primary Google button and an invitation note); a refused account gets a plain message.
+
 ## 2026-11-30 — Release v1.33.15: Flags rows with colored prices, action tooltips, and Open page that jumps to the product (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.14). No SQL, env vars or flags. #886 (review perf) stays on staging.
