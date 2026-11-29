@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.6: Totals check redesigned; pages whose paper TOTAL doesn't match are flagged (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.5). **p10_review_marks_total.sql applied on Nichido prod before this release** (widens `review_marks.kind` with `'total'`; 569 existing marks untouched).
+
+- **Totals check** (#868): "Coop counted" and "Paper TOTAL" tiles, one status pill (Not checked yet / ✓ Matches the paper / ₱556 more than the paper), and when off, the exact count changes that would close the gap, each jumping to its row.
+- **Flag** (#868): a committed page more than ₱1 off gets a page-level "Paper total doesn't match" review mark in the Flags hub (both totals in the reason; never counts against the BA), kept in sync on save, commit and reopen.
+
 ## 2026-11-29 — Release v1.33.5: the total written on the form is saved with the page (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.4). Owner QA: totals typed into "Total written on the form" were lost (the box was a browser-only check). Totals typed before this release can't be recovered.

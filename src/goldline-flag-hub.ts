@@ -122,6 +122,7 @@ export type FlagMeta = {
 
 const MARK_META: Record<string, Omit<FlagMeta, 'cause'>> = {
   price: {tone: 'crit', todo: 'Pick the price'},
+  total: {tone: 'warn', todo: 'Find the gap'},
   illegible: {tone: 'warn', todo: 'Read the number'},
   damage: {tone: 'warn', todo: 'Log the damage'},
   other: {tone: 'info', todo: 'Take a look'},
