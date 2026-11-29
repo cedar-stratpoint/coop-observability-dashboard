@@ -176,6 +176,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       periodEnd: pageEnd ?? firstIsoDate(batch?.period_end),
       periodYearRead: pageStart || pageEnd ? pagePeriod.yearRead : null,
       periodEndDayRead: pageEnd ? (pagePeriod.endDayRead ?? null) : null,
+      periodReadAs: pagePeriod.readAs ?? null,
       consultant: v(read.consultant) ?? v(head?.consultant),
       // The form's agreed BA replaced this page's own read: what the page read, for the note.
       ...(read.consultantRead !== undefined ? {consultantRead: read.consultantRead} : {}),
@@ -184,7 +185,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
   }
   // Opened on its own (not from the scan's page list, e.g. a direct or "earlier copy" link):
   // still fill the period boxes from the page sort's date, else the reader's converted text.
-  let periodDefault: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number} | null = null;
+  let periodDefault: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number; readAs?: {start: string; end: string}} | null = null;
   if (!suggestion && extraction) {
     const read = await getPageSuggestion(ctx.companyId, upload.id);
     const scanYear = await scanPeriodYear(ctx.companyId, upload).catch(() => null);
