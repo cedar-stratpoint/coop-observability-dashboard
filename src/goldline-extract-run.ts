@@ -138,6 +138,9 @@ export type ExtractedPage = {
   /** The total the BA wrote in the form's TOTAL box, as the reviewer typed it (Nov 29). A check on
    *  Coop's own ending value (counts × price), never a replacement for it. Kept across a re-read. */
   form_total?: number | null;
+  /** The page's FIRST read, kept by a reopen before it restores the committed values (Nov 29), so
+   *  review corrections always compare against what the reader saw. Absent until a reopen. */
+  read_original?: {rows: ExtractedRow[]; store_code: string | null; period_start: string | null; period_end: string | null; consultant: string | null} | null;
 };
 
 /** A reopened page's last commit and the reopen itself (src/goldline-reopen.ts). */
