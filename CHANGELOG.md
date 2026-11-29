@@ -10,6 +10,13 @@ a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-29 — Release v1.33.4: the BA picker suggests the closest recorded name (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.3).
+
+- **BA picker** (#864): when the name on the field isn't a recorded spelling, the closest recorded BA names lead the list ("Carmie M. Caridad · closest · this store" for a read "Cirra M. Caridad"); while typing, close matches come before plain matches and "Use “…” · new name". Only recorded roster names are suggested (`closestBas`, unit-tested).
+- No SQL, env vars or flags.
+
 ## 2026-11-29 — Release v1.33.3: BA is a real picker; store list stays readable; pickers focus their search (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.2).

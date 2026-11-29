@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
@@ -16,6 +16,7 @@ import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
+import {closestBas} from '@/src/goldline-ba';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
@@ -227,12 +228,22 @@ export function UploadReview({
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
   const storeBa = bas?.byStore[storeCode] ?? null;
-  // The BA picker's list: this store's BA first, then the rest of the roster.
+  // The BA picker's list (Nov 29): when the name on the field isn't a recorded spelling, the closest
+  // recorded names first ("closest match"), then this store's BA, then the rest of the roster.
   const baOptions = useMemo(() => {
     const names = bas?.names ?? [];
-    const first = storeBa && names.includes(storeBa) ? [{value: storeBa, label: storeBa, hint: 'this store'}] : [];
-    return [...first, ...names.filter((n) => n !== storeBa).map((n) => ({value: n, label: n}))];
-  }, [bas, storeBa]);
+    const onRoster = names.some((n) => n.toLowerCase() === ba.trim().toLowerCase());
+    const close = onRoster ? [] : closestBas(ba, names);
+    const lead = [
+      ...close.map((n) => ({value: n, label: n, hint: n === storeBa ? 'closest · this store' : 'closest match'})),
+      ...(storeBa && names.includes(storeBa) && !close.includes(storeBa) ? [{value: storeBa, label: storeBa, hint: 'this store'}] : []),
+    ];
+    return [...lead, ...names.filter((n) => !lead.some((l) => l.value === n)).map((n) => ({value: n, label: n}))];
+  }, [bas, storeBa, ba]);
+  const suggestBa = useCallback(
+    (query: string) => closestBas(query, bas?.names ?? []).map((n) => ({value: n, label: n, hint: 'closest match'})),
+    [bas],
+  );
   // Which header fields were carried over from the page committed just before this one.
   const [carried, setCarried] = useState(false);
   const [justDone, setJustDone] = useState<string | null>(null);
@@ -843,6 +854,7 @@ export function UploadReview({
                           placeholder={storeBa ?? 'Full name'}
                           searchPlaceholder="Search or type a name…"
                           options={baOptions}
+                          suggest={suggestBa}
                           className="h-10"
                         />
                         {suggestion?.consultantRead !== undefined && ba === suggestion?.consultant && !committed && (

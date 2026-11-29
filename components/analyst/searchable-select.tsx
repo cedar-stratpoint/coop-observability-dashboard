@@ -38,6 +38,7 @@ export function SearchableSelect({
   ariaLabel,
   className,
   allowCustom = false,
+  suggest,
   searchPlaceholder = 'Search…',
   disabled = false,
 }: {
@@ -49,6 +50,8 @@ export function SearchableSelect({
   className?: string;
   /** Free text too: offer a typed value that isn't listed, and show an unlisted value as is. */
   allowCustom?: boolean;
+  /** Close matches for what's typed (spelling slips a plain text filter misses), listed first. */
+  suggest?: (query: string) => SearchableOption[];
   searchPlaceholder?: string;
   disabled?: boolean;
 }) {
@@ -83,6 +86,7 @@ export function SearchableSelect({
           options={options}
           value={value}
           allowCustom={allowCustom}
+          suggest={suggest}
           searchPlaceholder={searchPlaceholder}
           onPick={(v) => {
             onChange(v);
@@ -100,6 +104,7 @@ function SearchablePanel({
   options,
   value,
   allowCustom,
+  suggest,
   searchPlaceholder,
   onPick,
   onClose,
@@ -108,6 +113,7 @@ function SearchablePanel({
   options: SearchableOption[];
   value: string;
   allowCustom: boolean;
+  suggest?: (query: string) => SearchableOption[];
   searchPlaceholder: string;
   onPick: (value: string) => void;
   onClose: () => void;
@@ -123,10 +129,15 @@ function SearchablePanel({
   const matches = q
     ? options.filter((o) => `${o.label} ${o.hint ?? ''}`.toLowerCase().includes(q))
     : options;
-  // A typed value that isn't exactly an option is offered first, so Enter uses what was typed.
   const typed = query.trim();
+  // Close matches the text filter missed (a misspelling), first: the recorded name is the likely one.
+  const close = q && suggest ? suggest(typed).filter((o) => !matches.some((m) => m.value === o.value)) : [];
+  // A typed value that isn't exactly an option is offered too: first when nothing else fits (so
+  // Enter uses what was typed), after the real names when something does.
   const custom = allowCustom && typed && !options.some((o) => o.label.toLowerCase() === typed.toLowerCase() || o.value.toLowerCase() === typed.toLowerCase());
-  const filtered: Array<SearchableOption & {custom?: boolean}> = custom ? [{value: typed, label: typed, custom: true}, ...matches] : matches;
+  const customRow = {value: typed, label: typed, custom: true};
+  const named = [...close, ...matches];
+  const filtered: Array<SearchableOption & {custom?: boolean}> = custom ? (named.length ? [...named, customRow] : [customRow]) : named;
 
   useLayoutEffect(() => {
     if (!anchor || !ref.current) return;
