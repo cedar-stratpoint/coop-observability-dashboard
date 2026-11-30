@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — PO form: rows that point at the form say so on hover (Nov 30)
+
+Owner QA (Nov 30): nothing showed that a product row could be clicked.
+- A row printed on the form lifts to a soft fill on hover, its page pin underlines, and a "← Show on form" chip slides in from the right (200ms, strong ease-out), pointing at the form beside it. A slight press on click. Keyboard focus shows the same chip.
+- Hovering the switch doesn't light the row (that's a different action). Rows not printed stay still. Touch devices keep the green pin as the cue; reduced motion: no slide.
+- The rows drop their bottom rules: with rounded hover fills, the rules curved at the ends.
+
 ## Unreleased — PO form: View PO form, and a side-by-side review (Nov 30)
 
 Owner QA (Nov 30): let reviewers see the actual PO form, and review its products side by side with it (like the inventory form review), keeping the filters and search.
