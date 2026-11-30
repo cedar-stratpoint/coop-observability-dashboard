@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
+
+Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
+- Cause: the duplicate key is store · half-month · version · page. Pages 2 to 5 never print the store, so every store-less page got `unknown-store|…|pN` and matched every other store's same page. On Nichido prod all 12 duplicate warnings were this; no page with a real store was flagged.
+- Decision: no store means we can't tell, not "same store". The read no longer saves a duplicate key for a store-less page (`duplicateCheckKey`), and the review banner ignores the `unknown-store|` keys older reads saved (`isMatchablePageKey`), so existing false banners clear with no re-read or data change.
+- Unchanged: page 1 (store printed) re-uploads still warn with the count diff; the triage board's in-memory grouping (`formKey` / `pageKey`) is untouched. Trade-off: a re-scan of pages 2 to 5 isn't flagged until duplicates use the store inherited from page 1 (follow-up). A second commit still replaces the first's counts, so nothing double-counts.
+- No SQL.
+
 ## Unreleased — `coop-design` skill: the house UI rules from owner QA, shared with the team (Nov 30)
 
 Owner: turn the UI/UX and design work so far into a skill so future UI follows it, alongside the general design skills (Emil Kowalski, Impeccable), and note where the owner had to prompt so it isn't repeated.
@@ -179,6 +187,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.9: no false "already uploaded" on pages 2 to 5
+
+PROD release (cherry-picked onto main after v1.34.8). No SQL, env vars or flags. #923: pages with no store (pages 2 to 5 never print it) no longer save the shared `unknown-store` duplicate key, and the review banner ignores the ones older reads saved, so the 12 false "This page was already uploaded" banners on Nichido prod clear without a re-read. Page 1 re-upload warnings are unchanged.
 
 ## 2026-11-30 — Release v1.34.8: the coop-design skill
 

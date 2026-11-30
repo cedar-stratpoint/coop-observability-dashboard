@@ -2,7 +2,7 @@ import 'server-only';
 import {unstable_cache} from 'next/cache';
 import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {applyStoreRegistry, assignBlankFormRuns, inheritFormStores, reconcileYears, segmentBundle, type ClassifiedPage, type FormGroup} from './goldline-segment';
+import {applyStoreRegistry, assignBlankFormRuns, inheritFormStores, isMatchablePageKey, reconcileYears, segmentBundle, type ClassifiedPage, type FormGroup} from './goldline-segment';
 import {diffExtractions, type DiffRow, type ExtractionDiff} from './goldline-dup-diff';
 import {knownStores} from './goldline-store-registry';
 import {formConsultants, reconcileBaNames} from './goldline-ba-reconcile';
@@ -295,7 +295,9 @@ export async function duplicateMatchFor(companyId: string, uploadId: string): Pr
   const self = await supa.from('uploads').select('page_key').eq('company_id', companyId).eq('id', uploadId).maybeSingle();
   if (self.error) throw new Error(`uploads read failed: ${self.error.message}`);
   const pageKey = (self.data as {page_key: string | null} | null)?.page_key ?? null;
-  if (!pageKey) return null;
+  // Store-less pages (2 to 5 never print the store) saved a shared `unknown-store|…` key that matched
+  // every store's same page; those are never a duplicate (QA Nov 30).
+  if (!isMatchablePageKey(pageKey)) return null;
 
   const priors = await supa
     .from('uploads')
