@@ -499,6 +499,28 @@ export function pageKey(c: Pick<PageClassification, 'store_code' | 'period_start
   return `${formKey(c)}|p${c.page}`;
 }
 
+/** The store slot `formKey` uses when a page has no store and no contiguity run. */
+const UNKNOWN_STORE_SLOT = 'unknown-store';
+
+/**
+ * The page key saved on an upload for duplicate / re-upload detection, or null when the page has
+ * no store. Pages 2 to 5 never print the store, so without this guard every store-less page 2 of a
+ * version and half-month shared `unknown-store|…|p2` and was flagged a duplicate of every other
+ * store's page 2 (QA Nov 30: Metro Alabang and SM San Fernando "already uploaded"). No store means
+ * we can't tell, not "same store". The triage board's in-memory grouping (formKey / pageKey) is
+ * unchanged. Pure.
+ */
+export function duplicateCheckKey(c: Pick<PageClassification, 'store_code' | 'period_start' | 'period_end' | 'version' | 'page'>): string | null {
+  if (!c.store_code?.trim()) return null;
+  return pageKey(c);
+}
+
+/** A saved page key that can match another upload's: not empty and not the store-less placeholder
+ *  older reads saved (those matched every store's same page). Pure. */
+export function isMatchablePageKey(key: string | null | undefined): key is string {
+  return Boolean(key) && !(key as string).startsWith(`${UNKNOWN_STORE_SLOT}|`);
+}
+
 /**
  * Partition a whole bundle: group the INVENTORY pages into forms, and set aside the
  * sales reports, blanks, and any form-like page with no usable page number. Sales

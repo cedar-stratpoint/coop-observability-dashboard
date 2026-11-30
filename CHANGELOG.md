@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
+
+Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
+- Cause: the duplicate key is store · half-month · version · page. Pages 2 to 5 never print the store, so every store-less page got `unknown-store|…|pN` and matched every other store's same page. On Nichido prod all 12 duplicate warnings were this; no page with a real store was flagged.
+- Decision: no store means we can't tell, not "same store". The read no longer saves a duplicate key for a store-less page (`duplicateCheckKey`), and the review banner ignores the `unknown-store|` keys older reads saved (`isMatchablePageKey`), so existing false banners clear with no re-read or data change.
+- Unchanged: page 1 (store printed) re-uploads still warn with the count diff; the triage board's in-memory grouping (`formKey` / `pageKey`) is untouched. Trade-off: a re-scan of pages 2 to 5 isn't flagged until duplicates use the store inherited from page 1 (follow-up). A second commit still replaces the first's counts, so nothing double-counts.
+- No SQL.
+
 ## Unreleased — Scan progress strip: every page is a link, and the strip magnifies like the Mac dock (Nov 30)
 
 Owner QA (Nov 30): the page indicators under "Page n of N" should be clickable and take you to that page, and hovering should enlarge the tile under the cursor, smoothly, with its neighbours a bit enlarged too, like the Mac dock.
