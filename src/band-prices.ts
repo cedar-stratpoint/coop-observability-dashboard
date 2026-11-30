@@ -136,18 +136,41 @@ export function checkBands(items: Item[], rows: Row[], paper: PaperTotal[]): Pap
 }
 
 /** True when a band is flagged and nobody has picked its price yet. */
-export const bandOpen = (b: PaperBand): boolean => b.kind != null && b.offer_price != null && b.first_index != null && b.use_price == null;
+export const bandOpen = (b: PaperBand): boolean => bandFlagged(b) && b.use_price == null;
+/** A band whose paper points at another price: a flag, answered or not. */
+export const bandFlagged = (b: PaperBand): boolean => b.kind != null && b.offer_price != null && b.first_index != null;
 
-/** Row indexes carrying an open band flag (one per band, on its first row). */
-export function bandFlagRows(bands: readonly PaperBand[] | null | undefined): number[] {
-  return (bands ?? []).filter(bandOpen).map((b) => b.first_index as number);
+/** Row indexes carrying a band flag (one per band, on its first row). Open ones only, unless
+ *  `answered`: the review keeps a picked band in Needs review, resolved, so the page's flags
+ *  stay in view after they're handled (owner QA, Nov 30). */
+export function bandFlagRows(bands: readonly PaperBand[] | null | undefined, opts: {answered?: boolean} = {}): number[] {
+  return (bands ?? []).filter(opts.answered ? bandFlagged : bandOpen).map((b) => b.first_index as number);
+}
+
+/** Row indexes of band flags already answered (a price picked), whose row has nothing else to
+ *  look at (not low confidence, no O/S check): they start resolved. */
+export function answeredBandRows(
+  page: {rows?: ReadonlyArray<{confidence?: unknown; oos?: {check?: boolean} | null}> | null; bands?: readonly PaperBand[] | null} | null | undefined,
+  below: number,
+): number[] {
+  const rows = page?.rows ?? [];
+  return (page?.bands ?? [])
+    .filter((b) => bandFlagged(b) && b.use_price != null)
+    .map((b) => b.first_index as number)
+    .filter((i) => {
+      const r = rows[i];
+      if (!r) return false;
+      const c = typeof r.confidence === 'number' && Number.isFinite(r.confidence) ? r.confidence : 1;
+      return c >= below && !r.oos?.check;
+    });
 }
 
 /** A page's rows that need review: low confidence, O/S rows that want a look, plus one row per
- *  open band flag. Sorted. */
+ *  open band flag (or every band flag with `answered`, for the review's list). Sorted. */
 export function flaggedRowIndexes(
   page: {rows?: ReadonlyArray<{confidence?: unknown; oos?: {check?: boolean} | null}> | null; bands?: readonly PaperBand[] | null} | null | undefined,
   below: number,
+  opts: {answered?: boolean} = {},
 ): number[] {
   const set = new Set<number>();
   (page?.rows ?? []).forEach((r, i) => {
@@ -155,7 +178,7 @@ export function flaggedRowIndexes(
     // Low confidence, or "O/S" that wants a look (O/S only, or O/S and a number in one cell).
     if (c < below || r.oos?.check) set.add(i);
   });
-  for (const i of bandFlagRows(page?.bands)) if (i < (page?.rows?.length ?? 0)) set.add(i);
+  for (const i of bandFlagRows(page?.bands, opts)) if (i < (page?.rows?.length ?? 0)) set.add(i);
   return [...set].sort((a, b) => a - b);
 }
 

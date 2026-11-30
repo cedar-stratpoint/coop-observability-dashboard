@@ -56,9 +56,11 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **The point of the page is above the fold** at 1440×900. Collapse headers to a title plus a ? (`InfoTip`) holding the explainer, keep one control row and one quiet context line, and measure where the table starts.
 - **Deep in a long list, keep the context**: a `StickyBar` appears once the filters scroll away, with zero height in the flow so nothing shifts.
 - **Cards in a shared grid row hold their height**; a long list scrolls inside with a faded last row instead of stretching its neighbours.
+- **Handled items stay where the user is working, marked resolved.** A page's flags stay in its Needs review list after they're answered, so the reviewer still sees what came in on that page. Only to-do lists elsewhere (counts, Flags To do) drop them.
 - **Lists open on what needs doing** (To do before Handled, "Needs you" first) and say how much is left.
 
 ### Navigation
+- **Leave guards ask only about changes that exist only in this browser** (an edited count, an added row, a changed store, period or BA). Never for actions already saved on the server (a price pick) or for review ticks kept in the draft. Test both: an action-only visit leaves silently, and a real edit asks.
 - **Back returns to where you came from**, named for it ("Back to Price written", "Back to Reconcile"), with the same tile, page, scroll and the row marked (`ReturnLink`, `NamedReturnLink`, `useDrillIn`, `?from=`). Filters, page and open panels live in the URL (`replaceState`, never an extra Back step).
 - Links that point at a product carry it (`?item=CODE&row=N`), and the destination scrolls to it and outlines it once.
 - When one panel follows a pick in another (a list driving a document view), **follow the pick, not every render**. A manual page turn or scroll afterwards must stay put (see the PO form `want` ref pattern in `components/analyst/po-paper.tsx`).
