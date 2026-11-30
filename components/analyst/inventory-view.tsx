@@ -100,9 +100,9 @@ export function InventoryView({data, bundles, tab, channel, venue, locations, sa
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
             <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Venue</span>
-            <select value={venue} onChange={(e) => router.push(href({venue: e.target.value}))} aria-label="Filter by venue" className="bg-transparent font-medium outline-none">
+            <NativeSelect value={venue} onChange={(e) => router.push(href({venue: e.target.value}))} aria-label="Filter by venue" className="h-auto gap-1.5 rounded-sm border-0 bg-transparent p-0 text-xs font-medium">
               {data.venues.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         </div>
       )}
