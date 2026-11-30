@@ -6,6 +6,7 @@ import {getGlCatalog, glTags} from './goldline-ref-data';
 import {GOLDLINE_BUCKET} from './goldline-data';
 import {itemDisplayName} from './goldline-item-name';
 import {matchPoForm, poFormPhrases, type PoFormCell, type PoPhrase} from './goldline-po-form';
+import {readPoFormPaper, type PoSheet} from './goldline-po-form-xlsx';
 
 // The PO form (NICH-17, PO leg): reads and writes for po_forms / po_form_items on the
 // Nichido project. The active form's item codes are "on the PO"; everything else in the
@@ -26,6 +27,7 @@ export type PoFormRow = {
   uploaded_at: string;
   activated_by: string | null;
   activated_at: string | null;
+  storage_path?: string | null;
 };
 
 export type PoFormItemRow = {item_code: string; source_text: string | null; score: number | null; by_hand: boolean};
@@ -34,7 +36,7 @@ export type PoFormItemRow = {item_code: string; source_text: string | null; scor
 export type ActivePoSet = {id: string; fileName: string; activatedAt: string | null; items: Set<string>};
 
 const db = () => nichidoDb();
-const FORM_COLS = 'id,file_name,file_kind,status,lines_read,unmatched,uploaded_by,uploaded_at,activated_by,activated_at';
+const FORM_COLS = 'id,file_name,file_kind,status,lines_read,unmatched,uploaded_by,uploaded_at,activated_by,activated_at,storage_path';
 
 /** The active PO form's product set (cached; tagged gl-po-form). Null = none activated. */
 export async function getActivePoSet(companyId: string): Promise<ActivePoSet | null> {
@@ -183,10 +185,90 @@ export type PoFormView = {
   products: PoFormProduct[];
   /** Draft vs active: products the draft adds and drops. */
   diff: {added: number; dropped: number} | null;
+  /** The shown form as printed, with each read line pointing at its product. Null when the file isn't stored. */
+  paper: PoPaper;
 };
 
+// ── The form as printed (owner QA, Nov 30) ───────────────────────────────────────────
+
+/** A printed line Coop read: the product it was matched to, or none (a line nothing matched). */
+export type PoMark = {page: string; row: number; column: number; item: string | null; unmatched: boolean};
+
+export type PoPaper =
+  | {kind: 'sheet'; sheets: PoSheet[]; marks: PoMark[]; fileUrl: string | null}
+  | {kind: 'pdf'; fileUrl: string}
+  | null;
+
+type PaperBase = {sheets: PoSheet[]; lines: Array<{page: string; row: number; column: number; text: string; auto: string | null}>};
+
+/** Parse the stored workbook once per form (the file never changes) and pre-match its lines. */
+function paperBase(companyId: string, formId: string, path: string): Promise<PaperBase> {
+  return unstable_cache(
+    async () => {
+      const {data, error} = await db().storage.from(GOLDLINE_BUCKET).download(path);
+      if (error || !data) throw new Error(`po form file read failed: ${error?.message ?? 'no data'}`);
+      const {sheets, cells} = await readPoFormPaper(new Uint8Array(await data.arrayBuffer()));
+      const phrases = poFormPhrases(cells);
+      const catalog = await getGlCatalog(companyId);
+      const {matches} = matchPoForm(phrases, catalog.map((p) => ({item_code: p.item_code, product_line: p.product_line, variant: p.variant})));
+      const auto = new Map(matches.map((m) => [m.phrase, m.item_code]));
+      return {sheets, lines: phrases.map((ph) => ({page: ph.page, row: ph.row ?? -1, column: ph.column ?? 0, text: ph.text, auto: auto.get(ph) ?? null}))};
+    },
+    ['gl-po-paper', companyId, formId, path],
+    {revalidate: 3600},
+  )();
+}
+
+async function signed(path: string, download?: string): Promise<string | null> {
+  const {data, error} = await db().storage.from(GOLDLINE_BUCKET).createSignedUrl(path, 3600, download ? {download} : undefined);
+  return error ? null : (data?.signedUrl ?? null);
+}
+
+/**
+ * The shown form as printed. Each read line points at a product: the one stored for it (its
+ * source text), else the matcher's pick (a line whose product was switched off still points
+ * at it), else nothing; lines nothing matched on upload are flagged. Never throws: the page
+ * works without it.
+ */
+async function poFormPaper(companyId: string, form: PoFormRow, items: PoFormItemRow[]): Promise<PoPaper> {
+  const path = form.storage_path;
+  if (!path) return null;
+  try {
+    if (form.file_kind === 'pdf') {
+      const url = await signed(path);
+      return url ? {kind: 'pdf', fileUrl: url} : null;
+    }
+    const [base, fileUrl] = await Promise.all([paperBase(companyId, form.id, path), signed(path, form.file_name)]);
+    const byText = new Map<string, number[]>();
+    base.lines.forEach((l, i) => byText.set(l.text, [...(byText.get(l.text) ?? []), i]));
+    const item: Array<string | null> = base.lines.map(() => null);
+    const placed = new Set<string>();
+    for (const it of items) {
+      const i = it.source_text ? byText.get(it.source_text)?.find((k) => item[k] == null) : undefined;
+      if (i != null) {
+        item[i] = it.item_code;
+        placed.add(it.item_code);
+      }
+    }
+    base.lines.forEach((l, i) => {
+      if (item[i] == null && l.auto && !placed.has(l.auto)) {
+        item[i] = l.auto;
+        placed.add(l.auto);
+      }
+    });
+    const unmatched = new Set(form.unmatched.map((u) => u.text));
+    const marks: PoMark[] = base.lines
+      .map((l, i) => ({page: l.page, row: l.row, column: l.column, item: item[i], unmatched: item[i] == null && unmatched.has(l.text.slice(0, 300))}))
+      .filter((m) => m.row >= 0 && (m.item || m.unmatched));
+    return {kind: 'sheet', sheets: base.sheets, marks, fileUrl};
+  } catch (e) {
+    console.warn('po form paper unavailable', (e as Error).message);
+    return null;
+  }
+}
+
 export async function poFormView(companyId: string, formId: string | null): Promise<PoFormView> {
-  if (!nichidoConfigured()) return {configured: false, forms: [], current: null, active: null, products: [], diff: null};
+  if (!nichidoConfigured()) return {configured: false, forms: [], current: null, active: null, products: [], diff: null, paper: null};
   const [forms, catalog] = await Promise.all([listPoForms(companyId), getGlCatalog(companyId)]);
   const active = forms.find((f) => f.status === 'active') ?? null;
   const current = (formId && forms.find((f) => f.id === formId)) || active || forms[0] || null;
@@ -194,6 +276,7 @@ export async function poFormView(companyId: string, formId: string | null): Prom
     current ? poFormItems(current.id) : Promise.resolve([]),
     active && current && active.id !== current.id ? poFormItems(active.id) : Promise.resolve(null),
   ]);
+  const paper = current ? await poFormPaper(companyId, current, items) : null;
   const byItem = new Map(items.map((i) => [i.item_code, i]));
   const activeSet = new Set((activeItems ?? (active && current?.id === active.id ? items : [])).map((i) => i.item_code));
   const products: PoFormProduct[] = catalog
@@ -216,5 +299,5 @@ export async function poFormView(companyId: string, formId: string | null): Prom
     current && current.status === 'draft' && active
       ? {added: products.filter((p) => p.onForm && !p.onActive).length, dropped: products.filter((p) => !p.onForm && p.onActive).length}
       : null;
-  return {configured: true, forms, current, active, products, diff};
+  return {configured: true, forms, current, active, products, diff, paper};
 }

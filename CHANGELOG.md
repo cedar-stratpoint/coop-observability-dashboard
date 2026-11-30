@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — PO form: View PO form, and a side-by-side review (Nov 30)
+
+Owner QA (Nov 30): let reviewers see the actual PO form, and review its products side by side with it (like the inventory form review), keeping the filters and search.
+- **The form as printed.** The stored workbook is drawn page by page the way it prints: its own column widths, row heights, bold headings, the two QTY / DESCRIPTION pairs, text spilling over empty cells. It stays white in dark mode (it's a document). Page tabs, zoom (fit to width, 60% to 250%) and a link to download the original file. A PDF form shows the PDF itself (no line marks: a PDF is read by the model, not by cell).
+- **Every read line is marked:** green when its product is on the form, struck through in red when it was switched off, amber when nothing in the catalog matched.
+- **Side by side:** the tile grid is replaced by the form (left, sticky) and the product list (right). Pick a highlighted line and its product opens and scrolls into view in the list, with a bar under the form showing it and its switch. Pick a product's "Page 1" pin and the form turns to that page and brings the line to the middle (it rings once). A line with two products cycles through them. Filters (now the colour-coded control with hints) and search are kept; picking a line hidden by a filter clears it.
+- **View PO form** on the Current PO form card opens the form large in a dialog.
+- **How lines point at products:** phrases now carry the column and row they were read from (`PoPhrase.column/row`, pure). On view, the stored file is re-read (cached per form, the file never changes) and each line is tied to the product stored for it (its source text), else the matcher's pick, so a line whose product was switched off still points at it. Products added by hand show "Added by hand"; ones not printed show "Not printed". No schema change.
+- Test: every line read from the real sample lands on a drawn description cell, and the paper reader returns the same cells as the upload.
+
 ## Unreleased — Reconcile keeps one header; the view switcher slides (Nov 30)
 
 Owner QA (Nov 30): the By store / By product / PO form switcher sat lower on the PO form, and each switch flickered and seemed to reload the whole page.
