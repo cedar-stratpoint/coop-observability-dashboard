@@ -233,6 +233,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.14: the paper-TOTAL pointer says so
+
+PROD release (cherry-picked onto main after v1.34.13). No SQL, env vars or flags. #932: while the scan points at the paper's TOTAL (hovering the Totals check), its toolbar reads "Pointing at the paper TOTAL"; pointing at any product row (hover or keyboard) turns it off.
+
 ## 2026-11-30 — Release v1.34.13: hotfix, scan pointers never jump to another row
 
 PROD hotfix (cherry-picked onto main after v1.34.12). No SQL, env vars or flags. #930: on faint, broken row rules v1.34.12's snapping could move a pointer a full row off (Honey Waffle on Caramel Swirl, Tweezer on Twissor). Pointers now snap to the printed lines only when they agree with the reader's box, and otherwise keep the box, bent like the paper; a pointer never moves more than about a quarter of a row. Follow-up open: reader boxes that drift up on some pages.
