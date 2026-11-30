@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Inventory filter colour-coded with explanations; Stores page refreshed (Nov 30)
+
+Owner QA (Nov 30): the Inventory status filter was plain text, users didn't know what each filter showed, and the Stores restock note was too long to read.
+- **Shared `SegmentedControl`** takes optional `dot` (status colour), `count` (tabular, separate from the label) and `hint` (a tooltip on hover or focus; after the first, moving along the row swaps them at once). Existing call sites are unchanged.
+- **Inventory status filter**: Needs action amber, Out red, Healthy green, Not enough data grey, each with a one-line hint (e.g. Needs action = "Out of stock, under 10 days of stock left, or due to ship now. Start here.").
+- **Stores**: the 3-line restock paragraph is now one line inside the leaderboard ("Coop restocks stores with a sale in the last 3 months (Jul to Sep 2026). The rest are paused. Override any store in the Restock column."; the override sentence only for admins). Its counts moved into the Stores tile as an on/paused bar.
+- **Stores tiles** match Overview: icon chip, compact headline (₱382.8M; exact value on hover and for screen readers) and a sub-line (per-store average, % of gross).
+- **Leaderboard**: restock filter is the colour-coded segmented control with hints, rounded search field (full width on phones), top-3 ranks get a badge. Skeleton updated to the new tiles.
+- Decision: the tooltip hints live in the shared control, not per page, so any filter row can explain itself the same way.
+
 ## Unreleased — Light mode balanced with dark: readable secondary text, AA status inks, cards that lift (Nov 30)
 
 Owner QA (Nov 30): light mode looked off next to dark. Measured both palettes (WCAG contrast, the bar the owner's dark/light guide sets: 4.5:1 for text). Dark mode was fine; light mode was not:
