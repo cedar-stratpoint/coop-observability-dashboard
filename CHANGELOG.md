@@ -212,6 +212,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.11: leave guard only after real edits; answered band prices stay in Needs review
+
+PROD release (cherry-picked onto main after v1.34.10). No SQL, env vars or flags. #926: "Leave without committing?" asks only when counts, added products, or the store, period or BA were changed in this browser (not after a band price pick or a Looks right tick); an answered band price flag stays in Needs review, resolved, on the page and batch reviews. The coop-design skill gains both rules.
+
 ## 2026-11-30 — Release v1.34.10: scan progress tiles open their page, with a Mac-dock hover
 
 PROD release (cherry-picked onto main after v1.34.9). No SQL, env vars or flags (the strip shows where `GOLDLINE_END_MOMENTS_COMPANIES` is on, as before). #922: each page tile under "Page n of N" links to its page (styled tooltip, full-height hit area, prefetch on hover); hovering magnifies the tile and its neighbours like the Mac dock; the `coop-design` skill gains the rule and a corrections-log entry.
