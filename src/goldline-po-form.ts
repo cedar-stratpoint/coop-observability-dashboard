@@ -26,6 +26,9 @@ export type PoPhrase = {
   /** The printed line, cleaned of notes, for showing the admin. */
   text: string;
   page: string;
+  /** Where it's printed: the description column (0 = left) and the sheet row (0-based). Absent for a PDF read. */
+  column?: number;
+  row?: number;
 };
 
 export type CatalogProduct = {item_code: string; product_line: string | null; variant: string | null; retired?: boolean};
@@ -139,6 +142,7 @@ export function poFormPhrases(cells: PoFormCell[]): PoPhrase[] {
       carried = heading;
       heading = null;
     }
+    const at = {page: c.page, column: c.column, row: c.row};
     const raw = (c.text ?? '').replace(/\r/g, '');
     if (SKIP_LINE.test(raw.trim())) continue;
     for (const line of raw.split('\n')) {
@@ -154,20 +158,20 @@ export function poFormPhrases(cells: PoFormCell[]): PoPhrase[] {
         if (!heading) heading = carried;
         const shade = tidy(seg.replace(DASH_SHADE, ''));
         if (/^[A-Z]{0,3}\d{3,6}\b/i.test(shade)) mergeSplitHeading();
-        if (shade && heading) out.push({heading, shade, text: `${heading} · ${shade}`, page: c.page});
+        if (shade && heading) out.push({heading, shade, text: `${heading} · ${shade}`, ...at});
         continue;
       }
       if (CODE_SHADE.test(seg) && !/[a-z]{3,}/i.test(seg.replace(CODE_SHADE, ''))) {
         if (!heading) heading = carried;
         mergeSplitHeading();
         const code = tidy(seg.replace(/^['’]\s*/, ''));
-        if (heading) out.push({heading, shade: code, text: `${heading} · ${code}`, page: c.page});
+        if (heading) out.push({heading, shade: code, text: `${heading} · ${code}`, ...at});
         continue;
       }
       if (/^#\s*[A-Z]{0,3}\d/i.test(seg) && heading) {
         // "#802 - M. Brown", "#2 - Natural": a numbered shade under the current family.
         const shade = tidy(seg.replace(/\s+[-–]\s*/, ' '));
-        out.push({heading, shade, text: `${heading} · ${shade}`, page: c.page});
+        out.push({heading, shade, text: `${heading} · ${shade}`, ...at});
         continue;
       }
       if (/^accessories\s*:?$/i.test(seg.trim())) {
@@ -183,24 +187,24 @@ export function poFormPhrases(cells: PoFormCell[]): PoPhrase[] {
         const shade = m[2].trim();
         // Inside Accessories every line is its own product; keep the heading.
         if (heading === 'Accessories' && !/^[A-Z]{2,4}\b/.test(h)) {
-          out.push({heading, shade: name, text: name, page: c.page});
+          out.push({heading, shade: name, text: name, ...at});
           continue;
         }
         heading = h;
-        out.push({heading, shade, text: `${h} · ${shade}`, page: c.page});
+        out.push({heading, shade, text: `${h} · ${shade}`, ...at});
         lastSplit = {index: out.length - 1, full: `${h} ${shade}`};
         continue;
       }
       if (heading === 'Accessories') {
-        out.push({heading, shade: name, text: name, page: c.page});
+        out.push({heading, shade: name, text: name, ...at});
         continue;
       }
       heading = name;
-      out.push({heading, shade: null, text: name, page: c.page});
+      out.push({heading, shade: null, text: name, ...at});
       // "Elise Lashes        - N4455": the first shade printed on the heading's own line.
       for (const rest of segs.slice(idx + 1)) {
         const shade = tidy(rest.replace(DASH_SHADE, ''));
-        if (DASH_SHADE.test(rest) && shade && !NOTE.test(shade)) out.push({heading, shade, text: `${heading} · ${shade}`, page: c.page});
+        if (DASH_SHADE.test(rest) && shade && !NOTE.test(shade)) out.push({heading, shade, text: `${heading} · ${shade}`, ...at});
       }
     }
   }

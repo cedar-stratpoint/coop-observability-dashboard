@@ -397,11 +397,29 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                     setLp({filter: v, focus: '', page: '1'});
                   }}
                   options={[
-                    {value: 'all', label: `All ${counts.all}`},
-                    {value: 'action', label: `Needs action ${counts.action}`},
-                    {value: 'out', label: `Out ${counts.out}`},
-                    {value: 'healthy', label: `Healthy ${counts.healthy}`},
-                    {value: 'not_counted', label: `Not enough data ${counts.not_counted}`},
+                    {value: 'all', label: 'All', count: counts.all, hint: 'Every product on the board, whatever its stock.'},
+                    {
+                      value: 'action',
+                      label: 'Needs action',
+                      count: counts.action,
+                      dot: 'var(--status-warn)',
+                      hint: 'Out of stock, under 10 days of stock left, or due to ship now. Start here.',
+                    },
+                    {value: 'out', label: 'Out', count: counts.out, dot: 'var(--status-crit)', hint: 'Counted at zero in the latest count. Deliver these first.'},
+                    {
+                      value: 'healthy',
+                      label: 'Healthy',
+                      count: counts.healthy,
+                      dot: 'var(--status-good)',
+                      hint: 'Enough stock to last past the next count. Nothing to do.',
+                    },
+                    {
+                      value: 'not_counted',
+                      label: 'Not enough data',
+                      count: counts.not_counted,
+                      dot: 'var(--muted-foreground)',
+                      hint: 'Not counted yet, or too few counts to tell how fast it sells.',
+                    },
                   ]}
                 />
                 </div>
