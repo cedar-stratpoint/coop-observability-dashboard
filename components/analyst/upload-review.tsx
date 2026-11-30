@@ -13,7 +13,7 @@ import {titleName} from '@/src/goldline-ui';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {commitReview, setBandPriceAction, setBandPricesAction, setFormTotalAction} from '@/app/uploads/actions';
-import {bandFlagRows, cleanBands, withPickedPrices} from '@/src/band-prices';
+import {answeredBandRows, bandFlagRows, cleanBands, withPickedPrices} from '@/src/band-prices';
 import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
@@ -22,7 +22,7 @@ import {PageJumper, type JumpPage} from '@/components/analyst/page-jumper';
 import {ScanProgressStrip, progressAfterCommit, type ProgressPage} from '@/components/analyst/scan-progress';
 import {progressState} from '@/src/scan-progress';
 import {FloatingCommitBar, useLeaveGuard} from '@/components/analyst/review-leave-guard';
-import {packPage, unpackPage, type DraftPage} from '@/src/review-draft';
+import {packPage, pageEdited, unpackPage, type DraftPage} from '@/src/review-draft';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
 import {gapFixes} from '@/src/goldline-total-check';
 import {onHandOf} from '@/src/goldline-inventory';
@@ -339,9 +339,11 @@ export function UploadReview({
   }, [nav, router, lightboxOpen]);
   // Flags = rows under the threshold, fixed at load (editing a value doesn't change
   // the reader's confidence). A flag is resolved by editing its row or "Looks right".
-  // Plus one row per band whose paper points at another price than the printed one (QA Nov 25).
+  // Plus one row per band whose paper points at another price than the printed one (QA Nov 25),
+  // answered or not: a picked band stays in Needs review, resolved, so the page's flags stay in
+  // view (owner QA, Nov 30). It used to drop out once the pick reloaded the page.
   const flagged = useMemo(() => {
-    const band = new Set(bandFlagRows(cleanBands(head?.bands)));
+    const band = new Set(bandFlagRows(cleanBands(head?.bands), {answered: true}));
     return (head?.rows ?? []).map((r, i) => ({c: rowConfidence(r.confidence), i, os: Boolean(r.oos?.check)})).filter((x) => x.c < LOW || x.os || rowNotes[x.i] != null || band.has(x.i)).map((x) => x.i);
   }, [head, rowNotes]);
   // The band price picks for this form; the totals value a picked band at its picked price.
@@ -367,7 +369,10 @@ export function UploadReview({
   }
   // Rows a reviewer already committed before a reopen start answered. A committed page had every
   // flag answered (commit waits for that), so it shows them all resolved (QA Nov 29).
-  const [resolved, setResolved] = useState<Set<number>>(() => (committed ? new Set(flagged) : reviewedRows(head?.rows)));
+  // A band already priced (picked before this visit) starts resolved too, unless its row has its own reason.
+  const [resolved, setResolved] = useState<Set<number>>(() =>
+    committed ? new Set(flagged) : new Set([...reviewedRows(head?.rows), ...answeredBandRows({rows: head?.rows, bands: cleanBands(head?.bands)}, LOW).filter((i) => rowNotes[i] == null)]),
+  );
   // Unsaved edits (QA Nov 29): kept as a draft in this browser as they happen, restored on return,
   // and leaving with any asks first. Store, period and BA count only once the reviewer changes them
   // (not when Coop carries them over from the page before). Dropped on commit.
@@ -409,8 +414,13 @@ export function UploadReview({
     if (!draftReady.current || committed || !canEdit || !head?.rows) return;
     const page = packPage(head.rows, rows, [...resolved].filter((i) => !initialResolved.current.has(i)));
     const header = headerTouched ? {storeCode, periodStart, periodEnd, ba} : null;
+    // Leaving asks only when the reviewer changed something that lives only in this browser:
+    // a count, an added product, or the store, period or BA. Not for "Looks right" ticks or a
+    // band price (saved on the server the moment it's picked). Owner QA, Nov 30.
+    const h0 = initialHeader.current;
+    const headerChanged = Boolean(header) && (storeCode !== h0.storeCode || periodStart !== h0.periodStart || periodEnd !== h0.periodEnd || ba !== h0.ba);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- derived from the draft just packed
-    setDirty(Boolean(page || header));
+    setDirty(pageEdited(head.rows, rows) || headerChanged);
     const t = window.setTimeout(() => {
       try {
         if (!page && !header) window.localStorage.removeItem(draftKeyPage);

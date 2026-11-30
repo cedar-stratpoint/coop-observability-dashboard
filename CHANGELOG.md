@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Page review: leaving asks only after real edits; answered band prices stay in Needs review (Nov 30)
+
+Owner QA (Nov 30): "Leave without committing?" should show only when the reviewer has changed the page and tries to leave it, and a band price answered with "Use ₱150" disappeared from Needs review; it should stay so the page's flags are still visible.
+- **Leave guard:** it asks only when something exists only in this browser: a count that differs from the read, an added product, or a store, period or BA the reviewer changed (`pageEdited` in `src/review-draft.ts`). Picking a band price (saved on the server at once) or ticking "Looks right" (kept in the draft) no longer counts as a change. Reload or closing the tab still gets the browser's prompt under the same rule.
+- **Answered band flags stay listed:** Needs review lists every band flag, answered or not (`bandFlagRows(…, {answered: true})`, `flaggedRowIndexes(…, {answered: true})`). A priced band shows resolved, with its "This band is valued at ₱X on this form · Change" line, on the page and batch reviews, including on a later visit (`answeredBandRows`). Counts elsewhere (Uploads "N flagged", Flags To do) still count open flags only.
+- Verified on Nichido Staging (Oct 30 scan, page 44; the pick was undone afterwards): Needs review 7 stays 7 after the pick (1 of 7 resolved), leaving after a pick or a tick goes straight through, and editing a count still asks.
+- Logged in the `coop-design` skill (two rules plus corrections).
+
 ## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
 
 Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
