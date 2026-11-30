@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Fix: scan pointers never jump to another row (Nov 30)
+
+Owner QA (Nov 30, v1.34.12 on the Nov 20 scan, pages 32 and 33): Honey Waffle pointed at Caramel Swirl, Tweezer at Twissor, Black at its heading. "A user might make mistakes because of this bad pointer."
+- **Cause:** on scans whose row rules are faint and broken, the trace misses many lines, and snapping then guessed rows by spacing; where the reader's box sat half a row high (or straddled two rows), it snapped a full row off.
+- **Fix (`rowBand`):** the reader's box keeps its place. The pointer snaps to the printed lines only when they agree with it (one row tall, the box's middle near the row's middle); otherwise it is the box's own top and bottom, bent like the lines around it. A pointer may tighten onto its row, never move to another (checked on pages 32, 33, 28 and the Oct 30 page 14: largest move 28% of a row). The missed-rule split is removed.
+- **Still open:** on some pages the reader's own row boxes drift upward down the page (page 33: Tweezer's box sits mostly on Twissor), which also misplaced the old straight pointer. Plan: correct boxes against the heading bars, which trace reliably.
+- Tests: the invariant over every box position; a two-row box keeps its extent. coop-design skill: rule and correction.
+
 ## Unreleased — Scan pointers follow the paper's printed lines (arcs too); handwritten rows sit where they're written (Nov 30)
 
 Owner QA (Nov 30): an added handwritten row ("Caramel", written under Electric Pink) pointed at the bottom of the page, and pointers didn't line up on curled scans: "those are straight diagonals, these ones are arcs".
