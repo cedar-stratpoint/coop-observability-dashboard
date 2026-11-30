@@ -951,7 +951,13 @@ export function UploadReview({
                       ? scanPointBox({item_code: 'TOTAL', box: totalBox}, head?.slant, rot.flipped, null, pageLines, pointX)
                       : scanPointBox(pointRow != null ? rows[pointRow] : null, head?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null, pageLines, pointX)
                   }
-                  pointNote={!pointTotal && pointRow != null ? scanPointNote(rows[pointRow], Boolean(rows[pointRow]?.box || boxEstimates[pointRow])) : null}
+                  pointNote={
+                    pointTotal && totalBox
+                      ? 'Pointing at the paper TOTAL'
+                      : pointRow != null
+                        ? scanPointNote(rows[pointRow], Boolean(rows[pointRow]?.box || boxEstimates[pointRow]))
+                        : null
+                  }
                   lines={shownLines}
                   tilt={head?.slant?.angle}
                   className={cn('rounded-md border border-border', extraction ? 'h-[45dvh] lg:h-[calc(100dvh-12rem)]' : 'h-[20rem]')}
@@ -1370,7 +1376,16 @@ export function UploadReview({
             onAddRow={(row, at) => setRows((rs) => (at == null ? [...rs, row] : [...rs.slice(0, at), row, ...rs.slice(at)]))}
             onRemoveRow={(i) => setRows((rs) => (rs[i]?.added ? rs.filter((_, k) => k !== i) : rs))}
             rows={rows}
-            onPoint={scanUrl ? setPointRow : undefined}
+            onPoint={
+              scanUrl
+                ? (i: number) => {
+                    // A product row always takes over from the paper-TOTAL pointer (owner QA, Nov 30:
+                    // it could stay on the TOTAL line while a product was pointed at).
+                    setPointTotal(false);
+                    setPointRow(i);
+                  }
+                : undefined
+            }
             pointed={pointRow}
             query={query}
             onQuery={setQuery}
