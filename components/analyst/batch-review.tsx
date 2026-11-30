@@ -346,6 +346,10 @@ export function BatchReview({
             selling_area: r.selling_area,
             delivery: r.delivery,
             ending_on_hand: r.ending_on_hand,
+            // A product written in that isn't in the catalog travels by name (kept for SKU Linking),
+            // with any price written beside it; any row can be marked pulled out (owner QA, Nov 30).
+            ...(r.item_code ? {} : {printed_name: r.printed_name ?? null, unit_price: r.unit_price ?? null}),
+            ...(r.pulled_out ? {pulled_out: true} : {}),
           })),
         })),
       });
@@ -723,6 +727,7 @@ export function BatchReview({
                   page={cur.page}
                   onAddRow={(row, at) => setCur((s) => ({rows: at == null ? [...s.rows, row] : [...s.rows.slice(0, at), row, ...s.rows.slice(at)]}))}
                   onRemoveRow={(i) => setCur((s) => ({rows: s.rows[i]?.added ? s.rows.filter((_, k) => k !== i) : s.rows}))}
+                  onPulledOut={(i, on) => setCur((s) => ({rows: s.rows.map((r, k) => (k === i ? {...r, pulled_out: on} : r))}))}
                   onPoint={cur.scanUrl ? setPointRow : undefined}
                   pointed={pointRow}
                   rows={curState.rows}

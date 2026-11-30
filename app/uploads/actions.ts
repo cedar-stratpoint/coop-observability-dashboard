@@ -6,6 +6,8 @@ import {syncTotalMark} from '@/src/goldline-total-mark';
 import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
 import {clearCorrections, logCorrections} from '@/src/goldline-review-corrections-data';
 import {stampOutOfStock} from '@/src/out-of-stock';
+import {isPulledOut, reapplyLinks, writtenInRows, type WrittenInRow} from '@/src/goldline-written-in';
+import {saveWrittenIn, type WrittenInEntry} from '@/src/goldline-written-in-data';
 
 import {revalidatePath, revalidateTag} from 'next/cache';
 import {expireSalesTotals, glTags} from '@/src/goldline-ref-data';
@@ -90,6 +92,8 @@ function coerceRow(r: unknown): ReviewedInventoryRow | null {
   if (!r || typeof r !== 'object') return null;
   const o = r as Record<string, unknown>;
   const code = typeof o.item_code === 'string' ? o.item_code.trim() : '';
+  // No code: a product written in that isn't in the catalog. Not an inventory row; it's kept by
+  // saveWrittenIn (owner QA, Nov 30: these used to be dropped here, counts and all).
   if (!code) return null;
   return {
     item_code: code,
@@ -98,7 +102,17 @@ function coerceRow(r: unknown): ReviewedInventoryRow | null {
     selling_area: toIntOrNull(o.selling_area),
     delivery: toIntOrNull(o.delivery),
     ending_on_hand: toIntOrNull(o.ending_on_hand),
+    // The BA marked it for pull out: still counted and valued, badged, and restock treats it as leaving.
+    ...(isPulledOut(r) ? {extra: {pulled_out: 1}} : {}),
   };
+}
+
+const blankRow = (code: string): ReviewedInventoryRow => ({item_code: code, stockroom: null, drawer: null, selling_area: null, delivery: null, ending_on_hand: null});
+
+/** A page's earlier link decisions going back into its commit (a reopened page committed again). */
+function withLinked(rows: ReviewedInventoryRow[], entries: WrittenInEntry[]): ReviewedInventoryRow[] {
+  const linked = entries.filter((e) => e.status === 'linked' && e.itemCode && e.linkMode).map((e) => ({...e, itemCode: e.itemCode as string, mode: e.linkMode as 'new' | 'add' | 'keep'}));
+  return linked.length ? reapplyLinks(rows, linked, blankRow) : rows;
 }
 
 /** What a delete would remove (committed inventory counts / sales rows), for the
@@ -280,7 +294,8 @@ export async function commitReview(input: {
     .map(coerceRow)
     .filter((r): r is ReviewedInventoryRow => r !== null)
     .slice(0, MAX_ROWS);
-  if (!coerced.length) return {ok: false, error: 'No valid rows to commit.'};
+  const written: WrittenInRow[] = writtenInRows(Array.isArray(input.rows) ? input.rows : []);
+  if (!coerced.length && !written.length) return {ok: false, error: 'No valid rows to commit.'};
   // Accessories are printed under shared price codes; save each under its own product code.
   const extraction = await getExtraction(ctx.companyId, input.uploadId);
   // A band whose written price the reviewer picked keeps that price on its committed rows.
@@ -312,13 +327,16 @@ export async function commitReview(input: {
     } else {
       consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
     }
+    // Products written in that aren't in the catalog: kept for the SKU Linking page (before the
+    // commit, so a failed commit can't lose them); ones already linked go back into the counts.
+    const entries = await saveWrittenIn(ctx.companyId, input.uploadId, {storeCode: store, periodStart: input.periodStart, periodEnd: input.periodEnd, consultant, by: (await auth())?.user?.email ?? null}, written);
     const committed = await commitInventory({
       companyId: ctx.companyId,
       uploadId: input.uploadId,
       storeCode: store,
       period: {start: input.periodStart, end: input.periodEnd},
       consultant,
-      rows,
+      rows: withLinked(rows, entries),
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
     // Every value the reviewer changed from the first read, for per-BA learning (never fails the commit).
@@ -537,6 +555,7 @@ export async function commitBatchAction(input: {
   }
   const awaiting = batchPages.filter((p) => p.upload.kind === 'inventory_pdf' && p.upload.status === 'needs_review');
   const pages: Array<{uploadId: string; rows: ReviewedInventoryRow[]}> = [];
+  const writtenBy = new Map<string, WrittenInRow[]>();
   const sent = new Set<string>();
   for (const p of (Array.isArray(input.pages) ? input.pages : []).slice(0, 50)) {
     const mine = owned.get(p?.uploadId);
@@ -547,16 +566,23 @@ export async function commitBatchAction(input: {
     sent.add(p.uploadId);
     const clean = cleanRows(p.rows);
     if (!clean.ok) return clean;
+    writtenBy.set(p.uploadId, writtenInRows(Array.isArray(p.rows) ? p.rows : []));
     pages.push({uploadId: p.uploadId, rows: withProductCodes(stampOutOfStock(stampPickedPrices(clean.rows, cleanBands(mine.extraction?.data?.bands)), mine.extraction?.data?.rows), mine.upload.form_version, mine.extraction?.page)});
   }
   // Every page awaiting review commits together — none left behind in an emptied batch.
   if (awaiting.length !== sent.size || awaiting.some((p) => !sent.has(p.upload.id))) {
     return {ok: false, error: 'The pages in this batch changed. Reload the page to see them all, then commit.'};
   }
-  if (!pages.some((p) => p.rows.length)) return {ok: false, error: 'No valid rows to commit.'};
+  if (!pages.some((p) => p.rows.length || writtenBy.get(p.uploadId)?.length)) return {ok: false, error: 'No valid rows to commit.'};
 
   try {
     const consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
+    // Written-in products kept per page (see commitReview); linked ones go back into the counts.
+    const by = (await auth())?.user?.email ?? null;
+    for (const p of pages) {
+      const entries = await saveWrittenIn(ctx.companyId, p.uploadId, {storeCode: store, periodStart: input.periodStart, periodEnd: input.periodEnd, consultant, by}, writtenBy.get(p.uploadId) ?? []);
+      p.rows = withLinked(p.rows, entries);
+    }
     const {committed} = await commitBatch({
       companyId: ctx.companyId,
       batchId: input.batchId,
@@ -670,6 +696,8 @@ async function planBulk(companyId: string, batchIds: string[], dropId?: string |
         selling_area: r.selling_area,
         delivery: r.delivery,
         ending_on_hand: r.ending_on_hand,
+        // A write-in with no code is kept by name for SKU Linking (owner QA, Nov 30).
+        ...(r.item_code ? {} : {printed_name: r.printed_name ?? null, unit_price: r.unit_price ?? null}),
       })),
     }));
     out.push({

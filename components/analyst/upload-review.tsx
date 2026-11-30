@@ -568,6 +568,10 @@ export function UploadReview({
         selling_area: r.selling_area,
         delivery: r.delivery,
         ending_on_hand: r.ending_on_hand,
+        // A product written in that isn't in the catalog travels by name (kept for SKU Linking),
+        // with any price written beside it; any row can be marked pulled out (owner QA, Nov 30).
+        ...(r.item_code ? {} : {printed_name: r.printed_name ?? null, unit_price: r.unit_price ?? null}),
+        ...(r.pulled_out ? {pulled_out: true} : {}),
       })),
     });
     setBusy(false);
@@ -1375,6 +1379,7 @@ export function UploadReview({
             page={extraction?.page ?? null}
             onAddRow={(row, at) => setRows((rs) => (at == null ? [...rs, row] : [...rs.slice(0, at), row, ...rs.slice(at)]))}
             onRemoveRow={(i) => setRows((rs) => (rs[i]?.added ? rs.filter((_, k) => k !== i) : rs))}
+            onPulledOut={committed ? undefined : (i, on) => setRows((rs) => rs.map((r, k) => (k === i ? {...r, pulled_out: on} : r)))}
             rows={rows}
             onPoint={
               scanUrl

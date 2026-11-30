@@ -42,6 +42,26 @@ export function addedRow(it: AddableItem): ExtractedRow {
   return {item_code: it.code, printed_name: it.name, stockroom: null, drawer: null, selling_area: null, delivery: null, ending_on_hand: null, confidence: 1, added: true};
 }
 
+/** A product the BA wrote in that isn't in the catalog (owner QA, Nov 30): no code, the name as
+ *  written, any price written beside it. It commits with the page into the written-in list, where
+ *  the SKU Linking page links it to a product. */
+export function unknownRow(name: string, price: number | null): ExtractedRow {
+  return {
+    item_code: '',
+    printed_name: name.replace(/\s+/g, ' ').trim().slice(0, 200),
+    stockroom: null,
+    drawer: null,
+    selling_area: null,
+    delivery: null,
+    ending_on_hand: null,
+    confidence: 1,
+    added: true,
+    off_manifest: true,
+    written_after: null,
+    unit_price: price != null && Number.isFinite(price) && price > 0 ? Math.round(price * 100) / 100 : null,
+  };
+}
+
 /** Why a product can't or shouldn't be added here; null when it is fine. */
 export function addWarning(it: AddableItem, pageCodes: ReadonlySet<string>, page: number | null): {block: boolean; text: string} | null {
   if (pageCodes.has(it.code)) return {block: true, text: 'Already a row on this page.'};

@@ -89,6 +89,9 @@ export type BoardRow = {
   /** Stores whose latest count was committed at a price picked on the form ("Use ₱150") that
    *  differs from the catalog price (Nov 29). Their stock is valued at that price. */
   formPrices: Array<{storeCode: string; storeName: string | null; price: number}>;
+  /** Stores whose latest count the BA marked for pull out (owner QA, Nov 30): still counted and
+   *  valued, shown with a badge; the Restock run treats it as leaving. */
+  pulledOut: Array<{storeCode: string; storeName: string | null; qty: number | null}>;
   /** On hand × price, each store at its own form price when it has one, else the catalog price. */
   stockValue: number;
   /** Latest count's delivery × the same price. */
@@ -246,6 +249,9 @@ export function buildBoard(input: {
     const formPrices = cells
       .map((x) => ({storeCode: x.store.storeCode, storeName: x.store.storeName, price: formPriceOf(x)}))
       .filter((f): f is {storeCode: string; storeName: string | null; price: number} => f.price != null && f.price !== c.price);
+    const pulledOut = cells
+      .filter((x) => Number(x.row?.extra?.pulled_out) === 1)
+      .map((x) => ({storeCode: x.store.storeCode, storeName: x.store.storeName, qty: x.mv.onHand}));
     const priceAt = (x: (typeof cells)[number]) => formPriceOf(x) ?? c.price;
     const stockValue = counted.reduce((a, x) => {
       const p = priceAt(x);
@@ -268,6 +274,7 @@ export function buildBoard(input: {
       productLine: c.productLine,
       price: c.price,
       formPrices,
+      pulledOut,
       stockValue,
       deliveredValue,
       bestseller: c.bestseller,
