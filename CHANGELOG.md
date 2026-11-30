@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — PO form: a Clean view that reads like a product list (Nov 30)
+
+Owner QA (Nov 30): the PO form is an Excel sheet laid out for print, so drawn as printed it looked scattered (keywords in side columns, shades indented with spaces, lash codes printed as '86619).
+- The form panel now opens on **Clean**: the same read lines grouped into product families, a card each. The family name has its abbreviations spelled out (TWC → Two Way Cake, TCC → True Colors, TSP, E/S, L/S, w/); the printed heading shows on hover. Shades are chips, long names a list, and one-line products printed together (the eyeshadow palettes) share a card. Selling notes are left out. Each card says how much of it is on ("3 of 5 on", "1 no match").
+- Same marks and the same picking both ways: a chip picks its product in the list, and "Show on form" scrolls to its chip. **As printed** is one click away (the zoom controls live there), and the choice is remembered per viewer.
+- Grouping is a pure function (`src/goldline-po-form-families.ts`), tested on the real form: shades under their family, a bare heading ("Icy Pout Serum Lip Stain") collecting the flavours under it, every marked line shown once. The paper data now carries each line's heading and shade (cache key bumped, no schema change).
+- Fix: with a product picked, turning to the other page snapped back to the product's page. The form now only follows a pick, not a page turn.
+
 ## Unreleased — PO form: rows that point at the form say so on hover (Nov 30)
 
 Owner QA (Nov 30): nothing showed that a product row could be clicked.

@@ -7,6 +7,7 @@ import {GOLDLINE_BUCKET} from './goldline-data';
 import {itemDisplayName} from './goldline-item-name';
 import {matchPoForm, poFormPhrases, type PoFormCell, type PoPhrase} from './goldline-po-form';
 import {readPoFormPaper, type PoSheet} from './goldline-po-form-xlsx';
+import type {PoLine} from './goldline-po-form-families';
 
 // The PO form (NICH-17, PO leg): reads and writes for po_forms / po_form_items on the
 // Nichido project. The active form's item codes are "on the PO"; everything else in the
@@ -191,15 +192,19 @@ export type PoFormView = {
 
 // ── The form as printed (owner QA, Nov 30) ───────────────────────────────────────────
 
-/** A printed line Coop read: the product it was matched to, or none (a line nothing matched). */
-export type PoMark = {page: string; row: number; column: number; item: string | null; unmatched: boolean};
+/** A printed line Coop read: the product it was matched to, or none (a line nothing matched,
+ * or a heading that only introduces its shades). Heading and shade let the tidy view group it. */
+export type PoMark = PoLine;
 
 export type PoPaper =
   | {kind: 'sheet'; sheets: PoSheet[]; marks: PoMark[]; fileUrl: string | null}
   | {kind: 'pdf'; fileUrl: string}
   | null;
 
-type PaperBase = {sheets: PoSheet[]; lines: Array<{page: string; row: number; column: number; text: string; auto: string | null}>};
+type PaperBase = {
+  sheets: PoSheet[];
+  lines: Array<{page: string; row: number; column: number; heading: string | null; shade: string | null; text: string; auto: string | null}>;
+};
 
 /** Parse the stored workbook once per form (the file never changes) and pre-match its lines. */
 function paperBase(companyId: string, formId: string, path: string): Promise<PaperBase> {
@@ -212,9 +217,12 @@ function paperBase(companyId: string, formId: string, path: string): Promise<Pap
       const catalog = await getGlCatalog(companyId);
       const {matches} = matchPoForm(phrases, catalog.map((p) => ({item_code: p.item_code, product_line: p.product_line, variant: p.variant})));
       const auto = new Map(matches.map((m) => [m.phrase, m.item_code]));
-      return {sheets, lines: phrases.map((ph) => ({page: ph.page, row: ph.row ?? -1, column: ph.column ?? 0, text: ph.text, auto: auto.get(ph) ?? null}))};
+      return {
+        sheets,
+        lines: phrases.map((ph) => ({page: ph.page, row: ph.row ?? -1, column: ph.column ?? 0, heading: ph.heading, shade: ph.shade, text: ph.text, auto: auto.get(ph) ?? null})),
+      };
     },
-    ['gl-po-paper', companyId, formId, path],
+    ['gl-po-paper-v2', companyId, formId, path],
     {revalidate: 3600},
   )();
 }
@@ -258,8 +266,9 @@ async function poFormPaper(companyId: string, form: PoFormRow, items: PoFormItem
     });
     const unmatched = new Set(form.unmatched.map((u) => u.text));
     const marks: PoMark[] = base.lines
-      .map((l, i) => ({page: l.page, row: l.row, column: l.column, item: item[i], unmatched: item[i] == null && unmatched.has(l.text.slice(0, 300))}))
-      .filter((m) => m.row >= 0 && (m.item || m.unmatched));
+      .map((l, i) => ({page: l.page, row: l.row, column: l.column, heading: l.heading, shade: l.shade, item: item[i], unmatched: item[i] == null && unmatched.has(l.text.slice(0, 300))}))
+      // Unmarked lines stay too: a bare heading names the family the tidy view groups under it.
+      .filter((m) => m.row >= 0);
     return {kind: 'sheet', sheets: base.sheets, marks, fileUrl};
   } catch (e) {
     console.warn('po form paper unavailable', (e as Error).message);
