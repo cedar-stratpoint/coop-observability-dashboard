@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
 import {getForecastData} from '@/src/goldline-forecast-data';
@@ -8,7 +7,7 @@ import {manilaDate} from '@/src/goldline-supply';
 import {GoldlineRestockInputs} from '@/components/analyst/goldline-restock-inputs';
 import {GoldlineRestockRun} from '@/components/analyst/goldline-restock-run';
 import {GoldlineHitRate} from '@/components/analyst/goldline-hit-rate';
-import {cn} from '@/lib/utils';
+import {UnderlineTabs} from '@/components/analyst/underline-tabs';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,19 +65,16 @@ function RestockTabs({tab: active, store, asOf}: {tab: 'run' | 'inputs' | 'hits'
     if (asOf && tab !== 'hits') q.set('asOf', asOf);
     return q.size ? `/stock/restock?${q}` : '/stock/restock';
   };
-  const item = (active: boolean) =>
-    cn('border-b-2 px-0.5 pb-2 text-sm font-medium transition-colors duration-150', active ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground');
   return (
-    <nav aria-label="Restock" className="flex gap-6">
-      <Link href={href('run')} aria-current={active === 'run' ? 'page' : undefined} className={item(active === 'run')}>
-        Run
-      </Link>
-      <Link href={href('inputs')} aria-current={active === 'inputs' ? 'page' : undefined} className={item(active === 'inputs')}>
-        Inputs
-      </Link>
-      <Link href={href('hits')} aria-current={active === 'hits' ? 'page' : undefined} className={item(active === 'hits')}>
-        Hit or miss
-      </Link>
-    </nav>
+    <UnderlineTabs
+      id="restock"
+      label="Restock"
+      active={active}
+      tabs={[
+        {key: 'run', label: 'Run', href: href('run')},
+        {key: 'inputs', label: 'Inputs', href: href('inputs')},
+        {key: 'hits', label: 'Hit or miss', href: href('hits')},
+      ]}
+    />
   );
 }
