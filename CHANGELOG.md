@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Scan pointers follow the paper's printed lines (arcs too); handwritten rows sit where they're written (Nov 30)
+
+Owner QA (Nov 30): an added handwritten row ("Caramel", written under Electric Pink) pointed at the bottom of the page, and pointers didn't line up on curled scans: "those are straight diagonals, these ones are arcs".
+- **Pointers follow the printed lines.** The scan's printed horizontal lines are traced across the table and smoothed locally, so a sag, a curl or a knee is followed (`src/goldline-ruled-lines.ts`). A row snaps to the two printed lines around it and the pointer is drawn as the curved band between them, from the item code to the Ending column; the mouse guide bends with the nearest lines too. A missed rule is split at the page's row pitch; with no clean pair the band is one row tall around the row's middle, bent like its neighbours. Each page calibrates where its row positions were measured (`measuredAt`), since on a hard bend the same height is a row apart at the two ends.
+- **Traced on demand, cached.** `/api/goldline/page-lines` renders the stored scan once, turns it upright, traces it and caches the result (`TRACE_VERSION` in the key), so pages read before this get it too, with no AI cost. The review fetches it after the page shows; until then, the straight pointer.
+- **Handwritten rows (write-ins).** The reader now says which printed row each write-in is written under (`after`), and Coop places it there (`placeWriteIns`), so it's listed inside its family and its pointer lands on its line. Verified with a real read of the Oct 30 page 14: Caramel under Electric Pink, Sugar Rush under Malibu. A write-in Coop can't place gets no pointer and the scan toolbar says "Handwritten row: its spot on the page isn't known" (no more guess at the bottom of the page).
+- **Measured on the 12 most skewed staging sheets (629 rows):** the old straight pointer sat on a different row at the Ending column than at the item code for 131 rows (21%; page 25's slant was -1.79 degrees on a straight sheet); the new pointer is one printed row tall for 623 (99%).
+- No SQL, no flag, no added AI cost (one small field per write-in on the read). New tests: tracing a synthetic arced form, snapping, missed rules, calibration, write-in placement through the reader mapping. The `coop-design` skill gains the rule ("follow the paper's lines; never point at a guess") and the corrections.
+
 ## Unreleased — Page review: leaving asks only after real edits; answered band prices stay in Needs review (Nov 30)
 
 Owner QA (Nov 30): "Leave without committing?" should show only when the reviewer has changed the page and tries to leave it, and a band price answered with "Use ₱150" disappeared from Needs review; it should stay so the page's flags are still visible.
@@ -211,6 +220,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.12: scan pointers follow the paper's printed lines; write-ins sit where they're written
+
+PROD release (cherry-picked onto main after v1.34.11). No SQL, env vars or flags. #928: the scan's printed lines are traced (on demand from the stored scan, cached; no AI cost) and each row's pointer snaps to the two lines around it as a curved band, so curled and arced sheets line up; the mouse guide follows them too. The reader says which printed row a handwritten row sits under and Coop places it there; one it can't place gets no pointer and a toolbar note. The coop-design skill gains the rule.
 
 ## 2026-11-30 — Release v1.34.11: leave guard only after real edits; answered band prices stay in Needs review
 

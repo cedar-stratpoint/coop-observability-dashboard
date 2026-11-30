@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback, useEffect, useState} from 'react';
+import {flipBand, flipMap, rowBand, type RuleMap} from '../../src/goldline-ruled-lines';
 
 // Upright scans in review. The reader turns an upside-down page only in memory while
 // reading; the stored file keeps the scanner's orientation (28 of 98 pages on the
@@ -53,19 +54,45 @@ export function useScanRotation(uploadId: string | null | undefined, detected: n
   return {deg: effectiveRotation(detected, flipped), flipped, toggle};
 }
 
-type BoxRow = {item_code?: string; alt?: string | null; box?: {y_top: number; y_bottom: number} | null} | null | undefined;
+type BoxRow = {item_code?: string; alt?: string | null; box?: {y_top: number; y_bottom: number} | null; off_manifest?: boolean | null; written_after?: string | null} | null | undefined;
 
 /** The box to draw on the scan for the row the reviewer points at: its located box, tilted by the
  *  page's slant, and turned with the page when the reviewer flipped it (boxes are measured on the
- *  page as the reader saw it, upright). Labelled with the item code. Pure. */
-export function scanPointBox(row: BoxRow, slant: {angle: number; px: number} | null | undefined, flipped: boolean, estimate?: {y_top: number; y_bottom: number} | null) {
+ *  page as the reader saw it, upright). Labelled with the item code. With the page's traced lines
+ *  (owner QA, Nov 30: arced scans), it also carries `shape`: the curved band between the two printed
+ *  lines around the row, which the viewer draws instead of the straight box. Pure. */
+export function scanPointBox(
+  row: BoxRow,
+  slant: {angle: number; px: number} | null | undefined,
+  flipped: boolean,
+  estimate?: {y_top: number; y_bottom: number} | null,
+  lines?: RuleMap | null,
+  /** Where across the page the boxes were measured (`measuredAt`); else the slant's pivot. */
+  x0?: number | null,
+) {
   const located = row?.box && row.box.y_bottom > row.box.y_top ? row.box : null;
   const b = located ?? (row ? estimate : null);
   if (!b || !(b.y_bottom > b.y_top)) return null;
   const height = b.y_bottom - b.y_top;
   const top = flipped ? 1 - b.y_bottom : b.y_top;
   const px = slant ? (flipped ? 1 - slant.px : slant.px) : undefined;
+  // Boxes are measured around the ITEM# column (the slant's pivot); without a slant, near the left.
+  const band = rowBand(lines, b, x0 ?? slant?.px ?? 0.12);
+  const shape = band ? (flipped ? flipBand(band) : band) : undefined;
   // Code only: the reader's note is long and already shows on the highlighted row in the list.
   const label = row?.item_code || undefined;
-  return {top, height, angle: slant?.angle, px, label, ...(located ? {} : {estimated: true})};
+  return {top, height, angle: slant?.angle, px, label, shape, ...(located ? {} : {estimated: true})};
+}
+
+/** What to say on the scan when the pointed row has no spot on it: a handwritten row Coop couldn't
+ *  place (owner QA, Nov 30: better no pointer than one at the wrong line). Null otherwise. Pure. */
+export function scanPointNote(row: BoxRow, hasBox: boolean): string | null {
+  if (hasBox || !row?.off_manifest) return null;
+  return 'Handwritten row: its spot on the page isn’t known';
+}
+
+/** The traced lines as the viewer shows them: turned with the page when the reviewer flipped it. */
+export function viewLines(lines: RuleMap | null | undefined, flipped: boolean): RuleMap | null {
+  if (!lines) return null;
+  return flipped ? flipMap(lines) : lines;
 }

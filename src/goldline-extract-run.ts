@@ -100,6 +100,10 @@ export type ExtractedRow = {
   // NICH-36 · the row is printed on the page but its code/name isn't in the reference
   // manifest. Kept and flagged for review (never dropped). Null/absent on known rows.
   off_manifest?: boolean | null;
+  // A write-in (off_manifest) placed under the printed row it's written beneath: that row's item
+  // code (owner QA, Nov 30). Absent / null = Coop doesn't know where on the page it was written,
+  // so review draws no pointer for it rather than a guess.
+  written_after?: string | null;
   // Reopen for review (Nov 27) · a reviewer already committed this row before the page was
   // reopened: its cells are the committed ones and its flag starts answered. Absent otherwise.
   reviewed?: boolean;
