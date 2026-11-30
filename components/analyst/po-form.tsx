@@ -1,17 +1,18 @@
 'use client';
 
-import {useEffect, useId, useMemo, useRef, useState, useTransition} from 'react';
-import {createPortal} from 'react-dom';
+import {useCallback, useEffect, useId, useMemo, useRef, useState, useTransition} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FileSpreadsheet, FileText, Loader2, Search, UploadCloud, X} from 'lucide-react';
+import {AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, MapPin, Search, UploadCloud, X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
 import type {PoFormProduct, PoFormRow, PoFormView} from '@/src/goldline-po-form-data';
 import {activatePoFormAction, discardPoFormDraftAction, setPoFormItemAction} from '@/app/stock/actions';
 import {ink, tint} from '@/components/analyst/audit-shared';
-import {useModalExit} from '@/components/analyst/modal-shell';
+import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
+import {PoPaperView, PoPdfView, titlePage, type MarkState} from '@/components/analyst/po-paper';
+import {SegmentedControl} from '@/components/analyst/segmented-control';
 
 // The PO form page (NICH-17, PO leg). Upload Nichido's PURCHASE ORDER FORM (xlsx or
 // pdf); it's read into a draft; the admin reviews what was read (and what changes against
@@ -34,12 +35,29 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
+  // Side by side (owner QA, Nov 30): the product picked on either side. `toPaper` / `toList`
+  // bump when one side asks the other to bring it into view.
+  const [selected, setSelected] = useState<string | null>(null);
+  const [toPaper, setToPaper] = useState(0);
+  const [toList, setToList] = useState(0);
+  const [viewing, setViewing] = useState(false);
+  const paper = data.paper;
 
   const current = data.current;
   const isDraft = current?.status === 'draft';
   const products = useMemo(() => data.products.map((p) => (p.item_code in overrides ? {...p, onForm: overrides[p.item_code]} : p)), [data.products, overrides]);
   const onCount = products.filter((p) => p.onForm).length;
   const changed = (p: PoFormProduct) => isDraft && Boolean(data.active) && p.onForm !== p.onActive;
+  const byItem = useMemo(() => new Map(products.map((p) => [p.item_code, p])), [products]);
+  const stateOf = useCallback((item: string): MarkState | null => {
+    const p = byItem.get(item);
+    return p ? (p.onForm ? 'on' : 'off') : null;
+  }, [byItem]);
+  const nameOf = useCallback((item: string) => byItem.get(item)?.name ?? item, [byItem]);
+  const pageOf = useMemo(
+    () => new Map(paper?.kind === 'sheet' ? paper.marks.flatMap((m) => (m.item ? [[m.item, m.page] as const] : [])) : []),
+    [paper],
+  );
   const changes = products.filter(changed);
 
   const visible = useMemo(() => {
@@ -95,7 +113,12 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <ActiveCard active={data.active} onCount={data.active && current?.id === data.active.id ? onCount : products.filter((p) => p.onActive).length} total={products.length} />
+        <ActiveCard
+          active={data.active}
+          onCount={data.active && current?.id === data.active.id ? onCount : products.filter((p) => p.onActive).length}
+          total={products.length}
+          onView={paper && data.active && current?.id === data.active.id ? () => setViewing(true) : undefined}
+        />
         {canEdit ? <Dropzone company={company} onDone={(id) => router.push(`/stock/po-form?form=${id}`)} /> : <ReadOnlyNote />}
       </div>
 
@@ -126,58 +149,104 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
 
       {current ? (
         <section className="flex flex-col gap-5" aria-label="Products">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
             <h2 className="font-heading text-base font-semibold">Products on the form</h2>
-            <div className="inline-flex rounded-lg bg-muted p-1" role="group" aria-label="Show">
-              {(
-                [
-                  ['all', `All ${products.length}`],
-                  ['on', `On the form ${onCount}`],
-                  ['off', `Not on it ${products.length - onCount}`],
-                  ...(isDraft && data.active ? ([['changes', `Changes ${changes.length}`]] as const) : []),
-                ] as Array<[Filter, string]>
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={filter === k}
-                  onClick={() => setFilter(k)}
-                  className={cn(
-                    'rounded-md px-3 py-1.5 text-sm font-medium tabular-nums transition-colors duration-150',
-                    filter === k ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground [@media(hover:hover)]:hover:text-foreground',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a product, line or code" aria-label="Find a product" className={cn(FIELD, 'w-72 pl-8')} />
+            <p className="text-sm text-muted-foreground">
+              {paper?.kind === 'sheet'
+                ? 'Pick a highlighted line on the form to find its product, or a product to see where it’s printed. Switch it on or off from either side.'
+                : 'Switch a product on or off to decide what counts as active.'}
+            </p>
+          </div>
+          <div className={cn('grid grid-cols-[minmax(0,1fr)] items-start gap-6', paper && 'lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]')}>
+            {paper && (
+              // The form stays in view while the list scrolls beside it.
+              <div className="min-w-0 lg:sticky lg:top-[4.25rem]">
+                {paper.kind === 'sheet' ? (
+                  <PoPaperView
+                    paper={paper}
+                    stateOf={stateOf}
+                    nameOf={nameOf}
+                    selected={selected}
+                    seq={toPaper}
+                    onPick={(item) => {
+                      setSelected(item);
+                      if (!visible.some((p) => p.item_code === item)) {
+                        setFilter('all');
+                        setQ('');
+                      }
+                      setToList((n) => n + 1);
+                    }}
+                    footer={
+                      <PickedBar
+                        product={selected ? (byItem.get(selected) ?? null) : null}
+                        page={selected ? (pageOf.get(selected) ?? null) : null}
+                        editable={canEdit && current.status !== 'superseded'}
+                        onToggle={(p, on) => toggle(p, on)}
+                        onClear={() => setSelected(null)}
+                      />
+                    }
+                    className="h-[70vh] lg:h-[calc(100dvh-5.75rem)]"
+                  />
+                ) : (
+                  <PoPdfView url={paper.fileUrl} className="h-[70vh] lg:h-[calc(100dvh-5.75rem)]" />
+                )}
+              </div>
+            )}
+            <div className="flex min-w-0 flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedControl<Filter>
+                  ariaLabel="Show"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    {value: 'all', label: 'All', count: products.length, hint: 'Every product in the catalog.'},
+                    {value: 'on', label: 'On the form', count: onCount, dot: 'var(--status-good)', hint: 'Printed on this form, or switched on by hand. These count as active.'},
+                    {value: 'off', label: 'Not on it', count: products.length - onCount, dot: 'var(--muted-foreground)', hint: 'Not printed, or switched off. These are being phased out and restock holds them.'},
+                    ...(isDraft && data.active
+                      ? [{value: 'changes' as const, label: 'Changes', count: changes.length, dot: 'var(--status-warn)', hint: 'Products this draft adds or drops against the form in use.'}]
+                      : []),
+                  ]}
+                />
+                <div className="relative max-sm:w-full">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <input
+                    type="search"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Find a product, line or code"
+                    aria-label="Find a product"
+                    className={cn(FIELD, 'h-8 w-64 rounded-full pl-8 max-sm:w-full')}
+                  />
+                </div>
+              </div>
+              {groups.length === 0 ? (
+                <Card>
+                  <CardContent className="px-6 py-12 text-center text-sm text-muted-foreground">No products here.</CardContent>
+                </Card>
+              ) : (
+                <LineList
+                  key={`${filter}|${q.trim() ? 'q' : ''}`}
+                  groups={groups}
+                  openAll={filter !== 'all' || Boolean(q.trim())}
+                  changed={changed}
+                  editable={canEdit && current.status !== 'superseded'}
+                  onToggle={toggle}
+                  compact={Boolean(paper)}
+                  pageOf={pageOf}
+                  selected={selected}
+                  focusSeq={toList}
+                  onSelect={
+                    paper?.kind === 'sheet'
+                      ? (item) => {
+                          setSelected(item);
+                          setToPaper((n) => n + 1);
+                        }
+                      : undefined
+                  }
+                />
+              )}
             </div>
           </div>
-
-          {groups.length === 0 ? (
-            <Card>
-              <CardContent className="px-6 py-12 text-center text-sm text-muted-foreground">No products here.</CardContent>
-            </Card>
-          ) : (
-            filter !== 'all' || q.trim() ? (
-              // A filter or search leaves a short list: lines open, products shown at once.
-              <LineList
-                key={`${filter}|${q.trim() ? 'q' : ''}`}
-                groups={groups}
-                openAll
-                changed={changed}
-                editable={canEdit && current.status !== 'superseded'}
-                onToggle={toggle}
-              />
-            ) : (
-              <LineTiles groups={groups} changed={changed} editable={canEdit && current.status !== 'superseded'} onToggle={toggle} />
-            )
-          )}
         </section>
       ) : (
         <Card>
@@ -189,11 +258,13 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
       )}
 
       {data.forms.length > 1 && <History forms={data.forms} currentId={current?.id ?? null} />}
+
+      {viewing && paper && current && <PaperDialog paper={paper} fileName={current.file_name} stateOf={stateOf} nameOf={nameOf} onClose={() => setViewing(false)} />}
     </div>
   );
 }
 
-function ActiveCard({active, onCount, total}: {active: PoFormRow | null; onCount: number | null; total: number}) {
+function ActiveCard({active, onCount, total, onView}: {active: PoFormRow | null; onCount: number | null; total: number; onView?: () => void}) {
   return (
     <Card className="gap-0 py-0">
       <CardContent className="flex h-full flex-col justify-between gap-7 p-6 sm:p-7">
@@ -201,13 +272,19 @@ function ActiveCard({active, onCount, total}: {active: PoFormRow | null; onCount
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{background: tint(active ? 'var(--status-good)' : 'var(--muted-foreground)'), color: ink(active ? 'var(--status-good)' : 'var(--muted-foreground)')}}>
             {active ? <CheckCircle2 className="size-5" /> : <FileSpreadsheet className="size-5" />}
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-muted-foreground">Current PO form</p>
             <p className="mt-0.5 truncate font-heading text-base font-semibold">{active ? active.file_name : 'None yet'}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {active ? `In use since ${fmtDate(active.activated_at)}${active.activated_by ? ` · ${active.activated_by}` : ''}` : 'Until one is in use, every product that isn’t retired counts as active.'}
             </p>
           </div>
+          {onView && (
+            <Button type="button" variant="outline" size="sm" onClick={onView} className="ml-auto shrink-0 gap-1.5 rounded-full">
+              <Eye aria-hidden className="size-3.5" />
+              View PO form
+            </Button>
+          )}
         </div>
         {active && onCount != null && (
           <div className="flex flex-col gap-2">
@@ -413,243 +490,35 @@ const PREVIEW = 8;
  * come first; lines fully on the form fold behind one row. A tile opens its products in a
  * side panel, so the overview never moves.
  */
-function LineTiles({
-  groups,
-  changed,
-  editable,
-  onToggle,
-}: {
-  groups: Array<[string, PoFormProduct[]]>;
-  changed: (p: PoFormProduct) => boolean;
-  editable: boolean;
-  onToggle: (p: PoFormProduct, on: boolean) => void;
-}) {
-  const [openLine, setOpenLine] = useState<string | null>(null);
-  const [showSettled, setShowSettled] = useState(false);
-  const look = (items: PoFormProduct[]) => items.some((p) => !p.onForm || changed(p));
-  const attention = groups.filter(([, items]) => look(items));
-  const settled = groups.filter(([, items]) => !look(items));
-  const open = groups.find(([l]) => l === openLine) ?? null;
-  const tile = ([line, items]: [string, PoFormProduct[]]) => <LineTile key={line} line={line} items={items} changed={changed} onOpen={() => setOpenLine(line)} />;
-  return (
-    <div className="flex flex-col gap-8">
-      {attention.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <p className="text-xs text-muted-foreground">
-            <span className="font-medium text-foreground tabular-nums">{attention.length}</span> {attention.length === 1 ? 'line has' : 'lines have'} products not on the form
-          </p>
-          <ul className="grid gap-3" style={{gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr))'}}>
-            {attention.map(tile)}
-          </ul>
-        </div>
-      )}
-      {settled.length > 0 && (
-        <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => setShowSettled(!showSettled)}
-            aria-expanded={showSettled}
-            className="flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-sm transition-[border-color,background-color] duration-150 focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none [@media(hover:hover)]:hover:border-foreground/20"
-          >
-            <CheckCircle2 aria-hidden className="size-4 shrink-0" style={{color: 'var(--status-good)'}} />
-            <span className="flex-1">
-              <span className="font-medium">{settled.length} lines</span>{' '}
-              <span className="text-muted-foreground">are fully on the form ({settled.reduce((a, [, i]) => a + i.length, 0)} products)</span>
-            </span>
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-              {showSettled ? 'Hide them' : 'Show them'}
-              <ChevronDown aria-hidden className={cn('size-3.5 transition-transform duration-200 ease-out', showSettled && 'rotate-180')} />
-            </span>
-          </button>
-          {showSettled && (
-            <ul className="grid gap-3 transition-opacity duration-200 ease-out starting:opacity-0" style={{gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr))'}}>
-              {settled.map(tile)}
-            </ul>
-          )}
-        </div>
-      )}
-      {open && <LinePanel line={open[0]} items={open[1]} changed={changed} editable={editable} onToggle={onToggle} onClose={() => setOpenLine(null)} />}
-    </div>
-  );
-}
+type PickProps = {
+  /** One column of products (beside the form) instead of a grid. */
+  compact?: boolean;
+  /** Where each product is printed, for its "Page 1" pin. */
+  pageOf?: Map<string, string>;
+  selected?: string | null;
+  /** Bumped when the form asks the list to bring `selected` into view. */
+  focusSeq?: number;
+  onSelect?: (item: string) => void;
+};
 
-/** A small ring: how much of a line is on the form. */
-function Ring({on, total, size = 40}: {on: number; total: number; size?: number}) {
-  const r = (size - 6) / 2;
-  const c = 2 * Math.PI * r;
-  const frac = total ? on / total : 0;
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0 -rotate-90">
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={4} className="stroke-muted" />
-      {on > 0 && (
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          strokeWidth={4}
-          strokeLinecap="round"
-          stroke="var(--status-good)"
-          strokeDasharray={`${c * frac} ${c}`}
-          className="transition-[stroke-dasharray] duration-300 ease-out"
-        />
-      )}
-    </svg>
-  );
-}
-
-function LineTile({line, items, changed, onOpen}: {line: string; items: PoFormProduct[]; changed: (p: PoFormProduct) => boolean; onOpen: () => void}) {
-  const on = items.filter((p) => p.onForm).length;
-  const off = items.length - on;
-  const changes = items.filter(changed).length;
-  const none = on === 0;
-  const warn = 'var(--status-warn)';
-  const good = 'var(--status-good)';
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-haspopup="dialog"
-        className={cn(
-          'group flex h-full w-full flex-col gap-3 rounded-xl border border-border bg-card p-4 text-left',
-          'transition-[transform,border-color,box-shadow] duration-150 ease-out active:scale-[0.98] focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none',
-          '[@media(hover:hover)]:hover:border-foreground/20 [@media(hover:hover)]:hover:shadow-sm',
-        )}
-      >
-        <span className="flex items-start gap-3">
-          <span className="relative grid place-items-center">
-            <Ring on={on} total={items.length} />
-            <span className="absolute text-[10px] font-semibold tabular-nums">{items.length ? Math.round((on / items.length) * 100) : 0}%</span>
-          </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className={cn('line-clamp-2 font-heading text-sm leading-snug font-semibold', none && 'text-muted-foreground')} title={line}>
-              {line}
-            </span>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              <span className="font-medium text-foreground">{on}</span> of {items.length} on the form
-            </span>
-          </span>
-          <ChevronRight aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground/50 transition-[transform,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-foreground" />
-        </span>
-        <span className="mt-auto flex flex-wrap gap-1.5">
-          {changes > 0 && (
-            <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{color: ink(warn), background: tint(warn, 12)}}>
-              {changes} changed
-            </span>
-          )}
-          {none ? (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Not on the form</span>
-          ) : off > 0 ? (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{off} not on it</span>
-          ) : (
-            <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{color: ink(good), background: tint(good, 12)}}>
-              All on the form
-            </span>
-          )}
-        </span>
-      </button>
-    </li>
-  );
-}
-
-/** A line's products in a side panel. Slides in from the right; Escape or the backdrop closes it. */
-function LinePanel({
-  line,
-  items,
-  changed,
-  editable,
-  onToggle,
-  onClose,
-}: {
-  line: string;
-  items: PoFormProduct[];
-  changed: (p: PoFormProduct) => boolean;
-  editable: boolean;
-  onToggle: (p: PoFormProduct, on: boolean) => void;
-  onClose: () => void;
-}) {
-  const {closing, close} = useModalExit(onClose);
-  const title = useId();
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('keydown', key);
-      prev?.focus?.();
-    };
-  }, [close]);
-  if (typeof document === 'undefined') return null;
-  const on = items.filter((p) => p.onForm).length;
-  const sorted = [...items].sort((a, b) => Number(a.onForm) - Number(b.onForm) || a.shade.localeCompare(b.shade));
-  return createPortal(
-    <div className="group fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={title} data-closing={closing || undefined}>
-      <button
-        type="button"
-        aria-label="Close"
-        onClick={close}
-        className="absolute inset-0 cursor-default bg-foreground/30 transition-opacity duration-200 ease-out starting:opacity-0 group-data-closing:opacity-0 group-data-closing:duration-120"
-      />
-      <div
-        ref={panel}
-        tabIndex={-1}
-        className="absolute inset-y-0 right-0 flex w-[min(30rem,100vw)] flex-col border-l border-border bg-popover text-popover-foreground shadow-2xl outline-none transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] starting:translate-x-full group-data-closing:translate-x-full group-data-closing:duration-150 motion-reduce:transition-none"
-      >
-        <div className="flex items-start gap-3 border-b border-border px-6 py-5">
-          <span className="relative grid place-items-center">
-            <Ring on={on} total={items.length} size={44} />
-            <span className="absolute text-[10px] font-semibold tabular-nums">{items.length ? Math.round((on / items.length) * 100) : 0}%</span>
-          </span>
-          <div className="min-w-0 flex-1">
-            <h3 id={title} className="font-heading text-base leading-snug font-semibold">
-              {line}
-            </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-              <span className="font-medium text-foreground">{on}</span> of {items.length} on the form{editable ? ' · switch a product on or off' : ''}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[transform,background-color] duration-150 ease-out active:scale-[0.94] [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        <ul className="flex-1 overflow-y-auto px-6 pb-6">
-          {sorted.map((p) => (
-            <ProductLine key={p.item_code} p={p} change={changed(p) ? (p.onForm ? 'added' : 'dropped') : null} editable={editable} onToggle={(v) => onToggle(p, v)} />
-          ))}
-        </ul>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-/**
- * The catalog as one list of product lines (Hick's law, Nov 25). Each line is a single row:
- * how much of it is on the form, and what needs a look (products not on it, changes in a
- * draft). A line opens in place to show its products; a long line shows the first eight
- * and "Show all". One column, so a one-product line no longer stands as tall as Accessories.
- */
 function LineList({
   groups,
   openAll,
   changed,
   editable,
   onToggle,
+  compact,
+  pageOf,
+  selected = null,
+  focusSeq = 0,
+  onSelect,
 }: {
   groups: Array<[string, PoFormProduct[]]>;
   openAll: boolean;
   changed: (p: PoFormProduct) => boolean;
   editable: boolean;
   onToggle: (p: PoFormProduct, on: boolean) => void;
-}) {
+} & PickProps) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(openAll ? groups.map(([l]) => l) : []));
   // Lines with something to decide (a product not on the form, or changed in a draft) come
   // first; lines fully on the form fold into one row. A filter or search shows everything.
@@ -658,6 +527,31 @@ function LineList({
   const settled = openAll ? [] : groups.filter(([, items]) => !look(items));
   const [showSettled, setShowSettled] = useState(false);
   const listed = [...attention, ...(showSettled ? settled : [])];
+
+  // A line picked on the form: open its product line (and the folded ones if it's there),
+  // then bring the product to the middle of the screen beside the form.
+  useEffect(() => {
+    if (!focusSeq || !selected) return;
+    const line = groups.find(([, items]) => items.some((p) => p.item_code === selected))?.[0];
+    if (!line) return;
+    setOpen((o) => (o.has(line) ? o : new Set(o).add(line)));
+    if (settled.some(([l]) => l === line)) setShowSettled(true);
+    if (!window.matchMedia('(min-width: 1024px)').matches) return; // stacked: stay on the form
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // The line opens (and may show all its products) over the next render: look for the row
+    // each frame until it's there, then bring it to the middle.
+    let raf = 0;
+    let tries = 0;
+    const find = () => {
+      const el = document.querySelector(`[data-po-item="${CSS.escape(selected)}"]`);
+      if (el) el.scrollIntoView({block: 'center', behavior: reduced ? 'auto' : 'smooth'});
+      else if (tries++ < 30) raf = requestAnimationFrame(find);
+    };
+    raf = requestAnimationFrame(find);
+    return () => cancelAnimationFrame(raf);
+    // Only when the form asks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSeq]);
   const allOpen = listed.length > 0 && listed.every(([l]) => open.has(l));
   const flip = (line: string) =>
     setOpen((o) => {
@@ -690,7 +584,21 @@ function LineList({
       </div>
       <ul>
         {[...attention, ...(showSettled ? settled : [])].map(([line, items]) => (
-          <LineRow key={line} line={line} items={items} open={open.has(line)} onOpen={() => flip(line)} changed={changed} editable={editable} onToggle={onToggle} />
+          <LineRow
+            key={line}
+            line={line}
+            items={items}
+            open={open.has(line)}
+            onOpen={() => flip(line)}
+            changed={changed}
+            editable={editable}
+            onToggle={onToggle}
+            compact={compact}
+            pageOf={pageOf}
+            selected={selected}
+            focusSeq={focusSeq}
+            onSelect={onSelect}
+          />
         ))}
       </ul>
       {settled.length > 0 && (
@@ -722,6 +630,11 @@ function LineRow({
   changed,
   editable,
   onToggle,
+  compact,
+  pageOf,
+  selected = null,
+  focusSeq = 0,
+  onSelect,
 }: {
   line: string;
   items: PoFormProduct[];
@@ -730,8 +643,13 @@ function LineRow({
   changed: (p: PoFormProduct) => boolean;
   editable: boolean;
   onToggle: (p: PoFormProduct, on: boolean) => void;
-}) {
+} & PickProps) {
   const [all, setAll] = useState(false);
+  // A product picked on the form past the first few: show them all so it's there.
+  useEffect(() => {
+    if (focusSeq && selected && items.findIndex((p) => p.item_code === selected) >= PREVIEW) setAll(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusSeq]);
   const on = items.filter((p) => p.onForm).length;
   const off = items.length - on;
   const changes = items.filter(changed).length;
@@ -774,9 +692,18 @@ function LineRow({
       </button>
       {open && (
         <div id={panel} className="border-t border-border/60 bg-card px-5 pt-1 pb-4 pl-13 transition-[opacity,transform] duration-200 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none">
-          <ul className="grid gap-x-10 sm:grid-cols-2 2xl:grid-cols-3">
+          <ul className={cn('grid gap-x-10', !compact && 'sm:grid-cols-2 2xl:grid-cols-3')}>
             {shown.map((p) => (
-              <ProductLine key={p.item_code} p={p} change={changed(p) ? (p.onForm ? 'added' : 'dropped') : null} editable={editable} onToggle={(v) => onToggle(p, v)} />
+              <ProductLine
+                key={p.item_code}
+                p={p}
+                change={changed(p) ? (p.onForm ? 'added' : 'dropped') : null}
+                editable={editable}
+                onToggle={(v) => onToggle(p, v)}
+                page={pageOf?.get(p.item_code) ?? null}
+                picked={selected === p.item_code}
+                onSelect={onSelect ? () => onSelect(p.item_code) : undefined}
+              />
             ))}
           </ul>
           {items.length > PREVIEW && (
@@ -796,30 +723,171 @@ function LineRow({
   );
 }
 
-function ProductLine({p, change, editable, onToggle}: {p: PoFormProduct; change: 'added' | 'dropped' | null; editable: boolean; onToggle: (on: boolean) => void}) {
+function ProductLine({
+  p,
+  change,
+  editable,
+  onToggle,
+  page = null,
+  picked = false,
+  onSelect,
+}: {
+  p: PoFormProduct;
+  change: 'added' | 'dropped' | null;
+  editable: boolean;
+  onToggle: (on: boolean) => void;
+  /** The form page it's printed on, or null (not printed, or added by hand). */
+  page?: string | null;
+  picked?: boolean;
+  /** Show it on the form. */
+  onSelect?: () => void;
+}) {
   const good = 'var(--status-good)';
   const crit = 'var(--status-crit)';
-  return (
-    <li className="flex items-center gap-4 border-b border-border/50 py-3">
-      <div className="min-w-0 flex-1">
-        <p className={cn('flex items-center gap-2 truncate text-sm', p.onForm ? 'font-medium' : 'text-muted-foreground')}>
-          <span className="truncate" title={p.name}>{p.shade}</span>
-          {change && (
-            <span className="shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase" style={{color: ink(change === 'added' ? good : crit), background: tint(change === 'added' ? good : crit)}}>
-              {change === 'added' ? 'Added' : 'Dropped'}
-            </span>
-          )}
-          {p.retired && <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">Retired</span>}
-        </p>
-        <p className="truncate text-[11px] text-muted-foreground">
-          <span className="font-mono" title={p.onForm && !p.byHand && p.source ? `Read from “${p.source}”` : undefined}>
-            {p.item_code}
+  const body = (
+    <>
+      <p className={cn('flex items-center gap-2 truncate text-sm', p.onForm ? 'font-medium' : 'text-muted-foreground')}>
+        <span className="truncate" title={p.name}>
+          {p.shade}
+        </span>
+        {change && (
+          <span className="shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase" style={{color: ink(change === 'added' ? good : crit), background: tint(change === 'added' ? good : crit)}}>
+            {change === 'added' ? 'Added' : 'Dropped'}
           </span>
-          {p.onForm && p.byHand && ' · Added by hand'}
-        </p>
-      </div>
+        )}
+        {p.retired && <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">Retired</span>}
+      </p>
+      <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+        <span className="font-mono" title={p.onForm && !p.byHand && p.source ? `Read from “${p.source}”` : undefined}>
+          {p.item_code}
+        </span>
+        {page ? (
+          <span className={cn('inline-flex items-center gap-0.5', onSelect && 'text-primary')}>
+            · <MapPin aria-hidden className="size-3" />
+            {titlePage(page)}
+          </span>
+        ) : p.onForm && p.byHand ? (
+          ' · Added by hand'
+        ) : onSelect && !p.onForm ? (
+          ' · Not printed'
+        ) : null}
+      </p>
+    </>
+  );
+  return (
+    <li
+      data-po-item={p.item_code}
+      className={cn(
+        '-mx-2 flex items-center gap-4 rounded-lg border-b border-border/50 px-2 py-2.5 transition-[background-color,box-shadow] duration-200 ease-out',
+        picked && 'border-transparent bg-primary/8 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_35%,transparent)]',
+      )}
+    >
+      {onSelect && page ? (
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={picked}
+          title="Show it on the form"
+          className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="min-w-0 flex-1">{body}</div>
+      )}
       <Switch checked={p.onForm} disabled={!editable} onChange={onToggle} label={`${p.name} on the PO form`} />
     </li>
+  );
+}
+
+/** Under the form: the product on the picked line, with its switch, so it can be decided right there. */
+function PickedBar({
+  product,
+  page,
+  editable,
+  onToggle,
+  onClear,
+}: {
+  product: PoFormProduct | null;
+  page: string | null;
+  editable: boolean;
+  onToggle: (p: PoFormProduct, on: boolean) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex min-h-14 items-center gap-3 border-t border-border px-4 py-2.5" aria-live="polite">
+      {product ? (
+        <>
+          <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: product.onForm ? 'var(--status-good)' : 'var(--status-crit)'}} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium" title={product.name}>
+              {product.name}
+            </p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              <span className="font-mono">{product.item_code}</span>
+              {page ? ` · ${titlePage(page)}` : ''} · {product.onForm ? 'On the form' : 'Switched off'}
+            </p>
+          </div>
+          <Switch checked={product.onForm} disabled={!editable} onChange={(on) => onToggle(product, on)} label={`${product.name} on the PO form`} />
+          <button
+            type="button"
+            onClick={onClear}
+            aria-label="Clear the pick"
+            className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors duration-150 pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground"
+          >
+            <X aria-hidden className="size-3.5" />
+          </button>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">Pick a highlighted line to see its product and switch it on or off.</p>
+      )}
+    </div>
+  );
+}
+
+/** "View PO form": the form large, on its own. */
+function PaperDialog({
+  paper,
+  fileName,
+  stateOf,
+  nameOf,
+  onClose: onCloseProp,
+}: {
+  paper: NonNullable<PoFormView['paper']>;
+  fileName: string;
+  stateOf: (item: string) => MarkState | null;
+  nameOf: (item: string) => string;
+  onClose: () => void;
+}) {
+  const {closing, close} = useModalExit(onCloseProp);
+  const titleId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
+  return (
+    <ModalShell closing={closing} onBackdropClick={close} labelledBy={titleId} panelClassName="flex h-[min(92dvh,64rem)] w-[min(96vw,76rem)] flex-col gap-3 rounded-2xl border border-border bg-popover p-4 shadow-lg">
+      <div className="flex items-center gap-3 px-1">
+        <FileSpreadsheet aria-hidden className="size-4 text-muted-foreground" />
+        <h2 id={titleId} className="min-w-0 flex-1 truncate font-heading text-base font-semibold">
+          {fileName}
+        </h2>
+        <button
+          type="button"
+          onClick={close}
+          aria-label="Close"
+          className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors duration-150 pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground"
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+      {paper.kind === 'sheet' ? (
+        <PoPaperView paper={paper} stateOf={stateOf} nameOf={nameOf} selected={null} seq={0} className="min-h-0 flex-1" />
+      ) : (
+        <PoPdfView url={paper.fileUrl} className="min-h-0 flex-1" />
+      )}
+    </ModalShell>
   );
 }
 

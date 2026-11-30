@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {beforeAll, describe, expect, it} from 'vitest';
 import {matchPoForm, poFormPhrases, type CatalogProduct, type PoFormResult} from '../src/goldline-po-form';
-import {poFormCellsFromGrid, readPoFormXlsx} from '../src/goldline-po-form-xlsx';
+import {poFormCellsFromGrid, readPoFormPaper, readPoFormXlsx} from '../src/goldline-po-form-xlsx';
 
 // The real PO form Nichido sent (Nov 23, "PO FILE PAGE 1-2.xlsx") against the Staging
 // catalog. Pins what the matcher reads so a change to it can't silently drop products.
@@ -66,5 +66,22 @@ describe('poFormCellsFromGrid', () => {
       [0, 'Bronzing Powder - Go Bronze'],
       [1, 'Lashpad'],
     ]);
+  });
+});
+
+describe('PO form · drawn as printed (side by side)', () => {
+  it('draws both printed pages and every read line lands on a drawn description cell', async () => {
+    const bytes = readFileSync(join(__dirname, 'fixtures/goldline-po-form.xlsx'));
+    const {sheets, cells} = await readPoFormPaper(bytes);
+    expect(sheets.map((s) => s.page)).toEqual(['PAGE 1', 'PAGE 2']);
+    // The same cells the upload reads, so locations match what was stored.
+    expect(cells).toEqual(await readPoFormXlsx(bytes));
+    const phrases = poFormPhrases(cells);
+    expect(phrases.length).toBeGreaterThan(200);
+    for (const ph of phrases) {
+      const sheet = sheets.find((s) => s.page === ph.page)!;
+      const row = sheet.rows.find((r) => r.r === ph.row);
+      expect(row?.cells.some((c) => c.c === sheet.desc[ph.column ?? -1]), ph.text).toBe(true);
+    }
   });
 });
