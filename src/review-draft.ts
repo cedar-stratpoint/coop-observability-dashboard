@@ -39,6 +39,15 @@ export function packPage(original: Row[], edited: Row[], resolved: Iterable<numb
   return page;
 }
 
+/** True when the reviewer changed the page's data: a count differs from the reading, or they
+ *  added a product. Ticking "Looks right" or answering a band price is not a change (the pick is
+ *  saved on the server at once; ticks stay in the draft). The leave guard asks only for these
+ *  (owner QA, Nov 30). */
+export function pageEdited(original: Row[], edited: Row[]): boolean {
+  if (edited.slice(original.length).some((r) => r.added)) return true;
+  return edited.slice(0, original.length).some((r, i) => DRAFT_COLS.some((c) => val(r[c]) !== val(original[i]?.[c])));
+}
+
 /** Apply a saved page draft onto the reading's rows. Null if it was made on a different
  *  reading (re-read, other page) or is malformed: the caller then keeps the fresh rows. */
 export function unpackPage<R extends Row>(original: R[], draft: DraftPage | undefined | null): {rows: R[]; resolved: Set<number>} | null {
