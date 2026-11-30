@@ -360,12 +360,15 @@ export function InventorySkeleton() {
   );
 }
 
-/** Reconcile (By store / By product): pickers and pills beside the headline figure, the matrix, the table. */
+/**
+ * Reconcile views. The title and view switcher stay mounted in the Reconcile frame
+ * (app/stock/(reconcile)/layout), so these fill only the view below it.
+ * By store: pickers and pills beside the headline figure, the matrix, the table.
+ */
 export function ReconcileSkeleton() {
   return (
-    <Shell label="Reconcile" className={cn(GL_PAGE, 'gap-8')}>
-      <Head title="w-36" right={<Bone className="h-11 w-[17rem] rounded-xl max-sm:w-full" />} />
-      <div className="-mt-3 flex flex-col gap-4">
+    <Shell label="Reconcile" className="flex flex-col gap-8">
+      <div className="flex flex-col gap-4">
         <div className="grid items-center gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="flex flex-wrap items-center gap-3">
             <Bone className="h-10 w-64 rounded-full" />
@@ -411,6 +414,49 @@ export function ReconcileSkeleton() {
         </div>
       </div>
       <TableCard rows={8} cols={['w-48', 'w-28', 'w-24', 'w-12', 'w-12', 'w-8']} />
+    </Shell>
+  );
+}
+
+/** Reconcile · By product: month and filters beside the headline figure, then the product list. */
+export function ReconcileProductsSkeleton() {
+  return (
+    <Shell label="products" className="flex flex-col gap-8">
+      <div className="grid items-center gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex flex-wrap items-center gap-3">
+          <Bone className="h-10 w-52 rounded-full" />
+          {['w-28', 'w-36', 'w-44'].map((w, i) => (
+            <Bone key={i} className={cn('h-10 rounded-full', w)} />
+          ))}
+        </div>
+        <div className="flex flex-col items-end gap-2 max-sm:items-start">
+          <Bone className="h-10 w-24" />
+          <Bone className="h-3 w-40" />
+        </div>
+      </div>
+      <TableCard rows={10} cols={['w-56', 'w-40', 'w-16', 'w-16', 'w-12']} />
+    </Shell>
+  );
+}
+
+/** Reconcile · PO form: the active form and the upload side by side, then the products on it. */
+export function PoFormSkeleton() {
+  return (
+    <Shell label="the PO form" className="flex flex-col gap-10">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className={cn(CARD, 'flex h-52 flex-col gap-4 p-6')}>
+          <Bone className="h-3 w-24" />
+          <Bone className="h-6 w-64 max-w-full" />
+          <Bone className="h-3.5 w-48" />
+          <Bone className="mt-auto h-2 w-full rounded-full" />
+        </div>
+        <div className="flex h-52 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border">
+          <Bone className="size-10 rounded-full" />
+          <Bone className="h-4 w-56" />
+          <Bone className="h-3 w-40" />
+        </div>
+      </div>
+      <TableCard rows={9} cols={['w-56', 'w-28', 'w-20', 'w-16']} />
     </Shell>
   );
 }

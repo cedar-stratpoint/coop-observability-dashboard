@@ -6,12 +6,10 @@
 
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import Link from 'next/link';
-import {usePathname} from 'next/navigation';
 import {AlertTriangle, ArrowDown, Check, ChevronDown, FileSpreadsheet, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {AUDIT_META, MATRIX_STATES, NEEDS_ACTION, RECO_LETTERS, RECO_META, WHY_LABEL, WHY_ORDER, type AuditState, type AuditSummary, type Leg, type RecoLetter, type WhyUnknown} from '@/src/goldline-audit';
 import type {AuditCoverage, PoLeg} from '@/src/goldline-audit-data';
-import {InfoTip} from '@/components/analyst/info-tip';
 import {Tooltip} from '@base-ui/react/tooltip';
 
 export const TONE_VAR: Record<(typeof AUDIT_META)[AuditState]['tone'], string> = {
@@ -405,37 +403,6 @@ function StateTip({id, state, fit}: {id: string; state: AuditState; fit?: boolea
   );
 }
 
-const TABS = [
-  {href: '/stock/audit', label: 'By store'},
-  {href: '/stock/audit/products', label: 'By product'},
-  {href: '/stock/po-form', label: 'PO form'},
-];
-
-/** Section tabs shared by the three reconciliation pages. */
-export function ReconTabs({query}: {query?: string}) {
-  const path = usePathname();
-  return (
-    <nav aria-label="Reconciliation views" className="inline-flex w-fit rounded-lg bg-muted p-1">
-      {TABS.map((t) => {
-        const on = path === t.href;
-        return (
-          <Link
-            key={t.href}
-            href={`${t.href}${query && t.href !== '/stock/po-form' ? `?${query}` : ''}`}
-            aria-current={on ? 'page' : undefined}
-            className={cn(
-              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150',
-              on ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground [@media(hover:hover)]:hover:text-foreground',
-            )}
-          >
-            {t.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
 /** Where the PO leg comes from: the active PO form, or a nudge to upload one. */
 export function PoSourceBar({po}: {po: PoLeg}) {
   if (po.source === 'none') {
@@ -591,19 +558,6 @@ export function NeedsStepStat({n, of, unit, target}: {n: number; of?: number; un
         <ArrowDown className="size-4" />
       </span>
     </button>
-  );
-}
-
-/** Page title with its explainer behind a ? (the tabs say which view), and the tabs. */
-export function ReconHeader({title, help, tabsQuery}: {title: string; help: string; tabsQuery?: string}) {
-  return (
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold tracking-tight">
-        {title}
-        <InfoTip text={help} />
-      </h1>
-      <ReconTabs query={tabsQuery} />
-    </header>
   );
 }
 

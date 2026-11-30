@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Reconcile keeps one header; the view switcher slides (Nov 30)
+
+Owner QA (Nov 30): the By store / By product / PO form switcher sat lower on the PO form, and each switch flickered and seemed to reload the whole page.
+- **Cause:** the three views are separate routes and each drew its own header (the PO form had a taller one with an eyebrow and a paragraph), so the whole page, switcher included, was replaced on every switch. Going to the PO form even showed the Inventory skeleton, since it had no loading state of its own and fell back to /stock's.
+- **Fix:** a route group `app/stock/(reconcile)/` with one layout (`ReconFrame`) that keeps the title, its ? explainer (per view) and the switcher mounted across all three. URLs are unchanged. Only the view below changes, fading up, with its own skeleton (new By product and PO form skeletons; the By store one no longer draws a header).
+- **Switcher:** one highlight pill that slides (transform + width, 320ms strong ease-out) to the picked tab the moment you click, before the view loads. A CSS transition, so a second click mid-slide retargets from where it is; a quick By product then PO form doesn't bounce back. The month carries between By store and By product as before. Reduced motion: no slide.
+- The PO form's description moved into the ? next to the title, like the other two views.
+
 ## Unreleased — Inventory filter colour-coded with explanations; Stores page refreshed (Nov 30)
 
 Owner QA (Nov 30): the Inventory status filter was plain text, users didn't know what each filter showed, and the Stores restock note was too long to read.

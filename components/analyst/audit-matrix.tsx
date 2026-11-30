@@ -7,12 +7,12 @@ import {ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Download, Search, X} f
 import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
 import {MonthPicker, StorePicker} from '@/components/analyst/audit-pickers';
-import {GL_PAGE, titleName} from '@/src/goldline-ui';
+import {titleName} from '@/src/goldline-ui';
 import {ALL_PAGE, ALL_STORES, AUDIT_META, auditRows, parsePattern, patternState, RECO_META, recoAction, WHY_LABEL, type AuditQuery, type AuditSort, type AuditState, type Leg} from '@/src/goldline-audit';
 import type {AuditResult, AuditRow} from '@/src/goldline-audit-data';
 import {keptId, useReturnTrip} from '@/components/analyst/back-nav';
 import {PagerBar} from '@/components/analyst/pager-bar';
-import {ink, Mark, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, ReconHeader, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
+import {ink, Mark, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
 
 // Reconciliation · By store (NICH-17). One store (or every store) and month: every product's
@@ -109,7 +109,7 @@ export function AuditMatrix({data}: {data: AuditResult}) {
   const where = all ? 'any store' : 'this store';
 
   return (
-    <div className={cn(GL_PAGE, 'gap-8')}>
+    <div className="flex min-w-0 flex-col gap-8">
       {sel && (
         <StickyBar stuck={stuck} gapClass="-mb-8">
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -130,11 +130,6 @@ export function AuditMatrix({data}: {data: AuditResult}) {
           </span>
         </StickyBar>
       )}
-      <ReconHeader
-        title="Reconcile"
-        help="Watsons, the inventory form and the PO, side by side. Each product gets a yes or no on three legs and one recommendation. A mark with no data behind it shows as not known, never as a no."
-        tabsQuery={sel ? `month=${sel.month}` : undefined}
-      />
       {data.mock && (
         <div className="rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           Sample view. Example rows; connect the database to see real counts.
