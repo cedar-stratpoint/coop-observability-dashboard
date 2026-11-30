@@ -20,14 +20,32 @@ import {flushSync} from 'react-dom';
 //    server-driven move animates too. Browsers without View Transitions just update.
 //
 // Reduced motion: nothing moves or fades; the row goes at once (Undo still offered).
+//
+// Process, then leave (owner QA, Nov 30): an action on a row first shows it working (`begin`:
+// the row dims, its controls lock, a thin sweep runs along its foot) until the server answers,
+// at least WORK_MIN_MS so it never just blinks; then it leaves: it fades first, and its height
+// folds a beat later, so the rows below glide up into the space instead of jumping.
 
-export const LEAVE_MS = 200;
+/** Fade (180ms) plus the fold that follows it (300ms, starting at 100ms). */
+export const LEAVE_MS = 400;
+/** The shortest a row shows "working", so a fast answer still reads as done, not as a blink. */
+export const WORK_MIN_MS = 450;
 /** Strong ease-out: the row answers at once, then settles. */
 export const LEAVE_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
 /** Tailwind classes for a block list item that folds away: wrap its content in one
  *  `min-h-0 overflow-hidden` child so the height can reach zero. */
 export const leaveRow = (out: boolean) =>
-  `grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${out ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]'}`;
+  `grid grid-cols-[minmax(0,1fr)] [transition:grid-template-rows_300ms_cubic-bezier(0.23,1,0.32,1)_100ms,opacity_180ms_ease-out] motion-reduce:transition-none ${out ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]'}`;
+
+/** A row's content while its action runs: dimmed and locked (pair with <RowProgress />). */
+export const rowWorking = (on: boolean) =>
+  `relative transition-opacity duration-200 ease-out ${on ? 'pointer-events-none opacity-60' : ''}`;
+
+/** Wait out the rest of WORK_MIN_MS since `startedAt` (performance.now()). Instant under reduced motion. */
+export function workMinimum(startedAt: number): Promise<void> {
+  const left = WORK_MIN_MS - (performance.now() - startedAt);
+  return left > 0 && !reducedMotion() ? new Promise((r) => window.setTimeout(r, left)) : Promise.resolve();
+}
 
 export function reducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
@@ -36,6 +54,16 @@ export function reducedMotion(): boolean {
 export function useLeaving(ms = LEAVE_MS) {
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [gone, setGone] = useState<Set<string>>(new Set());
+  const [working, setWorking] = useState<Set<string>>(new Set());
+  /** Show these rows working while their action runs; returns when it started (for workMinimum). */
+  const begin = useCallback((keys: string[]) => {
+    setWorking((s) => new Set([...s, ...keys]));
+    return performance.now();
+  }, []);
+  /** Their action is over (it failed, or nothing should leave). */
+  const end = useCallback((keys: string[]) => {
+    setWorking((s) => new Set([...s].filter((k) => !keys.includes(k))));
+  }, []);
   /** Fade these out, then hide them. */
   const remove = useCallback(
     (keys: string[]) => {
@@ -48,13 +76,15 @@ export function useLeaving(ms = LEAVE_MS) {
   const restore = useCallback((keys: string[]) => {
     setGone((s) => new Set([...s].filter((k) => !keys.includes(k))));
     setLeaving((s) => new Set([...s].filter((k) => !keys.includes(k))));
+    setWorking((s) => new Set([...s].filter((k) => !keys.includes(k))));
   }, []);
   /** Forget every local removal (fresh data from the server). */
   const reset = useCallback(() => {
     setGone(new Set());
     setLeaving(new Set());
+    setWorking(new Set());
   }, []);
-  return {leaving, gone, remove, restore, reset};
+  return {leaving, gone, working, begin, end, remove, restore, reset};
 }
 
 /** Glide the `[data-flip-key]` elements inside `ref` from their old spot to their new one
