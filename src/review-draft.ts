@@ -7,11 +7,11 @@
 
 export const DRAFT_COLS = ['stockroom', 'drawer', 'selling_area', 'delivery', 'ending_on_hand'] as const;
 type Col = (typeof DRAFT_COLS)[number];
-type Row = {item_code: string; printed_name?: string | null; added?: boolean} & Partial<Record<Col, number | null>>;
+type Row = {item_code: string; printed_name?: string | null; added?: boolean; unit_price?: number | null; pulled_out?: boolean; off_manifest?: boolean | null} & Partial<Record<Col, number | null>>;
 
 /** `added`: products the reviewer added (Add product row), after the read's rows, in order; their
  *  counts are the last entries of `values`. */
-export type DraftPage = {reading: string; values: (number | null)[][]; resolved: number[]; added?: Array<{code: string; name: string | null}>};
+export type DraftPage = {reading: string; values: (number | null)[][]; resolved: number[]; added?: Array<{code: string; name: string | null; price?: number | null}>; pulled?: number[]};
 export type Draft = {v: 1; savedAt: number; pages: Record<string, DraftPage>};
 
 export const draftKey = (batchId: string) => `gl-review-draft:${batchId}`;
@@ -33,9 +33,11 @@ export function packPage(original: Row[], edited: Row[], resolved: Iterable<numb
   const base = edited.slice(0, original.length);
   if (base.length !== original.length) return null;
   const changed = base.some((r, i) => DRAFT_COLS.some((c) => val(r[c]) !== val(original[i][c])));
-  if (!changed && !res.length && !extra.length) return null;
+  const pulled = [...base, ...extra].flatMap((r, i) => (r.pulled_out ? [i] : []));
+  if (!changed && !res.length && !extra.length && !pulled.length) return null;
   const page: DraftPage = {reading: readingId(original), values: [...base, ...extra].map((r) => DRAFT_COLS.map((c) => val(r[c]))), resolved: res};
-  if (extra.length) page.added = extra.map((r) => ({code: r.item_code, name: r.printed_name ?? null}));
+  if (extra.length) page.added = extra.map((r) => ({code: r.item_code, name: r.printed_name ?? null, ...(r.unit_price ? {price: r.unit_price} : {})}));
+  if (pulled.length) page.pulled = pulled;
   return page;
 }
 
@@ -45,6 +47,7 @@ export function packPage(original: Row[], edited: Row[], resolved: Iterable<numb
  *  (owner QA, Nov 30). */
 export function pageEdited(original: Row[], edited: Row[]): boolean {
   if (edited.slice(original.length).some((r) => r.added)) return true;
+  if (edited.some((r, i) => Boolean(r.pulled_out) !== Boolean(original[i]?.pulled_out))) return true;
   return edited.slice(0, original.length).some((r, i) => DRAFT_COLS.some((c) => val(r[c]) !== val(original[i]?.[c])));
 }
 
@@ -52,7 +55,8 @@ export function pageEdited(original: Row[], edited: Row[]): boolean {
  *  reading (re-read, other page) or is malformed: the caller then keeps the fresh rows. */
 export function unpackPage<R extends Row>(original: R[], draft: DraftPage | undefined | null): {rows: R[]; resolved: Set<number>} | null {
   if (!draft || draft.reading !== readingId(original)) return null;
-  const added = (Array.isArray(draft.added) ? draft.added : []).filter((a) => a && typeof a.code === 'string' && a.code.trim());
+  // A catalog product (code) or one not in the catalog (no code, a name; owner QA, Nov 30).
+  const added = (Array.isArray(draft.added) ? draft.added : []).filter((a) => a && typeof a.code === 'string' && (a.code.trim() || (typeof a.name === 'string' && a.name.trim())));
   if (!Array.isArray(draft.values) || draft.values.length !== original.length + added.length) return null;
   const counts = (i: number) => {
     const v = draft.values[i];
@@ -61,8 +65,11 @@ export function unpackPage<R extends Row>(original: R[], draft: DraftPage | unde
   const rows = original.map((r, i) => ({...r, ...(counts(i) ?? {})}) as R);
   added.forEach((a, k) => {
     const blank = Object.fromEntries(DRAFT_COLS.map((c) => [c, null]));
-    rows.push({item_code: a.code, printed_name: typeof a.name === 'string' ? a.name : null, ...blank, ...(counts(original.length + k) ?? {}), confidence: 1, added: true} as unknown as R);
+    const unknown = !a.code.trim();
+    const price = typeof a.price === 'number' && a.price > 0 ? a.price : null;
+    rows.push({item_code: a.code.trim(), printed_name: typeof a.name === 'string' ? a.name : null, ...blank, ...(counts(original.length + k) ?? {}), confidence: 1, added: true, ...(unknown ? {off_manifest: true, written_after: null, unit_price: price} : {})} as unknown as R);
   });
+  for (const i of Array.isArray(draft.pulled) ? draft.pulled : []) if (Number.isInteger(i) && rows[i]) rows[i] = {...rows[i], pulled_out: true};
   const resolved = new Set((Array.isArray(draft.resolved) ? draft.resolved : []).filter((i) => Number.isInteger(i) && i >= 0 && i < original.length));
   return {rows, resolved};
 }

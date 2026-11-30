@@ -11,7 +11,7 @@ import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -514,6 +514,15 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                   {r.name}
                                 </Link>
                                 {r.bestseller && <Star aria-label="Bestseller" className="size-3.5 shrink-0 fill-current" style={{color: 'var(--status-warn)'}} />}
+                                {r.pulledOut.length > 0 && (
+                                  <span
+                                    className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-medium"
+                                    style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 12%, transparent)'}}
+                                    title={`Marked for pull out on the latest form: ${r.pulledOut.map((p) => `${p.storeName ?? `Store ${p.storeCode}`}${p.qty != null ? ` (${p.qty})` : ''}`).join('; ')}. Still counted and valued; restock treats it as leaving.`}
+                                  >
+                                    <PackageMinus aria-hidden className="size-3" /> Pull out
+                                  </span>
+                                )}
                               </span>
                               <span className="block truncate font-mono text-[11px] text-muted-foreground">
                                 {r.itemCode}

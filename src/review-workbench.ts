@@ -78,7 +78,10 @@ export function pageTotal(rows: InventoryRowIn[], catalog: Record<string, Catalo
   for (const r of rows) {
     const {onHand} = onHandOf(r);
     if (onHand == null) continue;
-    const price = catalog[r.item_code]?.unitPrice;
+    // A product written in that isn't in the catalog is valued at the price written beside it
+    // (owner QA, Nov 30: a pull-out line worth ₱27,632 was missing from Coop's count).
+    const written = (r as {unit_price?: number | null}).unit_price;
+    const price = r.item_code ? catalog[r.item_code]?.unitPrice : written;
     if (typeof price === 'number' && Number.isFinite(price)) {
       total += onHand * price;
       priced++;
