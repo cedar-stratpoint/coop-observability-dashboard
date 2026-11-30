@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — `coop-design` skill: the house UI rules from owner QA, shared with the team (Nov 30)
+
+Owner: turn the UI/UX and design work so far into a skill so future UI follows it, alongside the general design skills (Emil Kowalski, Impeccable), and note where the owner had to prompt so it isn't repeated.
+- `.claude/skills/coop-design/SKILL.md`: rules the owner had to ask for (explain and colour every choice, clickable things look clickable, never the browser's own controls, chrome that doesn't move across sibling views, a working state then a landing, lists, back trips, readable data, both themes and sizes, copy), a table of the shared components to reuse with paths, the motion values in use, ZoomyPOS rules, and a pre-ship checklist.
+- `references/owner-corrections.md`: nine patterns behind the misses, then a dated log (what shipped, what the owner flagged, the rule). Append to it whenever the owner corrects a UI.
+- Docs only; no app change. A copy also lives in the owner's `~/.claude/skills/coop-design/` (covers zoomy-pos); the two are kept identical.
+
 ## Unreleased — PO form: a Clean view that reads like a product list (Nov 30)
 
 Owner QA (Nov 30): the PO form is an Excel sheet laid out for print, so drawn as printed it looked scattered (keywords in side columns, shades indented with spaces, lash codes printed as '86619).
@@ -172,6 +179,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.8: the coop-design skill
+
+PROD release (cherry-picked onto main after v1.34.7). Docs only: no app change, SQL, env vars or flags. #920: `.claude/skills/coop-design/` (house UI rules from owner QA, shared components, motion values, pre-ship checklist, corrections log).
 
 ## 2026-11-30 — Release v1.34.7: Inventory filter colours, Stores refresh, Reconcile switcher, PO form review
 
