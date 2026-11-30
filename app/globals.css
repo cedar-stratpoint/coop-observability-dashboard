@@ -133,7 +133,7 @@
    Light-first (Coop is a light product); a warm dark variant backs the toggle. ── */
 :root {
   --radius: 0.875rem;                 /* Coop cards ~14px */
-  --background: #F8F4F1;              /* warm bone canvas */
+  --background: #F6F2EC;              /* warm bone canvas (Nov 30: a touch deeper so white cards lift) */
   --foreground: #1B1A16;             /* warm near-black ink */
   --card: #FFFFFF;
   --card-foreground: #1B1A16;
@@ -144,20 +144,20 @@
   --secondary: #EEEAE2;             /* warm secondary surface */
   --secondary-foreground: #2A2A24;
   --muted: #F1ECE4;
-  --muted-foreground: #8A857A;      /* warm gray */
+  --muted-foreground: #67625A;      /* warm gray: 5.4:1 on the canvas, 6:1 on cards (was 3.4:1) */
   --accent: #E7EFE8;               /* pale green hover surface */
   --accent-foreground: #2E5A45;
-  --destructive: #B4462F;          /* warm clay */
-  --border: #E7E1D8;               /* warm hairline */
-  --input: #E7E1D8;
+  --destructive: #A8412B;          /* warm clay */
+  --border: #DAD2C5;               /* warm hairline (1.5:1 on cards; was 1.3) */
+  --input: #DAD2C5;
   --ring: #3F6E56;
-  --sidebar: #F8F4F1;
+  --sidebar: #F6F2EC;
   --sidebar-foreground: #33322B;
   --sidebar-primary: #3F6E56;
   --sidebar-primary-foreground: #F7F5EF;
   --sidebar-accent: #E4EEE6;       /* active nav highlight */
   --sidebar-accent-foreground: #2E5A45;
-  --sidebar-border: #E7E1D8;
+  --sidebar-border: #DAD2C5;
   --sidebar-ring: #3F6E56;
   --chart-1: #3F6E56;
   --chart-2: #6E9E80;
@@ -168,7 +168,7 @@
   --sage: #BFD8C6;                 /* soft chart-bar fill */
   --card-warm: #FBF9F7;
   --amber-bg: #FBF6E7;             /* REVIEW REQUIRED tag bg */
-  --amber-fg: #9A7B2E;
+  --amber-fg: #7F6420;             /* 5.2:1 on --amber-bg (was 3.6) */
   --bhr-warn: #7A5F18;              /* Business Health Report: amber text that clears 4.5:1 on --amber-bg */
   /* Categorical (earthy, coop-aligned) — used only where hues must be distinct. */
   --cat-1: #3F6E56; /* green */
@@ -176,9 +176,12 @@
   --cat-3: #7FB08E; /* sage  */
   --cat-4: #B8894F; /* tan   */
   /* Status — always shipped with an icon + label, never a series. */
-  --status-good: #3B7A5A;
-  --status-warn: #B4780A;
-  --status-crit: #B4462F;
+  /* Light-mode status inks darkened to clear AA as text (Nov 30; dark mode already did). */
+  --status-good: #336C4F;
+  --status-warn: #8F5E0B;
+  --status-crit: #A8412B;
+  /* Elevation: light mode lifts surfaces with a soft shadow; dark mode with lighter fills. */
+  --elev-1: 0 1px 2px -1px rgb(40 32 20 / 0.08), 0 2px 8px -3px rgb(40 32 20 / 0.06);
   /* Restock hit or miss charts (validated: lightness, chroma, colour-blind separation;
      the status trio fails as a chart set). Rejected = miss with a hatch, always labelled. */
   --hit: #008673;
@@ -231,6 +234,7 @@
   --status-good: #4FAE7C;
   --status-warn: #D8A33E;
   --status-crit: #E0876B;
+  --elev-1: 0 0 #0000;
   --hit: #1AA58C;
   --miss: #D2733A;
   --miss-soft: #3A2A1E;
@@ -536,4 +540,12 @@ table { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   .tab-panel-in, .tab-page > :not(:first-child), .tab-page > :first-child > [data-tabs] ~ * { animation: tab-panel-fade 160ms ease-out both; }
   @keyframes tab-panel-fade { from { opacity: 0; } to { opacity: 1; } }
+}
+
+/* Cards lift off the canvas in light mode (Nov 30, light/dark balance): the shared Card and the
+   hand-built `border bg-card` surfaces get the same soft shadow; dark mode sets it to none.
+   In the base layer, so any shadow utility (hover lifts) and the return ring still win. */
+@layer base {
+  /* Through Tailwind's --tw-shadow, so a ring-1 edge (the shared Card) and the shadow combine. */
+  [data-slot='card'], .bg-card.border { --tw-shadow: var(--elev-1); box-shadow: var(--elev-1); }
 }

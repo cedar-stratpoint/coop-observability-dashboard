@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Light mode balanced with dark: readable secondary text, AA status inks, cards that lift (Nov 30)
+
+Owner QA (Nov 30): light mode looked off next to dark. Measured both palettes (WCAG contrast, the bar the owner's dark/light guide sets: 4.5:1 for text). Dark mode was fine; light mode was not:
+- **Secondary text** (labels, hints, sub-lines) was 3.1 to 3.7:1 in light vs 6.3 to 7.3:1 in dark: the washed-out look. `--muted-foreground` #8A857A → **#67625A**: 5.4:1 on the canvas, 6.0:1 on cards, 5.1:1 on muted fills.
+- **Status inks as text**: amber 3.4 to 3.7:1 (failed AA) → **#8F5E0B** (5.0 to 5.6:1); green → **#336C4F** (5.5 to 6.2:1); red → **#A8412B** (5.5 to 6.1:1, also `--destructive`). Same hues, darker. Amber note text `--amber-fg` → #7F6420 (5.2:1 on its tint).
+- **Elevation**: dark mode lifts surfaces with lighter fills; light mode had white cards on a near-white canvas (1.09) with a faint hairline (1.19). Canvas → **#F6F2EC** (a touch deeper), hairline `--border` → **#DAD2C5** (1.5:1 on cards), and a soft shadow (`--elev-1`) on the shared Card and every `border bg-card` surface, light mode only (dark sets it to an empty shadow). In the base layer and through `--tw-shadow`, so card rings, hover lifts and the return ring still work.
+- Dark mode is unchanged.
+
 ## Unreleased — Every dropdown is Coop's own, not the browser's (Nov 30)
 
 Owner QA (Nov 30): the Stores month picker opened the browser's own menu; every dropdown should use the styled one.
@@ -121,6 +129,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.6: light mode balanced with dark
+
+PROD release (cherry-picked onto main after v1.34.5). No SQL, env vars or flags. #912: light-mode secondary text (#67625A, 5.4:1 from 3.4:1) and status inks clear WCAG AA; canvas #F6F2EC, hairline #DAD2C5 and a light-only soft card shadow so surfaces lift like they do in dark mode. Dark mode unchanged.
 
 ## 2026-11-30 — Release v1.34.5: every dropdown is Coop's own styled select
 
