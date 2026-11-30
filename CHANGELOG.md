@@ -180,6 +180,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.8: the coop-design skill
+
+PROD release (cherry-picked onto main after v1.34.7). Docs only: no app change, SQL, env vars or flags. #920: `.claude/skills/coop-design/` (house UI rules from owner QA, shared components, motion values, pre-ship checklist, corrections log).
+
 ## 2026-11-30 — Release v1.34.7: Inventory filter colours, Stores refresh, Reconcile switcher, PO form review
 
 PROD release (cherry-picked onto main after v1.34.6). No SQL, env vars or flags. #914: colour-coded Inventory status filter with hover explanations; Stores page shorter restock note and modern stat tiles. #915: Reconcile keeps one header across By store / By product / PO form (route group), sliding interruptible switcher, own skeletons. #916: View PO form, and a side-by-side PO review (workbook drawn as printed, lines tied to products, two-way picking). #917: PO rows show they're clickable on hover. #918: PO form opens on a Clean view grouped by product family (As printed one click away); turning the page no longer snaps back to a picked product.
