@@ -91,6 +91,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.1: Flags confirmations float on screen (Nichido)
+
+PROD release (cherry-picked onto main after v1.34.0). No SQL, env vars or flags. #902: the Flags hub's toast ("Flag cleared", "₱199 kept for this form") floats bottom right over the screen instead of sitting at the bottom of the page, like every other toast.
+
 ## 2026-11-30 — Release v1.34.0: peak-end moments, faster page review, matching skeletons (Nichido)
 
 PROD release (cherry-picked onto main after v1.33.16): #886, #888, #892, #893, #894, #898, #899, #900, the peak-end / Doherty plan plus owner QA fixes. Code identical to staging for all 48 files.
