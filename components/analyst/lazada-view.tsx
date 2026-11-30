@@ -21,7 +21,7 @@ import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
 import {Metric} from './metric';
 import {Eyebrow} from './sections';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 import {RefreshControl} from './refresh-control';
 import {
   dataFreshness,
@@ -125,7 +125,7 @@ export function LazadaView({
 }) {
   const [q, setQ] = useState('');
   const [city, setCity] = useState('all');
-  const [perPage, setPerPage] = useState(25);
+  const [perPage, setPerPage] = usePageSize('zoomy-lazada-customers');
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<Sort>({key: 'days', dir: 'desc'});
   const [uploadMsg, setUploadMsg] = useState<{tone: 'ok' | 'error'; text: string} | null>(null);
@@ -388,21 +388,6 @@ export function LazadaView({
                 </option>
               ))}
             </select>
-            <select
-              value={perPage}
-              onChange={(e) => {
-                setPerPage(Number(e.target.value));
-                setPage(1);
-              }}
-              aria-label="Rows per page"
-              className="h-9 rounded-lg border border-border bg-background px-2 text-xs outline-none focus-visible:border-primary"
-            >
-              {[10, 25, 50, 100].map((n) => (
-                <option value={n} key={n}>
-                  {n} rows
-                </option>
-              ))}
-            </select>
             <button
               type="button"
               onClick={onExport}
@@ -492,13 +477,21 @@ export function LazadaView({
           </CardContent>
         </Card>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">
-            Showing {rows.length ? (safePage - 1) * perPage + 1 : 0}–
-            {Math.min(safePage * perPage, rows.length)} of {rows.length} · most overdue first by
-            default
-          </p>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Customer pagination" />
+        <div className="mt-3 flex flex-col gap-2">
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={rows.length}
+            size={perPage}
+            onPage={setPage}
+            onSize={(n) => {
+              setPerPage(n);
+              setPage(1);
+            }}
+            noun="customers"
+            label="Customer pagination"
+          />
+          <p className="text-xs text-muted-foreground">Most overdue first by default</p>
         </div>
       </section>
 

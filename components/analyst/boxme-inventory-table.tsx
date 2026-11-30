@@ -17,12 +17,11 @@ import {filterBoxmeRows, MIN_HISTORY_DAYS, type BoxmeInventoryRow, type BoxmeSta
 import {fmtDate, fmtLasts} from '@/src/boxme-format';
 import {STATUS} from '@/src/inventory-status';
 import {PillRow, Sc, Th} from './inventory-table';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 
 type SortKey = 'name' | 'status' | 'available' | 'awaiting' | 'reserved' | 'incoming' | 'damaged' | 'expiry' | 'offline' | 'lasts';
 type StatusFilter = '' | BoxmeStatus | 'expiring';
 
-const PAGE_SIZE = 12;
 const STATUS_RANK: Record<BoxmeStatus, number> = {out: 0, low: 1, healthy: 2};
 const n = (v: number) => v.toLocaleString('en-US');
 
@@ -35,6 +34,7 @@ export function BoxmeInventoryTable({rows, summary}: {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<{key: SortKey; dir: 1 | -1}>({key: 'status', dir: 1});
   const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('zoomy-boxme-products');
 
   const filtered = useMemo(() => filterBoxmeRows(rows, {line, status, search}), [rows, line, status, search]);
   const sorted = useMemo(() => {
@@ -61,10 +61,10 @@ export function BoxmeInventoryTable({rows, summary}: {
   }, [filtered, sort]);
 
   useEffect(() => setPage(1), [line, status, search, sort]);
-  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(sorted.length / size));
   const safePage = Math.min(page, pageCount);
-  const from = (safePage - 1) * PAGE_SIZE;
-  const paged = sorted.slice(from, from + PAGE_SIZE);
+  const from = (safePage - 1) * size;
+  const paged = sorted.slice(from, from + size);
 
   // Name, status and expiry read naturally low-to-high; quantities high-to-low.
   function toggleSort(key: SortKey) {
@@ -146,11 +146,21 @@ export function BoxmeInventoryTable({rows, summary}: {
       </Card>
 
       {sorted.length > 0 && (
-        <div className="mt-4 flex flex-col-reverse items-center justify-between gap-3 sm:flex-row">
-          <p className="text-xs tabular-nums text-muted-foreground">
-            Showing {from + 1}–{Math.min(from + PAGE_SIZE, sorted.length)} of {sorted.length} · Offline is Stratpoint Office + Event
-          </p>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="BoxMe products pagination" />
+        <div className="mt-4 flex flex-col gap-2">
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={sorted.length}
+            size={size}
+            onPage={setPage}
+            onSize={(n) => {
+              setSize(n);
+              setPage(1);
+            }}
+            noun="products"
+            label="BoxMe products pagination"
+          />
+          <p className="text-xs text-muted-foreground">Offline is Stratpoint Office + Event</p>
         </div>
       )}
     </div>

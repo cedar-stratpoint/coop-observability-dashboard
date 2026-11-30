@@ -26,7 +26,9 @@
 
 /** The Store picker's every-store choice, and its page size (the server pages it). */
 export const ALL_STORES = 'all';
-export const ALL_PAGE = 25;
+export const ALL_PAGE = 20;
+/** Rows a page on Reconcile (owner, Nov 30: one picker everywhere, 10/20/50/100, 20 by default). */
+export const AUDIT_PAGE_SIZES = [10, 20, 50, 100] as const;
 
 export type Leg = 'yes' | 'no' | 'unknown';
 
@@ -310,7 +312,7 @@ export const openingState = (summary: Record<AuditState, number>): AuditState =>
 export type AuditSort = 'reco' | 'product' | 'store' | 'units' | 'onHand';
 export const AUDIT_SORTS: AuditSort[] = ['reco', 'product', 'store', 'units', 'onHand'];
 /** `why`: with state "Can't tell yet", only the lines missing this kind of data. `reco`: a Reco letter instead of one state. */
-export type AuditQuery = {state: AuditState; why: WhyUnknown | null; reco: RecoLetter | null; q: string; sort: AuditSort; dir: 'asc' | 'desc'; page: number};
+export type AuditQuery = {state: AuditState; why: WhyUnknown | null; reco: RecoLetter | null; q: string; sort: AuditSort; dir: 'asc' | 'desc'; page: number; size: number};
 export const isWhy = (s: unknown): s is WhyUnknown => WHY_ORDER.includes(s as WhyUnknown);
 
 /** "YYX", "yx?", "✓✓✗" → a Watsons · Inventory · PO pattern. X or N is no; ? is unknown. */

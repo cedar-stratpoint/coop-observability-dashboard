@@ -6,6 +6,7 @@
 // Score per store = approved as is ÷ decided. All stores = every line with something to
 // send; one store = all of its lines, covered and held included.
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
@@ -16,7 +17,6 @@ import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
 import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {Pagination} from '@/components/analyst/pagination';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
@@ -40,7 +40,6 @@ export type RestockRunViewData = RestockRunData & {
 
 type Filter = 'to_decide' | 'decided' | 'send' | 'covered' | 'held' | 'all';
 const FILTER_KEYS: Record<Filter, true> = {to_decide: true, decided: true, send: true, covered: true, held: true, all: true};
-const PAGE_SIZE = 25;
 
 const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: string | null}> = {
   approved: {label: 'Approved', tone: 'var(--status-good)'},
@@ -64,6 +63,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const filter: Filter = (Object.hasOwn(FILTER_KEYS, lp.show) ? lp.show : store ? 'all' : 'to_decide') as Filter;
   const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
   const setPage = (n: number) => setLp({page: String(n)});
+  const [pageSize, setPageSize] = usePageSize('restock-run');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{line: RunLine; kind: 'edited' | 'rejected'} | null>(null);
@@ -98,9 +98,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       ),
     [data.lines, filter],
   );
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const at = Math.min(page, pageCount);
-  const pageRows = rows.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
+  const pageRows = rows.slice((at - 1) * pageSize, at * pageSize);
   const selectable = pageRows.filter((l) => l.state === 'send' && l.decision === 'pending');
   const allOnPage = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
@@ -441,7 +441,20 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   </table>
                 </div>
               )}
-              {pageCount > 1 && <Pagination page={at} pageCount={pageCount} onPage={setPage} className="px-6 py-4" />}
+              <PagerBar
+                page={at}
+                pageCount={pageCount}
+                total={rows.length}
+                size={pageSize}
+                onPage={setPage}
+                onSize={(n) => {
+                  setPageSize(n);
+                  setPage(1);
+                }}
+                noun={rows.length === 1 ? 'line' : 'lines'}
+                label="Restock pages"
+                className="px-6 pb-4"
+              />
             </CardContent>
           </Card>
 

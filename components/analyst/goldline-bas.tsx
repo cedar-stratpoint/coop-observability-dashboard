@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
@@ -10,7 +11,6 @@ import {CAUSE, TAG, tint, toneVar} from '@/components/analyst/goldline-flags';
 import {NativeSelect} from '@/components/ui/native-select';
 import {assignBaAction, renameBaAction, type BaActionResult} from '@/app/bas/actions';
 import {Button} from '@/components/ui/button';
-import {Pagination} from '@/components/analyst/pagination';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
 
@@ -25,7 +25,6 @@ import {cn} from '@/lib/utils';
 // headers, generous padding), a stat strip by the title, a soft banner with one action,
 // initials avatars for BAs and monograms for stores.
 
-const PAGE_SIZE = 20;
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const fmtMonth = (ym: string) => `${FULL_MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 type Tab = 'scorecard' | 'list';
@@ -53,6 +52,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
   const [notice, setNotice] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('bas-stores');
   const [onlyMissing, setOnlyMissing] = useState(false);
 
   function act(fn: () => Promise<BaActionResult>, after?: () => void) {
@@ -71,9 +71,9 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
   const missing = data.stores.filter(needsBa).length;
   const needle = q.trim().toLowerCase();
   const list = data.stores.filter((s) => (!onlyMissing || needsBa(s)) && (!needle || `${s.code} ${s.name} ${s.ba ?? ''}`.toLowerCase().includes(needle)));
-  const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(list.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const rows = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const rows = list.slice((safePage - 1) * pageSize, safePage * pageSize);
   // Open on the list while forms are landing with no BA and nothing is scored yet.
   const [tab, setTab] = useState<Tab>(scorecard.scores.length || !missing ? 'scorecard' : 'list');
   const showMissing = () => {
@@ -228,7 +228,19 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
               </ul>
             </div>
           )}
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Store pages" />
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={list.length}
+            size={pageSize}
+            onPage={setPage}
+            onSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            noun={list.length === 1 ? 'store' : 'stores'}
+            label="Store pages"
+          />
         </>
       )}
 
