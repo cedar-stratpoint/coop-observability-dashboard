@@ -5,7 +5,7 @@
 // sales + stock chart (3 real + 3 forecast months), what the store counted, and how
 // many sold. Every figure says where it comes from (count sheets or sales report).
 
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import Link from 'next/link';
 import {AlertTriangle, ArrowLeft, Check, ChevronRight, Info, Star} from 'lucide-react';
 import type {ItemMovement} from '@/src/goldline-movement';
@@ -15,7 +15,7 @@ import {Metric} from '@/components/analyst/metric';
 import {Card, CardContent} from '@/components/ui/card';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {cn} from '@/lib/utils';
-import {ReturnLink} from '@/components/analyst/back-nav';
+import {cameFromListPath, ReturnLink} from '@/components/analyst/back-nav';
 import {GL_TILES_MOBILE} from '@/src/goldline-ui';
 import {restockItemHref} from '@/src/goldline-restock-item';
 
@@ -44,9 +44,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6">
       <header className="flex flex-col gap-3">
-        <ReturnLink listKey="stock" fallback={backHref} className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
-          <ArrowLeft className="size-3.5" aria-hidden /> Inventory
-        </ReturnLink>
+        <BackToList backHref={backHref} />
         <div className="flex flex-col gap-2">
           <h1 className="flex flex-wrap items-center gap-2 font-heading text-2xl font-semibold tracking-tight text-balance">
             {title}
@@ -362,5 +360,23 @@ function SoldCard({rows, source, mixed}: {rows: ProductViewData['soldTable']; so
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** Back goes where you came from (Nov 30): to Reconcile exactly as you left it (store, month,
+ *  box, search, page; the row marked) when you opened this product there, else to Inventory. */
+function BackToList({backHref}: {backHref: string}) {
+  // The Reconcile view it came from (By store or By product), so Back lands on that view.
+  const [recon, setRecon] = useState<string | null>(null);
+  useEffect(() => setRecon(cameFromListPath('reconcile')), []);
+  const fromRecon = recon != null;
+  return (
+    <ReturnLink
+      listKey={fromRecon ? 'reconcile' : 'stock'}
+      fallback={recon ?? backHref}
+      className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="size-3.5" aria-hidden /> {fromRecon ? 'Reconcile' : 'Inventory'}
+    </ReturnLink>
   );
 }

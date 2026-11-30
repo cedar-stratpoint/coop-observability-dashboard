@@ -7,6 +7,7 @@
 // the owner's decision win; with no run yet the numbers are a preview.
 
 import Link from 'next/link';
+import {DateField} from '@/components/analyst/date-field';
 import {usePathname, useRouter} from 'next/navigation';
 import {ReturnLink} from '@/components/analyst/back-nav';
 import {ArrowLeft, CalendarClock, ChevronRight, Info} from 'lucide-react';
@@ -77,17 +78,11 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
               ))}
             </NativeSelect>
           )}
-          <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <CalendarClock className="size-3.5" aria-hidden />
-            Run date
-            <input
-              id="restock-item-run-date"
-              type="date"
-              value={data.runDate}
-              onChange={(e) => e.target.value && go({asOf: e.target.value})}
-              className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground tabular-nums outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-            />
-          </label>
+            <span id="restock-item-run-date">Run date</span>
+            <DateField labelId="restock-item-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
+          </div>
           {data.preview && (
             <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
               Back to today
