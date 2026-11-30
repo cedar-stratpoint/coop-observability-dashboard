@@ -7,7 +7,8 @@ import type {DecommissionedItem, ItemNote, SkuLinkData, SkuLinkItem, SkuLinkRow}
 import {approveSuggestionAction, linkSkuAction, rejectSuggestionAction, saveItemNoteAction, saveRemarkAction, setDecommissionedAction, undoDecisionAction, unlinkSkuAction} from '@/app/stock/skus/actions';
 import type {DecisionInfo} from '@/src/goldline-sku-undo';
 import {decisionLabel, UndoDialog} from '@/components/analyst/goldline-undo-dialog';
-import {LEAVE_MS, leaveRow, reducedMotion, useLeaving} from '@/components/analyst/leaving';
+import {LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
+import {RowProgress} from '@/components/analyst/row-progress';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {RecentActivity} from '@/components/analyst/goldline-sku-activity';
 import {MonthsPointer, WatsonsMonthDialog, WatsonsMonthsPanel, type SkuInfo} from '@/components/analyst/goldline-watsons-months';
@@ -170,8 +171,11 @@ export function GoldlineSkuLinks({company, data, canEdit}: {company: string; dat
   const act: Act = (key, fn, okText, onOk, onErr, opts) => {
     setBusy(key);
     setNotice(null);
+    const t0 = performance.now();
     start(async () => {
       const res = await fn();
+      // A decision that takes the row away shows the row working first (Nov 30), then it leaves.
+      if (res.ok && opts?.leaves) await workMinimum(t0);
       setBusy(null);
       if (res.ok) {
         onOk?.();
@@ -719,8 +723,9 @@ function ItemRow({
   const input =
     'min-h-14 w-full max-w-xl resize-y rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none transition-colors placeholder:text-muted-foreground hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40';
   return (
-    <li className={leaveRow(out)}>
-      <div className={cn('min-h-0 min-w-0 transition-colors duration-150 hover:bg-muted/30', out && 'overflow-hidden')}>
+    <li className={leaveRow(out)} aria-busy={busy || undefined}>
+      <div className={cn('min-h-0 min-w-0 overflow-hidden transition-colors duration-150 hover:bg-muted/30', rowWorking(busy && !out))}>
+      <RowProgress on={busy && !out} />
       <div className={cn('grid gap-1.5 px-6 py-4 md:items-center md:gap-8', canEdit ? ITEM_COLS_EDIT : ITEM_COLS)}>
         <div className="flex min-w-0 flex-col gap-1">
           <p className="truncate text-sm" title={itemText(i)}>
@@ -1005,8 +1010,9 @@ function SkuRow({
   const samePrice = ours != null && theirs != null && Math.round(ours) === Math.round(theirs);
 
   return (
-    <li className={leaveRow(out)}>
-      <div className={cn('min-h-0 min-w-0', out && 'overflow-hidden')}>
+    <li className={leaveRow(out)} aria-busy={busy || undefined}>
+      <div className={cn('min-h-0 min-w-0 overflow-hidden', rowWorking(busy && !out))}>
+      <RowProgress on={busy && !out} />
       <div
         className={cn('grid gap-x-8 gap-y-3 px-6 py-4 transition-colors duration-150 hover:bg-muted/30 lg:items-center', COLS, open && 'bg-muted/30')}
         style={outcome ? {background: `color-mix(in oklab, ${toneVar(outcome.tone)} 6%, transparent)`} : undefined}

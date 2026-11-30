@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Flags rows work, then slide away; the tile you came back to is marked with a rounded ring (Nov 30)
+
+Owner QA (Nov 30): picking a price (or clearing a flag) cut the row off at once and the rows below jumped up; it should show it's processing, then slide up smoothly.
+- **Process, then leave** (shared `useLeaving`): an action on a row first shows it working (`begin`): the row dims, its controls lock, a thin sweep runs along its foot (`RowProgress`), until the server answers, at least 450ms so a fast answer still reads as done. Then it leaves: it fades (180ms) and its height folds a beat later (300ms from 100ms), so the rows below glide up into the space. A failed action just stops working; nothing jumps. The refresh waits until the row has gone, so it can't cut the fold short.
+- **Where:** Flags rows (Use / Keep a price, Clear, Clear all) and SKU linking rows (any decision that takes a row away).
+- **Fix:** coming back from a tile on Flags marked it with the square row tint; the tile now carries `data-kept-tile` and its card radius, so it gets the rounded ring that settles around the card.
+
 ## Unreleased — Flags confirmations float on screen, bottom right (Nov 30)
 
 Owner QA (Nov 30): picking a price or clearing a flag near the top of a long list said so at the very bottom of the page, out of sight. The Flags hub's toast was `fixed` but rendered inside the animated page wrapper, which turns fixed into "bottom of the page". It is now portalled to the body and floats bottom right on desktop (bottom centre above the phone tab bar), in the same place and look as every other toast (ToastStack): check icon, text, Undo, dismiss, 6s. Every other toast in the app already used ToastStack.
@@ -90,6 +97,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.2: Flags rows work, then slide away; rounded return mark on tiles (Nichido)
+
+PROD release (cherry-picked onto main after v1.34.1). No SQL, env vars or flags. #904: an action on a Flags or SKU linking row shows the row working (dimmed, locked, a thin sweep along its foot) until the server answers, then it fades and folds away while the rows below glide up; coming back from a Flags tile marks it with a rounded ring instead of a square box.
 
 ## 2026-11-30 — Release v1.34.1: Flags confirmations float on screen (Nichido)
 

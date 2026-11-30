@@ -52,7 +52,8 @@ import {FilterSelect, type FilterOption} from '@/components/ui/filter-select';
 import {Button} from '@/components/ui/button';
 import {Pagination} from '@/components/analyst/pagination';
 import {keptId, useDrillIn, useReturnTrip} from '@/components/analyst/back-nav';
-import {useLeaving} from '@/components/analyst/leaving';
+import {LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
+import {RowProgress} from '@/components/analyst/row-progress';
 import {ClearedState} from '@/components/analyst/cleared-state';
 import {FLAG_SOURCES, SOURCE_LABEL, filterLines, handledHow, type FlagFilter, type FlagLine} from '@/src/goldline-flag-lines';
 import type {FlagLinesData} from '@/src/goldline-flag-lines-data';
@@ -208,7 +209,7 @@ export function FlagsHub({
   const view = parseHubView(params.get('status'));
   const page = Math.max(1, Number(params.get('p')) || 1);
   // Lines on their way out (fading) and gone (removed until the server agrees).
-  const {leaving, gone, remove, restore, reset: forgetRemovals} = useLeaving();
+  const {leaving, gone, working, begin, end, remove, restore, reset: forgetRemovals} = useLeaving();
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -275,19 +276,25 @@ export function FlagsHub({
     setToast(null);
   };
 
+  // Fresh data only once the row has finished leaving, so a fast refresh can't cut its fold short.
+  const refreshAfterLeave = () => window.setTimeout(() => router.refresh(), reducedMotion() ? 0 : LEAVE_MS);
+
   const act: Act = {
     clear(l) {
       if (!l.id) return;
       setError(null);
-      remove([l.key]);
+      // Process, then leave (Nov 30): the row shows it's working until the server answers.
+      const t0 = begin([l.key]);
       start(async () => {
         const res = await clearMarkAction({company, id: l.id as string});
+        await workMinimum(t0);
         if (!res.ok) {
-          restore([l.key]);
+          end([l.key]);
           return fail(res.error);
         }
+        remove([l.key]);
         say('Flag cleared, moved to Handled', () => act.reopen(l));
-        router.refresh();
+        refreshAfterLeave();
       });
     },
     reopen(l) {
@@ -305,13 +312,16 @@ export function FlagsHub({
       const ids = clearableIds(marks);
       if (!ids.length) return;
       setError(null);
-      remove(marks.map((l) => l.key));
+      const keys = marks.map((l) => l.key);
+      const t0 = begin(keys);
       start(async () => {
         const res = await setMarksAction({company, ids, open: false});
+        await workMinimum(t0);
         if (!res.ok) {
-          restore(marks.map((l) => l.key));
+          end(keys);
           return fail(res.error);
         }
+        remove(keys);
         say(`${plural(res.count, 'flag')} cleared, moved to Handled`, () => {
           setToast(null);
           restore(marks.map((l) => l.key));
@@ -321,22 +331,24 @@ export function FlagsHub({
             router.refresh();
           });
         });
-        router.refresh();
+        refreshAfterLeave();
       });
     },
     price(l, price) {
       if (!l.uploadId || !l.band) return;
       setError(null);
       const band = l.band;
-      remove([l.key]);
+      const t0 = begin([l.key]);
       start(async () => {
         const res = await setBandPriceAction({company, uploadId: l.uploadId as string, group: band.group, price});
+        await workMinimum(t0);
         if (!res.ok) {
-          restore([l.key]);
+          end([l.key]);
           return fail(res.error);
         }
+        remove([l.key]);
         say(`${peso(price)} kept for this form. Change it on the page before commit.`);
-        router.refresh();
+        refreshAfterLeave();
       });
     },
     async remark(l, remark) {
@@ -396,6 +408,7 @@ export function FlagsHub({
           canEdit={canEdit}
           pending={pending}
           leaving={leaving}
+          working={working}
           act={act}
           endMoments={endMoments}
         />
@@ -702,7 +715,9 @@ function TileGrid({tiles, samples, view, onOpen, className}: {tiles: HubTile[]; 
   return (
     <ul className={cn('grid grid-cols-2 gap-4 sm:flex sm:flex-wrap', className)}>
       {tiles.map((t) => (
-        <li key={t.key} data-kept-id={keptId(t.key)} className="sm:w-[11.5rem]">
+        // data-kept-tile + the card's radius: coming back marks it with the rounded tile ring, not
+        // the square row tint (owner QA, Nov 30).
+        <li key={t.key} data-kept-id={keptId(t.key)} data-kept-tile className="rounded-2xl sm:w-[11.5rem]">
           <TileButton t={t} sample={samples.get(t.key) ?? null} view={view} onOpen={onOpen} />
         </li>
       ))}
@@ -805,7 +820,7 @@ function FlagTip({t, sample, tone, where}: {t: HubTile; sample: FlagLine | null;
 
 // -------------------------------------------------------------------------------- Tile view
 
-type ViewProps = {canEdit: boolean; pending: boolean; leaving: Set<string>; act: Act};
+type ViewProps = {canEdit: boolean; pending: boolean; leaving: Set<string>; working: Set<string>; act: Act};
 type Leave = (rowId: string | null, href: string, label?: string | null) => void;
 
 function TileView({
@@ -973,9 +988,10 @@ function openHint(l: FlagLine): string {
   return l.itemCode ? `Opens ${page} and scrolls to ${l.product && l.product !== 'Whole page' ? l.product : l.itemCode}, outlined.` : `Opens ${page}.`;
 }
 
-function Row({l, onOpen, canEdit, pending, leaving, act}: {l: FlagLine; onOpen: (href: string) => void} & ViewProps) {
+function Row({l, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine; onOpen: (href: string) => void} & ViewProps) {
   const [editing, setEditing] = useState(false);
   const out = leaving.has(l.key);
+  const busy = working.has(l.key) && !out;
   const isCheck = l.source === 'check';
   const handled = handledHow(l) != null;
   const reason = reasonOf(l);
@@ -985,15 +1001,9 @@ function Row({l, onOpen, canEdit, pending, leaving, act}: {l: FlagLine; onOpen: 
   const where = [l.page != null ? (l.pageOf ? `Page ${l.page} of ${l.pageOf}` : `Page ${l.page}`) : null, l.file].filter(Boolean).join(' · ');
 
   return (
-    <li
-      data-kept-id={keptId(l.key)}
-      className={cn(
-        'grid grid-cols-[minmax(0,1fr)] border-b border-border/70 transition-[grid-template-rows,opacity] duration-200 last:border-b-0 motion-reduce:transition-none',
-        EASE,
-        out ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]',
-      )}
-    >
-      <div className="min-h-0 min-w-0 overflow-hidden">
+    <li data-kept-id={keptId(l.key)} aria-busy={busy || undefined} className={cn(leaveRow(out), 'border-b border-border/70 last:border-b-0')}>
+      <div className={cn('min-h-0 min-w-0 overflow-hidden', rowWorking(busy))}>
+        <RowProgress on={busy} />
         <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 px-5 py-4 transition-colors duration-150 pointer-fine:hover:bg-muted/40 sm:px-6 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,0.75fr)_13rem] md:items-center md:py-3.5">
           <div className="flex min-w-0 flex-col gap-0.5">
             <p className={cn('truncate text-sm font-medium', handled && 'text-foreground/80')} title={head}>
