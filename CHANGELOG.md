@@ -115,6 +115,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.4: tabs glide (Restock, Flags, BAs)
+
+PROD release (cherry-picked onto main after v1.34.3). No SQL, env vars or flags. #908: one tab bar (`UnderlineTabs`) for Restock, Flags and BAs; the indicator glides to the tab you pick and carries on across the navigation; content fades up on each switch; Restock's three views share one header so nothing shifts.
+
 ## 2026-11-30 — Release v1.34.3: one pagination bar everywhere, per-page picker, tabular numbers
 
 PROD release (cherry-picked onto main after v1.34.2). No SQL, env vars or flags. #906: every paged list ends with the same bar (range and Per page 10/20/50/100 on the left, page numbers on the right); tiles keep 12 without a picker; Reconcile's All stores reads `?size=`; table numbers are tabular. Cherry-pick conflict in `inventory-table.tsx` (Zoomy) resolved to the new bar; that file and `globals.css` keep their existing main-only differences from staging (unrelated to this release).
