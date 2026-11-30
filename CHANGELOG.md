@@ -245,6 +245,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.15: products written in that aren't in the catalog are kept and linked; Pulled out mark
+
+PROD release (cherry-picked onto main after v1.34.14). SQL on Nichido prod first (owner OK, Dec 1): p13 (`written_in_counts`, additive) and p13b (recovered 10 written-in rows that earlier commits dropped, from 9 committed pages: Raspberry Float, Soft Black, SO NATURAL, Amber, Sugar rush, ...). No env vars or flags. #934: Add product accepts a product not in the catalog (written price optional); commits keep code-less rows instead of dropping them; SKU Linking lists them to link (counts move into Inventory; add or keep an existing count) or mark not a product; "Pulled out" mark (counted and valued, badged on Inventory, restock treats it as leaving); totals check values written-in rows at their written price.
+
 ## 2026-12-01 — Release v1.34.14: the paper-TOTAL pointer says so
 
 PROD release (cherry-picked onto main after v1.34.13). No SQL, env vars or flags. #932: while the scan points at the paper's TOTAL (hovering the Totals check), its toolbar reads "Pointing at the paper TOTAL"; pointing at any product row (hover or keyboard) turns it off.
