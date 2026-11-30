@@ -66,6 +66,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - When one panel follows a pick in another (a list driving a document view), **follow the pick, not every render**. A manual page turn or scroll afterwards must stay put (see the PO form `want` ref pattern in `components/analyst/po-paper.tsx`).
 
 ### Show data the way a person reads it
+- **Pointers on a scan follow the paper's own printed lines**, not one angle for the page: sheets curl and arc. Use the traced lines (`usePageLines`, `rowBand`, `measuredAt`); a row snaps to the two printed lines around it. **Never point confidently at a guess**: a row with no known spot gets no pointer and a short note in the scan's toolbar (nothing floats over the handwriting).
 - **Don't render machine or print layouts raw** (a spreadsheet drawn cell by cell, OCR output, codes like `'86619`). Default to a **Clean** reading view (grouped, abbreviations spelled out, notes left out, original on hover) and keep **As printed** one click away for fidelity, with the choice remembered per viewer.
 - Use plain names for systems and jobs: categories named for the job ("Prices to pick", "Counts don't add up"), not for internal kinds. Spell out internal letters (A to D became Retire / Accounting / Watsons audit / Add to form).
 - **Short copy.** One line for a note; anything longer goes in the ? next to the title. Assume nobody reads a paragraph.
@@ -101,6 +102,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 | Row working, then leaving | `useLeaving`, `RowProgress`, `viewTransition`, `useHeldData` | `components/analyst/leaving.ts`, `components/analyst/row-progress.tsx` |
 | Pinned context bar | `StickyBar`, `useStuckSentinel`, `TopButton` | `components/analyst/sticky-bar.tsx` |
 | Back trips | `ReturnLink`, `NamedReturnLink`, `useDrillIn` | `components/analyst/back-nav.tsx` |
+| Scan pointer that follows the paper | `usePageLines`, `scanPointBox(…, lines, x0)`, `rowBand`, `measuredAt`, `curveThrough` | `components/analyst/page-lines.ts`, `components/analyst/scan-rotation.ts`, `src/goldline-ruled-lines.ts` |
 | Skeletons | per page, `.skel-shell` / `.skel-bone` | `components/analyst/skeletons.tsx`, `app/globals.css` |
 
 If a pattern is needed twice, make it shared (the SegmentedControl hints decision: "the hint lives in the shared control, not per page, so any filter row can explain itself the same way").

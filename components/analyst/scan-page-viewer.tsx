@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import {Loader2, Maximize2, Minus, Plus, RotateCw} from 'lucide-react';
+import {curveThrough, type CurveBand, type RuleMap} from '@/src/goldline-ruled-lines';
 
 // pdfjs runs its parser in a worker; self-hosted from /public so there's no CDN/CSP hop.
 if (typeof window !== 'undefined') {
@@ -12,7 +13,16 @@ if (typeof window !== 'undefined') {
 export type ScanHighlight = {top: number; height: number; label: string; approximate?: boolean};
 /** A light box on the row the reviewer is pointing at in the rows beside the scan (page fractions).
  *  `angle`/`px` tilt it with a slanted page around the ITEM# column; `label` is a small tag on it. */
-export type ScanPointBox = {top: number; height: number; angle?: number; px?: number; label?: string; estimated?: boolean};
+export type ScanPointBox = {top: number; height: number; angle?: number; px?: number; label?: string; estimated?: boolean; shape?: CurveBand};
+
+/** SVG path (in a 0..1000 box) of a curved row band: along its top line, back along its bottom. */
+function bandPath(b: CurveBand): string {
+  const p = (x: number, y: number) => `${(x * 1000).toFixed(1)},${(y * 1000).toFixed(1)}`;
+  const top = b.xs.map((x, i) => p(x, b.top[i]));
+  const bottom = b.xs.map((x, i) => p(x, b.bottom[i])).reverse();
+  return `M${top.join('L')}L${bottom.join('L')}Z`;
+}
+const GUIDE_XS = Array.from({length: 25}, (_, i) => i / 24);
 
 const ZMIN = 1;
 const ZMAX = 4;
@@ -42,6 +52,8 @@ export function ScanPageViewer({
   fit = 'width',
   pointBox,
   tilt = 0,
+  lines = null,
+  pointNote = null,
 }: {
   url: string;
   highlight?: ScanHighlight;
@@ -53,6 +65,11 @@ export function ScanPageViewer({
   pointBox?: ScanPointBox | null;
   /** The page's slant in degrees: the line that follows the mouse leans with the printed rows. */
   tilt?: number;
+  /** The page's traced printed lines, as shown (turned with a flipped page): the mouse guide follows
+   *  them, curve and all, instead of the single slant (owner QA, Nov 30: arced scans). */
+  lines?: RuleMap | null;
+  /** Said in the toolbar when the pointed row has no spot on the scan (an unplaced write-in). */
+  pointNote?: string | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -235,15 +252,27 @@ export function ScanPageViewer({
   // A thin line under the mouse, along the printed rows, to see which row a number sits on (the
   // answer key's ruler). Moved directly, so following the mouse never re-renders the page.
   const rulerRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef<SVGSVGElement>(null);
   const rulerAt = useRef<{x: number; y: number} | null>(null);
   const moveRuler = (at: {x: number; y: number} | null) => {
     rulerAt.current = at;
     const line = rulerRef.current;
+    const guide = guideRef.current;
     const r = pageRef.current?.getBoundingClientRect();
     if (!line) return;
     const on = Boolean(at && r && state === 'ready' && at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom);
-    line.style.opacity = on ? '1' : '0';
+    // With traced lines the guide is a curve through the pointer, shaped like the printed lines
+    // around it; without, the straight line tilted by the page's slant.
+    const curved = Boolean(lines && guide);
+    line.style.opacity = on && !curved ? '1' : '0';
+    if (guide) guide.style.opacity = on && curved ? '1' : '0';
     if (!on || !at || !r) return;
+    if (curved && lines && guide) {
+      const fx = (at.x - r.left) / r.width, fy = (at.y - r.top) / r.height;
+      const ys = curveThrough(lines, fx, fy, GUIDE_XS);
+      guide.firstElementChild?.setAttribute('d', `M${GUIDE_XS.map((x, i) => `${(x * 1000).toFixed(1)},${(ys[i] * 1000).toFixed(1)}`).join('L')}`);
+      return;
+    }
     line.style.top = `${at.y - r.top}px`;
     line.style.transformOrigin = `${at.x - r.left}px 0`;
     line.style.transform = `rotate(${tilt}deg)`;
@@ -326,6 +355,11 @@ export function ScanPageViewer({
       {/* The controls sit in a strip above the page, never on it: floating over the scan they
           covered handwriting in the bottom corner (Nov 25). */}
       <div role="toolbar" aria-label="Scan controls" className="flex shrink-0 items-center justify-end gap-0.5 border-b border-border bg-background px-1.5 py-1">
+        {pointNote && (
+          <span role="status" className="mr-auto min-w-0 truncate pl-1 text-xs" style={{color: 'var(--status-warn)'}} title="Coop doesn’t know where on the page this handwritten row was written, so it isn’t pointed at.">
+            {pointNote}
+          </span>
+        )}
         {onEnlarge && (
           <button
             type="button"
@@ -402,9 +436,26 @@ export function ScanPageViewer({
           style={size ? {width: size.w * zoom, height: size.h * zoom} : undefined}
         >
           <div ref={rulerRef} data-scan-ruler aria-hidden className="pointer-events-none absolute -right-8 -left-8 z-10 h-[2px] bg-emerald-700 opacity-0" />
+          {lines && (
+            <svg ref={guideRef} data-scan-guide aria-hidden viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 z-10 h-full w-full opacity-0">
+              <path fill="none" stroke="#047857" strokeWidth={2} vectorEffect="non-scaling-stroke" />
+            </svg>
+          )}
           <div className="relative origin-top-left" style={size ? {width: size.w, height: size.h, transform: `scale(${zoom})`} : undefined}>
             <canvas ref={canvasRef} className="block" style={size ? {width: size.w, height: size.h} : {width: '100%'}} />
-            {pointBox && size && (
+            {pointBox?.shape && size && (
+              // The row between its two printed lines, following them across the page (arced scans).
+              <svg aria-hidden data-scan-point viewBox="0 0 1000 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
+                <path
+                  d={bandPath(pointBox.shape)}
+                  vectorEffect="non-scaling-stroke"
+                  strokeWidth={1.5}
+                  strokeDasharray={pointBox.estimated ? '5 4' : undefined}
+                  style={{fill: 'color-mix(in oklab, var(--primary) 14%, transparent)', stroke: 'color-mix(in oklab, var(--primary) 75%, transparent)'}}
+                />
+              </svg>
+            )}
+            {pointBox && !pointBox.shape && size && (
               <div
                 aria-hidden
                 className="pointer-events-none absolute right-0 left-0 rounded-[3px] transition-[top,height,transform] duration-150 ease-out motion-reduce:transition-none"
