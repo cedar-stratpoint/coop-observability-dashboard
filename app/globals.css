@@ -533,3 +533,6 @@ td.bhr-tgt::after { content: attr(data-tip); position: absolute; right: 4px; top
   /* The delayed fade stays (opacity only, and it's what stops the flash); the sweep goes. */
   .skel-bone { animation: none; background-image: none; }
 }
+
+/* Numbers in tables line up and never shift as they change (owner QA, Nov 30). */
+table { font-variant-numeric: tabular-nums; }

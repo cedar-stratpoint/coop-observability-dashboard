@@ -5,6 +5,7 @@
 // so it arrives in time, and when to produce more. One store, or all stores added up.
 // Row → product page; ⋯ → ship / warehouse stock / price / hide.
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useRef, useState, useTransition} from 'react';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
@@ -15,7 +16,6 @@ import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {Pagination} from '@/components/analyst/pagination';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -51,7 +51,6 @@ export type BoardViewData = {
 
 type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'warehouse' | 'shipBy';
 type Filter = 'all' | 'action' | 'out' | 'healthy' | 'not_counted';
-const PAGE_SIZE = 25;
 const FILTERS: readonly Filter[] = ['all', 'action', 'out', 'healthy', 'not_counted'];
 const SORT_KEYS: readonly SortKey[] = ['urgency', 'product', 'price', 'onHand', 'thisMonth', 'lastMonth', 'threeMonths', 'lasts', 'need', 'warehouse', 'shipBy'];
 // The board's filters live in the URL (replaceState, so not Back steps): opening a product and
@@ -129,6 +128,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const sort: {key: SortKey; dir: 1 | -1} = {key: SORT_KEYS.find((k) => k === lp.sort) ?? 'urgency', dir: lp.dir === '-1' ? -1 : 1};
   const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
   const setPage = (n: number) => setLp({page: String(n)});
+  const [pageSize, setPageSize] = usePageSize('inventory-board');
   const [ship, setShip] = useState<ShipTarget | null>(null);
   const [whEdit, setWhEdit] = useState<BoardRow | null>(null);
   const [priceEdit, setPriceEdit] = useState<BoardRow | null>(null);
@@ -168,9 +168,9 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
       sort.dir,
     );
   }, [visible, filter, focus, line, query, sort, showWarehouse, today]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   function pickFocus(f: BoardFocus) {
     const next = focus === f ? null : f;
@@ -611,12 +611,20 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   </ul>
                 </>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4">
-                <span className="text-xs text-muted-foreground">
-                  {filtered.length ? `Showing ${(safePage - 1) * PAGE_SIZE + 1} to ${Math.min(safePage * PAGE_SIZE, filtered.length)} of ${filtered.length}` : ''}
-                </span>
-                <Pagination page={safePage} pageCount={pageCount} onPage={setPage} />
-              </div>
+              <PagerBar
+                page={safePage}
+                pageCount={pageCount}
+                total={filtered.length}
+                size={pageSize}
+                onPage={setPage}
+                onSize={(n) => {
+                  setPageSize(n);
+                  setPage(1);
+                }}
+                noun={filtered.length === 1 ? 'product' : 'products'}
+                label="Product pages"
+                className="px-4"
+              />
             </CardContent>
           </Card>
           </div>

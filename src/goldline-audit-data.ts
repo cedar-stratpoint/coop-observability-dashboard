@@ -3,6 +3,7 @@ import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {
   ALL_PAGE,
+  AUDIT_PAGE_SIZES,
   ALL_STORES,
   AUDIT_SORTS,
   auditCell,
@@ -76,7 +77,7 @@ export type ProductAuditResult = {
   po: PoLeg;
 };
 
-export type AuditParams = {store?: string | null; month?: string | null; state?: string | null; why?: string | null; reco?: string | null; q?: string | null; sort?: string | null; dir?: string | null; page?: string | null};
+export type AuditParams = {store?: string | null; month?: string | null; state?: string | null; why?: string | null; reco?: string | null; q?: string | null; sort?: string | null; dir?: string | null; page?: string | null; size?: string | null};
 
 const firstOf = (month: string) => `${month}-01`;
 const byCode = (a: string, b: string) => a.localeCompare(b, undefined, {numeric: true});
@@ -92,6 +93,7 @@ export function parseAuditQuery(p: AuditParams, summary: AuditSummary): AuditQue
     sort: AUDIT_SORTS.includes(p.sort as AuditSort) ? (p.sort as AuditSort) : 'reco',
     dir: p.dir === 'desc' ? 'desc' : 'asc',
     page: Number.isInteger(page) && page > 0 ? page : 0,
+    size: (AUDIT_PAGE_SIZES as readonly number[]).includes(Number(p.size)) ? Number(p.size) : ALL_PAGE,
   };
 }
 
@@ -242,8 +244,8 @@ export async function auditData(companyId: string, p: AuditParams = {}, storeSco
   };
   if (d.code !== ALL_STORES) return {...base, rows: d.rows, total: d.rows.length, query};
   const hits = auditRows(d.rows, query);
-  const page = Math.min(query.page, Math.max(0, Math.ceil(hits.length / ALL_PAGE) - 1));
-  return {...base, rows: hits.slice(page * ALL_PAGE, page * ALL_PAGE + ALL_PAGE), total: hits.length, query: {...query, page}};
+  const page = Math.min(query.page, Math.max(0, Math.ceil(hits.length / query.size) - 1));
+  return {...base, rows: hits.slice(page * query.size, page * query.size + query.size), total: hits.length, query: {...query, page}};
 }
 
 /** Every row a query matches, for the CSV. */
@@ -318,7 +320,7 @@ function mockAudit(p: AuditParams): AuditResult {
     stores: MOCK_STORES,
     months: MOCK_MONTHS,
     selected: {code: store?.code ?? ALL_STORES, name: store?.name ?? null, month: p.month === '2026-08' ? '2026-08' : '2026-09'},
-    rows: all ? hits.slice(query.page * ALL_PAGE, query.page * ALL_PAGE + ALL_PAGE) : hits,
+    rows: all ? hits.slice(query.page * query.size, query.page * query.size + query.size) : hits,
     total: hits.length,
     query,
     summary,

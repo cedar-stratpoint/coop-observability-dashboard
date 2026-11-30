@@ -5,6 +5,7 @@
 // which wait ("check data first") and why. All stores = one row per store; one store =
 // one row per product. Window and safety months live in Restock settings.
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
@@ -15,7 +16,6 @@ import {restockItemHref} from '@/src/goldline-restock-item';
 import {HOLD_REASONS, MAX_WINDOW_MONTHS, type HoldReason} from '@/src/goldline-forecast';
 import {Metric} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {Pagination} from '@/components/analyst/pagination';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -28,7 +28,6 @@ import {GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
 export type RestockViewData = ForecastData & {company: string | null; today: string; preview: boolean; canEditSettings: boolean; nav?: React.ReactNode};
 
 type Filter = 'all' | 'ready' | 'held';
-const PAGE_SIZE = 25;
 
 export const HOLD_LABEL: Record<HoldReason, {label: string; hint: string; tone: string | null}> = {
   missing_month: {label: 'Month missing', hint: "A month of last year's POS Sales Data isn't loaded", tone: 'var(--status-warn)'},
@@ -56,6 +55,7 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
   const {window: w, summary, settings, store} = data;
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('restock-inputs');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const go = (next: {store?: string | null; asOf?: string | null}) => {
@@ -70,9 +70,9 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
   const storeRows = useMemo(() => data.stores.filter((r) => (filter === 'ready' ? r.ready > 0 : filter === 'held' ? r.held > 0 : true)), [data.stores, filter]);
   const lineRows = useMemo(() => data.lines.filter((l) => (filter === 'ready' ? !l.holds.length : filter === 'held' ? l.holds.length > 0 : true)), [data.lines, filter]);
   const total = store ? lineRows.length : storeRows.length;
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const at = Math.min(page, pageCount);
-  const slice = <T,>(xs: T[]) => xs.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
+  const slice = <T,>(xs: T[]) => xs.slice((at - 1) * pageSize, at * pageSize);
   const picked = store ? data.stores.find((s) => s.storeCode === store) : null;
   const counts = store
     ? {all: data.lines.length, ready: data.lines.filter((l) => !l.holds.length).length, held: data.lines.filter((l) => l.holds.length).length}
@@ -215,7 +215,19 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
               ) : (
                 <StoreTable rows={slice(storeRows)} onPick={(code) => go({store: code})} />
               )}
-              {pageCount > 1 && <Pagination page={at} pageCount={pageCount} onPage={setPage} className="px-4" />}
+              <PagerBar
+                page={at}
+                pageCount={pageCount}
+                total={total}
+                size={pageSize}
+                onPage={setPage}
+                onSize={(n) => {
+                  setPageSize(n);
+                  setPage(1);
+                }}
+                label="Input pages"
+                className="px-4"
+              />
             </CardContent>
           </Card>
         </>

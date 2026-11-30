@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
 import {useEffect, useMemo, useState} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
@@ -21,14 +22,10 @@ import {sendReread} from '@/src/upload-transport';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
-import {Pagination} from '@/components/analyst/pagination';
 import {FileTypeBadge} from '@/components/analyst/file-type-badge';
 import {DeleteUploadDialog} from '@/components/analyst/delete-upload-dialog';
 import {KIND_LABEL, StatusPill, fmtWhen} from '@/components/analyst/uploads-view';
 
-const PAGE_SIZES = [5, 10, 20, 50] as const;
-type PageSize = (typeof PAGE_SIZES)[number];
-const SIZE_KEY = 'coop.scanfiles.perPage';
 
 const TONE = {good: 'var(--status-good)', warn: 'var(--status-warn)', crit: 'var(--status-crit)'} as const;
 function tint(t: keyof typeof TONE) {
@@ -71,7 +68,7 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
   const filters = parseFileFilter({type: params.get('type'), status: params.get('status'), fv: params.get('fv')});
   const {type: typeFilter, status: statusFilter, fv: versionFilter} = filters;
   const page = Math.max(1, Number(params.get('lp')) || 1);
-  const [size, setSize] = useState<PageSize>(20);
+  const [size, setSize] = usePageSize('scan-files');
   // replaceState (Next syncs it into useSearchParams): a filter change is not a step to go
   // Back through, and it needs no server round trip.
   const setQuery = (next: Record<string, string | null>) => {
@@ -133,19 +130,10 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
         }, 400);
       });
   };
-  // Pages per view is a per-viewer convenience: remembered in this browser only.
-  useEffect(() => {
-    try {
-      const v = Number(localStorage.getItem(SIZE_KEY));
-      if ((PAGE_SIZES as readonly number[]).includes(v)) setSize(v as PageSize);
-    } catch {}
-  }, []);
-  const changeSize = (v: PageSize) => {
+  // Pages per view is a per-viewer convenience: remembered in this browser only (usePageSize).
+  const changeSize = (v: number) => {
     setSize(v);
     setPage(1);
-    try {
-      localStorage.setItem(SIZE_KEY, String(v));
-    } catch {}
   };
   const groups = useMemo(() => groupFiles(files), [files]);
   // Every page here usually comes from one scan, already named in the page header, so the
@@ -485,20 +473,7 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
           );
         })}
       </ul>
-      {total > PAGE_SIZES[0] && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/25 px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <p className="text-xs text-muted-foreground tabular-nums">
-              <span className="font-medium text-foreground">
-                {from + 1} to {Math.min(total, from + size)}
-              </span>{' '}
-              of {total} {total === 1 ? 'page' : 'pages'}
-            </p>
-            <RowsPerPage value={size} onChange={changeSize} />
-          </div>
-          <Pagination variant="segmented" page={safePage} pageCount={pageCount} onPage={setPage} label="Scan pages" />
-        </div>
-      )}
+      <PagerBar inset page={safePage} pageCount={pageCount} total={total} size={size} onPage={setPage} onSize={changeSize} noun={total === 1 ? 'page' : 'pages'} label="Scan pages" />
       </div>
       )}
 
@@ -543,29 +518,6 @@ function FilterChip({active, disabled = false, onClick, tone = 'default', dotCol
   );
 }
 
-function RowsPerPage({value, onChange}: {value: PageSize; onChange: (v: PageSize) => void}) {
-  return (
-    <div role="group" aria-label="Pages per view" className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span>Per page</span>
-      <div className="inline-flex gap-0.5 rounded-xl bg-muted/70 p-1 ring-1 ring-border/70 ring-inset">
-        {PAGE_SIZES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-pressed={value === s}
-            onClick={() => onChange(s)}
-            className={cn(
-              'h-7 min-w-8 rounded-lg px-2 font-medium tabular-nums transition-[color,background-color,box-shadow,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none',
-              value === s ? 'bg-background text-foreground shadow-sm ring-1 ring-border/60' : 'hover:bg-background/60 hover:text-foreground',
-            )}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 type BaGroup = {name: string; hasName: boolean; forms: number; stores: number; needsStore: number; incomplete: number; ready: number; committed: number; items: TriageForm[]};
 

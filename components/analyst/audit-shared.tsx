@@ -7,7 +7,7 @@
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
-import {AlertTriangle, ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, X} from 'lucide-react';
+import {AlertTriangle, ArrowDown, Check, ChevronDown, FileSpreadsheet, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {AUDIT_META, MATRIX_STATES, NEEDS_ACTION, RECO_LETTERS, RECO_META, WHY_LABEL, WHY_ORDER, type AuditState, type AuditSummary, type Leg, type RecoLetter, type WhyUnknown} from '@/src/goldline-audit';
 import type {AuditCoverage, PoLeg} from '@/src/goldline-audit-data';
@@ -474,41 +474,6 @@ export function PoSourceBar({po}: {po: PoLeg}) {
   );
 }
 
-/** Compact pager: ‹ 11 to 20 of 236 ›, plus page numbers when there are a few. */
-export function Pager({page, pages, total, size, onPage, label}: {page: number; pages: number; total: number; size: number; onPage: (p: number) => void; label: string}) {
-  const from = page * size + 1;
-  const to = Math.min(total, from + size - 1);
-  const btn =
-    'inline-flex size-7 items-center justify-center rounded-md text-xs font-medium tabular-nums transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.94] disabled:pointer-events-none disabled:opacity-35 focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none';
-  // Up to 7 page buttons: first, last, and the pages around the current one.
-  const nums = [...new Set([0, pages - 1, page - 1, page, page + 1].filter((n) => n >= 0 && n < pages))].sort((a, b) => a - b);
-  return (
-    <nav aria-label={`${label} pages`} className="flex items-center gap-1">
-      <button type="button" className={cn(btn, 'text-muted-foreground [@media(hover:hover)]:hover:bg-muted')} disabled={page === 0} onClick={() => onPage(page - 1)} aria-label="Previous page">
-        <ChevronLeft className="size-4" />
-      </button>
-      {nums.map((n, i) => (
-        <span key={n} className="flex items-center gap-1">
-          {i > 0 && n - nums[i - 1] > 1 && <span className="px-0.5 text-xs text-muted-foreground">…</span>}
-          <button
-            type="button"
-            aria-current={n === page ? 'page' : undefined}
-            onClick={() => onPage(n)}
-            className={cn(btn, n === page ? 'bg-foreground text-background' : 'text-muted-foreground [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground')}
-          >
-            {n + 1}
-          </button>
-        </span>
-      ))}
-      <button type="button" className={cn(btn, 'text-muted-foreground [@media(hover:hover)]:hover:bg-muted')} disabled={page >= pages - 1} onClick={() => onPage(page + 1)} aria-label="Next page">
-        <ChevronRight className="size-4" />
-      </button>
-      <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-        {from.toLocaleString('en-US')} to {to.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
-      </span>
-    </nav>
-  );
-}
 
 // ── Compact page top (Nov 26, owner: "too many before the table") ────────────────────────────
 // Hick's Law: one control row and one quiet context line instead of a banner, four cards and
