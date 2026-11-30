@@ -36,6 +36,7 @@
 // matchesCohort on these same rows, every render (nothing stored, nothing tagged by hand). The cohort bar says the rule as a
 // sentence, the repeat buyer rate against the 25% target and who saved it; the Cohorts column and the profile show each
 // customer's labels with the rule on hover. cohorts null (table not applied, mock mode) = saved cohorts "unavailable".
+import {NativeSelect} from '@/components/ui/native-select';
 import {instagramUrl} from '@/src/instagram';
 import {downloadCsv} from '@/src/csv';
 import dynamic from 'next/dynamic';
@@ -1059,7 +1060,7 @@ export function CrmView({
               {/* The Cohort menu (RET-10): native select with a group per cohort group, like the other filters, so it works on a phone. */}
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 Cohort
-                <select
+                <NativeSelect
                   value={savedCohort || preset !== 'all' || ruleBuiltin ? cohortSel : 'all'}
                   onChange={(e) => {
                     setConfirmDelete(false);
@@ -1102,7 +1103,7 @@ export function CrmView({
                       </optgroup>
                     ))
                   )}
-                </select>
+                </NativeSelect>
               </label>
               <button
                 type="button"

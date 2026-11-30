@@ -1,5 +1,6 @@
 'use client';
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {useCallback, useEffect, useRef, useState, useTransition} from 'react';
 import Link from 'next/link';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
@@ -453,7 +454,7 @@ function EditOrderModal({
           <div className="mb-4 grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Method</span>
-              <select
+              <NativeSelect
                 value={method}
                 onChange={(e) => setMethod(e.target.value)}
                 className="h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
@@ -461,7 +462,7 @@ function EditOrderModal({
                 {EDIT_METHODS.map((m) => (
                   <option key={m} value={m}>{paymentMethodLabel(m)}</option>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Furbaby / IG handle</span>
@@ -504,7 +505,7 @@ function EditOrderModal({
             {entries.map((e, i) =>
               e.kind === 'item' ? (
                 <div key={i} className="flex items-center gap-2">
-                  <select
+                  <NativeSelect
                     value={e.product_id}
                     onChange={(ev) => patchEntry(i, {...e, product_id: ev.target.value, unit_price: String(priceBySku.get(ev.target.value) ?? e.unit_price)})}
                     className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
@@ -513,7 +514,7 @@ function EditOrderModal({
                     {options.map((c) => (
                       <option key={c.product_id} value={c.product_id}>{c.name}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <input
                     type="number" inputMode="numeric" aria-label="Quantity" value={e.qty}
                     onChange={(ev) => patchEntry(i, {...e, qty: ev.target.value})}
@@ -556,7 +557,7 @@ function EditOrderModal({
             {bundles.length > 0 && (
               <label className="inline-flex items-center gap-1 text-xs font-medium text-primary">
                 <Plus className="size-3.5" />
-                <select
+                <NativeSelect
                   aria-label="Add bundle"
                   value=""
                   onChange={(ev) => {
@@ -569,7 +570,7 @@ function EditOrderModal({
                   {bundles.map((b) => (
                     <option key={b.bundle_id} value={b.bundle_id}>{b.name}</option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
             )}
           </div>
@@ -637,7 +638,7 @@ function BundleEntryCard({
     <div className="rounded-lg border border-border bg-background/40 p-2.5">
       <div className="flex items-center gap-2">
         <span className="inline-flex items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">Bundle</span>
-        <select
+        <NativeSelect
           aria-label="Bundle"
           value={entry.bundle_id}
           onChange={(e) => relink(e.target.value)}
@@ -647,7 +648,7 @@ function BundleEntryCard({
           {bundles.map((b) => (
             <option key={b.bundle_id} value={b.bundle_id}>{b.name}</option>
           ))}
-        </select>
+        </NativeSelect>
         <div className="relative w-24">
           <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">₱</span>
           <input
@@ -671,7 +672,7 @@ function BundleEntryCard({
           </div>
           {entry.picks.map((p, j) => (
             <div key={j} className="flex items-center gap-2">
-              <select
+              <NativeSelect
                 value={p.product_id}
                 onChange={(e) => setPick(j, {product_id: e.target.value})}
                 className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
@@ -680,7 +681,7 @@ function BundleEntryCard({
                 {eligible.map((c) => (
                   <option key={c.product_id} value={c.product_id}>{c.name}</option>
                 ))}
-              </select>
+              </NativeSelect>
               <input
                 type="number" inputMode="numeric" aria-label="Pick quantity" value={p.qty}
                 onChange={(e) => setPick(j, {qty: e.target.value})}

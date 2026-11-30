@@ -1,5 +1,6 @@
 'use client';
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {Fragment, useCallback, useEffect, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {Check, ChevronDown, ChevronLeft, ChevronRight, Lock, Rows3, X} from 'lucide-react';
@@ -560,9 +561,9 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
               {unlocking && (
                 <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2" data-testid="unlock-panel">
                   <label className="text-[13px] font-medium" htmlFor="unlock-reason">Unlock</label>
-                  <select aria-label="Month to unlock" value={unlocking} onChange={(e) => { setUnlocking(e.target.value); setUnlockErr(null); }} className="rounded-md border border-border bg-background px-2 py-1.5 text-base md:text-sm">
+                  <NativeSelect aria-label="Month to unlock" value={unlocking} onChange={(e) => { setUnlocking(e.target.value); setUnlockErr(null); }} className="rounded-md border border-border bg-background px-2 py-1.5 text-base md:text-sm">
                     {plan.months.filter((m) => closes[m]).map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
-                  </select>
+                  </NativeSelect>
                   <input id="unlock-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why change a closed month? (required)" maxLength={500}
                     className="min-w-[220px] flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-base md:text-sm" />
                   <button type="button" onClick={unlock} disabled={!reason.trim() || unlockPending} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Unlock</button>

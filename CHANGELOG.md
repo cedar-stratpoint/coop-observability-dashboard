@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Every dropdown is Coop's own, not the browser's (Nov 30)
+
+Owner QA (Nov 30): the Stores month picker opened the browser's own menu; every dropdown should use the styled one.
+- **`NativeSelect` is now the app's styled select** (Base UI) with the same API as a `<select>` (`value`, `onChange(e)` with `e.target.value`, `<option>` children), so all its call sites switched at once: Stores month and the restock column, Restock store pickers (Run, Inputs, a product), Hit or miss filters, BAs month, the BA scorecard filters and forms, Orders month, a scan's Type / Status / Version, flag filters, user admin. The list is Coop's popover (scales in from the field, check on the chosen row, tabular numbers, scrolls when long), with keyboard and typeahead. The field keeps the width of its longest option, so it doesn't resize as the choice changes.
+- **Every raw `<select>` moved to it too** (Zoomy: cohort builder, contacts, CRM, health report unlock, inventory line, Lazada city, spin leads, POS order editing, product controls, preferences, the admin filter select).
+- No `<select>` is left in the app. Checked on Nichido Staging: Stores, Restock (Run, Inputs, Hit or miss), BAs, BA scorecard, Orders, Inventory, a scan board have no native select and no page errors; picking a month on Stores updates the page and the field keeps its width.
+
 ## Unreleased — Tabs glide: one tab bar for Restock, Flags and BAs, with a sliding indicator and a soft fade (Nov 30)
 
 Owner QA (Nov 30): make the tabs more modern, and animate them so switching doesn't snap.
@@ -114,6 +121,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.5: every dropdown is Coop's own styled select
+
+PROD release (cherry-picked onto main after v1.34.4). No SQL, env vars or flags. #910: `NativeSelect` is the app's styled select (same `<select>` API), and every raw `<select>` moved to it. Main's Zoomy inventory page also has a Venue filter that staging doesn't (pre-existing drift); it is converted here too, so no browser-drawn dropdown is left on prod.
 
 ## 2026-11-30 — Release v1.34.4: tabs glide (Restock, Flags, BAs)
 

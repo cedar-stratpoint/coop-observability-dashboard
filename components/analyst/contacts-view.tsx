@@ -9,6 +9,7 @@
 // many people are reachable (the reason to open this page at all), and the
 // filters are phrased as outreach questions — which list, and can I actually
 // contact them — rather than as database fields.
+import {NativeSelect} from '@/components/ui/native-select';
 import {useMemo, useState} from 'react';
 import {Globe, Mail, PartyPopper, Phone, ShoppingBag, Users} from 'lucide-react';
 import {Card, CardContent} from '@/components/ui/card';
@@ -78,7 +79,7 @@ function Select({
   return (
     <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
       {label}
-      <select
+      <NativeSelect
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
@@ -91,7 +92,7 @@ function Select({
             {l}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 }

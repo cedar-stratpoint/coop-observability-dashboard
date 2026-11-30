@@ -7,6 +7,7 @@
 // (src/lazada-export.ts) and this renders it. Upload → parse in the browser →
 // upsert on order_item_id, which is what makes re-uploading an overlapping
 // export window idempotent.
+import {NativeSelect} from '@/components/ui/native-select';
 import {useCallback, useMemo, useRef, useState, useTransition} from 'react';
 import {
   AlertTriangle,
@@ -372,7 +373,7 @@ export function LazadaView({
               aria-label="Search Lazada customers"
               className="h-9 w-56 rounded-lg border border-border bg-background px-3 text-sm outline-none focus-visible:border-primary max-md:w-full"
             />
-            <select
+            <NativeSelect
               value={city}
               onChange={(e) => {
                 setCity(e.target.value);
@@ -387,7 +388,7 @@ export function LazadaView({
                   {c}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
             <button
               type="button"
               onClick={onExport}
