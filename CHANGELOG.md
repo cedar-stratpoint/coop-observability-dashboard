@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — `coop-design` skill: the house UI rules from owner QA, shared with the team (Nov 30)
+
+Owner: turn the UI/UX and design work so far into a skill so future UI follows it, alongside the general design skills (Emil Kowalski, Impeccable), and note where the owner had to prompt so it isn't repeated.
+- `.claude/skills/coop-design/SKILL.md`: rules the owner had to ask for (explain and colour every choice, clickable things look clickable, never the browser's own controls, chrome that doesn't move across sibling views, a working state then a landing, lists, back trips, readable data, both themes and sizes, copy), a table of the shared components to reuse with paths, the motion values in use, ZoomyPOS rules, and a pre-ship checklist.
+- `references/owner-corrections.md`: nine patterns behind the misses, then a dated log (what shipped, what the owner flagged, the rule). Append to it whenever the owner corrects a UI.
+- Docs only; no app change. A copy also lives in the owner's `~/.claude/skills/coop-design/` (covers zoomy-pos); the two are kept identical.
+
 ## Unreleased — PO form: a Clean view that reads like a product list (Nov 30)
 
 Owner QA (Nov 30): the PO form is an Excel sheet laid out for print, so drawn as printed it looked scattered (keywords in side columns, shades indented with spaces, lash codes printed as '86619).
