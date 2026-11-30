@@ -12,7 +12,7 @@ import {boxCustomId, buildLocateParams, locateRowsFor} from './goldline-row-boxe
 import {anchorVersion, shouldRetrySetAside, versionUnsure, type AnchoredMapResult} from './goldline-anchored-extract';
 import {applyOrientation} from './goldline-orient';
 import {knownStores} from './goldline-store-registry';
-import {isInventoryPage, pageKey as buildPageKey, snapStoreWithName, type StoreRef} from './goldline-segment';
+import {duplicateCheckKey, isInventoryPage, snapStoreWithName, type StoreRef} from './goldline-segment';
 import {getWriterProfile} from './goldline-writer-data';
 import {buildBaHint, humanizeExtractError, MANIFESTS} from './goldline-extract';
 import {uploadSource} from './goldline-upload-groups';
@@ -177,7 +177,7 @@ export async function runInventoryRead(args: {
     rec.detail = {classify: cls, snap, headerCrops: Boolean(headerCrops?.length), baHint: baHint ? baHint.split(' · ').length : 0, ...(setAsideRetry ? {setAsideRetry} : {})};
     const inv = isInventoryPage(cls);
     const pk = inv
-      ? buildPageKey({store_code: snap.code, period_start: cls.period_start, period_end: cls.period_end, version: cls.version, page})
+      ? duplicateCheckKey({store_code: snap.code, period_start: cls.period_start, period_end: cls.period_end, version: cls.version, page})
       : null;
 
     // Duplicate / re-upload: same semantic page_key seen before. Flag, never drop.
@@ -286,7 +286,7 @@ export async function runInventoryRead(args: {
     if (template && av && av !== cls.version) {
       rec.formVersion = av;
       const correctedPk = inv
-        ? buildPageKey({store_code: snap.code, period_start: cls.period_start, period_end: cls.period_end, version: av, page})
+        ? duplicateCheckKey({store_code: snap.code, period_start: cls.period_start, period_end: cls.period_end, version: av, page})
         : null;
       await saveClassification({
         uploadId,
