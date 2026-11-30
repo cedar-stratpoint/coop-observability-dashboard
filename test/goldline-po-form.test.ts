@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import {beforeAll, describe, expect, it} from 'vitest';
 import {matchPoForm, poFormPhrases, type CatalogProduct, type PoFormResult} from '../src/goldline-po-form';
 import {poFormCellsFromGrid, readPoFormPaper, readPoFormXlsx} from '../src/goldline-po-form-xlsx';
+import {poFamilies, spellOut, tidyLabel, type PoLine} from '../src/goldline-po-form-families';
 
 // The real PO form Nichido sent (Nov 23, "PO FILE PAGE 1-2.xlsx") against the Staging
 // catalog. Pins what the matcher reads so a change to it can't silently drop products.
@@ -83,5 +84,61 @@ describe('PO form · drawn as printed (side by side)', () => {
       const row = sheet.rows.find((r) => r.r === ph.row);
       expect(row?.cells.some((c) => c.c === sheet.desc[ph.column ?? -1]), ph.text).toBe(true);
     }
+  });
+});
+
+describe('PO form · clean view (families)', () => {
+  let fams: ReturnType<typeof poFamilies>;
+  const find = (page: string, title: string) => fams.get(page)!.find((f) => f.title === title);
+  const labels = (page: string, title: string) => find(page, title)?.entries.map((e) => e.label);
+
+  beforeAll(async () => {
+    const {cells} = await readPoFormPaper(readFileSync(join(__dirname, 'fixtures/goldline-po-form.xlsx')));
+    const phrases = poFormPhrases(cells);
+    const {matches, unmatched} = matchPoForm(phrases, catalog);
+    const item = new Map(matches.map((m) => [m.phrase, m.item_code]));
+    const miss = new Set(unmatched);
+    const lines: PoLine[] = phrases.map((p) => ({page: p.page, row: p.row ?? -1, column: p.column ?? 0, heading: p.heading, shade: p.shade, item: item.get(p) ?? null, unmatched: miss.has(p)}));
+    fams = poFamilies(lines);
+  });
+
+  it('groups shades under their family, in printed order', () => {
+    expect(labels('PAGE 1', 'Flawless Beauty Pressed Powder (black case)')).toEqual(['Salmon', 'Golden Tan', 'Almond', 'Sand', 'Natural']);
+    expect(labels('PAGE 2', 'Nichido Trulashes De Luxe')).toEqual(['86619', '84474', '85295', '86617', '87035', '85255']);
+  });
+
+  it('spells out the form’s abbreviations and keeps the printed heading', () => {
+    const twc = find('PAGE 1', 'Two Way Cake Matte');
+    expect(twc?.printed).toBe('TWC Matte');
+    expect(find('PAGE 1', 'True Colors Eye Shadow')?.printed).toBe('TCC E/S');
+  });
+
+  it('a heading that is a product itself heads its shades', () => {
+    const tsp = find('PAGE 1', 'Translucent Setting Powder So Natural');
+    expect(tsp?.head?.item).toBeTruthy();
+    expect(tsp?.entries.map((e) => e.label)).toEqual(['I. Glow', 'P. Glow', 'C. Glow']);
+  });
+
+  it('a bare heading collects the one-line products right under it', () => {
+    expect(labels('PAGE 1', 'Icy Pout Serum Lip Stain')).toEqual(['Caramel Swirl', 'Honey Waffle', 'Pumpkin Pie', 'Pink Lemonade', 'Spiced Candy', 'Sparkling Rose', 'Cherry Fizz', 'Frozen Berry', 'Iced Praline']);
+  });
+
+  it('keeps runs of one-line products together, untitled', () => {
+    const palettes = fams.get('PAGE 1')!.find((f) => f.title == null && f.entries.some((e) => e.label === 'Bombshell Eyeshadow Palette'));
+    expect(palettes?.entries.map((e) => e.label)).toContain('Nichido Contour Palette');
+  });
+
+  it('shows every line the paper marks, once', () => {
+    const shown = [...fams.values()].flat().flatMap((f) => [...(f.head ? [f.head] : []), ...f.entries]);
+    const keys = shown.map((e) => `${e.page}|${e.column}|${e.row}|${e.label}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(shown.filter((e) => e.item).length).toBe(new Set(shown.filter((e) => e.item).map((e) => e.item)).size);
+    expect(shown.some((e) => e.unmatched)).toBe(true);
+  });
+
+  it('tidies printed fragments', () => {
+    expect(tidyLabel('Non Transfer / Quick Dry -')).toBe('Non Transfer / Quick Dry');
+    expect(tidyLabel('Onyx  (keywords)')).toBe('Onyx');
+    expect(spellOut('Eye Pencil w/ Brush')).toBe('Eye Pencil with Brush');
   });
 });
