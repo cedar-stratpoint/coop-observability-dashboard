@@ -87,6 +87,13 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.0: peak-end moments, faster page review, matching skeletons (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.16): #886, #888, #892, #893, #894, #898, #899, #900, the peak-end / Doherty plan plus owner QA fixes. Code identical to staging for all 48 files.
+- **SQL:** `p12_scan_pulse` applied on Nichido prod (additive; RLS on; anon/authenticated revoked).
+- **Env:** `GOLDLINE_END_MOMENTS_COMPANIES=goldline` on Production (owner OK, Nov 30): Scan filed card, Flags cleared states, progress strip and halfway note, "(Ready)" tab title and opt-in notice, start reviewing mid-read, recovery card, Month counted, the one-tap pulse.
+- **Unflagged:** page review speed (scan-scoped stepper, parallel reads, next page preloaded, press feedback); classify no longer hides out-of-credits errors as blank pages; Reconcile layout and Back to Reconcile; Restock run-date calendar; per-page skeletons with a sweep and no flash.
+
 ## 2026-11-30 — Release v1.33.16: searchable Inventory pickers; modern sign-in screen
 
 PROD release (cherry-picked onto main after v1.33.15). No SQL, env vars or flags. #886, #888, #892 to #894 (other review work) stay on staging.
