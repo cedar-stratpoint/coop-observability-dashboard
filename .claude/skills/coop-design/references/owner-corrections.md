@@ -1,0 +1,63 @@
+# Owner corrections log
+
+Each entry records what shipped, what the owner had to point out, and the rule that prevents it next time. Newest first. Add an entry the same session the owner corrects something.
+
+## Patterns behind the misses
+
+Read these first. Most individual corrections below are one of these:
+
+1. **Built it to work, not to be understood.** Filters, pills, letters and tiles shipped with no colour and no hint (Inventory status filter, Reco A to D, Flags tiles, flag actions). → Every choice explains itself on hover and carries a status colour.
+2. **Showed data the way the machine has it.** A spreadsheet drawn cell by cell, bare letters, internal kind names, unlabelled numbers ("Off by ₱556" next to two figures). → Render for a non-technical reader first; keep the raw form one click away.
+3. **Made something clickable without showing it.** PO form product rows, the TOTAL tile that didn't look editable, a ▼ that was really a datalist. → Affordance is part of the feature: hover, cue, press, and real controls.
+4. **Let each route draw its own chrome.** The Reconcile switcher moved and the page flickered; Restock tabs shifted the title; the PO form borrowed the Inventory skeleton. → Sibling views share one layout; every route has its own skeleton; measure positions.
+5. **Silent waits and snaps.** Reopen went silent for seconds, commit flickered to a skeleton, removed rows teleported, toasts landed off screen. → Working state in place, a visible landing, rows that leave, toasts portalled.
+6. **Used the browser's defaults.** Native select, datalist, date popup, `title` tooltips, `animate-pulse`. → Coop's own components every time.
+7. **Too much text, too much above the table.** The 3-line restock note, the tall Document card, the eyebrow plus paragraph headers. → One line, explainer in the ?, main content above the fold.
+8. **Tested the happy path only.** #916 shipped a follow-the-pick effect that snapped a manual page turn back; I only caught it while building #918. → Test combinations: pick, then navigate by hand; double click; Back and Forward.
+9. **Checked one theme.** Light mode drifted (washed-out secondary text, amber failing AA, flat cards) while dark looked fine. → Screenshot both themes, measure contrast.
+
+## Log
+
+### 2026-11-30
+- **PO form drawn as printed looked scattered** (#918). I rendered the Excel sheet cell by cell, so the keywords, indents and `'86619` codes all showed. → Default to a Clean view grouped by family, abbreviations spelled out; As printed one click away. *Pattern 2.*
+- **PO rows didn't look clickable** (#917). I built two-way picking without any hover cue. → Hover fill, an underlined pin, a sliding "Show on form" chip, press scale. *Pattern 3.*
+- **Manual page turn snapped back to the picked product** (introduced by me in #916, fixed in #918). → Follow the pick only; test the combination. *Pattern 8.*
+- **Wanted to see the actual PO form, side by side like the inventory review** (#916). The tile grid alone didn't show where a product sits on the form. → For review screens, put the source document beside the list, linked both ways.
+- **Reconcile switcher sat lower on the PO form, and every switch flickered** (#915). → Route-group layout, a sliding interruptible pill, a skeleton per view. *Pattern 4.*
+- **Inventory status filter plain text; users didn't know what each filter meant; Stores restock note too long; Stores page dated** (#914). → Dots and hints in SegmentedControl; one-line note; Overview-style stat tiles. *Patterns 1, 7.*
+- **Light mode looked off next to dark** (#912). → AA-measured tokens, elevation in light. *Pattern 9.*
+- **Stores month picker opened the browser's menu** (#910). → NativeSelect everywhere; no raw `<select>` left. *Pattern 6.*
+- **Tabs snapped; asked for modern, animated tabs.** → UnderlineTabs with a gliding indicator; Restock views share one header.
+- **Pagers sat left, centre or right depending on the page.** → PagerBar everywhere, with per page.
+- **Picked a price or cleared a flag: the row cut off and the rows jumped.** → useLeaving: process, fade, fold, Undo. *Pattern 5.*
+- **Flags confirmation appeared at the bottom of the page.** It was `fixed` inside a transformed wrapper. → Portal to `<body>` via ToastStack. *Pattern 5.*
+- **Skeletons didn't match their pages and blinked.** → Per-page skeletons, sweep, 180ms delay. *Patterns 4, 6.*
+- **Reconcile had an empty band under the filters; Back from a product didn't return to Reconcile; Restock's date opened a system popup.** → Two-column control row; a named return trip; DateField.
+- **Store dropdown was a 325-row scroll.** → SearchableSelect. *Pattern 6.*
+- **Flags rows: wanted more colour, hover explanations on every button, and Open page landing on the product.** → Colour echoes the answering button; tooltips with consequences; `?item=&row=`. *Patterns 1, 3.*
+- **Flags tiles: Justin and his dad should know what each flag means.** → A hover card with a plain sentence and a real example. *Pattern 1.*
+- **Overview "View all" stretched the neighbouring chart.** → Cards hold their height; the list scrolls inside.
+- **Flags mixed handled and unhandled.** → To do first, Handled one switch away, categories named for the job.
+- **Login looked dated.** → Two panes, the brand side drawn in Coop's style, errors that say why.
+
+### 2026-11-29
+- **Paper TOTAL didn't look editable; the Document card was so tall the rows never showed; the version wasn't shown; the "Flag – / 3" stepper made no sense.** → A real input with a pencil and a dashed empty state; compact top (rows on screen at 1440×900); a version pill; remove controls nobody understands. *Patterns 3, 7.*
+- **"Off by ₱556" beside two unlabelled numbers was confusing.** → A titled question, labelled tiles, = / ≠, one status pill, and the fixes that close the gap. *Pattern 2.*
+- **The typed total was lost after commit** (only ever local state). → Anything a user types is saved, and the UI says "Saved with the page".
+- **The BA field looked like a dropdown but was a datalist; the store list was squeezed to the trigger's width; the picker's search didn't take focus.** → SearchableSelect, a panel at least 20rem wide, real focus on open. *Patterns 3, 6.*
+- **A committed page still looked like it needed work** ("0 of 4 resolved", red tints). → State in the UI must match the real state. *Pattern 2.*
+- **Reopen silent for seconds; reaching an old year took many chevron clicks; commit flickered to a skeleton.** → "Reopening…" with a sweep; month and year grids; a "Committed" handoff card that persists across navigation. *Pattern 5.*
+
+### 2026-11-25 to 27
+- **Back from a flag's page went to Uploads.** → Return to the exact Flags view, named for it. Colour per flag kind, with a "what to do" pill.
+- **The All flags list was too long and its rows heavy.** → Square tiles first, a tile opens in place, paged, compact rows.
+- **Reco A to D were bare letters.** → A dot, 1 to 3 words, a count, a hover card. *Pattern 1.*
+- **Too much between the pickers and the table.** → Title plus ?, one control row, one quiet line; the table starts at 674px (was 965). *Pattern 7.*
+- **Filters scrolled away deep in a long list.** → StickyBar.
+- **A Flag button on every row was noise.** → Show on hover or focus, keep the space.
+- **Rows teleported on removal** (Glide Studio reel). → Fade the row, slide the rest up, offer Undo.
+
+### Earlier, standing rules
+- **Em and en dashes kept appearing in copy** (Oct 7). → Never in UI text; grep before committing.
+- **POS should feel native** (Nov 15). → System nav and sheets, press-in feedback, 44pt targets, haptics only on outcomes.
+- **Motion audit** (Oct 13). → ModalShell, reduced motion everywhere; the attention loops are kept on purpose.
