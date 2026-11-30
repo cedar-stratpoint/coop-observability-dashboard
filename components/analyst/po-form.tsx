@@ -8,10 +8,9 @@ import {AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FileSpreadsheet,
 import {Button} from '@/components/ui/button';
 import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
-import {GL_PAGE} from '@/src/goldline-ui';
 import type {PoFormProduct, PoFormRow, PoFormView} from '@/src/goldline-po-form-data';
 import {activatePoFormAction, discardPoFormDraftAction, setPoFormItemAction} from '@/app/stock/actions';
-import {ink, ReconTabs, tint} from '@/components/analyst/audit-shared';
+import {ink, tint} from '@/components/analyst/audit-shared';
 import {useModalExit} from '@/components/analyst/modal-shell';
 
 // The PO form page (NICH-17, PO leg). Upload Nichido's PURCHASE ORDER FORM (xlsx or
@@ -88,17 +87,8 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
 
   return (
     // Bands 40px apart (Nov 25: the page read as cramped); related pieces stay close inside each band.
-    <div className={cn(GL_PAGE, 'gap-10 pb-16')}>
-      <header className="flex flex-wrap items-end justify-between gap-6">
-        <div className="max-w-2xl">
-          <p className="font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase">Reconciliation</p>
-          <h1 className="mt-1 font-heading text-2xl font-semibold tracking-tight">The PO form</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            The latest PO form decides which products are active. A product printed on it is still delivered; one that isn&apos;t is being phased out, and restock holds it.
-          </p>
-        </div>
-        <ReconTabs />
-      </header>
+    // The title and view switcher come from the Reconcile frame (app/stock/(reconcile)/layout).
+    <div className="flex min-w-0 flex-col gap-10 pb-16">
 
       {!data.configured && (
         <div className="rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">The database isn&apos;t connected on this environment.</div>
