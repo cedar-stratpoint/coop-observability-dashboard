@@ -3,7 +3,7 @@
 import {useCallback, useEffect, useId, useMemo, useRef, useState, useTransition} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, MapPin, Search, UploadCloud, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, MapPin, Search, UploadCloud, X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
@@ -762,10 +762,13 @@ function ProductLine({
           {p.item_code}
         </span>
         {page ? (
-          <span className={cn('inline-flex items-center gap-0.5', onSelect && 'text-primary')}>
-            · <MapPin aria-hidden className="size-3" />
-            {titlePage(page)}
-          </span>
+          <>
+            <span aria-hidden>·</span>
+            <span className={cn('inline-flex items-center gap-0.5', onSelect && 'text-primary underline-offset-2 group-hover/pick:underline')}>
+              <MapPin aria-hidden className="size-3" />
+              {titlePage(page)}
+            </span>
+          </>
         ) : p.onForm && p.byHand ? (
           ' · Added by hand'
         ) : onSelect && !p.onForm ? (
@@ -777,20 +780,38 @@ function ProductLine({
   return (
     <li
       data-po-item={p.item_code}
+      // Owner QA (Nov 30): a row that can be shown on the form says so on hover: the row lifts
+      // to a soft fill, the page pin underlines, and "Show on form" slides in from the right,
+      // pointing left at the form. Hovering the switch doesn't light the row (it's a different action).
       className={cn(
-        '-mx-2 flex items-center gap-4 rounded-lg border-b border-border/50 px-2 py-2.5 transition-[background-color,box-shadow] duration-200 ease-out',
-        picked && 'border-transparent bg-primary/8 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_35%,transparent)]',
+        '-mx-2 flex items-center gap-3 rounded-lg px-2 py-2.5 transition-[background-color,box-shadow] duration-150 ease-out',
+        onSelect && page && !picked && 'pointer-fine:has-[[data-pick]:hover]:bg-muted/60',
+        picked && 'bg-primary/8 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--primary)_35%,transparent)]',
       )}
     >
       {onSelect && page ? (
         <button
           type="button"
+          data-pick
           onClick={onSelect}
           aria-pressed={picked}
-          title="Show it on the form"
-          className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          aria-label={`${p.name}: show it on the form`}
+          className="group/pick flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md text-left outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.99] motion-reduce:active:scale-100"
         >
-          {body}
+          <span className="min-w-0 flex-1">{body}</span>
+          <span
+            aria-hidden
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-[11px] font-medium text-primary shadow-xs ring-1 ring-border/60',
+              'translate-x-1.5 opacity-0 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]',
+              'pointer-fine:group-hover/pick:translate-x-0 pointer-fine:group-hover/pick:opacity-100 group-focus-visible/pick:translate-x-0 group-focus-visible/pick:opacity-100',
+              picked && 'hidden',
+              'motion-reduce:translate-x-0',
+            )}
+          >
+            <ArrowLeft className="size-3" />
+            Show on form
+          </span>
         </button>
       ) : (
         <div className="min-w-0 flex-1">{body}</div>
