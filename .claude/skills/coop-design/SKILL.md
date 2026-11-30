@@ -31,6 +31,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 
 ### Clickable things look clickable
 - Any row or chip that does something gets a **hover fill**, a **cue** (an underline, or a small "← Show on form" chip that slides in over 200ms with the strong ease-out), and **press feedback** (`active:scale-[0.97 to 0.99]`). Use `pointer-fine:` so touch devices don't get sticky hovers. Hovering a nested control (a switch) must not light the row (`has-[[data-pick]:hover]`).
+- **An indicator that stands for pages or items is a way to reach them.** A progress strip, a dot row or a mini-map links each mark to its page, with a styled tooltip ("Page 46 · Committed") and a hit area taller than the drawn bar. A dense strip magnifies like the Mac dock (`.dock` in `globals.css`).
 - Things that don't act stay still. Per-row actions that would repeat on every row show only on hover or focus, and keep their space so columns don't shift (Hick's law).
 
 ### Never the browser's own controls
@@ -117,6 +118,7 @@ If a pattern is needed twice, make it shared (the SegmentedControl hints decisio
 | Row leave | process at least 450ms → fade 180ms → fold 300ms (starting at 100ms) |
 | Grid reflow | View Transitions: groups 260ms, fades 180ms |
 | Skeleton | appears after 180ms, sweep every 1.8s |
+| Dock magnification | hovered flex-grow 3.4 and bar 18px, neighbours 2.1 / 13px, next 1.4 / 9px; 260ms on flex-grow and height; pointer devices only |
 | End moments | about once per scan, at most ~1.2s, a click skips them, transform and opacity only |
 
 Reduced motion: no movement; fades stay; Undo stays. The attention loops (the Ask Coop shine, the "Happening now" ping, the channel chip bounce) are kept by owner choice; don't propose removing them.

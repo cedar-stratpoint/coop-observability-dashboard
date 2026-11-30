@@ -19,6 +19,7 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-11-30
+- **The scan progress strip was look-only** (peak-end P2). Each page was a 2px bar with a browser `title`, impossible to aim at and not clickable. → Every tile links to its page, with a styled tooltip, a full-height hit area and Mac-dock magnification on hover. *Patterns 3, 6.*
 - **PO form drawn as printed looked scattered** (#918). I rendered the Excel sheet cell by cell, so the keywords, indents and `'86619` codes all showed. → Default to a Clean view grouped by family, abbreviations spelled out; As printed one click away. *Pattern 2.*
 - **PO rows didn't look clickable** (#917). I built two-way picking without any hover cue. → Hover fill, an underlined pin, a sliding "Show on form" chip, press scale. *Pattern 3.*
 - **Manual page turn snapped back to the picked product** (introduced by me in #916, fixed in #918). → Follow the pick only; test the combination. *Pattern 8.*

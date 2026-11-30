@@ -170,7 +170,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       pages: filePages(files, filter).map((p) => ({...p, href: `/uploads/${p.id}?${query}`})),
       // Peak-end plan P2: every page of this scan (or store/BA scope), whatever the list filter,
       // for the progress strip and the halfway note. Only with the end-moments flag.
-      progress: endMomentsEnabled(ctx.companyId) ? filePages(files, parseFileFilter({})).map(({id, n, status, kind}) => ({id, n, status, kind})) : undefined,
+      progress: endMomentsEnabled(ctx.companyId) ? filePages(files, parseFileFilter({})).map(({id, n, status, kind}) => ({id, n, status, kind, href: `/uploads/${id}?${query}`})) : undefined,
       backHref,
       // The clickable trail: the scan, then the chosen store/BA (when scoped).
       crumbs: [{label: source, href: scope ? scanHref : backHref}, ...(scope ? [{label: scopeLabel!, href: scopeHref!}] : [])],

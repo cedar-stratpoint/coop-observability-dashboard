@@ -2,7 +2,7 @@
 // gradient: the finish line in view on every page, and one "Halfway there" as it's crossed.
 // Pure; the strip is components/analyst/scan-progress.tsx.
 
-export type ProgressPage = {id: string; n: number; status: string; kind: string | null};
+export type ProgressPage = {id: string; n: number; status: string; kind: string | null; /** Opens the page (the strip's tiles are links). */ href?: string};
 export type ProgressState = 'done' | 'todo' | 'reading' | 'aside' | 'failed';
 
 const OPEN = new Set(['needs_review']);
