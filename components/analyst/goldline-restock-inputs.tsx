@@ -8,6 +8,7 @@
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
+import {RESTOCK_PAGE} from '@/components/analyst/goldline-restock-run';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
 import {AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Settings2} from 'lucide-react';
@@ -82,17 +83,21 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
   const safety = new Set(w.safety);
 
   return (
-    <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-6 px-4 py-6 *:min-w-0">
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className={RESTOCK_PAGE}>
+      <header className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-baseline gap-3">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">Restock</h1>
+            <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              Inventory
+            </Link>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
+            <Settings2 className="size-4" /> Restock settings
+          </Button>
+        </div>
+        {data.nav}
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-baseline gap-3">
-              <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
-              <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-                Inventory
-              </Link>
-            </div>
-            {data.nav}
             <p className="max-w-[70ch] text-sm text-muted-foreground text-pretty">
               A run on <span className="font-medium text-foreground">{fmtDay(w.runDate)}</span> covers{' '}
               <span className="font-medium text-foreground">{span(w.months)}</span>, from last year&apos;s {span(w.lastYear)}
@@ -125,11 +130,6 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
               )}
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
-            <Settings2 className="size-4" /> Restock settings
-          </Button>
-        </div>
-        <div className="h-0.5 w-24 rounded-full bg-gradient-to-r from-primary to-transparent" aria-hidden />
       </header>
 
       {!data.configured ? (
