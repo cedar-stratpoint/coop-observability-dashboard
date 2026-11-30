@@ -8,6 +8,7 @@
 // so the server refetches (monthly sales are venue-scoped); Line/status/search/sort
 // stay client-side on the loaded rows.
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {useState, useTransition} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -183,7 +184,7 @@ function NewProductDialog({usingMock, onClose: onClosed, onCreated}: {usingMock:
         <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus-visible:border-ring" /></Field>
         <div className="flex gap-3">
           <Field label="Price"><div className="flex items-center gap-1"><span className="text-sm text-muted-foreground">₱</span><input value={price} inputMode="decimal" onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ''))} className="w-24 rounded-md border bg-background px-2 py-1.5 text-sm tabular-nums outline-none focus-visible:border-ring" /></div></Field>
-          <Field label="Line"><select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus-visible:border-ring"><option value="">—</option>{POS_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+          <Field label="Line"><NativeSelect value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus-visible:border-ring"><option value="">—</option>{POS_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</NativeSelect></Field>
         </div>
       </div>
       {usingMock && <p className="mt-3 text-xs text-muted-foreground">Demo mode — set the Supabase pos_* env to create.</p>}
