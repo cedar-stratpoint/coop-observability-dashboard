@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Check, Plus, Search, Trash2} from 'lucide-react';
+import {Check, PackageMinus, Plus, Search, Trash2} from 'lucide-react';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {bandOf, LOW_BELOW, rowConfidence, toneText, type Band} from '@/src/review-confidence';
 import {groupByFamily, pageTotal, printedNameConflict, type CatalogLite} from '@/src/review-workbench';
@@ -14,7 +14,7 @@ import {noteLayout, readerNote} from './reader-note';
 import {FlagButton, FlagChips, useReviewFlags} from './review-flags';
 import {pageMarks, rowMarks} from '@/src/goldline-review-marks';
 import {AddRowDialog} from './add-row-dialog';
-import {addedRow, type AddableItem} from '@/src/review-add-row';
+import {addedRow, unknownRow, type AddableItem} from '@/src/review-add-row';
 import {bandOpen, peso, type PaperBand} from '@/src/band-prices';
 import {BandPrice, BandPricesBar} from './band-price';
 import {reducedMotion, useSlideUp} from './leaving';
@@ -119,6 +119,8 @@ type Props = {
   /** Add a row at the end, or put one back at `at` (Undo of a removal). */
   onAddRow?: (row: ExtractedRow, at?: number) => void;
   onRemoveRow?: (index: number) => void;
+  /** Mark (or unmark) a row the BA wrote is for pull out (owner QA, Nov 30). Absent = no toggle. */
+  onPulledOut?: (index: number, on: boolean) => void;
   /** The page's heading bands as read: paper total, written price, and the reviewer's price
    *  pick (QA Nov 25). A flagged band shows its pick on its first row. */
   bands?: PaperBand[];
@@ -175,6 +177,7 @@ export function ReviewRows({
   page,
   onAddRow,
   onRemoveRow,
+  onPulledOut,
   bands,
   onBandPrice,
   onBandPrices,
@@ -210,6 +213,19 @@ export function ReviewRows({
       const err = await flagCtx.save({uploadId, itemCode: it.code, rowIndex: index, kind: 'added_row'});
       if (err) console.error('added_row flag', err);
     }
+    return null;
+  };
+  // A product the BA wrote in that isn't in the catalog (owner QA, Nov 30): it joins the page by
+  // name, commits into the written-in list and waits on SKU Linking to be linked to a product.
+  const addUnknown = async (name: string, price: number | null): Promise<string | null> => {
+    const index = rows.length;
+    onAddRow?.(unknownRow(name, price));
+    onView('all');
+    requestAnimationFrame(() => {
+      const el = reviewRowEl(index);
+      el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      el?.querySelector<HTMLInputElement>('input')?.focus({preventScroll: true});
+    });
     return null;
   };
   // Removing an added row (the Glide Studio reel, Nov 27): the row fades, the rows below
@@ -271,15 +287,51 @@ export function ReviewRows({
       <button
         type="button"
         onClick={() => removeAdded(r)}
-        aria-label={`Remove ${r.item_code}`}
+        aria-label={`Remove ${r.item_code || r.printed_name || 'this row'}`}
         title="Remove this added row"
         className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground outline-none transition-[transform,border-color,color] duration-150 ease-out active:scale-[0.97] focus-visible:ring-3 focus-visible:ring-ring/40 [@media(hover:hover)]:hover:border-foreground/25 [@media(hover:hover)]:hover:text-foreground"
       >
         <Trash2 aria-hidden className="size-3.5" />
       </button>
     ) : null;
+  // Pull out (owner QA, Nov 30): shown on hover or focus like Flag, always when on; keeps its space.
+  const pullOut = (r: (typeof indexed)[number]) =>
+    editable && onPulledOut ? (
+      <button
+        type="button"
+        onClick={() => onPulledOut(r.i, !r.pulled_out)}
+        aria-pressed={Boolean(r.pulled_out)}
+        aria-label={r.pulled_out ? 'Pulled out: click to undo' : 'Mark as pulled out'}
+        title={r.pulled_out ? 'Marked for pull out. Click to undo.' : 'The BA marked this for pull out. It stays counted and valued; restock treats it as leaving.'}
+        className={cn(
+          'inline-flex size-7 shrink-0 items-center justify-center rounded-md border outline-none transition-[opacity,transform,border-color,color,background-color] duration-150 ease-out active:scale-[0.97] focus-visible:ring-3 focus-visible:ring-ring/40',
+          r.pulled_out
+            ? 'border-[color-mix(in_oklab,var(--status-warn)_45%,transparent)] bg-[color-mix(in_oklab,var(--status-warn)_12%,transparent)] text-[var(--status-warn)]'
+            : 'border-border bg-background text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:hover:border-foreground/25 [@media(hover:hover)]:hover:text-foreground [@media(hover:none)]:opacity-100',
+        )}
+      >
+        <PackageMinus aria-hidden className="size-3.5" />
+      </button>
+    ) : null;
+  const rowBadges = (r: (typeof indexed)[number], phone = false) => (
+    <>
+      {!r.item_code && (
+        <span className={cn('mt-0.5 block leading-snug text-muted-foreground', phone ? 'text-xs' : 'text-[11px]')}>
+          Not in the catalog{r.unit_price ? ` · ${peso(r.unit_price)} written` : ''} · goes to SKU Linking on commit
+        </span>
+      )}
+      {r.pulled_out && (
+        <span
+          className={cn('mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium', phone ? 'text-xs' : 'text-[11px]')}
+          style={{color: toneText('var(--status-warn)'), background: 'color-mix(in oklab, var(--status-warn) 12%, transparent)'}}
+        >
+          <PackageMinus aria-hidden className="size-3" /> Pulled out
+        </span>
+      )}
+    </>
+  );
   const flagTarget = (r: {item_code: string; i: number}) =>
-    uploadId ? {uploadId, itemCode: r.item_code, rowIndex: r.i, label: `${r.item_code}${nameOf(r as (typeof indexed)[number]) ? ` · ${nameOf(r as (typeof indexed)[number])}` : ''}`} : null;
+    uploadId && r.item_code ? {uploadId, itemCode: r.item_code, rowIndex: r.i, label: `${r.item_code}${nameOf(r as (typeof indexed)[number]) ? ` · ${nameOf(r as (typeof indexed)[number])}` : ''}`} : null;
   const flaggedSet = useMemo(() => new Set(flagged), [flagged]);
   // Flagged bands sit on their first row; headings look a band up by any of its codes.
   const bandAt = useMemo(() => new Map((bands ?? []).filter((b) => b.kind != null && b.first_index != null).map((b) => [b.first_index as number, b])), [bands]);
@@ -436,8 +488,10 @@ export function ReviewRows({
               {r.os_printed && <span className="mt-0.5 block text-[11px] text-muted-foreground">O/S printed on the form</span>}
               {bandPrice(r)}
               <FlagChips marks={flagsOf(r.item_code)} className="mt-1" />
+              {rowBadges(r)}
             </div>
             {!editable && isFlag && done && <span className="mt-0.5 shrink-0">{resolvedMark}</span>}
+            {pullOut(r)}
             {removeButton(r)}
             {flagTarget(r) && <FlagButton target={flagTarget(r)!} count={flagsOf(r.item_code).length} />}
           </div>
@@ -522,8 +576,10 @@ export function ReviewRows({
             {r.os_printed && <span className="mt-0.5 block text-xs text-muted-foreground">O/S printed on the form</span>}
             {bandPrice(r)}
             <FlagChips marks={flagsOf(r.item_code)} className="mt-1" />
+            {rowBadges(r, true)}
           </div>
           <span className="flex shrink-0 items-center gap-1.5">
+          {pullOut(r)}
           {removeButton(r)}
           {flagTarget(r) && <FlagButton target={flagTarget(r)!} count={flagsOf(r.item_code).length} />}
           <span
@@ -671,7 +727,7 @@ export function ReviewRows({
       </CardContent>
       <ToastStack toasts={toasts} dismiss={dismiss} />
       {adding && addable && (
-        <AddRowDialog items={addable} pageCodes={pageCodes} pageLines={pageLines} page={page ?? null} onAdd={addProduct} onClose={() => setAdding(false)} />
+        <AddRowDialog items={addable} pageCodes={pageCodes} pageLines={pageLines} page={page ?? null} onAdd={addProduct} onAddUnknown={addUnknown} onClose={() => setAdding(false)} />
       )}
     </Card>
   );

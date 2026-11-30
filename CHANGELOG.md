@@ -8,6 +8,18 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Products written in that aren't in the catalog: kept, valued, and linked on SKU Linking; "Pulled out" mark (Dec 1)
+
+Owner QA (Nov 30, Nov 20 scan, Gaisano Capital Luna 1759): "Liquid Eyebrow Duo" (93 pieces, "for pull out, won't be included for the next cut off", ₱27,632) couldn't be added, "still it's important inventory and revenue data". Found: the commit dropped every row without an item code, so every written-in product the reader found (Caramel, Sugar Rush, ...) never reached Inventory and nothing recorded it.
+- **Add product** offers "Add “…” as a product not in the catalog" when nothing (or not the right thing) matches, with the price written beside it (optional). The row says "Not in the catalog · ₱298 written · goes to SKU Linking on commit". Drafts keep it.
+- **Kept on commit** (single page, form, Commit all): code-less rows go to `written_in_counts` (p13, additive; saved before the commit so a failed commit can't lose them). Earlier decisions survive a reopen and re-commit (a linked one goes back into the counts).
+- **SKU Linking: "Written on forms, not in our catalog"** (Waiting · Linked · Not a product, with hints): store, period, page, BA, counts and value per entry. **Link** to a product moves its count into Inventory for that store and period; if the product already has a count there it asks "Add 27 to it, or keep 12?" (decided Nov 30). **Not a product** for a note read as a row; Back to waiting. Roles that see every store, like SKU links.
+- **Pulled out** (decided Nov 30): a toggle on any review row (on hover, like Flag). Stored as `inventory.extra.pulled_out`; still counted and valued; Inventory shows a "Pull out" badge (tooltip names the stores); the Restock run treats it as leaving (on hand 0 for its suggestion).
+- **Totals check** values a written-in row at its written price (93 × ₱298 = ₱27,714 joins "Coop counted").
+- **Recovered** (p13b): written-in rows dropped by earlier commits, from committed pages' saved reads (2 on staging: Raspberry Float, PRESSED POWDER AMBER, store 2166, Sep 1 to 15). Counts are the read's.
+- Verified on Nichido Staging: add + price + pull out + totals on the Nov 20 page 15 (not committed); SKU Linking Not a product, Back to waiting, Link new (Inventory row created) and Link with an existing count (asked, Keep); all test changes undone.
+- SQL: p13 + p13b applied on Nichido Staging; prod needs both before this ships. 10 new tests. coop-design skill: rule + correction.
+
 ## Unreleased — Scan: the paper-TOTAL pointer says so, and a product row always takes over from it (Dec 1)
 
 Owner QA (Nov 30): a pointer on the TOTAL line under the last row looked like a wrong product pointer. Hovering the Totals check (or typing the paper TOTAL) points the scan at the paper's TOTAL, by design since Nov 29; nothing said so, and it could stay on while a product row was pointed at by keyboard. Now the scan toolbar reads "Pointing at the paper TOTAL" while it shows, and pointing at any row (hover or focus) turns it off. Checked on the Nov 20 page 15: TOTAL field focused → TOTAL line with the note; a Caramel Swirl cell focused → Caramel Swirl.
@@ -232,6 +244,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-12-01 — Release v1.34.15: products written in that aren't in the catalog are kept and linked; Pulled out mark
+
+PROD release (cherry-picked onto main after v1.34.14). SQL on Nichido prod first (owner OK, Dec 1): p13 (`written_in_counts`, additive) and p13b (recovered 10 written-in rows that earlier commits dropped, from 9 committed pages: Raspberry Float, Soft Black, SO NATURAL, Amber, Sugar rush, ...). No env vars or flags. #934: Add product accepts a product not in the catalog (written price optional); commits keep code-less rows instead of dropping them; SKU Linking lists them to link (counts move into Inventory; add or keep an existing count) or mark not a product; "Pulled out" mark (counted and valued, badged on Inventory, restock treats it as leaving); totals check values written-in rows at their written price.
 
 ## 2026-12-01 — Release v1.34.14: the paper-TOTAL pointer says so
 

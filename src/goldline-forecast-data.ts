@@ -130,7 +130,7 @@ export async function loadForecastBase(companyId: string, runDate: string, store
     fetchAllRows('inventory', (from, to) => {
       let q = supa
         .from('inventory') // pagination-ok: paged by fetchAllRows (.range below)
-        .select('id,store_code,item_code,period_end,stockroom,drawer,selling_area,delivery,ending_on_hand')
+        .select('id,store_code,item_code,period_end,stockroom,drawer,selling_area,delivery,ending_on_hand,extra')
         .eq('company_id', companyId);
       if (scope) q = q.in('store_code', scope);
       return q.order('id').range(from, to);
@@ -152,7 +152,11 @@ export async function loadForecastBase(companyId: string, runDate: string, store
   for (const r of counts as unknown as CountRow[]) {
     if ((latestEnd.get(r.store_code) ?? '') < r.period_end) latestEnd.set(r.store_code, r.period_end);
   }
-  const latestCounts = (counts as unknown as CountRow[]).filter((r) => latestEnd.get(r.store_code) === r.period_end);
+  // A count the BA marked for pull out (owner QA, Nov 30) is leaving the store: restock doesn't
+  // count on it (on hand 0 here), though Inventory still counts and values it.
+  const latestCounts = (counts as unknown as CountRow[])
+    .filter((r) => latestEnd.get(r.store_code) === r.period_end)
+    .map((r) => (Number(r.extra?.pulled_out) === 1 ? {...r, stockroom: 0, drawer: 0, selling_area: 0, ending_on_hand: 0} : r));
   const counted = latestCounts.map((r) => ({storeCode: r.store_code, itemCode: r.item_code}));
 
   const inScope = new Set(scopeRows.filter((s) => s.in_scope).map((s) => s.store_code));

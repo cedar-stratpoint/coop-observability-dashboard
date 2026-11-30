@@ -1,5 +1,8 @@
 'use client';
 
+import {WrittenInSection} from '@/components/analyst/written-in-section';
+import type {WrittenInListItem} from '@/src/goldline-written-in-data';
+import type {SearchableOption} from '@/components/analyst/searchable-select';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useEffect, useMemo, useState, useTransition} from 'react';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
@@ -63,7 +66,19 @@ type ActResult = {ok: true; undoId?: number | null} | {ok: false; error: string}
  *  below slide up) and a toast confirms it, with Undo when the server logged the decision. */
 type Act = (key: string, fn: () => Promise<ActResult>, okText: string, onOk?: () => void, onErr?: () => void, opts?: {leaves?: boolean}) => void;
 
-export function GoldlineSkuLinks({company, data, canEdit}: {company: string; data: SkuLinkData; canEdit: boolean}) {
+export function GoldlineSkuLinks({
+  company,
+  data,
+  canEdit,
+  writtenIn = [],
+  products = [],
+}: {
+  company: string;
+  data: SkuLinkData;
+  canEdit: boolean;
+  writtenIn?: WrittenInListItem[];
+  products?: SearchableOption[];
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
@@ -253,6 +268,8 @@ export function GoldlineSkuLinks({company, data, canEdit}: {company: string; dat
         <h1 className="font-heading text-2xl font-semibold tracking-tight">SKU linking</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">Coop has already linked the Watsons SKUs it is sure of. These need your eye.</p>
       </header>
+
+      <WrittenInSection company={company} entries={writtenIn} products={products} canEdit={canEdit} />
 
       {/* Three jobs, one card each (Hick's Law): a card filters the table below. Everything
           else (linked, rejected, no units sold) is reached from "For your records". */}
