@@ -104,6 +104,11 @@ export type ExtractedRow = {
   // code (owner QA, Nov 30). Absent / null = Coop doesn't know where on the page it was written,
   // so review draws no pointer for it rather than a guess.
   written_after?: string | null;
+  // A product written in that isn't in the catalog (owner QA, Nov 30): the price written beside it,
+  // if any. Kept with the page on commit (written_in_counts) and valued in the totals check.
+  unit_price?: number | null;
+  // The BA marked the row for pull out: still counted and valued, badged, restock treats it as leaving.
+  pulled_out?: boolean;
   // Reopen for review (Nov 27) · a reviewer already committed this row before the page was
   // reopened: its cells are the committed ones and its flag starts answered. Absent otherwise.
   reviewed?: boolean;
