@@ -78,7 +78,7 @@ import {useCoopChat} from './coop-chat';
 import {CohortChip, CopyButton, CustomerProfile, PET_TONE, STATUS_TONE, Stepper, type ProfileTab} from './customer-profile';
 import {InfoPop} from './info-tip';
 import {Eyebrow} from './sections';
-import {Pagination} from './pagination';
+import {PagerBar} from './pager-bar';
 import type {ChartBlock} from '@/src/chat/block-types';
 import {
   BUILTIN_COHORT_RULES,
@@ -154,7 +154,6 @@ import {boothCell, boothText, instagramState, matchesInstagramFilter, type Custo
 import {ROUTE_LABEL, countPawsportStates, matchesPawsportFilter, pawsportState, petText, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 import type {CrmCheckout, CrmCustomer, CrmMembershipConfig, CrmMetrics, CrmOrder} from '@/src/crm-types';
 
-const PAGE_SIZES = [10, 25, 50] as const;
 
 // The chart renderer Ask Coop draws with: same marks, tokens and tooltip, so the
 // page's charts read like the chat's. Recharts stays an async chunk (as in
@@ -468,7 +467,7 @@ export function CrmView({
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   // Rows per page, one per table (Vince's per-table select), kept while switching tabs.
-  const [perPage, setPerPage] = useState<Record<Tab, number>>({customers: 10, carts: 10, orders: 10, pets: 10});
+  const [perPage, setPerPage] = useState<Record<Tab, number>>({customers: 20, carts: 20, orders: 20, pets: 20});
   // One filter set and one sort per table, kept while switching tabs so a narrowed view is still there when you come back to it.
   const [cartFilter, setCartFilter] = useState(EMPTY_CART_FILTER);
   const [orderFilter, setOrderFilter] = useState(EMPTY_ORDER_FILTER);
@@ -1832,29 +1831,16 @@ export function CrmView({
           </CardContent>
         </Card>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-4">
-            <p className="text-xs tabular-nums text-muted-foreground">
-              Showing {total ? (safePage - 1) * per + 1 : 0}–{Math.min(safePage * per, total)} of {total}
-            </p>
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              Rows
-              <select
-                value={per}
-                onChange={(e) => onFilter((n: number) => setPerPage((cur) => ({...cur, [tab]: n})), Number(e.target.value))}
-                aria-label="Rows per page"
-                className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus-visible:border-primary"
-              >
-                {PAGE_SIZES.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Table pagination" />
-        </div>
+        <PagerBar
+          className="mt-3"
+          page={safePage}
+          pageCount={pageCount}
+          total={total}
+          size={per}
+          onPage={setPage}
+          onSize={(n) => onFilter((v: number) => setPerPage((cur) => ({...cur, [tab]: v})), n)}
+          label="Table pagination"
+        />
       </section>
 
       {profileId !== null && (

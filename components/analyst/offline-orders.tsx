@@ -18,7 +18,7 @@ import {SearchableSelect} from './searchable-select';
 import {TransactionFilters} from './transaction-filters';
 import {OrderEventBadge} from './order-event-badge';
 import {RefreshControl} from './refresh-control';
-import {Pagination} from './pagination';
+import {PagerBar} from './pager-bar';
 
 // Methods offered in the edit form's payment-method picker.
 const EDIT_METHODS = ['cash', 'qrph', 'gcash', 'maya', 'card'];
@@ -64,7 +64,6 @@ export function OfflineOrdersView({
   fetchedAt: string;
 }) {
   const {page, totalPages, pageSize} = pageInfo;
-  const firstOnPage = (page - 1) * pageSize;
   const filtered = isFilterActive(filter);
   // Set for O(1) lookup when tagging each tile with the "Free item" badge.
   const prizeOrders = new Set(prizeOrderUuids);
@@ -130,8 +129,6 @@ export function OfflineOrdersView({
     if (last && last.day === day) last.orders.push(o);
     else groups.push({day, orders: [o]});
   }
-  const shownFrom = pageInfo.total === 0 ? 0 : firstOnPage + 1;
-  const shownTo = firstOnPage + orders.length;
 
   return (
     <div className="w-full px-6 py-8 md:px-10 max-md:px-4 max-md:py-6">
@@ -217,12 +214,17 @@ export function OfflineOrdersView({
       )}
 
       {pageInfo.total > 0 && (
-        <div className="mt-6 flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:justify-between">
-          <p className="text-xs tabular-nums text-muted-foreground">
-            Showing {shownFrom} to {shownTo} of {pageInfo.total}
-          </p>
-          <Pagination page={page} pageCount={totalPages} hrefFor={pageHref} label="Transactions pagination" alwaysShow />
-        </div>
+        // Server-paged: the page size is the server's (no size picker; it isn't a URL param).
+        <PagerBar
+          className="mt-6 border-t pt-4"
+          page={page}
+          pageCount={totalPages}
+          total={pageInfo.total}
+          size={pageSize}
+          hrefFor={pageHref}
+          noun={pageInfo.total === 1 ? 'transaction' : 'transactions'}
+          label="Transactions pagination"
+        />
       )}
     </div>
   );

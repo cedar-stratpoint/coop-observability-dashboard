@@ -29,11 +29,10 @@ import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 
-const PAGE_SIZE = 20;
 
 /** What the leads page computes on the server per lead (leadKey): the website order since the spin and the contact status. */
 export type LeadsContactsData = {
@@ -184,6 +183,7 @@ export function LeadsContacts({
 }) {
   const {vouchers, statuses, passports, pawsportRead} = data;
   const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('zoomy-leads-contacts');
   const [q, setQ] = useState('');
   const [event, setEvent] = useState('all');
   const [prize, setPrize] = useState('all');
@@ -250,10 +250,10 @@ export function LeadsContacts({
   const filtered = useMemo(() => withState(psScoped, status, statuses), [psScoped, status, statuses]);
   const filtering = filtered.length !== leads.length;
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / size));
   const current = Math.min(page, pageCount);
-  const start = (current - 1) * PAGE_SIZE;
-  const rows = filtered.slice(start, start + PAGE_SIZE);
+  const start = (current - 1) * size;
+  const rows = filtered.slice(start, start + size);
 
   const handles = filtered.flatMap((l) => (l.instagram ? [`@${l.instagram}`] : []));
   const emails = filtered.flatMap((l) => (l.email ? [l.email] : []));
@@ -484,12 +484,19 @@ export function LeadsContacts({
       </ul>
 
       {filtered.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {start + 1}&ndash;{start + rows.length} of {filtered.length.toLocaleString()}
-          </span>
-          <Pagination page={current} pageCount={pageCount} onPage={setPage} label="Contacts pagination" />
-        </div>
+        <PagerBar
+          page={current}
+          pageCount={pageCount}
+          total={filtered.length}
+          size={size}
+          onPage={setPage}
+          onSize={(n) => {
+            setSize(n);
+            setPage(1);
+          }}
+          noun="leads"
+          label="Contacts pagination"
+        />
       )}
       <p className="text-xs text-muted-foreground">
         Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and Log records a contact you already made.

@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — One pagination bar everywhere: page numbers on the right, a per-page picker, tabular numbers (Nov 30)
+
+Owner QA (Nov 30): pagers sat left, centre or right depending on the page; every list should page the same way, with a 10 / 20 per page option (the Uploads tiles keep 12); numbers tabular so nothing jumps.
+- **`PagerBar`** (`components/analyst/pager-bar.tsx`): on the left what you're seeing ("1 to 20 of 148 flags") and Per page (10, 20, 50, 100; 20 by default, remembered per list in this browser via `usePageSize`); on the right the page numbers (the segmented pager), always in the same place. Replaces Reconcile's own `Pager`, two private per-page pickers, and every loose `Pagination` + "Showing x to y" pair.
+- **Nichido:** Flags, Inventory, Reconcile (By store and By product), Restock (Run, Inputs), Stores, BAs, SKU linking, a scan's pages. Reconcile's All stores view pages on the server, so it now reads `?size=` (10/20/50/100, 20 by default; was a fixed 25).
+- **Zoomy:** BoxMe, Contacts, CRM, Inventory, Lazada, spin leads, lead contacts, events, rankings. Transactions pages on the server without a size parameter, so it gets the same bar without the picker.
+- **Tiles keep their own size, no picker:** the Uploads tiles (12), the BA scorecard tiles (12), and the drop zone's page and store tiles. The Uploads list view is a table, so it takes the picker.
+- **Tabular numbers:** the bar's numbers are tabular, and so is every table (`table { font-variant-numeric: tabular-nums }`), so columns don't shift as values change.
+
 ## Unreleased — Flags rows work, then slide away; the tile you came back to is marked with a rounded ring (Nov 30)
 
 Owner QA (Nov 30): picking a price (or clearing a flag) cut the row off at once and the rows below jumped up; it should show it's processing, then slide up smoothly.

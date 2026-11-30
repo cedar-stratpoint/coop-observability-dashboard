@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -15,7 +16,6 @@ import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
 import {FilterSelect, type FilterOption} from '@/components/ui/filter-select';
 import {DateRangeFilter} from '@/components/analyst/date-range-filter';
-import {Pagination} from '@/components/analyst/pagination';
 import {keptId, leaveList, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {cn} from '@/lib/utils';
 import {ToastStack} from '@/components/analyst/toast-stack';
@@ -31,8 +31,9 @@ import {DROP_TYPE_LABEL, dropMatchesType, dropTypeOf, groupUploads, uploadGroupK
 // ?status=), and pagination run client-side. Deleting goes through a confirmation
 // that spells out any committed data it takes with it, then a toast confirms it.
 
-const ROW_SIZES = [10, 20, 50] as const;
-const TILE_SIZES = [12, 24, 36] as const;
+// Tiles stay 12 a page (owner, Nov 30: a tile grid's natural size; no picker). The list view is a
+// table, so it takes the standard picker (PagerBar, 10/20/50/100).
+const TILE_SIZE = 12;
 
 export const KIND_LABEL: Record<UploadKind, string> = {pos_csv: DROP_TYPE_LABEL.pos_csv, pos_xlsx: DROP_TYPE_LABEL.pos_xlsx, inventory_pdf: DROP_TYPE_LABEL.inventory_pdf};
 
@@ -300,8 +301,8 @@ export function UploadsView({
   const setTo = (v: string) => setLp({to: v});
   const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
   const setPage = (n: number) => setLp({page: String(n)});
-  const [rowSize, setRowSize] = useState<number>(ROW_SIZES[0]); // rows per page (10/20/50)
-  const [tileSize, setTileSize] = useState<number>(TILE_SIZES[0]); // tiles per page (12/24/36)
+  const [rowSize, setRowSize] = usePageSize('uploads-rows');
+  const tileSize = TILE_SIZE;
   // 'list' = the flat file table; 'groups' = one tile per drop. Selecting a tile sets
   // `groupKey`, which scopes the list to that drop's files.
   const view: 'list' | 'groups' = lp.view === 'list' ? 'list' : 'groups';
@@ -755,29 +756,23 @@ export function UploadsView({
             </div>
             </>
           )}
-          {items.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                {tileMode ? 'Tiles' : 'Rows'} per page
-                <NativeSelect
-                  aria-label={tileMode ? 'Tiles per page' : 'Rows per page'}
-                  value={pageSize}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    if (tileMode) setTileSize(n);
-                    else setRowSize(n);
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={items.length}
+            size={pageSize}
+            onPage={setPage}
+            onSize={
+              tileMode
+                ? undefined
+                : (n) => {
+                    setRowSize(n);
                     setPage(1);
-                  }}
-                  className="h-8 w-auto"
-                >
-                  {(tileMode ? TILE_SIZES : ROW_SIZES).map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </NativeSelect>
-              </label>
-              {pageCount > 1 && <Pagination page={safePage} pageCount={pageCount} onPage={setPage} />}
-            </div>
-          )}
+                  }
+            }
+            noun={tileMode ? (items.length === 1 ? 'upload' : 'uploads') : items.length === 1 ? 'file' : 'files'}
+            label="Upload pages"
+          />
         </CardContent>
       </Card>
 

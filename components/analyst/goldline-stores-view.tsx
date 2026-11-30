@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {ArrowDown, ArrowUp, Search} from 'lucide-react';
@@ -8,7 +9,6 @@ import type {StoreScope} from '@/src/goldline-ref-data';
 import {setStoreScopeAction} from '@/app/stores/actions';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {Pagination} from '@/components/analyst/pagination';
 import {cn} from '@/lib/utils';
 import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
 
@@ -18,7 +18,6 @@ import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
 // the latest 3 loaded months, unless an admin switches it always in or always out.
 // The restock (P3) only suggests for stores in scope.
 
-const PAGE_SIZE = 25;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtMonth = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -70,6 +69,7 @@ export function GoldlineStoresView({
   const [sort, setSort] = useState<SortKey>(initialSort);
   const [asc, setAsc] = useState(initialSort === 'name');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('stores-leaderboard');
   const [loadingMonth, startMonth] = useTransition();
 
   function pickMonth(next: string) {
@@ -103,9 +103,9 @@ export function GoldlineStoresView({
     });
   }
 
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   function toggleSort(key: SortKey) {
     if (key === sort) setAsc((a) => !a);
@@ -307,7 +307,19 @@ export function GoldlineStoresView({
               </table>
             </div>
           )}
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} className="pt-1" />
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={rows.length}
+            size={pageSize}
+            onPage={setPage}
+            onSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            noun={rows.length === 1 ? 'store' : 'stores'}
+            label="Store pages"
+          />
         </CardContent>
       </Card>
     </div>
