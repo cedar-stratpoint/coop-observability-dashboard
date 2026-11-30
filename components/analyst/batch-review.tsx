@@ -19,7 +19,7 @@ import {uploadSource} from '@/src/goldline-upload-groups';
 import {LOW_BELOW, rowConfidence, toneText} from '@/src/review-confidence';
 import {fmtTriagePeriod} from '@/src/goldline-triage-format';
 import {stepFlag, unresolvedFlags, type CatalogLite} from '@/src/review-workbench';
-import {cleanBands, flaggedRowIndexes, withPickedPrices, type PaperBand} from '@/src/band-prices';
+import {answeredBandRows, cleanBands, flaggedRowIndexes, withPickedPrices, type PaperBand} from '@/src/band-prices';
 import {draftKey, packPage, parseDraft, unpackPage, type Draft} from '@/src/review-draft';
 import {DocumentConfidence} from '@/components/analyst/document-confidence';
 import {reviewRowEl, ReviewRows, type ColKey, type ReviewView} from '@/components/analyst/review-rows';
@@ -64,14 +64,15 @@ type PageState = {
 const seedKey = (p: BatchReviewPage) => `${p.upload.status}:${p.extraction ? p.extraction.data?.rows?.length ?? 0 : 'none'}`;
 
 function flagsOf(p: BatchReviewPage): number[] {
-  // Low-confidence rows, plus one row per band whose paper points at another price.
-  return flaggedRowIndexes(p.extraction?.data, LOW_BELOW);
+  // Low-confidence rows, plus one row per band whose paper points at another price, answered
+  // or not (a priced band stays listed, resolved; owner QA, Nov 30).
+  return flaggedRowIndexes(p.extraction?.data, LOW_BELOW, {answered: true});
 }
 
 function seedPage(p: BatchReviewPage): PageState {
   return {
     rows: (p.extraction?.data?.rows ?? []).map((r) => ({...r})),
-    resolved: new Set<number>(),
+    resolved: new Set<number>(answeredBandRows(p.extraction?.data, LOW_BELOW)),
     active: null,
     view: flagsOf(p).length ? 'needs' : 'all',
     query: '',

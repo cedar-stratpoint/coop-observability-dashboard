@@ -19,6 +19,8 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-11-30
+- **"Leave without committing?" showed after only picking a band price** (the pick is saved on the server at once). The guard counted the answered flag as an unsaved change. → Ask only for browser-only edits (counts, added rows, store, period, BA). *Pattern 2 (the UI's state didn't match the real state).*
+- **An answered "Use ₱150" flag vanished from Needs review** once the pick reloaded the page, so the page's flags couldn't be seen any more. → Keep handled flags listed and marked resolved on the page. *Pattern 2.*
 - **The scan progress strip was look-only** (peak-end P2). Each page was a 2px bar with a browser `title`, impossible to aim at and not clickable. → Every tile links to its page, with a styled tooltip, a full-height hit area and Mac-dock magnification on hover. *Patterns 3, 6.*
 - **PO form drawn as printed looked scattered** (#918). I rendered the Excel sheet cell by cell, so the keywords, indents and `'86619` codes all showed. → Default to a Clean view grouped by family, abbreviations spelled out; As printed one click away. *Pattern 2.*
 - **PO rows didn't look clickable** (#917). I built two-way picking without any hover cue. → Hover fill, an underlined pin, a sliding "Show on form" chip, press scale. *Pattern 3.*
