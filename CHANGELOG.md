@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Scan progress strip: every page is a link, and the strip magnifies like the Mac dock (Nov 30)
+
+Owner QA (Nov 30): the page indicators under "Page n of N" should be clickable and take you to that page, and hovering should enlarge the tile under the cursor, smoothly, with its neighbours a bit enlarged too, like the Mac dock.
+- **Each tile opens its page** (same list filter, `replace` like the ‹ › arrows; prefetched when hovered). The current page stays a non-link ink tick. Each link is the strip's full height with no gaps, so a 2px page is easy to hit and moving along never drops the hover.
+- **Dock magnification** (`.dock` in `globals.css`, pure CSS): the hovered tile grows to about 3x wide and 18px tall, its neighbours to 2x and 13px, the next ones a touch, with the bar a step brighter. 260ms strong ease-out on flex-grow and height, so it follows the pointer and retargets mid-move. Keyboard focus magnifies too. Pointer devices only; reduced motion changes sizes without the glide. The strip keeps its old footprint (no layout shift).
+- **Styled tooltip** instead of the browser's: a state dot, "Page 46 · Committed"; moving along the strip swaps it at once.
+- Logged in the `coop-design` skill (rule plus correction).
+
 ## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
 
 Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
@@ -187,6 +195,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.10: scan progress tiles open their page, with a Mac-dock hover
+
+PROD release (cherry-picked onto main after v1.34.9). No SQL, env vars or flags (the strip shows where `GOLDLINE_END_MOMENTS_COMPANIES` is on, as before). #922: each page tile under "Page n of N" links to its page (styled tooltip, full-height hit area, prefetch on hover); hovering magnifies the tile and its neighbours like the Mac dock; the `coop-design` skill gains the rule and a corrections-log entry.
 
 ## 2026-11-30 — Release v1.34.9: no false "already uploaded" on pages 2 to 5
 
