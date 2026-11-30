@@ -4,6 +4,8 @@ import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from '
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
+// Type only: the enum's runtime module is internal to Next, the value is the string 'full'.
+import type {PrefetchKind} from 'next/dist/client/components/router-reducer/router-reducer-types';
 import {ArrowDown, ArrowLeft, ArrowRight, CalendarClock, History, Check, CheckCircle2, EqualNot, Info, PencilLine, ChevronLeft, ChevronRight, Crosshair, ExternalLink, FileText, Loader2, RefreshCw, Undo2, X} from 'lucide-react';
 import type {ExtractionRecord, FormPageStrip, StoreCheck, StoreOption, UploadRow} from '@/src/goldline-data';
 import {storeCheckNote} from '@/src/store-check-note';
@@ -17,6 +19,8 @@ import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
 import {PeriodField} from '@/components/analyst/period-field';
 import {PageJumper, type JumpPage} from '@/components/analyst/page-jumper';
+import {ScanProgressStrip, progressAfterCommit, type ProgressPage} from '@/components/analyst/scan-progress';
+import {progressState} from '@/src/scan-progress';
 import {FloatingCommitBar, useLeaveGuard} from '@/components/analyst/review-leave-guard';
 import {packPage, unpackPage, type DraftPage} from '@/src/review-draft';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
@@ -25,6 +29,7 @@ import {onHandOf} from '@/src/goldline-inventory';
 import {closestBas} from '@/src/goldline-ba';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
+import {showScanFiled} from '@/components/analyst/scan-filed';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
@@ -63,6 +68,8 @@ export type PageNav = {
   backHref: string;
   /** Every page the stepper walks (same filter and scope), for the "Page n of N" picker. */
   pages?: JumpPage[];
+  /** Every page of the scan (or scope) whatever the filter: the progress strip (end-moments flag). */
+  progress?: ProgressPage[];
   /** The clickable trail shown top-left: the scan, then the chosen store/BA when scoped. The
    *  last segment links to where Back goes. */
   crumbs: PageCrumb[];
@@ -143,6 +150,7 @@ export function UploadReview({
   periodDefault = null,
   rowNotes = {},
   bas,
+  endMoments = false,
   marks = [],
   addable = [],
 }: {
@@ -180,6 +188,8 @@ export function UploadReview({
   rowNotes?: Record<number, string>;
   /** The BA list (each store's current BA and every name), for the BA field. */
   bas?: {byStore: Record<string, string>; names: string[]; roster?: string[]};
+  /** Peak-end plan (GOLDLINE_END_MOMENTS_COMPANIES): calm recovery card for a page that didn't read. */
+  endMoments?: boolean;
 }) {
   const router = useRouter();
   // Opened from the Flags hub (?from=flags): Back names the flags view it came from and returns
@@ -245,6 +255,21 @@ export function UploadReview({
   const [committedNow, setCommittedNow] = useState(false);
   // Arriving from "Commit and go to next page": let the "committed" card go now this page is here.
   useEffect(() => settleCommitHandoff(upload.id), [upload.id]);
+  // Speed (Nov 30): load the next page in full once this one is idle, so › and the arrow key
+  // open it at once instead of waiting on the server. The arrow <Link>s only prefetch down to
+  // the loading skeleton on their own (a dynamic page). A commit clears the router cache, so
+  // "Commit and go to next page" still renders fresh; this covers stepping and looking.
+  const nextHref = nav?.nextHref ?? null;
+  useEffect(() => {
+    if (!nextHref) return;
+    const go = () => router.prefetch(nextHref, {kind: 'full' as PrefetchKind});
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(go, {timeout: 2000});
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(go, 600);
+    return () => clearTimeout(t);
+  }, [nextHref, router]);
   // The year the page read when Coop moved its period to the scan's year (QA Nov 27).
   const yearRead = reopened ? null : (suggestion?.periodYearRead ?? periodDefault?.yearRead ?? null);
   const endDayRead = reopened ? null : (suggestion?.periodEndDayRead ?? periodDefault?.endDayRead ?? null);
@@ -537,16 +562,34 @@ export function UploadReview({
       if (nav) {
         // One page at a time: remember this header for the next page, then move on to it.
         const done = `${nav.label} committed: ${rowsText}.${res.note ? ` ${res.note}` : ''}`;
-        writeCarry(nav.source, {storeCode: storeCode.trim(), periodStart, periodEnd, ba: ba.trim(), done: nav.nextHref ? done : undefined});
+        writeCarry(nav.source, {storeCode: storeCode.trim(), periodStart, periodEnd, ba: ba.trim(), done: nav.nextHref && !res.scanFiled ? done : undefined});
+        // The scan's last page to review: end on "Scan filed" instead of opening another page.
+        if (res.scanFiled) {
+          showScanFiled(res.scanFiled);
+          setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows. Every page of this scan is filed.`});
+          router.refresh();
+          return;
+        }
         if (nav.nextHref) {
           setBusy(true); // stays disabled while the next page loads, so it can't commit twice
           // Say it landed and keep saying the next page is coming until it's on screen.
-          startCommitHandoff({title: `${nav.label} committed`, detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}.${res.note ? ` ${res.note}` : ''}`, next: 'Opening the next page', to: uploadIdOf(nav.nextHref)});
+          // Peak-end plan P2: where the scan stands now, and "Halfway there" once, as it's crossed.
+          const step = nav.progress ? progressAfterCommit(nav.progress, upload.id) : null;
+          startCommitHandoff({
+            title: step?.halfway ? `${nav.label} committed. Halfway there` : `${nav.label} committed`,
+            detail: `${rowsText[0].toUpperCase()}${rowsText.slice(1)}.${res.note ? ` ${res.note}` : ''}`,
+            next: step ? `${step.done} of ${step.total} done · opening the next page` : 'Opening the next page',
+            to: uploadIdOf(nav.nextHref),
+          });
           router.replace(nav.nextHref);
           return;
         }
       }
-      setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows.${res.note ? ` ${res.note}` : ''}`});
+      if (res.scanFiled) showScanFiled(res.scanFiled);
+      // Reviewing while the scan reads (P3): the read pages are done, more are on the way.
+      const stillReading = nav?.progress?.filter((p) => progressState(p) === 'reading').length ?? 0;
+      const more = !res.scanFiled && stillReading > 0 ? ` ${stillReading} more ${stillReading === 1 ? 'page is' : 'pages are'} still being read; reload this page to see them as they land.` : '';
+      setNotice({kind: 'ok', text: `Committed ${res.committed} inventory rows.${res.note ? ` ${res.note}` : ''}${more}`});
       router.refresh();
     } else {
       setNotice({kind: 'err', text: res.error});
@@ -712,6 +755,7 @@ export function UploadReview({
               )}
             </nav>
           </div>
+          {nav.progress && nav.progress.length > 1 && <ScanProgressStrip pages={nav.progress} currentId={upload.id} />}
           <h1 className="font-heading text-xl font-semibold tracking-tight">{committed ? 'This page is committed' : extraction ? 'Review this page' : 'This page'}</h1>
           {justDone && (
             <p aria-live="polite" className="inline-flex items-center gap-1.5 text-xs" style={{color: toneText('var(--status-good)')}}>
@@ -917,9 +961,21 @@ export function UploadReview({
         </Card>
       )}
 
+      {/* Peak-end plan P3: a page that didn't read is a pause, not a failure. Calm amber, what
+          happened in plain words, that nothing is lost, and the two ways forward. */}
+      {!extraction && !isCsv && upload.status === 'failed' && endMoments && (
+        <RecoveryCard
+          reason={upload.reject_reason}
+          canEdit={canEdit}
+          rereading={rereading}
+          onReread={rereadPage}
+          nextHref={nav?.nextHref ?? null}
+        />
+      )}
+
       {/* A scanned page that was set aside (blank back, sales sheet) or couldn't be read:
           a plain explainer beside its modest preview, not the empty review workbench. */}
-      {!extraction && !isCsv && (
+      {!extraction && !isCsv && !(upload.status === 'failed' && endMoments) && (
         <Card>
           <CardContent className="flex flex-col items-start gap-3 py-6">
             <span
@@ -1413,5 +1469,52 @@ export function UploadReview({
         document.body,
       )}
     </div>
+  );
+}
+
+/** A page that didn't read (peak-end plan P3): calm, honest, two ways forward. Out of credits is
+ *  said for what it is: re-reading works again once the account is topped up. */
+function RecoveryCard({reason, canEdit, rereading, onReread, nextHref}: {reason: string | null; canEdit: boolean; rereading: boolean; onReread: () => void; nextHref: string | null}) {
+  const paused = /out of credits|reading is paused/i.test(reason ?? '');
+  const tone = 'var(--status-warn)';
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-start">
+        <svg viewBox="0 0 64 72" aria-hidden className="h-auto w-14 shrink-0">
+          <rect x={6} y={4} width={44} height={58} rx={6} fill="var(--card)" stroke="color-mix(in oklab, var(--foreground) 20%, transparent)" />
+          {[0, 1, 2, 3].map((i) => (
+            <rect key={i} x={13} y={16 + i * 9} width={i % 2 ? 18 : 28} height={4} rx={2} fill="color-mix(in oklab, var(--foreground) 10%, transparent)" />
+          ))}
+          <circle cx={46} cy={56} r={13} fill={`color-mix(in oklab, ${tone} 16%, var(--card))`} stroke={tone} strokeWidth={1.5} />
+          <path d="M40.5 56a5.5 5.5 0 0 1 9.6-3.6M51.5 56a5.5 5.5 0 0 1-9.6 3.6" fill="none" stroke={tone} strokeWidth={1.8} strokeLinecap="round" />
+          <path d="M50.6 49.6v3.2h-3.2M41.4 62.4v-3.2h3.2" fill="none" stroke={tone} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <span className="inline-flex w-fit items-center rounded-full px-2.5 py-1 text-xs font-medium" style={{color: toneText(tone), background: `color-mix(in oklab, ${tone} 14%, transparent)`}}>
+            {paused ? 'Reading paused' : 'Not read yet'}
+          </span>
+          <h2 className="font-heading text-lg font-semibold tracking-tight">{paused ? 'Coop can’t read pages right now' : 'Coop couldn’t read this page yet'}</h2>
+          <p className="max-w-prose text-sm text-pretty text-muted-foreground">
+            {paused
+              ? 'The AI account is out of credits, so reading stopped. Ask an admin to top it up; then re-read this page here.'
+              : reason ?? 'The scan may be faint, cut off or at an angle. A second read often works.'}
+          </p>
+          <p className="text-xs text-muted-foreground">Nothing is lost: the scan is saved, and nothing from this page was committed.</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {canEdit && (
+              <Button onClick={onReread} disabled={rereading}>
+                {rereading ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <RefreshCw className="size-4" />}
+                {rereading ? 'Reading it again…' : 'Read it again'}
+              </Button>
+            )}
+            {nextHref && (
+              <Link href={nextHref} replace className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium transition-[background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.97] motion-reduce:active:scale-100">
+                Skip to the next page <ChevronRight className="size-4" />
+              </Link>
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

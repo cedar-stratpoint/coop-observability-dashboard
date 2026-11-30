@@ -8,7 +8,91 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Skeletons match their pages, sweep instead of blink, and never flash (Nov 30)
+
+Owner QA (Nov 30): "most of our skeleton loaders don't align with the look of their actual pages"; "they flicker; give them a wipe so it feels premium".
+- **One skeleton per page**, each drawn from the page's real layout (same container, header, columns, card heights), checked side by side against screenshots of the real page: Home/Overview, Uploads, a scan's board (new), page review, Flags hub, Inventory, Reconcile (new; it borrowed Inventory's), Restock (new; same), a product, Stores, BAs, SKU linking (`components/analyst/skeletons.tsx`). The old one-size skeleton was max-w-7xl on pages that are max-w-[112rem], so even the outline jumped.
+- **A wipe, not a blink:** every bone shares one light gradient fixed to the viewport, so a single sweep crosses the whole layout every 1.8s (`.skel-bone`), soft in dark mode. Replaces `animate-pulse`.
+- **No flash on fast pages:** the skeleton waits ~180ms, then fades in (`.skel-shell`; measured 0 at 150ms, 0.86 at 250ms, 1 by 330ms), so a quick navigation goes straight to the page.
+- Reduced motion: no sweep; the delayed fade stays (opacity only). The generic skeleton (Zoomy pages) and the batch review skeleton use the same sweep and fade; the batch review one now has its page's width (max-w-[140rem]).
+## Unreleased — Reconcile: no empty band under the filters, Back from a product returns to Reconcile as you left it; Restock's run date on Coop's calendar (Nov 30)
+
+Owner QA (Nov 30).
+- **Reconcile layout.** The "179 of 33,867 pairs need a step" figure was an item in the filters' wrapping row, so on most widths it fell to a line of its own, right-aligned over a wide empty gap. Controls and figure are now two columns: the pickers and recommendation pills wrap on the left, the figure sits beside them, centred. On a phone the figure is a full-width summary bar (figure first, arrow right). Both views (By store, By product).
+- **Back from a product.** Opening a product from Reconcile now remembers the view (store, month, box, search, page) and the row; the product page's Back reads "Reconcile" and returns there with the scroll restored and the row marked (the same return trip Uploads and Flags use). From Inventory it is "Inventory" as before. By product kept its box, search, open product and page in memory only, so they now live in the URL (replaceState, never a Back step) and come back too.
+- **Restock run date.** The browser's date box opened an unstyled system popup. Run, Inputs and a product's restock page now use a `DateField` on the app's own calendar (same look as the review's Period field): a tap on a day sets it and closes, with "Today" one tap away.
+
+## Unreleased — "Month counted" and "How did this scan go?" on the Scan filed card (Nov 30)
+
+P4 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
+- **Month counted.** Owner rule (Nov 30, revised after a prod check): a month is counted when every store that had a BA assigned during it (`store_bas`) has a committed form for that month. Watsons sales cover ~300 stores (Aug 302, Sep 301 on prod) but only the ~4 BA stores send forms, so sales would have made it "4 of 302" forever. The Scan filed card shows the scan's main month: complete is a filled green band, "October is counted · Every store with a BA sent its form (4 of 4).", rising in after the tally (the rare, biggest moment); otherwise "October: 3 of 4 stores counted · Still to come: Robinsons Malolos." Checked on Nichido Staging: October 2 of 5 (473 and 5300 in; 2166, 854, 88 to come), September 4 of 4, matching SQL.
+- **How did this scan go?** Smooth · Okay · Rough, one tap, under the tally. Saved per reviewer per scan (`scan_pulse`, p12, applied to Nichido Staging; prod in the release pass); a second tap changes it. The only direct measure of how a scan felt. Upsert checked on staging with a test reviewer, then removed.
+- The card scrolls inside itself on short phones.
+## Unreleased — Sign-in screen redesigned (Nov 30)
+
+Owner: modernize Coop's login. Wide screens get two panes: the brand (wordmark, "The Brand Operating System", one line on what Coop does, and three small cards drawn in Coop's own style: units sold, stock by store, a price flag; illustrative only, no tenant's names or figures) and the sign-in (heading, the Google button as the one dark primary action, an invitation note). Phones get the sign-in column alone. Auth errors already land on /signin; they now say why ("That Google account doesn't have access to Coop yet…") instead of a silent bounce. Staggered rise on load; reduced motion skips it. Light and dark.
+
+## Unreleased — Inventory: store and product line pickers are the searchable combobox (Nov 30)
+
+Owner: the native store dropdown was a 325-row scroll. The shared `StorePicker` (Inventory, its product page, Actions) and the Inventory board's product line filter now use `SearchableSelect`: type a code or a name to narrow, same trigger height as the filters beside it.
+
+## Unreleased — Start reviewing while a scan reads; a calm card for pages that didn't read; credits errors no longer hide as blanks (Nov 30)
+
+P3 of the peak-end plan: take the worst moments out (the wait, and "couldn't read").
+- **Start reviewing mid-read** (flag `GOLDLINE_END_MOMENTS_COMPANIES`): the Uploads reading card and the floating reading card get "Start reviewing" as soon as one page is read ("4 pages are read already. Start on them; the rest keep arriving."). It opens the earliest read page in the one-page review, which commits one page at a time, so it's safe while the rest reads (the later split into store forms moves committed pages along with their form). Committing the last read page while more are still reading says so ("3 more pages are still being read; reload this page to see them as they land."). The strip shows those pages as still reading.
+- **Recovery card** (same flag): a page that didn't read shows a calm amber card instead of red: what happened in plain words, "Nothing is lost: the scan is saved, and nothing from this page was committed.", **Read it again**, and **Skip to the next page**. Out of credits reads "Coop can't read pages right now … Ask an admin to top it up; then re-read this page here."
+- **Fix (not flagged): classify swallowed account errors.** `classifyPage` turned every error into an "unknown" page, so an out-of-credits or revoked key set real forms aside as if blank, with no word of why. Account-level errors (`isKeyLevelError`) now fail the read instead, so the page says "Automatic reading is paused (the AI account is out of credits)…" and can be re-read once topped up. Ordinary bad reads still degrade to "unknown" as before.
+
+## Unreleased — Progress strip, "Halfway there", and "(Ready)" in the tab title (Nov 30)
+
+P2 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`). The peaks along the way: the finish line in view, one marked milestone, and word when a scan is ready while you're elsewhere.
+- **Progress strip** under "Page n of N" in the one-page review: one cell per page of the scan (or the store/BA scope), whatever the list filter. Committed pages are green, pages to review grey, set-aside pages faint, unreadable ones red, this page a taller ink tick; "12 of 52 done · 40 to go" beside it. Hover a cell for its page and state. No motion: it changes on every commit.
+- **Handoff card:** "Commit and go to next page" now says "13 of 52 done · opening the next page", and its title reads "Page 26 of 98 committed. Halfway there" on the one commit that crosses halfway (scans of 4+ pages). The last page still ends on "Scan filed".
+- **Scan ready in the background:** when a scan finishes reading while the tab is hidden, the tab title gets "(Ready)" until you come back. On the Uploads card while a scan reads, "Notify me when it's ready" asks the browser once (opt-in, owner decision Nov 30) and sends a notice when it's ready; the choice is kept in this browser. Hidden when the browser has notices blocked.
+
+## Unreleased — Commit all can end on "Scan filed"; Flags has a cleared state (Nov 30)
+
+P1 of the peak-end plan, continued (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
+- **Commit all:** most scans finish here, not page by page. When a run commits every form it tried and nothing in the scan is left to review, the dialog hands over to the same "Scan filed" card (new `scanFiledAction`, read-only, batch-level `scanFiledForBatch`). A run with a failed form keeps today's receipt, so the problem stays in view.
+- **Flags, nothing to do:** the grey "Nothing to do. Every flag is handled." becomes a cleared state: a ticked clipboard (same paper drawing as the drop zone and "Scan filed"), "Nothing needs you", See handled (N) and Go to uploads. Filters on, or the Handled view, keep today's text.
+- **Flags, a group emptied:** "All done here." becomes "{Group}: all clear" when you clear its last flag ("You handled every flag in this group. They are in Handled if you need them again."), or "All clear here" if you open it already empty.
+- **Only your moment moves:** the card rises and the three ticks draw (about 0.6s) only when To do, or the open group, goes from something to nothing while the page is open. Arriving at an empty list shows it still. Static under reduced motion.
+
+## Unreleased — Flags rows: colored prices, tooltips on every action, Open page jumps to the product (Nov 30)
+
+Owner: more color so the next step is obvious, a hover explanation of what each button does, and Open page should guide to the product instead of only opening the page.
+- A flag's reason has its numbers in full ink; on a band price flag the BA's price wears the green of "Use ₱X" and the printed price the outline of "Keep ₱Y", so the sentence points at the button that answers it.
+- Tooltips on Use, Keep, Clear, Remark, Reopen and the open arrow say what happens before it's pressed ("Values this band at ₱180 a piece on this form… you can still change it on the page before you commit").
+- Open page carries the product (`?item=CODE&row=N`, the mark's `row_index` now read); the review page scrolls to that row once, outlined, with the scan pointed at it, switching to All rows when the row isn't flagged. The form-batch redirect passes it on.
+
+## Unreleased — "Scan filed": the last page of a scan ends on a moment, not a line of text (Nov 30)
+
+P1 of the peak-end plan (owner decisions Nov 30: warm tone, real figures only, no "time saved" claim; Nichido only behind a flag). The end of a scan is what a reviewer remembers, and it used to be "Committed N inventory rows." under the commit button.
+- When the page just committed was the scan's last one to review, `commitReview` returns the scan's tally (`scanFiled`) and the review shows a card instead of opening another page: the sheets drop into a tray, a "Counted" stamp presses down, and the figures count up: pages, committed, rows, stores, plus "You fixed N readings on this scan" (from `review_corrections`, this reviewer only) and how many pages were set aside or couldn't be read. Buttons: Open Reconcile (on the scan's main month) and Back to uploads.
+- "The scan" is the whole drop: the batch the page came in plus batches split from it by store sorting. It's filed when no page is waiting for review or still being read (a re-read of a failed page counts as open) and at least one page was committed; an older open copy of a page that was committed since doesn't hold it up.
+- Seen about once per scan, so it can take ~1.2s: transform and opacity only, a click on the card skips to the end, Escape or the backdrop closes it, reduced motion shows it finished. The host sits in the /uploads layout next to the commit handoff, so it survives the review remounting after the commit.
+- Flag: `GOLDLINE_END_MOMENTS_COMPANIES=goldline` (on for staging, off for prod). Off = no extra reads after a commit and today's behaviour.
+- Checked on Nichido Staging, read-only: a fully committed 5-page form gives 263 rows and 1 store (matches SQL); a piece of the 98-page drop gives no card (24 pages of that drop still open). 6 new tests.
+## Unreleased — Flags: hover a tile to see what it means, with a real example (Nov 30)
+
+Owner: Justin and his dad should know what each flag means at a glance. Hovering a tile (350 ms) opens a small card: one plain sentence on what the flag means (`KIND_MEANING`), then one real flag from their own forms (product, what Coop or the reviewer saw, store · page · BA; `sampleLine` prefers one with a reason and a known product), then the count and where it is. Clicking the tile still opens its list. Replaces the bare browser tooltip.
+
+## Unreleased — Page review opens faster: next page preloaded, no whole-table rebuild after a commit (Nov 30)
+
+P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by Vercel server timings, no Speed Insights yet). Prod baseline Nov 23 to 30: `/uploads/[id]` p95 1,406ms (p75 112ms), so the problem is the tail.
+- **Cause of the tail:** the one-page review took its ‹ › neighbours and page picker from `listUploads`, the whole company's uploads table (2,266 rows on staging). Every commit expires that cache on purpose, so "Commit and go to next page" rebuilt the full list (about 3s cold, measured locally) to find two neighbours. New `listScanFiles(company, source)` reads only this scan's files with the six columns the stepper uses; always fresh, no cache. Same 25 links as before on a 30-page scan (diffed).
+- **Waterfall:** the page ran ~10 reads one after another. The upload and its read now load together, and the duplicate check, review flags, addable products, committed snapshot, catalog/stores and the stepper inputs all start at once. Local A/B against Nichido Staging (median of 9): Per file review 0.99s to 0.76s, a page opened on its own 1.61s to 1.04s.
+- **Next page preloaded:** once the review is idle it fetches the next page in full (`router.prefetch(next, {kind: 'full'})`); the arrow links alone only prefetch the loading skeleton. In a local production build › opens the next page with no server request; without it the click waits on a ~0.6s render. A commit still clears the router cache, so "Commit and go to next page" renders fresh (and now skips the table rebuild above).
+- **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
+## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.0: peak-end moments, faster page review, matching skeletons (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.16): #886, #888, #892, #893, #894, #898, #899, #900, the peak-end / Doherty plan plus owner QA fixes. Code identical to staging for all 48 files.
+- **SQL:** `p12_scan_pulse` applied on Nichido prod (additive; RLS on; anon/authenticated revoked).
+- **Env:** `GOLDLINE_END_MOMENTS_COMPANIES=goldline` on Production (owner OK, Nov 30): Scan filed card, Flags cleared states, progress strip and halfway note, "(Ready)" tab title and opt-in notice, start reviewing mid-read, recovery card, Month counted, the one-tap pulse.
+- **Unflagged:** page review speed (scan-scoped stepper, parallel reads, next page preloaded, press feedback); classify no longer hides out-of-credits errors as blank pages; Reconcile layout and Back to Reconcile; Restock run-date calendar; per-page skeletons with a sweep and no flash.
 
 ## 2026-11-30 — Release v1.33.16: searchable Inventory pickers; modern sign-in screen
 

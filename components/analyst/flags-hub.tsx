@@ -51,6 +51,7 @@ import {Button} from '@/components/ui/button';
 import {Pagination} from '@/components/analyst/pagination';
 import {keptId, useDrillIn, useReturnTrip} from '@/components/analyst/back-nav';
 import {useLeaving} from '@/components/analyst/leaving';
+import {ClearedState} from '@/components/analyst/cleared-state';
 import {FLAG_SOURCES, SOURCE_LABEL, filterLines, handledHow, type FlagFilter, type FlagLine} from '@/src/goldline-flag-lines';
 import type {FlagLinesData} from '@/src/goldline-flag-lines-data';
 import {
@@ -178,7 +179,20 @@ type Act = {
   remark: (l: FlagLine, remark: string) => Promise<string | null>;
 };
 
-export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData; initial: FlagFilter; company: string; canEdit: boolean}) {
+export function FlagsHub({
+  data,
+  initial,
+  company,
+  canEdit,
+  endMoments = false,
+}: {
+  data: FlagLinesData;
+  initial: FlagFilter;
+  company: string;
+  canEdit: boolean;
+  /** Peak-end plan P1 (GOLDLINE_END_MOMENTS_COMPANIES): designed "cleared" states. */
+  endMoments?: boolean;
+}) {
   const router = useRouter();
   const params = useSearchParams();
   const [pending, start] = useTransition();
@@ -230,6 +244,17 @@ export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData
   const tiles = useMemo(() => hubTiles(inView), [inView]);
   const tile = tileKey ? (HUB_CATEGORIES.flatMap((c) => tiles[c]).find((t) => t.key === tileKey) ?? null) : null;
   const lines = useMemo(() => (tileKey ? tileLines(inView, tileKey) : []), [inView, tileKey]);
+  // Cleared just now, here: To do (or the open tile) went from something to nothing while this
+  // page was open, so its empty state can mark the moment. Arriving at an empty list stays calm.
+  const todoLeft = byView.todo.length;
+  const hadTodo = useRef(todoLeft > 0);
+  const [clearedNow, setClearedNow] = useState(false);
+  useEffect(() => {
+    if (todoLeft > 0) {
+      hadTodo.current = true;
+      setClearedNow(false);
+    } else if (hadTodo.current) setClearedNow(true);
+  }, [todoLeft]);
   // One real flag per tile, for its hover card.
   const samples = useMemo(() => {
     const by = new Map<string, FlagLine[]>();
@@ -370,9 +395,10 @@ export function FlagsHub({data, initial, company, canEdit}: {data: FlagLinesData
           pending={pending}
           leaving={leaving}
           act={act}
+          endMoments={endMoments}
         />
       ) : (
-        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={byView[view === 'todo' ? 'handled' : 'todo'].length} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} />
+        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={byView[view === 'todo' ? 'handled' : 'todo'].length} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} endMoments={endMoments} celebrate={clearedNow} />
       )}
 
       <ToastBar toast={toast} onDone={() => setToast(null)} />
@@ -523,6 +549,8 @@ function Overview({
   reset,
   onOpen,
   onView,
+  endMoments = false,
+  celebrate = false,
 }: {
   tiles: Record<HubCategory, HubTile[]>;
   samples: Samples;
@@ -533,12 +561,32 @@ function Overview({
   reset: () => void;
   onOpen: (key: string) => void;
   onView: (v: HubView) => void;
+  endMoments?: boolean;
+  celebrate?: boolean;
 }) {
   const [fyiOpen, setFyiOpen] = useState(false);
   const work = HUB_CATEGORIES.filter((c) => c !== 'fyi' && tiles[c].length > 0);
   const fyi = tiles.fyi;
   const fyiCount = fyi.reduce((s, t) => s + t.count, 0);
 
+  if (!total && endMoments && view === 'todo' && !filtersOn) {
+    return (
+      <ClearedState
+        title="Nothing needs you"
+        celebrate={celebrate}
+        body={celebrate ? 'That was the last one. Every flag is handled; new ones show up here when a page is read.' : 'Every flag is handled. New ones show up here when a page is read.'}
+      >
+        {other > 0 && (
+          <Button size="sm" variant="outline" onClick={() => onView('handled')}>
+            See handled ({fmt(other)})
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" render={<Link href="/uploads" />} nativeButton={false}>
+          Go to uploads
+        </Button>
+      </ClearedState>
+    );
+  }
   if (!total) {
     return (
       <div className="flex flex-col items-center gap-3 py-20 text-center">
@@ -767,9 +815,14 @@ function TileView({
   setPage,
   onBack,
   leave,
+  endMoments = false,
   ...rest
-}: {tileKey: string; tile: HubTile | null; view: HubView; lines: FlagLine[]; page: number; setPage: (p: number) => void; onBack: () => void; leave: Leave} & ViewProps) {
+}: {tileKey: string; tile: HubTile | null; view: HubView; lines: FlagLine[]; page: number; setPage: (p: number) => void; onBack: () => void; leave: Leave; endMoments?: boolean} & ViewProps) {
   const [confirm, setConfirm] = useState(false);
+  // This tile emptied while it was open (the reviewer cleared its last flag): mark it.
+  const hadLines = useRef(lines.length > 0);
+  if (lines.length > 0) hadLines.current = true;
+  const clearedHere = lines.length === 0 && hadLines.current;
   const paged = pageOf(lines, page);
   const handled = view === 'handled';
   const cat = categoryOfKind(tileKey);
@@ -849,7 +902,20 @@ function TileView({
         </div>
       </div>
 
-      {lines.length === 0 ? (
+      {lines.length === 0 && endMoments && !handled ? (
+        <div className="rounded-2xl border border-dashed border-border">
+          <ClearedState
+            compact
+            celebrate={clearedHere}
+            title={clearedHere ? `${label}: all clear` : 'All clear here'}
+            body={clearedHere ? 'You handled every flag in this group. They are in Handled if you need them again.' : 'Every flag in this group is handled.'}
+          >
+            <Button size="sm" variant="outline" onClick={onBack}>
+              Back to {VIEW_LABEL[view].toLowerCase()}
+            </Button>
+          </ClearedState>
+        </div>
+      ) : lines.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border py-16 text-center">
           <CircleCheck aria-hidden className="size-5 text-[var(--status-good)]" />
           <p className="text-sm text-muted-foreground">{handled ? 'Nothing here yet.' : 'All done here.'}</p>

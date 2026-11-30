@@ -1,6 +1,6 @@
 'use client';
 
-import {Fragment, useMemo, useState} from 'react';
+import {Fragment, useMemo} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {ChevronRight, Search, X} from 'lucide-react';
@@ -10,6 +10,7 @@ import {MonthPicker} from '@/components/analyst/audit-pickers';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {ALL_STORES, AUDIT_META, AUDIT_STATES, NEEDS_ACTION, openingState, patternState, type AuditState} from '@/src/goldline-audit';
 import type {ProductAuditResult, ProductAuditRow} from '@/src/goldline-audit-data';
+import {keptId, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {ink, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, Pager, ReconContext, ReconHeader, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 
 // Reconciliation · By product (NICH-17). Every counted store in a month, rolled up per
@@ -22,13 +23,23 @@ const FIELD =
 
 const PAGE = 25;
 
+// What this view is showing lives in the URL (replaceState, never a Back step), so leaving for a
+// product and coming back returns to the same box, search, open product and page (Nov 30).
+const LIST_DEFAULTS = {state: '', q: '', open: '', p: '0'};
+
 export function AuditProducts({data}: {data: ProductAuditResult}) {
   const router = useRouter();
   // The tiles are the only filter: one state is always selected, opening on the most urgent.
-  const [pick, setPick] = useState<AuditState>(() => openingState(data.summary));
-  const [q, setQ] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  const [lp, setLp] = useListParams(LIST_DEFAULTS);
+  const {leave} = useReturnTrip('reconcile');
+  const pick: AuditState = (AUDIT_STATES as readonly string[]).includes(lp.state) ? (lp.state as AuditState) : openingState(data.summary);
+  const setPick = (s: AuditState) => setLp({state: s});
+  const q = lp.q;
+  const setQ = (v: string) => setLp({q: v});
+  const open = lp.open || null;
+  const setOpen = (key: string | null) => setLp({open: key ?? ''});
+  const page = Math.max(0, Number(lp.p) || 0);
+  const setPage = (n: number) => setLp({p: String(n)});
 
   const asState = q.trim() ? patternState(q) : null;
   const state = asState ?? pick;
@@ -68,9 +79,11 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
       ) : (
         <>
           <section aria-label="What you're looking at" className="-mt-3 flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="grid items-center gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               {/* A month is a filter, not a step: replace, so Back leaves the page. */}
-              <MonthPicker months={data.months} value={data.month} onChange={(month) => router.replace(`/stock/audit/products?month=${month}`, {scroll: false})} />
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                <MonthPicker months={data.months} value={data.month} onChange={(month) => router.replace(`/stock/audit/products?month=${month}`, {scroll: false})} />
+              </div>
               <NeedsStepStat n={data.rows.filter((r) => r.needsAction > 0).length} unit="products" target="recon-table" />
             </div>
             {/* This view counts products, not lines: a reason opens its lines across all stores. */}
@@ -151,7 +164,7 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
                     </tr>
                   ) : (
                     rows.slice(at * PAGE, at * PAGE + PAGE).map((r) => (
-                      <ProductRow key={r.item_code} r={r} open={open === r.item_code} onToggle={() => setOpen(open === r.item_code ? null : r.item_code)} month={data.month!} />
+                      <ProductRow key={r.item_code} r={r} open={open === r.item_code} onToggle={() => setOpen(open === r.item_code ? null : r.item_code)} month={data.month!} onLeave={(href) => leave(keptId(r.item_code), href, 'Reconcile')} />
                     ))
                   )}
                 </tbody>
@@ -169,10 +182,10 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
   );
 }
 
-function ProductRow({r, open, onToggle, month}: {r: ProductAuditRow; open: boolean; onToggle: () => void; month: string}) {
+function ProductRow({r, open, onToggle, month, onLeave}: {r: ProductAuditRow; open: boolean; onToggle: () => void; month: string; onLeave: (href: string) => void}) {
   return (
     <Fragment>
-      <tr className={cn('border-b border-border/60 transition-colors duration-150', open ? 'bg-muted/40' : '[@media(hover:hover)]:hover:bg-muted/30')}>
+      <tr data-kept-id={keptId(r.item_code)} className={cn('border-b border-border/60 transition-colors duration-150', open ? 'bg-muted/40' : '[@media(hover:hover)]:hover:bg-muted/30')}>
         <td className="py-2.5 pl-3">
           <button
             type="button"
@@ -219,6 +232,7 @@ function ProductRow({r, open, onToggle, month}: {r: ProductAuditRow; open: boole
             <div className="flex flex-col gap-3">
               <Link
                 href={`/stock/${encodeURIComponent(r.item_code)}`}
+                onClick={() => onLeave(`/stock/${encodeURIComponent(r.item_code)}`)}
                 className="inline-flex w-fit items-center gap-1 text-xs font-medium text-primary underline-offset-4 [@media(hover:hover)]:hover:underline"
               >
                 Open the product page (all stores)

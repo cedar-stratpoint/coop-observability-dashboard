@@ -5,12 +5,12 @@
 import {cn} from '@/lib/utils';
 
 function Bar({className}: {className?: string}) {
-  return <div className={cn('rounded-md bg-muted motion-safe:animate-pulse', className)} />;
+  return <div aria-hidden className={cn('skel-bone rounded-md', className)} />;
 }
 
 export function PageSkeleton({label, tiles = 4, rows = 8, chart = false}: {label: string; tiles?: number; rows?: number; chart?: boolean}) {
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6" role="status" aria-busy="true" aria-label={`Loading ${label}`}>
+    <div className="skel-shell mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6" role="status" aria-busy="true" aria-label={`Loading ${label}`}>
       <div className="flex flex-col gap-3">
         <Bar className="h-7 w-48" />
         <Bar className="h-8 w-64" />

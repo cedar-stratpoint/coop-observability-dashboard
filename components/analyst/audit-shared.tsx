@@ -589,7 +589,10 @@ export function RecoPills({summary, active, onPick, size = 'md'}: {summary: Audi
   );
 }
 
-/** The page's headline count, the only coloured figure up top; pressing it scrolls to `target`. */
+/** The page's headline count, the only coloured figure up top; pressing it scrolls to `target`.
+ *  Sits in its own column beside the controls (Nov 30: as an item in their wrapping row it fell
+ *  to a line of its own, right-aligned over a wide empty gap). On a phone it is a full-width
+ *  summary bar, figure first. */
 export function NeedsStepStat({n, of, unit, target}: {n: number; of?: number; unit: string; target: string}) {
   return (
     <button
@@ -599,13 +602,14 @@ export function NeedsStepStat({n, of, unit, target}: {n: number; of?: number; un
         document.getElementById(target)?.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'});
       }}
       className={cn(
-        'group/need ml-auto flex items-center gap-3 rounded-xl py-1 pr-1 pl-3 text-right outline-none',
+        'group/need flex items-center gap-3 rounded-xl py-1 pr-1 pl-3 text-right outline-none',
+        'max-sm:w-full max-sm:justify-between max-sm:bg-muted/40 max-sm:py-3 max-sm:pr-3 max-sm:pl-4 max-sm:text-left',
         'transition-[background-color,scale] duration-150 active:scale-[0.98] motion-reduce:active:scale-100',
         EASE,
         'focus-visible:ring-3 focus-visible:ring-ring/40 [@media(hover:hover)]:hover:bg-primary/8',
       )}
     >
-      <span className="flex flex-col items-end">
+      <span className="flex flex-col items-end max-sm:items-start">
         <span className="font-heading text-4xl leading-none font-semibold text-primary tabular-nums">{n.toLocaleString('en-US')}</span>
         <span className="mt-1.5 text-xs whitespace-nowrap text-muted-foreground">
           {of != null ? `of ${of.toLocaleString('en-US')} ${unit} need a step` : `${unit} need a step`}

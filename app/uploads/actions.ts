@@ -1,4 +1,6 @@
 'use server';
+import {endMomentsEnabled, type ScanFiledSummary} from '@/src/goldline-scan-filed';
+import {saveScanPulse, scanFiledForBatch, scanFiledSummary} from '@/src/goldline-scan-filed-data';
 import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
 import {syncTotalMark} from '@/src/goldline-total-mark';
 import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
@@ -64,7 +66,7 @@ import {
 // writes inventory and closes the upload. All the authorization that the upload
 // route enforces is enforced again here — the two are independent entry points.
 
-export type CommitResult = {ok: true; committed: number; note?: string} | {ok: false; error: string};
+export type CommitResult = {ok: true; committed: number; note?: string; scanFiled?: ScanFiledSummary | null} | {ok: false; error: string};
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 2000; // a Nichido cycle is ~500 SKUs/page; well under this.
@@ -211,6 +213,35 @@ export async function reopenUploadAction(input: {company: string | null; uploadI
   }
 }
 
+/**
+ * "Scan filed" after Commit all (peak-end plan P1): the drop's tally once nothing in it is left
+ * to review, else null. Read-only; null while the end-moments flag is off for this company.
+ */
+export async function scanFiledAction(input: {company: string | null; batchId: string}): Promise<ScanFiledSummary | null> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return null;
+  return scanFiledForBatch(ctx.companyId, input.batchId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledAction', e), null));
+}
+
+/** P4: the one-tap "How did this scan go?" from the Scan filed card. Flag-gated, never blocks. */
+export async function scanPulseAction(input: {company: string | null; dropId: string; answer: string; pages?: number | null}): Promise<{ok: boolean}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return {ok: false};
+  const answer = input.answer === 'smooth' || input.answer === 'okay' || input.answer === 'rough' ? input.answer : null;
+  const reviewer = (await auth())?.user?.email ?? null;
+  if (!answer || !reviewer || !/^[0-9a-f-]{36}$/i.test(input.dropId ?? '')) return {ok: false};
+  // Only a drop of this company: the pulse is keyed by it.
+  const own = await getBatch(ctx.companyId, input.dropId).catch(() => null);
+  if (!own) return {ok: false};
+  try {
+    await saveScanPulse(ctx.companyId, input.dropId, reviewer, answer, typeof input.pages === 'number' ? Math.round(input.pages) : null);
+    return {ok: true};
+  } catch (e) {
+    console.error('scanPulseAction', e);
+    return {ok: false};
+  }
+}
+
 export async function commitReview(input: {
   company: string | null;
   uploadId: string;
@@ -309,7 +340,12 @@ export async function commitReview(input: {
     revalidatePath(`/uploads/${input.uploadId}`);
     revalidatePath('/flags');
     revalidatePath('/bas');
-    return {ok: true, committed, ...(renamedFrom && consultant ? {note: `BA list updated: ${renamedFrom} is now ${consultant}, on every saved form.`} : {})};
+    // Peak-end plan P1: when this was the scan's last page to review, say so with the scan's
+    // real tally (the review shows the "Scan filed" card). Never fails the commit.
+    const scanFiled = endMomentsEnabled(ctx.companyId)
+      ? await scanFiledSummary(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledSummary', e), null))
+      : null;
+    return {ok: true, committed, scanFiled, ...(renamedFrom && consultant ? {note: `BA list updated: ${renamedFrom} is now ${consultant}, on every saved form.`} : {})};
   } catch (e) {
     // Don't leak Postgres/schema detail to the browser; log it server-side.
     console.error('commitReview failed', e);
@@ -855,7 +891,7 @@ export async function activeScanProgressAction(input: {
     // uploadSource keys the scan the same way the /uploads/scan/[source] page does, so its
     // banner can match its own scan exactly.
     const source = uploadSource(found.filename ?? found.batchId);
-    return {ok: true, scan: summarizeScanRows(found.statuses.map((status) => ({status})), found.batchId, source)};
+    return {ok: true, scan: {...summarizeScanRows(found.statuses.map((status) => ({status})), found.batchId, source), firstToReview: found.firstToReview}};
   } catch (e) {
     console.error('activeScanProgressAction', e);
     return {ok: false, error: 'Couldn’t check scan progress.'};

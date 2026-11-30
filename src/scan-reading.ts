@@ -22,6 +22,8 @@ export type ScanReadingSummary = {
   needsReview: number;
   rejected: number;
   failed: number;
+  /** The earliest page already read and waiting for review, to start on while the rest reads. */
+  firstToReview?: string | null;
 };
 
 /** Aggregate a batch's page-status rows into a summary. `total` is every page in the batch. */

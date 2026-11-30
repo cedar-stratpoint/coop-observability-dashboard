@@ -1055,6 +1055,32 @@ export function listUploads(companyId: string): Promise<UploadRow[]> {
   )();
 }
 
+/** The files of ONE scan (its split pages, or the single file named `source`), with only the
+ *  columns the page review's ‹ › stepper and page picker read. Speed (Nov 30): the review used
+ *  to take these from listUploads, the whole company's table; every commit expires that cache,
+ *  so "Commit and go to next page" rebuilt all of it (2,000+ rows, seconds) to find two
+ *  neighbours. This is one small query, always fresh. Newest first, as listUploads orders. */
+export async function listScanFiles(
+  companyId: string,
+  source: string,
+): Promise<Array<Pick<UploadRow, 'id' | 'filename' | 'status' | 'created_at' | 'page_kind' | 'form_version'>>> {
+  if (!goldlineConfigured()) return [];
+  const supa = db();
+  const pattern = `${source.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = (await fetchAllRows('uploads', (from, to) =>
+    supa
+      .from('uploads')
+      .select('id,filename,status,created_at,page_kind,form_version')
+      .eq('company_id', companyId)
+      .like('filename', pattern)
+      .order('created_at', {ascending: false})
+      .order('id', {ascending: true})
+      .range(from, to),
+  )) as unknown as Array<Pick<UploadRow, 'id' | 'filename' | 'status' | 'created_at' | 'page_kind' | 'form_version'>>;
+  // The LIKE prefix also catches another scan whose name starts the same; keep this one only.
+  return rows.filter((r) => uploadSource(r.filename) === source);
+}
+
 /** Catalog line + printed price for the given item codes (the review page's family
  *  grouping and totals check). Served from the cached full catalog (gl-catalog) so the
  *  review page no longer queries products on every load. Company-scoped. */
@@ -1434,7 +1460,7 @@ export type BatchPage = {
  */
 export async function latestActiveScan(
   companyId: string,
-): Promise<{batchId: string; filename: string | null; statuses: string[]} | null> {
+): Promise<{batchId: string; filename: string | null; statuses: string[]; firstToReview: string | null} | null> {
   if (!goldlineConfigured()) return null;
   const supa = db();
   // The newest batch with at least one page still waiting or being read (queued_batch = its read
@@ -1455,16 +1481,20 @@ export async function latestActiveScan(
   // Every page of that batch — the whole denominator, not just the in-flight ones.
   const res = await supa
     .from('uploads')
-    .select('status,filename,created_at')
+    .select('id,status,filename,created_at')
     .eq('company_id', companyId)
     .eq('batch_id', batchId)
     .eq('kind', 'inventory_pdf')
     .order('created_at', {ascending: true})
     .limit(300); // ingest caps a whole-scan batch at 250 pages; 300 stays under the 1000 row cap
   if (res.error) throw new Error(`active scan rows read failed: ${res.error.message}`);
-  const data = (res.data ?? []) as Array<{status: string; filename: string | null}>;
+  const data = (res.data ?? []) as Array<{id: string; status: string; filename: string | null}>;
   if (!data.length) return null;
-  return {batchId, filename: data[0]?.filename ?? null, statuses: data.map((r) => r.status)};
+  // The earliest page already read, so the reviewer can start while the rest is read (P3).
+  const ready = data
+    .filter((r) => r.status === 'needs_review')
+    .sort((a, b) => (scanPosition(a.filename ?? '')?.index ?? 1e9) - (scanPosition(b.filename ?? '')?.index ?? 1e9));
+  return {batchId, filename: data[0]?.filename ?? null, statuses: data.map((r) => r.status), firstToReview: ready[0]?.id ?? null};
 }
 
 export async function getBatchPages(companyId: string, batchId: string): Promise<BatchPage[]> {

@@ -475,7 +475,11 @@ export async function classifyPage(pdfBase64: string, headerCrops?: PageBlock[] 
   // placement instead of sinking the whole bundle.
   try {
     return sanitizeClassification(await visionJson(params, {timeout: headerCrops?.length ? 30_000 : 20_000}));
-  } catch {
+  } catch (e) {
+    // An account problem (out of credits, a revoked key) is not an unreadable page: degrading it
+    // to "unknown" set real forms aside as blanks with no word of why (Nov 26). Let it fail the
+    // read, so the page says "Automatic reading is paused…" and can be re-read once topped up.
+    if (isKeyLevelError(e)) throw e;
     return sanitizeClassification({});
   }
 }

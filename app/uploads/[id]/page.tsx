@@ -6,7 +6,7 @@ import {restoreCommitted} from '@/src/goldline-reopen';
 import {notFound, redirect} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
-import {scanPeriodYear, catalogForCodes, formPageStrip, getBatch, getExtraction, getPageSuggestion, getUpload, listStores, listUploads} from '@/src/goldline-data';
+import {scanPeriodYear, catalogForCodes, formPageStrip, getBatch, getExtraction, getPageSuggestion, getUpload, listScanFiles, listStores} from '@/src/goldline-data';
 import {getCurrentBas} from '@/src/goldline-ba-data';
 import {uploadSource} from '@/src/goldline-upload-groups';
 import {fileListParams, fileNeighbours, fileReviewQuery, parseFileFilter, filePages} from '@/src/scan-file-nav';
@@ -20,6 +20,7 @@ import {marksForUploads} from '@/src/goldline-review-marks-data';
 import {addableProducts} from '@/src/goldline-add-row-data';
 import {DuplicateBanner} from '@/components/analyst/duplicate-banner';
 import {snapPeriodYear, firstIsoDate, isoPeriod} from '@/src/period-date';
+import {endMomentsEnabled} from '@/src/goldline-scan-filed';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,11 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       </div>
     );
   }
-  const upload = await getUpload(ctx.companyId, id);
+  // Speed (Nov 30): this page was a chain of ~10 round trips one after another (p95 1.4s on
+  // prod). The upload and its read are fetched together, and everything that only needs the
+  // upload row starts at once below and is awaited at the end, so the slowest call sets the
+  // pace instead of the sum of them all.
+  const [upload, pageReadAny] = await Promise.all([getUpload(ctx.companyId, id), getExtraction(ctx.companyId, id)]);
   if (!upload) notFound();
   // A page of a single store's FORM batch is reviewed WITH its batch: one place for the
   // store, period, every page and the commit, whichever way you got here (a file in the
@@ -60,7 +65,19 @@ export default async function Page(props: {params: Promise<{id: string}>; search
     const batch = await getBatch(ctx.companyId, upload.batch_id);
     if (batch?.status === 'open' && batch.kind !== 'scan') redirect(`/uploads/batch/${batch.id}?page=${upload.id}${one('from') === 'flags' ? '&from=flags' : ''}${one('item') ? `&item=${encodeURIComponent(one('item') as string)}` : ''}${one('row') ? `&row=${encodeURIComponent(one('row') as string)}` : ''}`);
   }
-  const pageRead = upload.kind === 'inventory_pdf' ? await getExtraction(ctx.companyId, id) : null;
+  const pageRead = upload.kind === 'inventory_pdf' ? pageReadAny : null;
+  // Needs only the upload row: started now, awaited just before render.
+  const reviewable = upload.kind === 'inventory_pdf' && upload.status === 'needs_review';
+  const duplicateP = reviewable ? duplicateMatchFor(ctx.companyId, upload.id) : Promise.resolve(null);
+  // Review flags (NICH-42). A database without the table yet (p6_review_marks.sql) just shows none.
+  const marksP = upload.kind === 'inventory_pdf'
+    ? marksForUploads(ctx.companyId, [upload.id]).catch((e) => (console.error('review marks', e), []))
+    : Promise.resolve([]);
+  // Add product row (NICH-42): only while the page can still be edited and committed.
+  const addableP = reviewable && canEditData(ctx.role)
+    ? addableProducts(ctx.companyId, upload.form_version).catch((e) => (console.error('addable products', e), []))
+    : Promise.resolve([]);
+  const snapP = upload.status === 'committed' ? committedSnapshotFor(ctx.companyId, upload.id) : Promise.resolve(null);
   // A committed page shows what was committed, every field (QA Nov 29): the counts as saved in
   // Inventory over the read's rows, and its store, period and BA, not what the reader saw. Same
   // restore as Reopen for review; nothing is written.
@@ -78,16 +95,27 @@ export default async function Page(props: {params: Promise<{id: string}>; search
   // A Legacy page names its rows from the Legacy form's own list (it has rows the shared list lacks).
   Object.assign(productNames, pageItemNames(upload.form_version, extraction?.page));
   // Once committed, link straight to the store + period this scan fed in Inventory.
-  const snap = upload.status === 'committed' ? await committedSnapshotFor(ctx.companyId, upload.id) : null;
+  const snap = await snapP;
   const inventoryHref = snap
     ? `/stock?store=${encodeURIComponent(snap.store_code)}&period=${snap.period_start}_${snap.period_end}`
     : null;
   // Catalog line + price for this page's items (form grid, totals check) and the
   // latest scan of each form page (page strip). Only for a scan with an extraction.
   const codes = extraction?.data?.rows?.map((r) => r.item_code) ?? [];
-  const [catalogRaw, pageStrip, stores] = extraction
-    ? await Promise.all([catalogForCodes(ctx.companyId, codes), fromFile ? Promise.resolve(null) : formPageStrip(ctx.companyId, upload.id), listStores(ctx.companyId)])
-    : [{}, null, []];
+  const pageDataP = extraction
+    ? Promise.all([catalogForCodes(ctx.companyId, codes), fromFile ? Promise.resolve(null) : formPageStrip(ctx.companyId, upload.id), listStores(ctx.companyId)])
+    : Promise.resolve([{}, null, []] as [Awaited<ReturnType<typeof catalogForCodes>>, null, Awaited<ReturnType<typeof listStores>>]);
+  // The one-page view's inputs (below) start now too, alongside the catalog and stores.
+  const navDataP = fromFile
+    ? Promise.all([
+        listScanFiles(ctx.companyId, uploadSource(upload.filename)),
+        getPageSuggestion(ctx.companyId, upload.id),
+        upload.batch_id ? getBatch(ctx.companyId, upload.batch_id) : Promise.resolve(null),
+        extraction ? getCurrentBas(ctx.companyId) : Promise.resolve(undefined),
+        extraction ? scanPeriodYear(ctx.companyId, upload).catch(() => null) : Promise.resolve(null),
+      ])
+    : null;
+  const [catalogRaw, pageStrip, stores] = await pageDataP;
   // Headings and prices as printed on this version's form, so the grid matches the paper.
   const catalog = withPrintedHeadings(catalogRaw, printedPageItems(upload.form_version, extraction?.page));
 
@@ -108,13 +136,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
     const storeParam = one('store');
     const scope = baParam ? ({kind: 'ba', name: baParam} as const) : storeParam ? ({kind: 'store', code: storeParam} as const) : null;
     const query = fileReviewQuery(filter, version, scope);
-    const [all, read, batch, baReg, scanYear] = await Promise.all([
-      listUploads(ctx.companyId),
-      getPageSuggestion(ctx.companyId, upload.id),
-      upload.batch_id ? getBatch(ctx.companyId, upload.batch_id) : Promise.resolve(null),
-      extraction ? getCurrentBas(ctx.companyId) : Promise.resolve(undefined),
-      extraction ? scanPeriodYear(ctx.companyId, upload).catch(() => null) : Promise.resolve(null),
-    ]);
+    const [all, read, batch, baReg, scanYear] = await navDataP!;
     const allFiles = all.filter((u) => uploadSource(u.filename) === source && (!version || (u.form_version ?? 'unknown') === version));
     // Narrow the ‹ › stepper to just this store's / BA's pages, grouped the same way the board is.
     const scopedIds = scope ? await scanScopeIds(ctx.companyId, source, scope, scope.kind === 'ba' ? baReg?.names ?? [] : []) : null;
@@ -146,6 +168,9 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       nextHref: next ? `/uploads/${next.id}?${query}` : null,
       // The picker behind "Page n of N": the same pages the arrows walk.
       pages: filePages(files, filter).map((p) => ({...p, href: `/uploads/${p.id}?${query}`})),
+      // Peak-end plan P2: every page of this scan (or store/BA scope), whatever the list filter,
+      // for the progress strip and the halfway note. Only with the end-moments flag.
+      progress: endMomentsEnabled(ctx.companyId) ? filePages(files, parseFileFilter({})).map(({id, n, status, kind}) => ({id, n, status, kind})) : undefined,
       backHref,
       // The clickable trail: the scan, then the chosen store/BA (when scoped).
       crumbs: [{label: source, href: scope ? scanHref : backHref}, ...(scope ? [{label: scopeLabel!, href: scopeHref!}] : [])],
@@ -187,8 +212,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
   // still fill the period boxes from the page sort's date, else the reader's converted text.
   let periodDefault: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number; readAs?: {start: string; end: string}} | null = null;
   if (!suggestion && extraction) {
-    const read = await getPageSuggestion(ctx.companyId, upload.id);
-    const scanYear = await scanPeriodYear(ctx.companyId, upload).catch(() => null);
+    const [read, scanYear] = await Promise.all([getPageSuggestion(ctx.companyId, upload.id), scanPeriodYear(ctx.companyId, upload).catch(() => null)]);
     periodDefault = snapPeriodYear(isoPeriod([read.periodStart, extraction.data?.period_start], [read.periodEnd, extraction.data?.period_end]), scanYear);
   }
   // History check (flags only): rows the same store's last committed count can't explain.
@@ -202,17 +226,8 @@ export default async function Page(props: {params: Promise<{id: string}>; search
   }
   // Phase 2: a re-upload / duplicate of the same form page, with a count diff. Only
   // meaningful while this page is still under review (not after it's committed itself).
-  const duplicate = upload.kind === 'inventory_pdf' && upload.status === 'needs_review'
-    ? await duplicateMatchFor(ctx.companyId, upload.id)
-    : null;
-  // Review flags (NICH-42). A database without the table yet (p6_review_marks.sql) just shows none.
-  const marks = upload.kind === 'inventory_pdf'
-    ? await marksForUploads(ctx.companyId, [upload.id]).catch((e) => (console.error('review marks', e), []))
-    : [];
-  // Add product row (NICH-42): only while the page can still be edited and committed.
-  const addable = upload.kind === 'inventory_pdf' && upload.status === 'needs_review' && canEditData(ctx.role)
-    ? await addableProducts(ctx.companyId, upload.form_version).catch((e) => (console.error('addable products', e), []))
-    : [];
+  // Started next to the upload read above; collected here.
+  const [duplicate, marks, addable] = await Promise.all([duplicateP, marksP, addableP]);
   return (
     <div className="flex flex-col gap-4">
       {duplicate && (
@@ -241,6 +256,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       suggestion={suggestion}
       periodDefault={periodDefault}
       rowNotes={rowNotes}
+      endMoments={endMomentsEnabled(ctx.companyId)}
       bas={bas}
     />
     </div>
