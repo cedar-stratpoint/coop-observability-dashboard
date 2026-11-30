@@ -5,9 +5,9 @@
 // tabs only (Hick's law). Switching is a navigation, so it is instant: no motion on a control
 // used many times a day. Plan: knowledge/tasks/2026-11-26-nichido-flags-hub.md.
 
+import {TabPanel, UnderlineTabs} from '@/components/analyst/underline-tabs';
 import type {ReactNode} from 'react';
 import {useState, useTransition} from 'react';
-import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {RefreshCw} from 'lucide-react';
 import {runChecksAction} from '@/app/flags/actions';
@@ -57,23 +57,10 @@ export function FlagsHubShell({view, company, canEdit, children}: {view: HubTab;
           {notice.text}
         </p>
       )}
-      <nav aria-label="Flags views" className="mt-8 flex gap-8 border-b border-border">
-        {TABS.map((t) => (
-          <Link
-            key={t.v}
-            href={t.href}
-            aria-current={view === t.v ? 'page' : undefined}
-            className={cn(
-              'relative -mb-px inline-flex h-10 items-center text-sm font-medium outline-none transition-colors duration-150',
-              'focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/40',
-              view === t.v ? 'text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground' : 'text-muted-foreground pointer-fine:hover:text-foreground',
-            )}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-      <div className="pt-8">{children}</div>
+      <UnderlineTabs id="flags" label="Flags views" className="mt-8" active={view} tabs={TABS.map((t) => ({key: t.v, label: t.label, href: t.href}))} />
+      <TabPanel tab={view} className="pt-8">
+        {children}
+      </TabPanel>
     </div>
   );
 }

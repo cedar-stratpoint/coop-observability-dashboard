@@ -476,7 +476,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   );
 }
 
-const PAGE = 'mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
+// One container and header for Run, Inputs and Hit or miss (Nov 30): the title and the tab bar sit
+// in the same place on all three, so switching tabs never shifts them; `tab-page` fades up
+// everything after the tab bar.
+export const RESTOCK_PAGE = 'tab-page mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
+const PAGE = RESTOCK_PAGE;
 const THEAD = 'border-b border-border/70 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase';
 const TH = 'py-3 pr-4 font-medium';
 const TD = 'py-3.5 pr-4 align-middle';
