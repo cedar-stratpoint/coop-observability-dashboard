@@ -1,3 +1,4 @@
+import {placeWriteIns} from './goldline-write-ins';
 import {PAGE_COUNT, type FormVersion} from './goldline-extract';
 import {columnsForVersion, templateItems, type FormTemplate} from './goldline-form-template';
 import type {ExtractedPage, ExtractedRow} from './goldline-extract-run';
@@ -40,6 +41,9 @@ export type AnchoredExtra = CountCols & {
   code?: string | null;
   name?: string | null;
   confidence?: number;
+  /** The printed row directly above where it's written (its ITEM# / row key), so it can be placed
+   *  there (owner QA, Nov 30: a write-in pointed at the bottom of the page). Null when unsure. */
+  after?: string | null;
 };
 
 /** A handwritten price that differs from a family's printed price (page-1 ₱225 to 180 case). */
@@ -328,7 +332,8 @@ export function buildAnchoredPrompt(template: FormTemplate): string {
     '  the list above. This is a verification of the layout, so copy what you see.',
     '- Read the header once: store code + name, period (MM/DD to MM/DD), beauty consultant.',
     '- If a handwritten row is printed that is NOT one of the rows below, put it in "extras" with',
-    '  its printed code/name and numbers (never force it into the numbered rows).',
+    '  its printed code/name and numbers (never force it into the numbered rows), and in "after" the',
+    '  ITEM# of the printed row directly above the line it is written on (null if you cannot tell).',
     '- If a handwritten price is written that differs from a family\'s printed price above, put it in',
     '  "price_notes" with the family line, the printed price, and the written price. Never change a count.',
     '- Give each row a confidence 0 to 1. Return JSON only.',
@@ -408,6 +413,7 @@ export const ANCHORED_EXTRACTION_SCHEMA = {
         properties: {
           code: {type: ['string', 'null']},
           name: {type: ['string', 'null']},
+          after: {type: ['string', 'null']},
           stockroom: {type: 'integer'},
           drawer: {type: 'integer'},
           selling_area: {type: 'integer'},
@@ -503,6 +509,7 @@ export function mapAnchoredToExtractedPage(template: FormTemplate, out: Anchored
     rows.push({
       ...toExtractedRow(e.code ?? '', e.name ?? '', cells, typeof e.confidence === 'number' ? e.confidence : 0.5, false),
       off_manifest: true,
+      written_after: typeof e.after === 'string' && e.after.trim() ? e.after.trim().slice(0, 120) : null,
       alt: 'handwritten row not on the template; flagged for review',
     });
   }
@@ -655,7 +662,8 @@ export function buildAnchoredPromptP1(template: FormTemplate, opts: {unsure?: bo
     '- Also transcribe the printed DATA-column header labels into "column_headers", left to right, exactly as',
     '  printed on THIS page (do not reorder them to match the list above).',
     '- Read the header once: store code + name, period (MM/DD to MM/DD), beauty consultant.',
-    '- A handwritten row that is NOT one of the rows below goes in "extras" with its printed code/name.',
+    '- A handwritten row that is NOT one of the rows below goes in "extras" with its printed code/name, and in',
+    '  "after" the row key of the printed row directly above the line it is written on (null if you cannot tell).',
     '- A handwritten price that differs from a family\'s printed price goes in "price_notes". Never change a count.',
     ...(opts.marks ? MARKS_PROMPT_ANCHORED : []),
     ...(opts.unsure
@@ -873,9 +881,14 @@ export function mapAnchoredP1ToExtractedPage(template: FormTemplate, out: Anchor
 export function mapAnchoredOutput(fullTemplate: FormTemplate, fullOut: AnchoredOutput | AnchoredOutputP1): AnchoredMapResult {
   const {template, out} = fitOptionalRows(fullTemplate, fullOut);
   const first = (out.rows ?? [])[0] as {row?: unknown} | undefined;
-  return first && typeof first.row === 'string'
-    ? mapAnchoredP1ToExtractedPage(template, out as AnchoredOutputP1)
-    : mapAnchoredToExtractedPage(template, out as AnchoredOutput);
+  const res =
+    first && typeof first.row === 'string'
+      ? mapAnchoredP1ToExtractedPage(template, out as AnchoredOutputP1)
+      : mapAnchoredToExtractedPage(template, out as AnchoredOutput);
+  // Last, once every index-based check above has run on the template's own order: put each
+  // write-in under the printed row it's written beneath (owner QA, Nov 30).
+  placeWriteIns(res.page, templateItems(template).map((it, i) => ({code: it.itemCode, key: p1RowKeys(template)[i], name: it.product})));
+  return res;
 }
 
 /**
