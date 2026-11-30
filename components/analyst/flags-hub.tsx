@@ -20,6 +20,7 @@
 
 import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import type {ReactElement, ReactNode} from 'react';
+import {createPortal} from 'react-dom';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
 import {PreviewCard} from '@base-ui/react/preview-card';
@@ -44,6 +45,7 @@ import {
   Tag,
   TriangleAlert,
   type LucideIcon,
+  X,
 } from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {FilterSelect, type FilterOption} from '@/components/ui/filter-select';
@@ -1152,32 +1154,49 @@ function RemarkEditor({open, l, act, onClose}: {open: boolean; l: FlagLine; act:
   );
 }
 
-/** One toast at a time, bottom centre, with Undo when the action can be taken back. */
+/** One toast at a time, with Undo when the action can be taken back. Floats over the screen
+ *  (bottom right on desktop, bottom centre above the phone tab bar), the same place and look as
+ *  every other toast (ToastStack). Portalled to <body> (owner QA, Nov 30): rendered in the page,
+ *  the animated page wrapper turned `fixed` into "bottom of the page", so a flag answered near the
+ *  top of a long list confirmed itself out of sight, far below. */
 function ToastBar({toast, onDone}: {toast: Toast | null; onDone: () => void}): ReactNode {
   const [shown, setShown] = useState<Toast | null>(toast);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (toast) setShown(toast);
     if (!toast) return;
-    const t = window.setTimeout(onDone, 5000);
+    const t = window.setTimeout(onDone, 6000);
     return () => window.clearTimeout(t);
   }, [toast, onDone]);
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={cn(
-        'fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex -translate-x-1/2 items-center gap-5 rounded-xl bg-foreground px-4 py-3 text-sm text-background shadow-[0_12px_32px_-12px_color-mix(in_oklab,var(--foreground)_45%,transparent)]',
-        'transition-[opacity,translate] duration-200 motion-reduce:transition-opacity',
-        EASE,
-        toast ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
-      )}
-    >
-      <span>{shown?.text}</span>
-      {shown?.undo && (
-        <button type="button" onClick={shown.undo} className="font-semibold underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-background/60">
-          Undo
+  if (!mounted) return null;
+  return createPortal(
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 flex justify-center md:inset-x-auto md:right-6 md:bottom-6 md:justify-end">
+      <div
+        role="status"
+        className={cn(
+          'flex w-full max-w-sm items-start gap-2.5 rounded-xl border border-border bg-popover px-3.5 py-3 text-sm text-popover-foreground shadow-lg',
+          'transition-[opacity,translate] duration-200 motion-reduce:transition-opacity',
+          EASE,
+          toast ? 'pointer-events-auto translate-y-0 opacity-100' : 'translate-y-2 opacity-0',
+        )}
+      >
+        <CircleCheck className="mt-0.5 size-4 shrink-0 text-[var(--status-good)]" aria-hidden />
+        <span className="min-w-0 flex-1">{shown?.text}</span>
+        {shown?.undo && (
+          <button
+            type="button"
+            onClick={shown.undo}
+            className="-my-0.5 shrink-0 rounded-md px-2 py-0.5 font-medium text-[color:var(--primary)] transition-[background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.97] motion-reduce:transition-none"
+          >
+            Undo
+          </button>
+        )}
+        <button type="button" aria-label="Dismiss" onClick={onDone} className="-mr-1 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground">
+          <X className="size-3.5" aria-hidden />
         </button>
-      )}
-    </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
