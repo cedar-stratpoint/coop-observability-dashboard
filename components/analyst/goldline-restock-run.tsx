@@ -7,6 +7,7 @@
 // send; one store = all of its lines, covered and held included.
 
 import {Fragment, useMemo, useState, useTransition} from 'react';
+import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
 import {AlertTriangle, CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
@@ -227,17 +228,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 ))}
               </NativeSelect>
             )}
-            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
               <CalendarClock className="size-3.5" aria-hidden />
-              Run date
-              <input
-                id="restock-run-date"
-                type="date"
-                value={data.runDate}
-                onChange={(e) => e.target.value && go({asOf: e.target.value})}
-                className="h-8 rounded-lg border border-border bg-background px-2.5 text-sm text-foreground tabular-nums outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-              />
-            </label>
+              <span id="restock-run-date">Run date</span>
+              <DateField labelId="restock-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
+            </div>
             {data.preview && (
               <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
                 Back to today

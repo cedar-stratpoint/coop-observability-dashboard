@@ -10,6 +10,7 @@ import {MonthPicker, StorePicker} from '@/components/analyst/audit-pickers';
 import {GL_PAGE, titleName} from '@/src/goldline-ui';
 import {ALL_PAGE, ALL_STORES, AUDIT_META, auditRows, parsePattern, patternState, RECO_META, recoAction, WHY_LABEL, type AuditQuery, type AuditSort, type AuditState, type Leg} from '@/src/goldline-audit';
 import type {AuditResult, AuditRow} from '@/src/goldline-audit-data';
+import {keptId, useReturnTrip} from '@/components/analyst/back-nav';
 import {ink, Mark, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, Pager, ReconContext, ReconHeader, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
 
@@ -40,6 +41,9 @@ function toParams(store: string, month: string, query: AuditQuery): URLSearchPar
 
 export function AuditMatrix({data}: {data: AuditResult}) {
   const router = useRouter();
+  // Opening a product remembers this view (its URL holds the store, month, box, search and page)
+  // and the row, so the product page's Back returns here with the row marked (Nov 30).
+  const {leave} = useReturnTrip('reconcile');
   const [pending, start] = useTransition();
   const [query, setQuery] = useState<AuditQuery>(data.query);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,14 +150,18 @@ export function AuditMatrix({data}: {data: AuditResult}) {
         <>
           {/* One control row and one quiet line (Nov 26): pick, then see what needs a step. */}
           <section aria-label="What you're looking at" className="-mt-3 flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <StorePicker stores={data.stores} value={sel.code} onChange={(code) => setParam('store', code)} />
-              <MonthPicker months={data.months} value={sel.month} onChange={(month) => setParam('month', month)} />
-              {data.coverage.loaded && (
-                <span className="flex items-center gap-2 max-sm:w-full">
-                  <RecoPills summary={data.summary} active={letter} onPick={(l) => go({reco: letter === l ? null : l, why: null, q: ''})} />
-                </span>
-              )}
+            {/* Controls on the left (they wrap among themselves), the headline figure in its own
+                column on the right, so a wrap never leaves it alone over an empty line. */}
+            <div className="grid items-center gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
+                <StorePicker stores={data.stores} value={sel.code} onChange={(code) => setParam('store', code)} />
+                <MonthPicker months={data.months} value={sel.month} onChange={(month) => setParam('month', month)} />
+                {data.coverage.loaded && (
+                  <span className="flex flex-wrap items-center gap-2 max-sm:w-full">
+                    <RecoPills summary={data.summary} active={letter} onPick={(l) => go({reco: letter === l ? null : l, why: null, q: ''})} />
+                  </span>
+                )}
+              </div>
               <NeedsStepStat n={data.summary.needsAction} of={data.summary.total} unit={all ? 'pairs' : 'products'} target="recon-table" />
             </div>
             <ReconContext po={data.po} month={sel.month} coverage={data.coverage} all={all} summary={data.summary} reasonsOpen={!searching && !letter && state === 'unknown'}>
@@ -268,7 +276,7 @@ export function AuditMatrix({data}: {data: AuditResult}) {
                     </thead>
                     <tbody>
                       {shown.map((r) => (
-                        <ProductRow key={`${r.store}|${r.item_code}`} r={r} showStore={all} />
+                        <ProductRow key={`${r.store}|${r.item_code}`} r={r} showStore={all} onLeave={(href) => leave(keptId(`${r.store}|${r.item_code}`), href, 'Reconcile')} />
                       ))}
                     </tbody>
                   </table>
@@ -311,16 +319,26 @@ function SortHead({sort, label, query, onSort, center, className}: {sort: AuditS
 }
 
 /** One line. The row opens the product's page for its store; the name is the real link. */
-function ProductRow({r, showStore}: {r: AuditRow; showStore: boolean}) {
+function ProductRow({r, showStore, onLeave}: {r: AuditRow; showStore: boolean; onLeave: (href: string) => void}) {
   const router = useRouter();
   const href = `/stock/${encodeURIComponent(r.item_code)}?store=${encodeURIComponent(r.store)}`;
   return (
     <tr
-      onClick={() => router.push(href)}
+      data-kept-id={keptId(`${r.store}|${r.item_code}`)}
+      onClick={() => {
+        onLeave(href);
+        router.push(href);
+      }}
       className="group/row cursor-pointer border-b border-border/60 align-top transition-colors duration-150 last:border-0 focus-within:bg-muted/40 [@media(hover:hover)]:hover:bg-muted/40"
     >
       <td className="py-2.5 pr-3 pl-4">
-        <Link href={href} onClick={(e) => e.stopPropagation()} className="block max-w-[22rem] truncate font-medium outline-none focus-visible:underline">
+        <Link
+          href={href}
+          onClick={(e) => {
+            e.stopPropagation();
+            onLeave(href);
+          }}
+          className="block max-w-[22rem] truncate font-medium outline-none focus-visible:underline">
           {r.shade ?? r.product ?? r.item_code}
         </Link>
         <span className="block max-w-[22rem] truncate text-[11px] text-muted-foreground">
