@@ -10,7 +10,9 @@ import {AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Crossha
 import type {BatchRow, ExtractionRecord, StoreOption, UploadRow} from '@/src/goldline-data';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
 import {ScanPageViewer} from '@/components/analyst/scan-page-viewer';
-import {scanPointBox, useScanRotation} from '@/components/analyst/scan-rotation';
+import {scanPointBox, scanPointNote, useScanRotation, viewLines} from '@/components/analyst/scan-rotation';
+import {usePageLines} from '@/components/analyst/page-lines';
+import {measuredAt} from '@/src/goldline-ruled-lines';
 import {estimateRowBoxes} from '@/src/row-box-fill';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {commitBatchAction, setBandPriceAction, setBandPricesAction, updateBatchInfoAction} from '@/app/uploads/actions';
@@ -270,7 +272,15 @@ export function BatchReview({
     () => estimateRowBoxes(cur?.extraction?.data?.rows ?? [], (c) => catalog[c]?.productLine, (c) => cur?.productNames[c]),
     [cur?.extraction, cur?.productNames, catalog],
   );
-  const pointBox = scanPointBox(pointRow != null ? curState?.rows[pointRow] : null, cur?.extraction?.data?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null);
+  // The scan's printed lines (owner QA, Nov 30: arced scans): the pointer and guide follow them.
+  const pageLines = usePageLines(cur?.upload.id, Boolean(cur?.scanUrl && cur?.extraction));
+  const shownLines = useMemo(() => viewLines(pageLines, rot.flipped), [pageLines, rot.flipped]);
+  const pointX = useMemo(
+    () => measuredAt(pageLines, (cur?.extraction?.data?.rows ?? []).map((r) => r.box), cur?.extraction?.data?.slant?.px ?? 0.12),
+    [pageLines, cur?.extraction],
+  );
+  const pointBox = scanPointBox(pointRow != null ? curState?.rows[pointRow] : null, cur?.extraction?.data?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null, pageLines, pointX);
+  const pointNote = pointRow != null ? scanPointNote(curState?.rows[pointRow], Boolean(curState?.rows[pointRow]?.box || boxEstimates[pointRow])) : null;
   const curFlags = cur ? flaggedById[cur.upload.id] ?? [] : [];
   const setCur = (p: Partial<PageState> | ((s: PageState) => Partial<PageState>)) =>
     cur && setState((all) => ({...all, [cur.upload.id]: {...all[cur.upload.id], ...(typeof p === 'function' ? p(all[cur.upload.id]) : p)}}));
@@ -684,6 +694,8 @@ export function BatchReview({
                         onRotate={rot.toggle}
                         onEnlarge={() => setLightbox({url: cur.scanUrl!})}
                         pointBox={pointBox}
+                        pointNote={pointNote}
+                        lines={shownLines}
                         tilt={cur.extraction?.data?.slant?.angle}
                         className="h-[45dvh] rounded-md border border-border lg:h-[calc(100dvh-11rem)]"
                       />
@@ -837,7 +849,7 @@ export function BatchReview({
               iframe overlay drifted). Falls back to the browser PDF viewer if it can't
               render. The band is approximate — see the "Show in scan" button. */}
           <div className="min-h-0 w-full flex-1">
-            <ScanPageViewer url={lightbox.url} highlight={lightbox.highlight} tilt={cur?.extraction?.data?.slant?.angle} rotation={rot.deg} onRotate={rot.toggle} fit="page" className="h-full" />
+            <ScanPageViewer url={lightbox.url} highlight={lightbox.highlight} tilt={cur?.extraction?.data?.slant?.angle} lines={shownLines} rotation={rot.deg} onRotate={rot.toggle} fit="page" className="h-full" />
           </div>
         </div>,
         document.body,

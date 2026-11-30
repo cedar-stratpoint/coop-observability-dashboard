@@ -36,7 +36,9 @@ import {cn} from '@/lib/utils';
 import {DocumentConfidence} from '@/components/analyst/document-confidence';
 import {ConfidenceSticky} from '@/components/analyst/confidence-sticky';
 import {ScanPageViewer, type ScanHighlight} from '@/components/analyst/scan-page-viewer';
-import {scanPointBox, useScanRotation} from '@/components/analyst/scan-rotation';
+import {scanPointBox, scanPointNote, useScanRotation, viewLines} from '@/components/analyst/scan-rotation';
+import {usePageLines} from '@/components/analyst/page-lines';
+import {measuredAt} from '@/src/goldline-ruled-lines';
 import {estimateRowBoxes, totalBoxEstimate} from '@/src/row-box-fill';
 import {sendReread} from '@/src/upload-transport';
 import {reviewRowEl, ReviewRows, type ColKey, type ReviewView} from '@/components/analyst/review-rows';
@@ -487,6 +489,11 @@ export function UploadReview({
   // Rows the position request missed still get a (dashed) pointer, placed between their neighbours.
   const boxEstimates = useMemo(() => estimateRowBoxes(head?.rows ?? [], (c) => catalog[c]?.productLine, (c) => productNames[c]), [head, catalog, productNames]);
   const totalBox = useMemo(() => totalBoxEstimate((head?.rows ?? []).map((r, i) => r.box ?? boxEstimates[i] ?? null)), [head, boxEstimates]);
+  // The scan's printed lines (owner QA, Nov 30: arced scans), so the pointer and the mouse guide
+  // follow the paper's own curves. Fetched after the page shows; until then, the straight box.
+  const pageLines = usePageLines(upload.id, Boolean(scanUrl && extraction));
+  const shownLines = useMemo(() => viewLines(pageLines, rot.flipped), [pageLines, rot.flipped]);
+  const pointX = useMemo(() => measuredAt(pageLines, (head?.rows ?? []).map((r) => r.box), head?.slant?.px ?? 0.12), [pageLines, head]);
   const check = reconcile(totals.total, formTotal);
   // Count changes that would close the totals gap exactly (one row, or two), best first.
   const gapHelp = useMemo(
@@ -941,9 +948,11 @@ export function UploadReview({
                   }}
                   pointBox={
                     pointTotal && totalBox
-                      ? scanPointBox({item_code: 'TOTAL', box: totalBox}, head?.slant, rot.flipped)
-                      : scanPointBox(pointRow != null ? rows[pointRow] : null, head?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null)
+                      ? scanPointBox({item_code: 'TOTAL', box: totalBox}, head?.slant, rot.flipped, null, pageLines, pointX)
+                      : scanPointBox(pointRow != null ? rows[pointRow] : null, head?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null, pageLines, pointX)
                   }
+                  pointNote={!pointTotal && pointRow != null ? scanPointNote(rows[pointRow], Boolean(rows[pointRow]?.box || boxEstimates[pointRow])) : null}
+                  lines={shownLines}
                   tilt={head?.slant?.angle}
                   className={cn('rounded-md border border-border', extraction ? 'h-[45dvh] lg:h-[calc(100dvh-12rem)]' : 'h-[20rem]')}
                 />
@@ -1467,7 +1476,7 @@ export function UploadReview({
           {/* The page rendered to a canvas with the approximate row band drawn in the page's own
               coordinate space (same viewer the batch review uses), so the band stays locked on. */}
           <div className="min-h-0 w-full flex-1">
-            <ScanPageViewer url={scanUrl} highlight={lightboxHighlight} tilt={head?.slant?.angle} rotation={rot.deg} onRotate={rot.toggle} fit="page" className="h-full" />
+            <ScanPageViewer url={scanUrl} highlight={lightboxHighlight} tilt={head?.slant?.angle} lines={shownLines} rotation={rot.deg} onRotate={rot.toggle} fit="page" className="h-full" />
           </div>
           <button
             type="button"
