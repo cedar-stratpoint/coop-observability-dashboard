@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar} from '@/components/analyst/pager-bar';
 import {Fragment, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {keptId, useDrillIn} from '@/components/analyst/back-nav';
 import Link from 'next/link';
@@ -11,7 +12,6 @@ import {addAdjustmentAction, deleteAdjustmentAction, formPagesAction, logLossAct
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
-import {Pagination} from '@/components/analyst/pagination';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
 
@@ -340,7 +340,8 @@ export function GoldlineFlags({
                   ))}
                 </ul>
               )}
-              <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="BA pages" />
+              {/* A tile grid keeps 12 a page (rows of 3 and 4), like the Uploads tiles: no size picker. */}
+              <PagerBar page={safePage} pageCount={pageCount} total={list.length} size={PAGE_SIZE} onPage={setPage} noun={list.length === 1 ? 'BA' : 'BAs'} label="BA pages" />
             </>
           )}
         </>

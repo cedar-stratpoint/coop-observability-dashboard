@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar} from '@/components/analyst/pager-bar';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
 import {AlertDialog} from '@base-ui/react/alert-dialog';
@@ -16,7 +17,6 @@ import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
 import type {FormVersion} from '@/src/goldline-extract';
 import {UploadIllustration} from '@/components/analyst/upload-illustration';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
-import {Pagination} from '@/components/analyst/pagination';
 import type {SplitForm, StoreOption} from '@/src/goldline-data';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -785,14 +785,7 @@ function GroupRow({g, batchId, now, api, serverMode = false}: {g: QueueGroup; ba
               <FileRow key={i.id} i={i} batchId={batchId} now={now} serverMode={serverMode} retrying={retrying.has(i.id)} onRetry={() => handleRetry(i.id)} onCancel={() => api.cancel(i.id)} onRemove={() => api.remove(i.id)} />
             ))}
           </ul>
-          {pageCount > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
-              <span className="text-[11px] text-muted-foreground tabular-nums">
-                Showing {(safePage - 1) * PAGES_PER_VIEW + 1} to {Math.min(safePage * PAGES_PER_VIEW, filtered.length)} of {filtered.length}
-              </span>
-              <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label={`Pages of ${g.source}`} />
-            </div>
-          )}
+          <PagerBar page={safePage} pageCount={pageCount} total={filtered.length} size={PAGES_PER_VIEW} onPage={setPage} noun="pages" label={`Pages of ${g.source}`} className="px-3.5 py-2" />
         </div>
       )}
     </li>
@@ -1072,14 +1065,7 @@ function FormsPanel({forms, splitting, busy, stores}: {forms: SplitForm[] | null
         </section>
       ))}
 
-      {pageCount > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {groups.length} stores · page {safePage} of {pageCount}
-          </span>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Forms by store" />
-        </div>
-      )}
+      <PagerBar page={safePage} pageCount={pageCount} total={groups.length} size={STORES_PER_PAGE} onPage={setPage} noun={groups.length === 1 ? 'store' : 'stores'} label="Forms by store" />
     </div>
   );
 }

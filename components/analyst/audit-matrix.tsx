@@ -11,7 +11,8 @@ import {GL_PAGE, titleName} from '@/src/goldline-ui';
 import {ALL_PAGE, ALL_STORES, AUDIT_META, auditRows, parsePattern, patternState, RECO_META, recoAction, WHY_LABEL, type AuditQuery, type AuditSort, type AuditState, type Leg} from '@/src/goldline-audit';
 import type {AuditResult, AuditRow} from '@/src/goldline-audit-data';
 import {keptId, useReturnTrip} from '@/components/analyst/back-nav';
-import {ink, Mark, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, Pager, ReconContext, ReconHeader, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
+import {PagerBar} from '@/components/analyst/pager-bar';
+import {ink, Mark, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, ReconHeader, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
 
 // Reconciliation · By store (NICH-17). One store (or every store) and month: every product's
@@ -25,7 +26,6 @@ const FIELD =
   'h-9 rounded-lg border border-border bg-card px-2.5 text-sm outline-none transition-colors duration-150 [@media(hover:hover)]:hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40';
 
 
-const STORE_PAGE = 12;
 
 /** The query as URL params, leaving out whatever is already the default. */
 function toParams(store: string, month: string, query: AuditQuery): URLSearchParams {
@@ -36,6 +36,7 @@ function toParams(store: string, month: string, query: AuditQuery): URLSearchPar
   if (query.sort !== 'reco') sp.set('sort', query.sort);
   if (query.dir !== 'asc') sp.set('dir', query.dir);
   if (query.page > 0) sp.set('page', String(query.page));
+  if (query.size !== ALL_PAGE) sp.set('size', String(query.size));
   return sp;
 }
 
@@ -73,7 +74,8 @@ export function AuditMatrix({data}: {data: AuditResult}) {
   const pattern = searching ? parsePattern(typed) : null;
 
   const hits = useMemo(() => (all ? data.rows : auditRows(data.rows, query)), [all, data.rows, query]);
-  const size = all ? ALL_PAGE : STORE_PAGE;
+  // One page size for both views, in the URL (the server pages every store; one store pages here).
+  const size = query.size;
   const total = all ? data.total : hits.length;
   const pages = Math.max(1, Math.ceil(total / size));
   const at = Math.min(all ? data.query.page : query.page, pages - 1);
@@ -282,11 +284,16 @@ export function AuditMatrix({data}: {data: AuditResult}) {
                   </table>
                 </div>
               )}
-              {pages > 1 && (
-                <div className="border-t border-border px-4 py-2.5">
-                  <Pager page={at} pages={pages} total={total} size={size} onPage={(page) => go({page})} label={searching ? 'Search results' : label} />
-                </div>
-              )}
+              <PagerBar
+                inset
+                page={at + 1}
+                pageCount={pages}
+                total={total}
+                size={size}
+                onPage={(p) => go({page: p - 1})}
+                onSize={(n) => go({size: n, page: 0})}
+                label={searching ? 'Search results' : label}
+              />
             </div>
           </Card>
           <p className="text-xs text-muted-foreground">

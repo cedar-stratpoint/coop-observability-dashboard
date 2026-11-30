@@ -50,7 +50,7 @@ import {
 import {cn} from '@/lib/utils';
 import {FilterSelect, type FilterOption} from '@/components/ui/filter-select';
 import {Button} from '@/components/ui/button';
-import {Pagination} from '@/components/analyst/pagination';
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {keptId, useDrillIn, useReturnTrip} from '@/components/analyst/back-nav';
 import {LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
 import {RowProgress} from '@/components/analyst/row-progress';
@@ -840,7 +840,8 @@ function TileView({
   const hadLines = useRef(lines.length > 0);
   if (lines.length > 0) hadLines.current = true;
   const clearedHere = lines.length === 0 && hadLines.current;
-  const paged = pageOf(lines, page);
+  const [size, setSize] = usePageSize('flags-lines');
+  const paged = pageOf(lines, page, size);
   const handled = view === 'handled';
   const cat = categoryOfKind(tileKey);
   const kind = kindMeta(tileKey, {blocking: (tile?.blocking ?? 0) > 0});
@@ -955,12 +956,19 @@ function TileView({
               ))}
             </ul>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {paged.pageCount > 1 ? `${fmt(paged.from)} to ${fmt(paged.to)} of ${fmt(lines.length)}` : plural(lines.length, 'flag')}
-            </span>
-            <Pagination page={paged.page} pageCount={paged.pageCount} onPage={setPage} label="Flag pages" variant="segmented" />
-          </div>
+          <PagerBar
+            page={paged.page}
+            pageCount={paged.pageCount}
+            total={lines.length}
+            size={size}
+            onPage={setPage}
+            onSize={(n) => {
+              setSize(n);
+              setPage(1);
+            }}
+            noun={lines.length === 1 ? 'flag' : 'flags'}
+            label="Flag pages"
+          />
         </div>
       )}
     </section>

@@ -11,7 +11,8 @@ import {GL_PAGE} from '@/src/goldline-ui';
 import {ALL_STORES, AUDIT_META, AUDIT_STATES, NEEDS_ACTION, openingState, patternState, type AuditState} from '@/src/goldline-audit';
 import type {ProductAuditResult, ProductAuditRow} from '@/src/goldline-audit-data';
 import {keptId, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
-import {ink, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, Pager, ReconContext, ReconHeader, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
+import {ink, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, ReconHeader, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 
 // Reconciliation · By product (NICH-17). Every counted store in a month, rolled up per
 // product: how many stores sit in each of the 8 states, as one stacked bar per product.
@@ -21,7 +22,6 @@ const FIELD =
   'h-9 rounded-lg border border-border bg-card px-2.5 text-sm outline-none transition-colors duration-150 [@media(hover:hover)]:hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40';
 
 
-const PAGE = 25;
 
 // What this view is showing lives in the URL (replaceState, never a Back step), so leaving for a
 // product and coming back returns to the same box, search, open product and page (Nov 30).
@@ -40,6 +40,7 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
   const setOpen = (key: string | null) => setLp({open: key ?? ''});
   const page = Math.max(0, Number(lp.p) || 0);
   const setPage = (n: number) => setLp({p: String(n)});
+  const [pageSize, setPageSize] = usePageSize('reconcile-products');
 
   const asState = q.trim() ? patternState(q) : null;
   const state = asState ?? pick;
@@ -51,7 +52,7 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
     return data.rows.filter((r) => r.counts[state] > 0).sort((a, b) => b.counts[state] - a.counts[state] || a.item_code.localeCompare(b.item_code));
   }, [data.rows, state, q, searching]);
   const otherMonth = data.months.find((mo) => mo.loaded && mo.month !== data.month)?.month ?? null;
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const at = Math.min(page, pages - 1);
   const filter = (fn: () => void) => {
     fn();
@@ -163,18 +164,27 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
                       </td>
                     </tr>
                   ) : (
-                    rows.slice(at * PAGE, at * PAGE + PAGE).map((r) => (
+                    rows.slice(at * pageSize, at * pageSize + pageSize).map((r) => (
                       <ProductRow key={r.item_code} r={r} open={open === r.item_code} onToggle={() => setOpen(open === r.item_code ? null : r.item_code)} month={data.month!} onLeave={(href) => leave(keptId(r.item_code), href, 'Reconcile')} />
                     ))
                   )}
                 </tbody>
               </table>
             </div>
-            {pages > 1 && (
-              <div className="border-t border-border px-4 py-2.5">
-                <Pager page={at} pages={pages} total={rows.length} size={PAGE} onPage={setPage} label="Products" />
-              </div>
-            )}
+            <PagerBar
+              inset
+              page={at + 1}
+              pageCount={pages}
+              total={rows.length}
+              size={pageSize}
+              onPage={(p) => setPage(p - 1)}
+              onSize={(n) => {
+                setPageSize(n);
+                setPage(0);
+              }}
+              noun={rows.length === 1 ? 'product' : 'products'}
+              label="Products"
+            />
           </Card>
         </>
       )}

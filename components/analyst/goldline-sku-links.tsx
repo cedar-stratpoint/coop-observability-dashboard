@@ -1,5 +1,6 @@
 'use client';
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useEffect, useMemo, useState, useTransition} from 'react';
 import {usePathname, useRouter, useSearchParams} from 'next/navigation';
 import {Archive, ArchiveRestore, Loader2, NotebookPen, RotateCcw, ArrowDown, ArrowUp, Check, ChevronDown, ChevronsUpDown, CircleCheck, CircleDashed, CircleHelp, FileQuestion, Link2, MessageSquare, MoreHorizontal, Search, SearchCheck, Unlink, X} from 'lucide-react';
@@ -17,7 +18,6 @@ import type {ActivityEvent} from '@/src/goldline-sku-activity';
 import {ACTION_WORD, formSpotText, type FormSpot, linkedHow, SKU_TAGS, skuStatus, type SkuStatus, type Tone, watsonsName} from '@/src/goldline-sku-tags';
 import {Button} from '@/components/ui/button';
 import {ItemCombobox} from '@/components/analyst/goldline-item-combobox';
-import {Pagination} from '@/components/analyst/pagination';
 import {FormPageDialog} from '@/components/analyst/goldline-form-page';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
@@ -33,9 +33,6 @@ import {itemDisplayName} from '@/src/goldline-item-name';
 // printed on the inventory form (page and row), and Watsons' average price sits next
 // to ours so a match can be checked at a glance.
 
-const PAGE_SIZES = [5, 10, 20, 100] as const;
-type PageSize = (typeof PAGE_SIZES)[number];
-const SIZE_KEY = 'coop.skus.perPage';
 const NUMBERS_KEY = 'coop.skus.numbersOpen';
 const REMARK_MAX = 500;
 // One column template for the header and every row, so the columns line up.
@@ -76,7 +73,7 @@ export function GoldlineSkuLinks({company, data, canEdit}: {company: string; dat
   } | null>(null);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(20);
+  const [size, setSize] = usePageSize('sku-links');
   const [formAt, setFormAt] = useState<{page: number; itemCode: string} | null>(null);
   // Watsons files by month (f2f): which months each SKU is in, and the month-tabs view.
   const [monthsAt, setMonthsAt] = useState<{sku: string | null; month: string} | null>(null);
@@ -91,19 +88,10 @@ export function GoldlineSkuLinks({company, data, canEdit}: {company: string; dat
   };
   const showForm = (itemCode: string, spot: FormSpot | null) => spot && setFormAt({page: spot.page, itemCode});
 
-  // Rows per page is a per-viewer convenience: remembered in this browser only.
-  useEffect(() => {
-    try {
-      const v = Number(localStorage.getItem(SIZE_KEY));
-      if ((PAGE_SIZES as readonly number[]).includes(v)) setSize(v as PageSize);
-    } catch {}
-  }, []);
-  const changeSize = (v: PageSize) => {
+  // Rows per page is a per-viewer convenience: remembered in this browser only (usePageSize).
+  const changeSize = (v: number) => {
     setSize(v);
     setPage(1);
-    try {
-      localStorage.setItem(SIZE_KEY, String(v));
-    } catch {}
   };
 
   const lists = useMemo(() => {
@@ -407,17 +395,7 @@ export function GoldlineSkuLinks({company, data, canEdit}: {company: string; dat
         </div>
       )}
 
-      {total > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {n(from + 1)} to {n(Math.min(total, from + size))} of {n(total)}
-            </p>
-            <RowsPerPage value={size} onChange={changeSize} />
-          </div>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="SKU pages" />
-        </div>
-      )}
+      <PagerBar page={safePage} pageCount={pageCount} total={total} size={size} onPage={setPage} onSize={changeSize} label="SKU pages" />
 
       {formAt && data.formPages.length > 0 && <FormPageDialog pages={data.formPages} at={formAt} onClosed={() => setFormAt(null)} />}
       {monthsAt && <WatsonsMonthDialog data={data.skuMonths} skus={skuInfo} at={monthsAt} onClosed={() => setMonthsAt(null)} />}
@@ -889,29 +867,6 @@ const EMPTY: Record<SkuStatus, string> = {
   decommissioned: 'No items are marked as decommissioned.',
 };
 
-function RowsPerPage({value, onChange}: {value: PageSize; onChange: (v: PageSize) => void}) {
-  return (
-    <div role="group" aria-label="Rows per page" className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span>Rows</span>
-      <div className="flex rounded-md bg-muted/60 p-0.5">
-        {PAGE_SIZES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-pressed={value === s}
-            onClick={() => onChange(s)}
-            className={cn(
-              'h-6 min-w-8 rounded px-2 tabular-nums transition-colors duration-150',
-              value === s ? 'bg-background font-medium text-foreground shadow-sm' : 'hover:text-foreground',
-            )}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** The decision's state in place of the buttons: a spinner while saving, a check once saved. */
 function DecisionChip({outcome}: {outcome: {doing: string; done: string; tone: Tone; state: 'saving' | 'saved'}}) {
