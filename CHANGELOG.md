@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Scan: the paper-TOTAL pointer says so, and a product row always takes over from it (Dec 1)
+
+Owner QA (Nov 30): a pointer on the TOTAL line under the last row looked like a wrong product pointer. Hovering the Totals check (or typing the paper TOTAL) points the scan at the paper's TOTAL, by design since Nov 29; nothing said so, and it could stay on while a product row was pointed at by keyboard. Now the scan toolbar reads "Pointing at the paper TOTAL" while it shows, and pointing at any row (hover or focus) turns it off. Checked on the Nov 20 page 15: TOTAL field focused → TOTAL line with the note; a Caramel Swirl cell focused → Caramel Swirl.
+
 ## Unreleased — Fix: scan pointers never jump to another row (Nov 30)
 
 Owner QA (Nov 30, v1.34.12 on the Nov 20 scan, pages 32 and 33): Honey Waffle pointed at Caramel Swirl, Tweezer at Twissor, Black at its heading. "A user might make mistakes because of this bad pointer."
@@ -228,6 +232,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-12-01 — Release v1.34.14: the paper-TOTAL pointer says so
+
+PROD release (cherry-picked onto main after v1.34.13). No SQL, env vars or flags. #932: while the scan points at the paper's TOTAL (hovering the Totals check), its toolbar reads "Pointing at the paper TOTAL"; pointing at any product row (hover or keyboard) turns it off.
 
 ## 2026-11-30 — Release v1.34.13: hotfix, scan pointers never jump to another row
 

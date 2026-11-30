@@ -356,7 +356,12 @@ export function ScanPageViewer({
           covered handwriting in the bottom corner (Nov 25). */}
       <div role="toolbar" aria-label="Scan controls" className="flex shrink-0 items-center justify-end gap-0.5 border-b border-border bg-background px-1.5 py-1">
         {pointNote && (
-          <span role="status" className="mr-auto min-w-0 truncate pl-1 text-xs" style={{color: 'var(--status-warn)'}} title="Coop doesn’t know where on the page this handwritten row was written, so it isn’t pointed at.">
+          <span
+            role="status"
+            className="mr-auto min-w-0 truncate pl-1 text-xs"
+            style={{color: pointNote.startsWith('Pointing at') ? 'var(--muted-foreground)' : 'var(--status-warn)'}}
+            title={pointNote.startsWith('Pointing at') ? undefined : 'Coop doesn’t know where on the page this handwritten row was written, so it isn’t pointed at.'}
+          >
             {pointNote}
           </span>
         )}
