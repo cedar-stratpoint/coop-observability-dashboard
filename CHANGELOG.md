@@ -229,6 +229,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.13: hotfix, scan pointers never jump to another row
+
+PROD hotfix (cherry-picked onto main after v1.34.12). No SQL, env vars or flags. #930: on faint, broken row rules v1.34.12's snapping could move a pointer a full row off (Honey Waffle on Caramel Swirl, Tweezer on Twissor). Pointers now snap to the printed lines only when they agree with the reader's box, and otherwise keep the box, bent like the paper; a pointer never moves more than about a quarter of a row. Follow-up open: reader boxes that drift up on some pages.
+
 ## 2026-11-30 — Release v1.34.12: scan pointers follow the paper's printed lines; write-ins sit where they're written
 
 PROD release (cherry-picked onto main after v1.34.11). No SQL, env vars or flags. #928: the scan's printed lines are traced (on demand from the stored scan, cached; no AI cost) and each row's pointer snaps to the two lines around it as a curved band, so curled and arced sheets line up; the mouse guide follows them too. The reader says which printed row a handwritten row sits under and Coop places it there; one it can't place gets no pointer and a toolbar note. The coop-design skill gains the rule.
