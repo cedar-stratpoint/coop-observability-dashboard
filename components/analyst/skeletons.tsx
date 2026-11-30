@@ -487,9 +487,8 @@ export function ProductSkeleton() {
 export function StoresSkeleton() {
   return (
     <Shell label="stores" className={GL_PAGE}>
-      <Head title="w-28" sub={['w-80']} right={<Bone className="h-9 w-44 rounded-lg" />} />
-      <Bone className="h-[4.5rem] w-full rounded-xl" />
-      <Stats n={4} h="h-[5.5rem]" />
+      <Head title="w-28" sub={['w-80']} right={<Bone className="h-8 w-48 rounded-md" />} />
+      <Stats n={4} cols="grid-cols-2 lg:grid-cols-4" h="h-[8.5rem]" icon />
       <TableCard rows={11} cols={['w-48', 'w-16', 'w-14', 'w-20', 'w-20', 'w-10', 'w-12']} />
     </Shell>
   );
