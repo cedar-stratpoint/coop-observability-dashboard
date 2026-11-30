@@ -6,6 +6,7 @@
 // one row per product. Window and safety months live in Restock settings.
 
 import {useMemo, useState, useTransition} from 'react';
+import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
 import {AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Settings2} from 'lucide-react';
@@ -112,16 +113,11 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
                   </option>
                 ))}
               </NativeSelect>
-              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <CalendarClock className="size-3.5" aria-hidden />
-                Run date
-                <input
-                  type="date"
-                  value={w.runDate}
-                  onChange={(e) => e.target.value && go({asOf: e.target.value})}
-                  className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground tabular-nums outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-                />
-              </label>
+                <span id="restock-inputs-date">Run date</span>
+                <DateField labelId="restock-inputs-date" value={w.runDate} onChange={(d) => go({asOf: d})} />
+              </div>
               {data.preview && (
                 <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
                   Back to today

@@ -250,6 +250,13 @@ export function markReturn(listKey: string) {
   }
 }
 
+/** The path of `listKey`'s remembered view when this page was opened from it (a list with
+ *  several views, e.g. Reconcile's By store and By product), else null. */
+export function cameFromListPath(listKey: string, detailPrefix?: string): string | null {
+  const entry = readEntry(listKey);
+  return cameFrom(entry, detailPrefix) && entry ? normPath(entry.url) : null;
+}
+
 /** What the list was showing when this page was opened from it ("Price written"), else null. */
 export function returnLabel(listKey: string, detailPrefix?: string): string | null {
   const entry = readEntry(listKey);
