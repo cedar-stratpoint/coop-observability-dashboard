@@ -53,15 +53,24 @@ describe('rowBand', () => {
     expect(Math.abs(at(b.xs, b.bottom, 0.88) * H - trueY(6, 880))).toBeLessThan(2.5);
   });
 
-  it('a box two rows tall still lands on one row (the one holding its middle)', () => {
+  it('a box two rows tall keeps its own extent: no guessing which row (owner QA, Nov 30)', () => {
     const tall = {y_top: (trueY(8, 160) - 10) / H, y_bottom: (trueY(9, 160) + 22) / H};
     const b = rowBand(map, tall, 0.16)!;
-    const h0 = (b.bottom[5] - b.top[5]) * H;
-    expect(h0).toBeGreaterThan(PITCH * 0.7);
-    expect(h0).toBeLessThan(PITCH * 1.3);
+    const i = b.xs.findIndex((x) => x >= 0.16);
+    expect(b.top[i]).toBeCloseTo(tall.y_top, 3);
+    expect(b.bottom[i]).toBeCloseTo(tall.y_bottom, 3);
   });
 
-  it('splits a gap where a rule was missed into rows at the page pitch', () => {
+  it('never moves a pointer off its box: at most a quarter of a row, for any box position', () => {
+    for (let y = 0.2; y < 0.85; y += 0.0037) {
+      const box = {y_top: y, y_bottom: y + PITCH / H};
+      const b = rowBand(map, box, 0.3)!;
+      const i = b.xs.findIndex((x) => x >= 0.3);
+      expect(Math.abs((b.top[i] + b.bottom[i]) / 2 - (y + PITCH / H / 2))).toBeLessThanOrEqual((PITCH / H) * 0.25);
+    }
+  });
+
+  it('a rule the trace missed: the box stays where the reader put it', () => {
     const m = traceRuledLines(page({skip: [20]}), W, H) as RuleMap;
     const b = rowBand(m, box(20, 160), 0.16)!;
     const i = b.xs.findIndex((x) => x >= 0.5);

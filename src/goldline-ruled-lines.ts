@@ -7,7 +7,7 @@
 // guide can follow the nearest one). Pure; no image library.
 
 /** Bumped whenever tracing changes, so cached maps are traced again. */
-export const TRACE_VERSION = 6;
+export const TRACE_VERSION = 6; // the trace itself is unchanged by the snapping rule
 
 export type RuleMap = {
   /** Sample positions across the page, as fractions of its width (left to right). */
@@ -332,27 +332,23 @@ export function rowBand(map: RuleMap | null | undefined, box: {y_top: number; y_
   const gaps = at.slice(1).map((y, i) => y - at[i]).filter((g) => g > 0.004);
   const pitch = gaps.length ? [...gaps].sort((p, q) => p - q)[Math.floor(gaps.length / 2)] : 0;
   const mid = (box.y_top + box.y_bottom) / 2;
+  const height = box.y_bottom - box.y_top;
+  // The box keeps its place (owner QA, Nov 30: pointers one row off on faint, broken rules). Snap to
+  // the printed lines only when they agree with it: one row tall, the box's middle near the row's
+  // middle. Otherwise the box's own top and bottom, bent like the lines around them. A pointer may
+  // tighten onto its row; it never moves to another one.
+  const agrees = (top: number, bottom: number) => {
+    const g = bottom - top;
+    if (!(pitch > 0) || g < pitch * 0.55 || g > pitch * 1.6) return false;
+    return Math.abs(mid - (top + bottom) / 2) <= g * 0.22 && Math.abs(g - Math.min(height, pitch * 1.6)) <= g * 0.6;
+  };
   let a = -1;
   for (let i = 0; i < at.length; i++) if (at[i] <= mid) a = i;
   const b = a + 1;
-  if (a >= 0 && b < at.length && pitch > 0) {
-    const gap = at[b] - at[a];
-    const between = (t: number) => xs.map((x) => {
-      const ya = lineAt(map, seen[a], x), yb = lineAt(map, seen[b], x);
-      return ya + t * (yb - ya);
-    });
-    if (gap >= pitch * 0.55 && gap <= pitch * 1.6) return {xs, top: between(0), bottom: between(1)};
-    // A rule the trace missed: the gap holds k rows at an even pitch; take the one with the middle.
-    const k = Math.round(gap / pitch);
-    if (k >= 2 && k <= 4 && Math.abs(gap / k - pitch) <= pitch * 0.25) {
-      const i = Math.min(k - 1, Math.max(0, Math.floor(((mid - at[a]) / gap) * k)));
-      return {xs, top: between(i / k), bottom: between((i + 1) / k)};
-    }
+  if (a >= 0 && b < at.length && agrees(at[a], at[b])) {
+    return {xs, top: xs.map((x) => lineAt(map, seen[a], x)), bottom: xs.map((x) => lineAt(map, seen[b], x))};
   }
-  // No clean pair of lines: one row's height (the page's own pitch; the row boxes can be two rows
-  // tall) around the box's middle, bent like the lines around it.
-  const half = (pitch > 0 ? Math.min(pitch, box.y_bottom - box.y_top) : box.y_bottom - box.y_top) / 2;
-  return {xs, top: curveThrough(map, x0, mid - half, xs), bottom: curveThrough(map, x0, mid + half, xs)};
+  return {xs, top: curveThrough(map, x0, box.y_top, xs), bottom: curveThrough(map, x0, box.y_bottom, xs)};
 }
 
 /**
