@@ -221,6 +221,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.12: scan pointers follow the paper's printed lines; write-ins sit where they're written
+
+PROD release (cherry-picked onto main after v1.34.11). No SQL, env vars or flags. #928: the scan's printed lines are traced (on demand from the stored scan, cached; no AI cost) and each row's pointer snaps to the two lines around it as a curved band, so curled and arced sheets line up; the mouse guide follows them too. The reader says which printed row a handwritten row sits under and Coop places it there; one it can't place gets no pointer and a toolbar note. The coop-design skill gains the rule.
+
 ## 2026-11-30 — Release v1.34.11: leave guard only after real edits; answered band prices stay in Needs review
 
 PROD release (cherry-picked onto main after v1.34.10). No SQL, env vars or flags. #926: "Leave without committing?" asks only when counts, added products, or the store, period or BA were changed in this browser (not after a band price pick or a Looks right tick); an answered band price flag stays in Needs review, resolved, on the page and batch reviews. The coop-design skill gains both rules.
