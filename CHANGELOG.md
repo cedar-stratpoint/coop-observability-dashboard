@@ -130,6 +130,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.6: light mode balanced with dark
+
+PROD release (cherry-picked onto main after v1.34.5). No SQL, env vars or flags. #912: light-mode secondary text (#67625A, 5.4:1 from 3.4:1) and status inks clear WCAG AA; canvas #F6F2EC, hairline #DAD2C5 and a light-only soft card shadow so surfaces lift like they do in dark mode. Dark mode unchanged.
+
 ## 2026-11-30 — Release v1.34.5: every dropdown is Coop's own styled select
 
 PROD release (cherry-picked onto main after v1.34.4). No SQL, env vars or flags. #910: `NativeSelect` is the app's styled select (same `<select>` API), and every raw `<select>` moved to it. Main's Zoomy inventory page also has a Venue filter that staging doesn't (pre-existing drift); it is converted here too, so no browser-drawn dropdown is left on prod.
