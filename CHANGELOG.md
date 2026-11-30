@@ -98,6 +98,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.2: Flags rows work, then slide away; rounded return mark on tiles (Nichido)
+
+PROD release (cherry-picked onto main after v1.34.1). No SQL, env vars or flags. #904: an action on a Flags or SKU linking row shows the row working (dimmed, locked, a thin sweep along its foot) until the server answers, then it fades and folds away while the rows below glide up; coming back from a Flags tile marks it with a rounded ring instead of a square box.
+
 ## 2026-11-30 — Release v1.34.1: Flags confirmations float on screen (Nichido)
 
 PROD release (cherry-picked onto main after v1.34.0). No SQL, env vars or flags. #902: the Flags hub's toast ("Flag cleared", "₱199 kept for this form") floats bottom right over the screen instead of sitting at the bottom of the page, like every other toast.
