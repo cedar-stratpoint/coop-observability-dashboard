@@ -7,12 +7,11 @@ import {ChevronRight, Search, X} from 'lucide-react';
 import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
 import {MonthPicker} from '@/components/analyst/audit-pickers';
-import {GL_PAGE} from '@/src/goldline-ui';
 import {ALL_STORES, AUDIT_META, AUDIT_STATES, NEEDS_ACTION, openingState, patternState, type AuditState} from '@/src/goldline-audit';
 import type {ProductAuditResult, ProductAuditRow} from '@/src/goldline-audit-data';
 import {keptId, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {ink, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, ReconHeader, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
+import {ink, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 
 // Reconciliation · By product (NICH-17). Every counted store in a month, rolled up per
 // product: how many stores sit in each of the 8 states, as one stacked bar per product.
@@ -60,12 +59,7 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
   };
 
   return (
-    <div className={cn(GL_PAGE, 'gap-8')}>
-      <ReconHeader
-        title="Reconcile"
-        help="Every product, across every store. Each bar splits a product's stores by recommendation. Open a product to see its stores."
-        tabsQuery={data.month ? `month=${data.month}` : undefined}
-      />
+    <div className="flex min-w-0 flex-col gap-8">
       {data.mock && (
         <div className="rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">Sample view. Connect the database to see real counts.</div>
       )}
