@@ -1,5 +1,6 @@
 'use client';
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {useMemo, useRef, useState, type ReactNode} from 'react';
 import {Check, Copy, Info} from 'lucide-react';
 import type {SpinLead} from '@/src/spin-leads-types';
@@ -327,7 +328,7 @@ function Filter({label, value, onChange, options}: {label: string; value: string
   return (
     <label className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground focus-within:text-foreground">
       <span className="sr-only sm:not-sr-only">{label}</span>
-      <select
+      <NativeSelect
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={`Filter contacts by ${label.toLowerCase()}`}
@@ -336,7 +337,7 @@ function Filter({label, value, onChange, options}: {label: string; value: string
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 }
