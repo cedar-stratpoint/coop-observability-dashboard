@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Flags confirmations float on screen, bottom right (Nov 30)
+
+Owner QA (Nov 30): picking a price or clearing a flag near the top of a long list said so at the very bottom of the page, out of sight. The Flags hub's toast was `fixed` but rendered inside the animated page wrapper, which turns fixed into "bottom of the page". It is now portalled to the body and floats bottom right on desktop (bottom centre above the phone tab bar), in the same place and look as every other toast (ToastStack): check icon, text, Undo, dismiss, 6s. Every other toast in the app already used ToastStack.
+
 ## Unreleased — Skeletons match their pages, sweep instead of blink, and never flash (Nov 30)
 
 Owner QA (Nov 30): "most of our skeleton loaders don't align with the look of their actual pages"; "they flicker; give them a wipe so it feels premium".
