@@ -1,5 +1,5 @@
-import {PageSkeleton} from '@/components/analyst/page-skeleton';
+import {ProductSkeleton} from '@/components/analyst/skeletons';
 
 export default function Loading() {
-  return <PageSkeleton label="product" chart rows={5} />;
+  return <ProductSkeleton />;
 }
