@@ -196,6 +196,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-11-30 — Release v1.34.10: scan progress tiles open their page, with a Mac-dock hover
+
+PROD release (cherry-picked onto main after v1.34.9). No SQL, env vars or flags (the strip shows where `GOLDLINE_END_MOMENTS_COMPANIES` is on, as before). #922: each page tile under "Page n of N" links to its page (styled tooltip, full-height hit area, prefetch on hover); hovering magnifies the tile and its neighbours like the Mac dock; the `coop-design` skill gains the rule and a corrections-log entry.
+
 ## 2026-11-30 — Release v1.34.9: no false "already uploaded" on pages 2 to 5
 
 PROD release (cherry-picked onto main after v1.34.8). No SQL, env vars or flags. #923: pages with no store (pages 2 to 5 never print it) no longer save the shared `unknown-store` duplicate key, and the review banner ignores the ones older reads saved, so the 12 false "This page was already uploaded" banners on Nichido prod clear without a re-read. Page 1 re-upload warnings are unchanged.
