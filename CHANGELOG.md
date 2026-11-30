@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Tabs glide: one tab bar for Restock, Flags and BAs, with a sliding indicator and a soft fade (Nov 30)
+
+Owner QA (Nov 30): make the tabs more modern, and animate them so switching doesn't snap.
+- **`UnderlineTabs`** (`components/analyst/underline-tabs.tsx`): one bar for a page's views. A single green indicator glides to the tab you pick (300ms, strong ease-out), at once on click, before a linked view has loaded, and it carries on from where it was when the new view mounts (kept a few seconds per bar), so it never jumps. A soft pill marks the tab under the pointer; every tab keeps the same weight, so labels don't shift; counts sit in tabular chips, tinted on the current tab.
+- **Content fades up** a touch on each switch (`TabPanel` / `.tab-page`, 280ms; opacity only under reduced motion).
+- **Restock:** Run, Inputs and Hit or miss now share one container and header (title size, spacing, tab bar position), so switching no longer shifts the title or the tabs (measured: the title stays at the same spot on all three).
+- **Flags** (All flags, BA scorecard) and **BAs** (Scorecard, BA list) use the same bar.
+
 ## Unreleased — One pagination bar everywhere: page numbers on the right, a per-page picker, tabular numbers (Nov 30)
 
 Owner QA (Nov 30): pagers sat left, centre or right depending on the page; every list should page the same way, with a 10 / 20 per page option (the Uploads tiles keep 12); numbers tabular so nothing jumps.
@@ -106,6 +114,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-11-30 — Release v1.34.4: tabs glide (Restock, Flags, BAs)
+
+PROD release (cherry-picked onto main after v1.34.3). No SQL, env vars or flags. #908: one tab bar (`UnderlineTabs`) for Restock, Flags and BAs; the indicator glides to the tab you pick and carries on across the navigation; content fades up on each switch; Restock's three views share one header so nothing shifts.
 
 ## 2026-11-30 — Release v1.34.3: one pagination bar everywhere, per-page picker, tabular numbers
 

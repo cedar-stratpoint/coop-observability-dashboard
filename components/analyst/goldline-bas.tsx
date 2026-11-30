@@ -1,5 +1,6 @@
 'use client';
 
+import {TabPanel, UnderlineTabs} from '@/components/analyst/underline-tabs';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
@@ -123,37 +124,23 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
       )}
 
       <div className="flex flex-col gap-4">
-        <div className={cn('border-b', GL_SCROLL_ROW_MOBILE)}>
-          <div role="tablist" aria-label="Show" className="-mb-px flex gap-1">
-            {(
-              [
-                ['scorecard', 'Scorecard', scorecard.scores.length],
-                ['list', 'BA list', data.stores.length],
-              ] as Array<[Tab, string, number]>
-            ).map(([v, label, c]) => {
-              const on = tab === v;
-              return (
-                <button
-                  key={v}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setTab(v)}
-                  className={cn(
-                    'inline-flex h-10 items-center gap-2 border-b-2 px-3 text-sm whitespace-nowrap transition-colors duration-150',
-                    on ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {label}
-                  <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-foreground/10' : 'bg-muted')}>{c}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className={GL_SCROLL_ROW_MOBILE}>
+          <UnderlineTabs
+            id="bas"
+            label="Show"
+            active={tab}
+            onChange={(k) => setTab(k as Tab)}
+            tabs={[
+              {key: 'scorecard', label: 'Scorecard', count: scorecard.scores.length},
+              {key: 'list', label: 'BA list', count: data.stores.length},
+            ]}
+            className="w-full"
+          />
         </div>
-        <p className="pt-1 text-sm leading-relaxed text-muted-foreground">{TAB_HELP[tab]}</p>
+        <p key={tab} className="tab-panel-in pt-1 text-sm leading-relaxed text-muted-foreground">{TAB_HELP[tab]}</p>
       </div>
 
+      <TabPanel tab={tab} className="flex flex-col gap-6">
       {tab === 'scorecard' ? (
         <Scorecard data={scorecard} onList={showMissing} />
       ) : (
@@ -243,6 +230,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
           />
         </>
       )}
+      </TabPanel>
 
       <datalist id="ba-directory-names">
         {data.bas.map((n) => (
