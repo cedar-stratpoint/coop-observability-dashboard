@@ -72,3 +72,43 @@ describe('fixLeadWith', () => {
     expect(!r.ok && r.error).toBe('Saving the handle failed. Nothing was saved.');
   });
 });
+
+// RET-19 fix wave Q1: the "not set up" message names the SQL file of the column that is really missing.
+import {missingColumnName, spinLeadsNotSetUp} from '../src/supabase-errors';
+import {addLeadWith as addWith, ADD_NOT_SET_UP as ADD_MSG} from '../src/spin-leads-add';
+describe('missing column -> the right SQL file', () => {
+  it.each([
+    ['column "name" does not exist', 'name'],
+    ['column spin_wheel_leads.added_by does not exist', 'added_by'],
+    ["Could not find the 'instagram_fixed' column of 'spin_wheel_leads' in the schema cache", 'instagram_fixed'],
+    ['no idea', null],
+  ])('parses %s', (message, col) => expect(missingColumnName({message})).toBe(col));
+  it.each([
+    ['added_by', 'spin_wheel_leads_fixes.sql'], ['instagram_fixed', 'spin_wheel_leads_fixes.sql'], ['fixed_by', 'spin_wheel_leads_fixes.sql'], ['fixed_at', 'spin_wheel_leads_fixes.sql'],
+    ['name', 'spin_wheel_leads_name.sql'], ['pet', 'spin_wheel_leads_instagram.sql'], ['instagram', 'spin_wheel_leads_instagram.sql'],
+  ])('%s -> %s', (col, file) => {
+    const msg = spinLeadsNotSetUp('Adding a lead', {message: `column "${col}" does not exist`, code: '42703'});
+    expect(msg).toContain(`supabase/${file}`);
+    expect(msg).toContain('Nothing was saved.');
+  });
+  it('an unknown column is named generically', () => {
+    expect(spinLeadsNotSetUp('Adding a lead', {message: 'column "zzz" does not exist', code: '42703'})).toBe('Adding a lead cannot be saved: a column is missing: zzz. Nothing was saved.');
+    expect(spinLeadsNotSetUp('Adding a lead', {message: 'x', code: '42703'})).toContain('a column is missing');
+  });
+  it('Add lead with the name column missing names spin_wheel_leads_name.sql, not the fixes file', async () => {
+    const r = await addWith(
+      {actor: async () => 'me@x.com', insert: async () => ({message: 'column "name" of relation "spin_wheel_leads" does not exist', code: '42703'}), now: () => new Date('2026-12-01T03:00:00Z')},
+      {instagram: 'bea', date: '2026-12-01'},
+    );
+    expect(r).toMatchObject({ok: false, error: expect.stringContaining('spin_wheel_leads_name.sql')});
+    expect(ADD_MSG).toContain('spin_wheel_leads_fixes.sql');
+  });
+  it('Fix handle with a pet column missing names the instagram file', async () => {
+    const r = await fixLeadWith(
+      {actor: async () => 'me@x.com', original: async () => ({found: true, instagram: 'a'}), update: async () => ({message: "Could not find the 'fixed_at' column of 'spin_wheel_leads' in the schema cache", code: 'PGRST204'}), now: () => 'x'},
+      'id1',
+      'b',
+    );
+    expect(r).toMatchObject({ok: false, error: expect.stringContaining('spin_wheel_leads_fixes.sql')});
+  });
+});

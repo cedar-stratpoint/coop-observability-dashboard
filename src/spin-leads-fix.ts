@@ -1,7 +1,7 @@
 // RET-19 Task 6: fixing a lead's Instagram handle. Pure: the server action (spin-leads-actions.ts) injects the session, the database and the clock.
 // The fix lives in spin_wheel_leads.instagram_fixed beside the original `instagram`, never over it. Nothing is sent: it records what the team found.
 import {igHandle} from './customer-links';
-import {isMissingColumn, type DbError} from './supabase-errors';
+import {isMissingColumn, spinLeadsNotSetUp, type DbError} from './supabase-errors';
 
 const HANDLE = /^[a-z0-9._]{1,30}$/;
 export const INVALID_HANDLE = 'That is not a valid Instagram handle (letters, numbers, dots and underscores, up to 30).';
@@ -38,7 +38,7 @@ export async function fixLeadWith(deps: FixDeps, leadId: string, raw: string): P
   const error = await deps.update(leadId, {instagram_fixed: handle, fixed_by: handle ? by : null, fixed_at: handle ? deps.now() : null});
   if (error) {
     console.warn(`spin-leads fix: update failed: ${error.message}`);
-    return {ok: false, error: isMissingColumn(error) ? FIX_NOT_SET_UP : 'Saving the handle failed. Nothing was saved.'};
+    return {ok: false, error: isMissingColumn(error) ? spinLeadsNotSetUp('Fixing a handle', error) : 'Saving the handle failed. Nothing was saved.'};
   }
   return {ok: true, handle};
 }
