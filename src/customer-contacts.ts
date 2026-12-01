@@ -243,23 +243,31 @@ export const BULK_MAX = 500;
  * loggable key is skipped and counted. The shared fields (channel, note, day, result) are checked once: a bad one is an error.
  */
 export function buildBulkRows(
-  people: readonly ContactKeys[],
+  people: unknown,
   input: {channel?: unknown; note?: unknown; outcome?: unknown; contactedAt?: unknown},
   legacy: boolean,
   by: string,
   now: Date = new Date(),
 ): {rows: NewContactRow[]; skipped: number} | {error: string} {
+  // Client-sent: anything can arrive, so a malformed list is an error result, never a throw.
+  if (!Array.isArray(people) || !people.every((p) => typeof p === 'object' && p !== null && !Array.isArray(p))) return {error: 'Select at least one person.'};
   if (people.length === 0) return {error: 'Select at least one person.'};
   if (people.length > BULK_MAX) return {error: `Select up to ${BULK_MAX} at a time.`};
   const rows: NewContactRow[] = [];
   let skipped = 0;
-  for (const p of people) {
+  // One person, one row: someone who shares an email, a handle or a mobile with an earlier row is that same person.
+  const seen = {email: new Set<string>(), instagram: new Set<string>(), mobile: new Set<string>()};
+  for (const p of people as ContactKeys[]) {
     const k = loggableKeys(p, legacy);
     if (!k.email && !k.instagram && !k.mobile) {
       skipped++;
       continue;
     }
-    const v = readContactInput({...k, ...input}, now);
+    if ((k.email && seen.email.has(k.email)) || (k.instagram && seen.instagram.has(k.instagram)) || (k.mobile && seen.mobile.has(k.mobile))) continue;
+    if (k.email) seen.email.add(k.email);
+    if (k.instagram) seen.instagram.add(k.instagram);
+    if (k.mobile) seen.mobile.add(k.mobile);
+    const v = readContactInput({...input, ...k}, now);
     if ('error' in v) return {error: v.error};
     rows.push(rowOf(v, by));
   }
@@ -280,7 +288,7 @@ export interface BulkContactDeps {
 
 export async function logContactsWith(
   deps: BulkContactDeps,
-  people: readonly ContactKeys[],
+  people: unknown,
   input: Parameters<typeof buildBulkRows>[1],
   legacy: boolean,
   now: Date = new Date(),
