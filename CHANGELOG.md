@@ -253,6 +253,13 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.18: duplicate check for pages 2 to 5 follows their form's page 1
+
+PROD release (cherry-picked onto main after v1.34.17). No SQL, env vars or flags. #937, owner decision Dec 1 after v1.34.9 removed the false "already uploaded" matches:
+- A store-less page 2 to 5 now finds its own physical form in its scan drop, takes the form's page with the store (page 1, else the lowest), finds the latest other upload of that page, and compares against the same page number there. The banner adds "matched through page 1 of this form, which has the store".
+- A form whose pages read two different stores matches nothing; a page never matches itself; a re-upload under the same name is its own drop.
+- Staging check: 300 store-less pages, 47 matched (all same-scan re-uploads, same page, identical counts), 0 wrong. Prod has no re-uploaded page 1 yet, so the banner appears only once a real re-scan comes in.
+
 ## 2026-12-01 — Release v1.34.17: regression fixes for v1.34.16 (BA on Flags and the review)
 
 PROD release (cherry-picked onto main after v1.34.16). No SQL, env vars or flags. #940, from the regression review the owner asked for after v1.34.16:
