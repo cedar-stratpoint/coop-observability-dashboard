@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — RET-19 Event leads outreach: bulk log, Liked / Wrong IG, fix handle, add lead, Website CRM bulk (Dec 1)
+
+What Syl gets: she logs a whole batch of DMs in one go, records what came back (liked the post, wrong / can't-find IG, replied), fixes a lead's Instagram handle, adds a lead she met by hand, and asks Ask Coop about all of it ("Liked but no reply", "Wrong IG leads"). Nothing sends from Coop; it only records what the team did.
+- **One Result field** in Log contact replaces the "They replied" tick: No reply yet, Liked (no reply), Replied, Wrong / can't find IG. `customer_contacts.outcome` stores it (null = no reply yet); `replied` stays as `outcome = 'replied'`. **Best result wins** when a person has several logs: replied > liked > wrong IG > contacted > not contacted. Status chips Liked and Wrong IG with counts on Event leads.
+- **Fix Instagram handle**: the fix is kept beside the original (`spin_wheel_leads.instagram_fixed`, `fixed_by`, `fixed_at`), never over it. Contacts match both handles, and a wrong-IG log on the old handle stops counting once fixed.
+- **Add a lead by hand** lives in Event leads (`added_by` set, prize "None", campaign `added-by-hand` unless an event is picked, no voucher), with an Added by hand chip and a Source filter and a duplicate warning.
+- **Bulk log contact** on both the Event leads table and the Website CRM Customers table: max 500 rows per save, one all-or-nothing insert, deduped by email / Instagram, rows with no key skipped and counted.
+- **Ask Coop** reads all of it: contact_status gains liked and invalid_handle with a `result` column; list_leads shows the handle in use, `was` (the original when fixed) and `source` (booth / added by hand), matching leads exactly like the Event leads page; Explore SQL gets `instagram_fixed`, `fixed_by`, `fixed_at`, `added_by` (example E19; the handle is `coalesce(l.instagram_fixed, l.instagram)`); two quick chips. Data catalog (`knowledge/data-catalog/tables.md`, `pages.md`) updated.
+- **Rollout, per environment (Staging first):** `supabase/customer_contacts_outcome.sql` + `supabase/spin_wheel_leads_fixes.sql` -> re-run `supabase/coop_chat_explore.sql` (the Explore view copies its column list when built) -> `select coop_explore_admin.reapply_all();` -> deploy. Until the SQL runs the dashboard still loads and writes that need the new columns say "not set up yet ... Nothing was saved."
+
 ## Unreleased — Reconcile: headline counts checked lines; "Can't tell yet" reasons restyled and explained on hover (Dec 1)
 
 Owner QA (Dec 1, prod, All stores · Sep 2026): "What does pairs mean? Why is it 33k+?" The headline read "179 of 33,867 pairs need a step", as if 33k lines were checked. Prod breakdown: 4 of 299 stores have a scanned form (4 × 286 products = 1,144 pairs); the other 295 stores only list what they sold (32,723 pairs), all "Can't tell yet". Only 568 pairs could be checked (179 need a step, 389 Keep).

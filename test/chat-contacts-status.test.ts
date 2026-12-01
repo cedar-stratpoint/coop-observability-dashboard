@@ -212,3 +212,54 @@ describe('review 4-6: contacted includes replied with a day; caveats on no match
     expect(readCustomersInput({contact_status: 'unknown', contacted_since: '2026-11-01'})).toEqual({error: expect.stringMatching(/cannot go with contact_status unknown/)});
   });
 });
+
+describe('RET-19: liked, wrong IG, fixed handles, hand-added leads', () => {
+  const R19: LeadsSource = {
+    events: EVENT_SRC.events,
+    leads: [
+      lead({email: 'li@example.com', instagram: 'li.cat'}),
+      lead({instagram: 'oldhandle', instagramFixed: 'newhandle', leadId: 'l2'}),
+      lead({instagram: 'wrongone', leadId: 'l3'}),
+      lead({email: 'hand@example.com', prize: 'None', campaign: 'added-by-hand', addedBy: 'syl@example.com'}),
+    ],
+    facts: {
+      ...FACTS,
+      log: {
+        rows: [
+          contact({email: 'li@example.com', outcome: 'liked'}),
+          contact({instagram: 'oldhandle', outcome: 'invalid_handle'}), // old handle, fixed since: ignored
+          contact({instagram: 'newhandle', outcome: 'liked', contactedAt: '2026-10-02T02:00:00Z'}),
+          contact({instagram: 'wrongone', outcome: 'invalid_handle'}),
+        ],
+        legacy: false,
+      },
+    },
+  };
+  const list = (input: Record<string, unknown>) => {
+    const r = listEventLeads(contactsReq({mode: 'list_leads', ...input}) as never, R19);
+    if (!('table' in r)) throw new Error(JSON.stringify(r));
+    return r;
+  };
+  it('accepts liked and invalid_handle filters and counts them', () => {
+    expect(readContactsInput({mode: 'people', contact_status: 'liked'})).toMatchObject({filter: {contact_status: 'liked'}});
+    expect(readContactsInput({mode: 'people', contact_status: 'invalid_handle'})).toMatchObject({filter: {contact_status: 'invalid_handle'}});
+    expect(list({}).model.counts).toMatchObject({status_liked: 2, status_invalid_handle: 1, status_not_contacted: 1});
+  });
+  it('filters by liked / invalid_handle and adds a result column', () => {
+    const liked = list({contact_status: 'liked'});
+    expect(liked.table.rows.map((r) => r.result)).toEqual(['Liked, no reply', 'Liked, no reply']);
+    expect(liked.table.columns.map((c) => c.key)).toContain('result');
+    expect(list({contact_status: 'invalid_handle'}).table.rows.map((r) => r.instagram)).toEqual(['wrongone']);
+  });
+  it('a fixed handle matches like the Event leads page: shows the handle in use, was, and source', () => {
+    const rows = list({}).table.rows;
+    const fixed = rows.find((r) => r.instagram === 'newhandle');
+    expect(fixed).toMatchObject({was: 'oldhandle', contact_status: 'liked', source: 'booth'});
+    expect(rows.find((r) => r.email === 'hand@example.com')).toMatchObject({source: 'added by hand', was: null});
+  });
+  it('the status rule names all six states', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/liked/);
+    expect(rule).toMatch(/invalid_handle/);
+  });
+});
