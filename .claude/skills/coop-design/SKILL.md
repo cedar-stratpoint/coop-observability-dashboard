@@ -29,6 +29,8 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **Every action button says what it does** before it is pressed (a tooltip with the consequence: "Values this band at ₱180 a piece on this form…").
 - **Colour points at the next step.** Numbers in a reason sit in full ink; a value wears the colour of the button that answers it. Only one tinted surface per area (Von Restorff): the thing that needs the user.
 
+- **Pages with decisions waiting carry a drawer count** (Uploads grey, Flags red, SKU linking amber). The count only includes what a person has to decide, it equals the page's own tiles, and its colour matches the stakes (red blocks a commit, amber skews other pages, grey is a queue).
+
 ### Clickable things look clickable
 - Any row or chip that does something gets a **hover fill**, a **cue** (an underline, or a small "← Show on form" chip that slides in over 200ms with the strong ease-out), and **press feedback** (`active:scale-[0.97 to 0.99]`). Use `pointer-fine:` so touch devices don't get sticky hovers. Hovering a nested control (a switch) must not light the row (`has-[[data-pick]:hover]`).
 - **An indicator that stands for pages or items is a way to reach them.** A progress strip, a dot row or a mini-map links each mark to its page, with a styled tooltip ("Page 46 · Committed") and a hit area taller than the drawn bar. A dense strip magnifies like the Mac dock (`.dock` in `globals.css`).
