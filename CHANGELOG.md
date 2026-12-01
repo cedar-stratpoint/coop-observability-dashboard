@@ -260,6 +260,15 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.21: disregard a BA flag; filter a BA's form by kind; Excel viewer on Uploads; backwards periods
+
+PROD release (cherry-picked onto main after v1.34.20). SQL on Nichido prod first (owner OK, Dec 1): p14 (`flags.status` 'disregarded' + disregarded_by/_at/disregard_reason/_from, additive). Owner QA, Dec 1:
+- #947 Disregard a flag: a role that edits and sees every store can take one of Coop's checks off a BA's scorecard. A confirmation dialog shows the points and tag before and after and needs a reason; who, when and why are kept; "Count it again" restores it. Check runs never reopen it. Decision: this reverses the Oct 26 "no dismiss" rule (M2) one flag at a time, on purpose; Justin and his dad should know.
+- #947 Filter a BA's form by Messy handwriting / Incorrect total / Padding (dots, counts, hints); jumps to the first page with that kind.
+- #948 Uploads: a Watsons .xlsx or POS .csv opens in a full-width, Excel-like sheet viewer (sheet tabs, pinned column letters and row numbers, search, paging, served a page at a time) instead of downloading.
+- #942 A period written backwards ("October-16 / October-01") reads as the 16th to the month's end; the scorecard form header reads "form page 2 · the only page saved for this period", never "page 2 of 1". The Lee Plaza page already committed as Oct 1 to 16 was left as is (owner decision).
+- Padding: every 0 counts as Padding by the Oct 26 rule (Q13), as confirmed with the owner; no change.
+
 ## 2026-12-01 — Release v1.34.20: impeccable detector ignores the chat markdown security test
 
 PROD release (cherry-picked onto main after v1.34.19). No SQL, env vars, flags or UI changes. #946: `.impeccable/config.json` (force-added; `.impeccable/` stays ignored for the local hook cache) with one `broken-image` ignore scoped to `test/chat-markdown.test.tsx`, a fixture that asserts model-written image markdown renders no `<img>`.
