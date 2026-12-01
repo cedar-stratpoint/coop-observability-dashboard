@@ -5,7 +5,7 @@ import {emailKey, phoneKey} from './contacts-merge';
 import {igHandle} from './customer-links';
 import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import {manilaDayKey} from './pos-sales-compute';
-import {isMissingColumn, type DbError} from './supabase-errors';
+import {isMissingColumn, spinLeadsNotSetUp, type DbError} from './supabase-errors';
 import type {SpinLead} from './spin-leads-types';
 export {ADDED_BY_HAND};
 
@@ -99,7 +99,7 @@ export async function addLeadWith(deps: AddLeadDeps, input: AddLeadInput): Promi
   if (error) {
     console.warn(`spin-leads add: insert failed: ${error.message}`);
     if (error.code === '23505') return fail(ALREADY_SIGNED_UP);
-    return fail(isMissingColumn(error) ? ADD_NOT_SET_UP : 'Adding the lead failed. Nothing was saved.');
+    return fail(isMissingColumn(error) ? spinLeadsNotSetUp('Adding a lead', error) : 'Adding the lead failed. Nothing was saved.');
   }
   return {ok: true, keys: {email: row.email, instagram: row.instagram, mobile: row.mobile}};
 }
