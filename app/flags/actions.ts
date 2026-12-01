@@ -5,7 +5,7 @@ import {auth} from '@/auth';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
 import {runChecks} from '@/src/goldline-checks-data';
-import {addAdjustment, deleteAdjustment, FlagError, logLossFromFlag, remarkFlag, type AdjustmentReason} from '@/src/goldline-flags-writes';
+import {addAdjustment, deleteAdjustment, disregardFlag, FlagError, logLossFromFlag, remarkFlag, restoreFlag, type AdjustmentReason} from '@/src/goldline-flags-writes';
 import {getFormPages, type FormCycle} from '@/src/goldline-flags-data';
 import {catalogForCodes, getExtraction, getUpload} from '@/src/goldline-data';
 import {committedSnapshotFor} from '@/src/goldline-inventory-data';
@@ -58,6 +58,30 @@ export async function remarkFlagAction(input: {company: string | null; id: strin
   return run(input.company, async (e) => {
     await remarkFlag(e.companyId, e.scope, {id: input.id, remark, by: e.by});
     return 'Remark saved. The flag still counts.';
+  });
+}
+
+/** Disregard a flag (owner QA, Dec 1): it stops counting on the BA scorecard. A reason is required. */
+export async function disregardFlagAction(input: {company: string | null; id: string; reason: string}): Promise<FlagActionResult> {
+  const reason = remarkOf(input.reason);
+  if (!UUID.test(input.id ?? '')) return {ok: false, error: 'Pick a flag.'};
+  if (!reason) return {ok: false, error: 'Say why it should be disregarded.'};
+  return run(input.company, async (e) => {
+    // Only a role that sees every store decides what counts on a BA's scorecard.
+    if (e.scope) throw new FlagError('Only someone who sees every store can change what counts against a BA.');
+    await disregardFlag(e.companyId, e.scope, {id: input.id, reason, by: e.by});
+    return 'Disregarded. It no longer counts against the BA.';
+  });
+}
+
+/** Count a disregarded flag again. */
+export async function restoreFlagAction(input: {company: string | null; id: string}): Promise<FlagActionResult> {
+  if (!UUID.test(input.id ?? '')) return {ok: false, error: 'Pick a flag.'};
+  return run(input.company, async (e) => {
+    // Only a role that sees every store decides what counts on a BA's scorecard.
+    if (e.scope) throw new FlagError('Only someone who sees every store can change what counts against a BA.');
+    await restoreFlag(e.companyId, e.scope, {id: input.id});
+    return 'It counts against the BA again.';
   });
 }
 

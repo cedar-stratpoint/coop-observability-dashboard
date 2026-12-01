@@ -95,6 +95,8 @@ describe('withdrawn checks', () => {
   });
   it('a withdrawn check does not count against the BA; open and resolved still do', () => {
     expect(countsAgainstBa('withdrawn')).toBe(false);
+    expect(countsAgainstBa('disregarded')).toBe(false); // an admin disregarded it (Dec 1)
+    expect(countsAgainstBa('open')).toBe(true);
     expect(countsAgainstBa('resolved')).toBe(true);
     expect(countsAgainstBa('open')).toBe(true);
   });

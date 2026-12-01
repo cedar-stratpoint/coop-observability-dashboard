@@ -7,8 +7,10 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {ArrowLeft, ArrowRight, Calculator, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, OctagonAlert, PenLine, RefreshCw, TriangleAlert, Trash2} from 'lucide-react';
 import type {AdjustmentReason, AdjustmentRow, BaTile, FlagRow, FlagsData, FormCell, FormCycle, FormRow} from '@/src/goldline-flags-data';
-import {basOf, FLAG_CAUSES, type BaTag, type FlagCause} from '@/src/goldline-checks';
-import {addAdjustmentAction, deleteAdjustmentAction, formPagesAction, logLossAction, remarkFlagAction, runChecksAction, type FlagActionResult} from '@/app/flags/actions';
+import {basOf, FLAG_CAUSES, tagFor, type BaTag, type FlagCause} from '@/src/goldline-checks';
+import {addAdjustmentAction, deleteAdjustmentAction, disregardFlagAction, formPagesAction, logLossAction, remarkFlagAction, restoreFlagAction, runChecksAction, type FlagActionResult} from '@/app/flags/actions';
+import {DisregardFlagDialog} from '@/components/analyst/disregard-flag-dialog';
+import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
@@ -123,12 +125,15 @@ export function GoldlineFlags({
   company,
   data,
   canEdit,
+  canDisregard = false,
   initialMonth = null,
   embedded = false,
 }: {
   company: string;
   data: FlagsData;
   canEdit: boolean;
+  /** A role that sees every store may disregard a flag (owner QA, Dec 1). */
+  canDisregard?: boolean;
   /** Inside the Flags hub (GOLDLINE_FLAGS_HUB): the hub draws the title, tabs and Run checks. */
   embedded?: boolean;
   /** Tile key (store|month|BA) to open on, from the BA scorecard. */
@@ -205,7 +210,7 @@ export function GoldlineFlags({
       )}
 
       {opened ? (
-        <FormView key={opened.key} tile={opened} company={company} flags={data.flags} canEdit={canEdit} pending={pending} act={act} onBack={closeTile} />
+        <FormView key={opened.key} tile={opened} company={company} flags={data.flags} canEdit={canEdit} canDisregard={canDisregard} pending={pending} act={act} onBack={closeTile} />
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -383,7 +388,7 @@ function Tile({t, onOpen}: {t: BaTile; onOpen: () => void}) {
   );
 }
 
-function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: BaTile; company: string; flags: FlagRow[]; canEdit: boolean; pending: boolean; act: Act; onBack: () => void}) {
+function FormView({tile, company, flags, canEdit, canDisregard, pending, act, onBack}: {tile: BaTile; company: string; flags: FlagRow[]; canEdit: boolean; canDisregard: boolean; pending: boolean; act: Act; onBack: () => void}) {
   const [cycles, setCycles] = useState<FormCycle[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ci, setCi] = useState(0);
@@ -392,6 +397,9 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
   // The row pointed at on the scan beside the form (owner QA, Dec 1): the page's first flagged row
   // when the page opens, then whichever row the reader hovers or taps.
   const [point, setPoint] = useState<string | null>(null);
+  // Which kind of flag to look at (owner QA, Dec 1): all, or one cause. A cause shows only the rows
+  // with that kind of flag, and the page picker counts that kind.
+  const [cause, setCause] = useState<FlagCause | 'all'>('all');
   const top = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -431,8 +439,26 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
 
   const cycle = cycles?.[ci];
   const pg = cycle?.pages[pi];
-  const rows = (pg?.rows ?? []).filter((r) => !onlyFlagged || r.flagIds.length);
-  const pageFlags = (pg?.rows ?? []).flatMap((r) => r.flagIds.map((id) => byId.get(id)).filter((f): f is FlagRow => !!f));
+  const ofCause = (f: FlagRow | undefined) => Boolean(f) && (cause === 'all' || f!.cause === cause);
+  const rowHas = (r: FormRow) => r.flagIds.some((id) => ofCause(byId.get(id)));
+  const rows = (pg?.rows ?? []).filter((r) => (cause !== 'all' ? rowHas(r) : !onlyFlagged || r.flagIds.length));
+  const pageFlags = (pg?.rows ?? []).flatMap((r) => r.flagIds.map((id) => byId.get(id)).filter((f): f is FlagRow => !!f && ofCause(f)));
+  // Counts for the filter: this BA's month, flags that count (a disregarded one is listed apart).
+  const causeCount = (c: FlagCause) => tileFlags.filter((f) => f.cause === c && !f.disregarded).length;
+  const pickCause = (c: FlagCause | 'all') => {
+    setCause(c);
+    if (c === 'all' || !cycles) return;
+    // Go to the first page with that kind of flag, if this one has none.
+    if (pg?.rows.some((r) => r.flagIds.some((id) => byId.get(id)?.cause === c))) return;
+    for (let x = 0; x < cycles.length; x++) {
+      const p = cycles[x].pages.findIndex((page) => page.rows.some((r) => r.flagIds.some((id) => byId.get(id)?.cause === c)));
+      if (p >= 0) {
+        setCi(x);
+        setPi(p);
+        return;
+      }
+    }
+  };
   // Flags are numbered down the page, so a boxed cell, its note and its card share a number.
   const num = new Map(pageFlags.map((f, i) => [f.id, i + 1]));
   const tag = TAG[tile.tag];
@@ -507,6 +533,15 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
         </Card>
       ) : (
         <>
+          <SegmentedControl<FlagCause | 'all'>
+            ariaLabel="Which kind of flag"
+            value={cause}
+            onChange={pickCause}
+            options={[
+              {value: 'all', label: 'All flags', count: FLAG_CAUSES.reduce((k, c) => k + causeCount(c), 0), hint: 'Every flag on this BA’s forms this month.'},
+              ...FLAG_CAUSES.map((c) => ({value: c, label: CAUSE[c].label, count: causeCount(c), dot: toneVar(CAUSE[c].tone), hint: `${CAUSE[c].help} Shows only the rows with this kind of flag.`})),
+            ]}
+          />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
               {cycles.length > 1 &&
@@ -532,7 +567,7 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
                   </button>
                 ))}
               <label className="inline-flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
-                <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
+                <input type="checkbox" checked={onlyFlagged || cause !== 'all'} disabled={cause !== 'all'} onChange={(e) => setOnlyFlagged(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
                 Flagged rows only
               </label>
             </div>
@@ -543,7 +578,7 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
                 </Button>
                 <NativeSelect aria-label="Page" value={String(pi)} onChange={(e) => setPi(Number(e.target.value))}>
                   {cycle.pages.map((p, i) => {
-                    const k = p.rows.filter((r) => r.flagIds.length).length;
+                    const k = p.rows.filter((r) => (cause === 'all' ? r.flagIds.length : rowHas(r))).length;
                     return (
                       <option key={p.uploadId ?? i} value={i}>
                         {p.page != null ? `Page ${p.page}` : 'Form'}
@@ -591,7 +626,7 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
                     {rows.length === 0 ? (
                       <tr>
                         <td colSpan={CELLS.length + 1} className="px-4 py-8 text-center text-muted-foreground">
-                          Nothing flagged on this page.
+                          {cause === 'all' ? 'Nothing flagged on this page.' : `No ${CAUSE[cause].label.toLowerCase()} on this page.`}
                         </td>
                       </tr>
                     ) : (
@@ -613,7 +648,7 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
           <ul className="flex flex-col gap-2.5">
             {[...pageFlags, ...loose].map((f) => (
               <li key={f.id}>
-                <FlagNote f={f} num={num.get(f.id)} company={company} canEdit={canEdit} pending={pending} act={act} />
+                <FlagNote f={f} num={num.get(f.id)} company={company} canEdit={canEdit} canDisregard={canDisregard} tile={tile} pending={pending} act={act} />
               </li>
             ))}
           </ul>
@@ -629,6 +664,8 @@ function FormLine({r, byId, num, pointed, onPoint}: {r: FormRow; byId: Map<strin
   const boxed = new Map<FormCell, FlagRow>();
   for (const f of fl) for (const c of cellsOf(f)) if (!boxed.has(c)) boxed.set(c, f);
   const parts = new Set(fl.flatMap((f) => partsOf(f, r)));
+  // Flags that count; a disregarded one is drawn muted (Dec 1).
+  const live = fl.filter((f) => !f.disregarded);
   return (
     <>
       <tr
@@ -636,7 +673,7 @@ function FormLine({r, byId, num, pointed, onPoint}: {r: FormRow; byId: Map<strin
         onClick={onPoint}
         aria-current={pointed ? 'true' : undefined}
         className={cn('cursor-pointer align-top transition-colors duration-150 pointer-fine:hover:bg-muted/50', fl.length ? '' : 'border-b border-border/60 last:border-0', pointed && 'bg-muted/50')}
-        style={fl.length ? {background: tint(CAUSE[fl[0].cause].tone, pointed ? 10 : 5)} : undefined}
+        style={live.length ? {background: tint(CAUSE[live[0].cause].tone, pointed ? 10 : 5)} : undefined}
       >
         <td className={cn('px-4 py-2.5', pointed && 'shadow-[inset_3px_0_0_var(--primary)]')}>{r.name}</td>
         {CELLS.map(([c]) => {
@@ -648,7 +685,11 @@ function FormLine({r, byId, num, pointed, onPoint}: {r: FormRow; byId: Map<strin
               {f ? (
                 <span
                   className="relative inline-flex min-w-9 items-center justify-end rounded-md border-2 px-1.5 py-0.5 font-semibold"
-                  style={{borderColor: toneVar(CAUSE[f.cause].tone), borderStyle: BORDER[f.cause], background: tint(CAUSE[f.cause].tone, 12)}}
+                  style={
+                    f.disregarded
+                      ? {borderColor: 'var(--border)', borderStyle: 'dashed', opacity: 0.7}
+                      : {borderColor: toneVar(CAUSE[f.cause].tone), borderStyle: BORDER[f.cause], background: tint(CAUSE[f.cause].tone, 12)}
+                  }
                   aria-label={`${text}, flag ${num.get(f.id) ?? ''}: ${CAUSE[f.cause].label}`}
                 >
                   {text}
@@ -674,7 +715,8 @@ function FormLine({r, byId, num, pointed, onPoint}: {r: FormRow; byId: Map<strin
         })}
       </tr>
       {fl.map((f, i) => {
-        const {label, tone, Icon} = CAUSE[f.cause];
+        const {label, Icon} = CAUSE[f.cause];
+        const tone: Tone = f.disregarded ? 'info' : CAUSE[f.cause].tone;
         const at = cellCenter(cellsOf(f)[0]);
         // Notes under the right-hand columns hang from the right edge, so the arrow always lands on the box.
         const right = at > 60;
@@ -701,6 +743,7 @@ function FormLine({r, byId, num, pointed, onPoint}: {r: FormRow; byId: Map<strin
                     {num.get(f.id)} · <Icon aria-hidden className="size-3.5" /> {label}
                   </span>
                   {explain(f)}
+                  {f.disregarded && <span className="font-medium text-muted-foreground"> Disregarded, doesn’t count.</span>}
                   {f.status === 'resolved' && <span className="text-muted-foreground"> Data changed since, still counts.</span>}
                   {f.remark && <span className="mt-0.5 block text-muted-foreground">Remark: {f.remark}</span>}
                 </span>
@@ -733,14 +776,55 @@ function FormKey() {
   );
 }
 
-function FlagNote({f, num, company, canEdit, pending, act}: {f: FlagRow; num?: number; company: string; canEdit: boolean; pending: boolean; act: Act}) {
+function FlagNote({f, num, company, canEdit, canDisregard, tile, pending, act}: {f: FlagRow; num?: number; company: string; canEdit: boolean; canDisregard: boolean; tile: BaTile; pending: boolean; act: Act}) {
   const c = CAUSE[f.cause];
+  const [asking, setAsking] = useState(false);
+  // What disregarding changes for this BA's month, in real numbers (the tile's points and tag).
+  const after = {...tile.byCause, [f.cause]: Math.max(0, tile.byCause[f.cause] - 1)};
+  const summary = {
+    cause: c.label,
+    product: f.itemName ?? f.itemCode,
+    where: f.kind === 'sales_gap' ? `${fmtMonth(f.periodEnd.slice(0, 7))} vs. POS` : fmtCycle(f.periodStart, f.periodEnd),
+    ba: tile.ba ?? 'the BA on the form',
+    before: {points: tile.points, tag: TAG[tile.tag].label},
+    after: {points: Math.max(0, tile.points - 1), tag: TAG[tagFor(after)].label},
+  };
   const lossy = f.kind === 'sales_gap' && Number(f.details.gap) > 0;
   const [mode, setMode] = useState<'none' | 'remark' | 'loss'>('none');
   const [remark, setRemark] = useState(f.remark ?? '');
   const [reason, setReason] = useState<AdjustmentReason>('loss');
   const [qty, setQty] = useState(String(Math.max(1, Math.round(Number(f.details.gap) || 1))));
   const field = 'rounded-md border border-border bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40';
+  // After every hook: a flag switches between counted and disregarded without remounting.
+  if (f.disregarded) {
+    const d = f.disregarded;
+    return (
+      <Card className="py-0 opacity-80">
+        <CardContent className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 px-4 py-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 font-medium text-muted-foreground line-through decoration-1">
+                {num != null ? `${num} · ` : ''}
+                {c.label}
+              </span>
+              <span className="font-medium text-muted-foreground">Disregarded · doesn’t count</span>
+            </p>
+            <p className="text-sm font-medium">{f.itemName ?? f.itemCode}</p>
+            <p className="text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">Why:</span> {d.reason ?? 'no reason given'}
+              {d.by ? ` · ${d.by}` : ''}
+              {d.at ? ` · ${fmtDay(d.at.slice(0, 10))}` : ''}
+            </p>
+          </div>
+          {canDisregard && (
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => act(() => restoreFlagAction({company, id: f.id}), 'It counts again.')}>
+              Count it again
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card className="py-0">
       <CardContent className="flex flex-col gap-2.5 px-4 py-3">
@@ -766,7 +850,30 @@ function FlagNote({f, num, company, canEdit, pending, act}: {f: FlagRow; num?: n
               <Button size="sm" variant="outline" onClick={() => setMode('remark')}>
                 {f.remark ? 'Edit remark' : 'Add remark'}
               </Button>
+              {canDisregard && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setAsking(true)}
+                  title="Take this flag off the BA's scorecard. You'll confirm and say why first."
+                  className="text-[var(--status-crit)] hover:bg-[color-mix(in_oklab,var(--status-crit)_10%,transparent)]"
+                >
+                  Disregard
+                </Button>
+              )}
             </div>
+          )}
+          {asking && (
+            <DisregardFlagDialog
+              summary={summary}
+              onClose={() => setAsking(false)}
+              onConfirm={async (why) => {
+                const res = await disregardFlagAction({company, id: f.id, reason: why});
+                if (!res.ok) return res.error;
+                act(async () => res, 'Disregarded.');
+                return null;
+              }}
+            />
           )}
         </div>
         <p className="text-sm">{explain(f)}</p>

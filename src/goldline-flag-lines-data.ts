@@ -21,7 +21,7 @@ const db = nichidoDb;
 const ISO = /^\d{4}-\d{2}-\d{2}/;
 
 type MarkRow = {id: string; upload_id: string; item_code: string | null; row_index: number | null; kind: MarkKind; source: 'reader' | 'reviewer'; reason: string | null; status: string; created_at: string};
-type CheckRow = {id: string; kind: string; status: string; details: Record<string, unknown> | null; store_code: string; item_code: string; period_end: string; consultant: string | null; source_upload_id: string | null; remark: string | null; created_at: string};
+type CheckRow = {id: string; kind: string; status: string; details: Record<string, unknown> | null; store_code: string; item_code: string; period_end: string; consultant: string | null; source_upload_id: string | null; remark: string | null; disregard_reason?: string | null; created_at: string};
 type PageInfo = {filename: string; batchId: string | null; batchName: string | null; status: string | null; sortStart: string | null; sortEnd: string | null};
 type FormInfo = {store: string | null; periodEnd: string | null};
 type HeadInfo = {store: string | null; periodEnd: string | null; ba: string | null; bands: PaperBand[]};
@@ -53,7 +53,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       db().from('review_marks').select('id,upload_id,item_code,row_index,kind,source,reason,status,created_at').eq('company_id', companyId).order('created_at', {ascending: false}).order('id').range(from, to),
     ) as unknown as Promise<MarkRow[]>,
     fetchAllRows('flags', (from, to) => {
-      let q = db().from('flags').select('id,kind,status,details,store_code,item_code,period_end,consultant,source_upload_id,remark,created_at').eq('company_id', companyId); // pagination-ok: paged by fetchAllRows (.range below)
+      let q = db().from('flags').select('id,kind,status,details,store_code,item_code,period_end,consultant,source_upload_id,remark,disregard_reason,created_at').eq('company_id', companyId); // pagination-ok: paged by fetchAllRows (.range below)
       if (scope) q = q.in('store_code', scope);
       return q.order('created_at', {ascending: false}).order('id').range(from, to);
     }) as unknown as Promise<CheckRow[]>,
@@ -176,7 +176,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       key: `f:${c.id}`,
       source: 'check',
       why: checkWhy(c.kind),
-      note: c.status === 'withdrawn' ? withdrawnNote(c.remark) : c.remark,
+      note: c.status === 'withdrawn' ? withdrawnNote(c.remark) : c.status === 'disregarded' ? `Disregarded: ${c.disregard_reason ?? 'no reason given'}. It doesn’t count on the BA scorecard.` : c.remark,
       open: c.status === 'open',
       storeCode: c.store_code,
       storeName: storeName.get(c.store_code) ?? null,
@@ -193,7 +193,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       kind: c.kind,
       uploadStatus: w.pg?.status ?? null,
       details: c.details ?? null,
-      closedAs: c.status === 'withdrawn' ? 'withdrawn' : c.status === 'open' ? null : 'resolved',
+      closedAs: c.status === 'withdrawn' ? 'withdrawn' : c.status === 'disregarded' ? 'disregarded' : c.status === 'open' ? null : 'resolved',
     });
   }
   const inStores = [...new Set(lines.map((l) => l.storeCode).filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
