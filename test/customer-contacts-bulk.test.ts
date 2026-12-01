@@ -1,0 +1,122 @@
+// RET-19 Task 4: bulk log. One insert for many people, all or nothing; people with no loggable key are skipped and counted;
+// undo removes only the actor's own rows. Fakes are injected, no network.
+import {describe, expect, it} from 'vitest';
+import {buildBulkRows, logContactsWith, undoContactsWith, type BulkContactDeps, type NewContactRow} from '../src/customer-contacts';
+
+const ME = 'ana@zoomy.ph';
+const NOW = new Date('2026-12-01T04:00:00Z');
+const input = {channel: 'instagram', outcome: 'liked', note: 'Dec promo'};
+const person = (instagram: string | null, email: string | null = null, mobile: string | null = null) => ({email, instagram, mobile});
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+describe('buildBulkRows', () => {
+  it('builds one row per person, with the same shape a single log writes', () => {
+    const r = buildBulkRows([person('@Mochi.and.bean'), person(null, 'A@B.co')], input, false, ME, NOW);
+    expect(r).toEqual({
+      rows: [
+        {customer_email: null, contact_instagram: 'mochi.and.bean', outcome: 'liked', channel: 'instagram', note: 'Dec promo', created_by: ME},
+        {customer_email: 'a@b.co', outcome: 'liked', channel: 'instagram', note: 'Dec promo', created_by: ME},
+      ],
+      skipped: 0,
+    });
+  });
+  it('skips people with no loggable key (junk handle / mobile) and counts them', () => {
+    const r = buildBulkRows([person('@karla sy', null, 'N/A'), person('luna'), person(null)], input, false, ME, NOW);
+    expect(r).toMatchObject({skipped: 2});
+    expect('rows' in r && r.rows).toHaveLength(1);
+  });
+  it('legacy keeps the email only', () => {
+    const r = buildBulkRows([person('luna'), person('kit', 'k@x.io')], {...input, outcome: null}, true, ME, NOW);
+    expect(r).toMatchObject({skipped: 1, rows: [{customer_email: 'k@x.io'}]});
+  });
+  it('replied writes the legacy replied flag too', () => {
+    const r = buildBulkRows([person('luna')], {...input, outcome: 'replied'}, false, ME, NOW);
+    expect('rows' in r && r.rows[0]).toMatchObject({outcome: 'replied', replied: true});
+  });
+  it('caps at 500', () => {
+    const many = Array.from({length: 501}, (_, i) => person(`h${i}`));
+    expect(buildBulkRows(many, input, false, ME, NOW)).toEqual({error: 'Select up to 500 at a time.'});
+    expect('rows' in buildBulkRows(many.slice(0, 500), input, false, ME, NOW)).toBe(true);
+  });
+  it('refuses a bad channel, a long note and a future day once, for everyone', () => {
+    expect(buildBulkRows([person('luna')], {...input, channel: 'pigeon'}, false, ME, NOW)).toEqual({error: expect.stringMatching(/channel/i)});
+    expect(buildBulkRows([person('luna')], {...input, note: 'x'.repeat(501)}, false, ME, NOW)).toEqual({error: expect.stringMatching(/500/)});
+    expect(buildBulkRows([person('luna')], {...input, contactedAt: '2026-12-09'}, false, ME, NOW)).toEqual({error: expect.stringMatching(/future/)});
+  });
+  it('a past day becomes noon PH on every row', () => {
+    const r = buildBulkRows([person('luna')], {...input, contactedAt: '2026-11-20'}, false, ME, NOW);
+    expect('rows' in r && r.rows[0].contacted_at).toBe('2026-11-20T12:00:00+08:00');
+  });
+  it('nobody loggable is an error, not an empty save', () => {
+    expect(buildBulkRows([person(null), person('@a b')], input, false, ME, NOW)).toEqual({error: expect.stringMatching(/email, Instagram or mobile/i)});
+    expect(buildBulkRows([], input, false, ME, NOW)).toEqual({error: expect.stringMatching(/select/i)});
+  });
+});
+
+function deps(over: Partial<BulkContactDeps> = {}): BulkContactDeps & {calls: NewContactRow[][]} {
+  const calls: NewContactRow[][] = [];
+  return {
+    calls,
+    actor: async () => ME,
+    insertMany: async (rows) => (calls.push(rows), {error: null, ids: rows.map((_, i) => ID(i + 1))}),
+    deleteOwnMany: async () => ({error: null, deleted: 0}),
+    ...over,
+  };
+}
+
+describe('logContactsWith', () => {
+  it('inserts once and returns logged, skipped and the new ids', async () => {
+    const d = deps();
+    const r = await logContactsWith(d, [person('a'), person('b'), person(null)], input, false, NOW);
+    expect(r).toEqual({ok: true, logged: 2, skipped: 1, ids: [ID(1), ID(2)]});
+    expect(d.calls).toHaveLength(1);
+    expect(d.calls[0]).toHaveLength(2);
+  });
+  it('needs a session and never inserts without one', async () => {
+    const d = deps({actor: async () => null});
+    expect(await logContactsWith(d, [person('a')], input, false, NOW)).toEqual({ok: false, error: 'Sign in again to log contacts.'});
+    expect(d.calls).toHaveLength(0);
+  });
+  it('is all or nothing: a failed insert saves nothing and says so', async () => {
+    const d = deps({insertMany: async () => ({error: {code: 'XX000', message: 'boom'}, ids: []})});
+    expect(await logContactsWith(d, [person('a')], input, false, NOW)).toEqual({ok: false, error: expect.stringMatching(/Nothing was saved/)});
+  });
+  it('liked / wrong IG before the outcome SQL: the clear not-set-up message', async () => {
+    const d = deps({insertMany: async () => ({error: {code: '42703', message: 'column customer_contacts.outcome does not exist'}, ids: []})});
+    expect(await logContactsWith(d, [person('a')], input, false, NOW)).toEqual({ok: false, error: expect.stringMatching(/customer_contacts_outcome\.sql.*Nothing was saved/)});
+  });
+  it('replied before the outcome SQL still saves through the old replied column', async () => {
+    const seen: NewContactRow[][] = [];
+    const d = deps({
+      insertMany: async (rows) => {
+        seen.push(rows);
+        return 'outcome' in rows[0] ? {error: {code: '42703', message: 'column outcome does not exist'}, ids: []} : {error: null, ids: [ID(1)]};
+      },
+    });
+    expect(await logContactsWith(d, [person('a')], {...input, outcome: 'replied'}, false, NOW)).toMatchObject({ok: true, logged: 1});
+    expect(seen[1][0]).toMatchObject({replied: true});
+    expect(seen[1][0]).not.toHaveProperty('outcome');
+  });
+  it('passes validation errors through without inserting', async () => {
+    const d = deps();
+    expect(await logContactsWith(d, [person('a')], {...input, channel: 'x'}, false, NOW)).toEqual({ok: false, error: expect.stringMatching(/channel/i)});
+    expect(d.calls).toHaveLength(0);
+  });
+});
+
+describe('undoContactsWith', () => {
+  it('deletes only as the actor and returns how many went', async () => {
+    let seen: [string[], string] | null = null;
+    const d = deps({deleteOwnMany: async (ids, by) => ((seen = [ids, by]), {error: null, deleted: 2})});
+    expect(await undoContactsWith(d, [ID(1), ID(2)])).toEqual({ok: true, undone: 2});
+    expect(seen).toEqual([[ID(1), ID(2)], ME]);
+  });
+  it('refuses bad ids, no session and a failed delete', async () => {
+    expect(await undoContactsWith(deps(), ['nope'])).toMatchObject({ok: false});
+    expect(await undoContactsWith(deps({actor: async () => null}), [ID(1)])).toEqual({ok: false, error: 'Sign in again to log contacts.'});
+    expect(await undoContactsWith(deps({deleteOwnMany: async () => ({error: {message: 'x'}, deleted: 0})}), [ID(1)])).toMatchObject({ok: false});
+  });
+  it('nothing to undo is ok with 0', async () => {
+    expect(await undoContactsWith(deps(), [])).toEqual({ok: true, undone: 0});
+  });
+});

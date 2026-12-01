@@ -119,7 +119,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HANDLE = /^[a-z0-9._]{1,30}$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const fail = (error: string): ContactResult => ({ok: false, error});
+const fail = (error: string): {ok: false; error: string} => ({ok: false, error});
 
 /** The keys of a person a contact can be logged against. */
 export type ContactKeys = {email: string | null; instagram: string | null; mobile: string | null};
@@ -192,12 +192,9 @@ export function readContactInput(input: unknown, now: Date = new Date()): Contac
   return {email, instagram, mobile, channel: o.channel as ContactChannel, note: note || null, replied: outcome === 'replied', outcome, ...(when.at ? {contactedAt: when.at} : {})};
 }
 
-export async function logContactWith(deps: ContactLogDeps, input: unknown, now: Date = new Date()): Promise<ContactResult> {
-  const v = readContactInput(input, now);
-  if ('error' in v) return fail(v.error);
-  const by = await deps.actor();
-  if (!by) return fail(SIGN_IN);
-  const row: NewContactRow = {
+/** The row a validated input writes; one place so a single log and a bulk log write the same shape. */
+function rowOf(v: ContactInput, by: string): NewContactRow {
+  return {
     customer_email: v.email,
     ...(v.instagram ? {contact_instagram: v.instagram} : {}),
     ...(v.mobile ? {contact_mobile: v.mobile} : {}),
@@ -208,19 +205,109 @@ export async function logContactWith(deps: ContactLogDeps, input: unknown, now: 
     note: v.note,
     created_by: by,
   };
-  let error = await deps.insert(row);
-  // Before supabase/customer_contacts_outcome.sql: 'replied' still saves through the old `replied` column.
-  if (error && isMissingColumn(error) && v.outcome === 'replied') {
-    const {outcome: _omit, ...withoutOutcome} = row;
-    error = await deps.insert(withoutOutcome);
-  }
-  if (!error) return {ok: true};
+}
+
+/** The same row without `outcome`: 'replied' still saves through the old `replied` column before customer_contacts_outcome.sql. */
+const withoutOutcome = (row: NewContactRow): NewContactRow => {
+  const {outcome: _omit, ...rest} = row;
+  return rest;
+};
+
+/** The message for a failed insert (single or bulk); nothing was saved in either case. */
+function insertFailure(error: DbError, outcome: ContactOutcome | null): {ok: false; error: string} {
   if (isMissingTable(error)) return fail(NOT_SET_UP);
-  if (isMissingColumn(error) && (v.outcome === 'liked' || v.outcome === 'invalid_handle')) return fail(OUTCOME_NOT_SET_UP);
+  if (isMissingColumn(error) && (outcome === 'liked' || outcome === 'invalid_handle')) return fail(OUTCOME_NOT_SET_UP);
   if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
   if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
   console.warn(`customer_contacts insert failed: ${error.code ?? ''} ${error.message}`);
   return fail('Saving the contact failed. Nothing was saved; try again.');
+}
+
+export async function logContactWith(deps: ContactLogDeps, input: unknown, now: Date = new Date()): Promise<ContactResult> {
+  const v = readContactInput(input, now);
+  if ('error' in v) return fail(v.error);
+  const by = await deps.actor();
+  if (!by) return fail(SIGN_IN);
+  const row = rowOf(v, by);
+  let error = await deps.insert(row);
+  if (error && isMissingColumn(error) && v.outcome === 'replied') error = await deps.insert(withoutOutcome(row));
+  return error ? insertFailure(error, v.outcome) : {ok: true};
+}
+
+/** The most people one bulk log (and one undo) takes. */
+export const BULK_MAX = 500;
+
+/**
+ * The rows of a bulk log (RET-19 D4): each person goes through the same checks as a single log (loggableKeys, then
+ * readContactInput), so a junk handle or "N/A" mobile never blocks a good email and legacy behaves the same. A person with no
+ * loggable key is skipped and counted. The shared fields (channel, note, day, result) are checked once: a bad one is an error.
+ */
+export function buildBulkRows(
+  people: readonly ContactKeys[],
+  input: {channel?: unknown; note?: unknown; outcome?: unknown; contactedAt?: unknown},
+  legacy: boolean,
+  by: string,
+  now: Date = new Date(),
+): {rows: NewContactRow[]; skipped: number} | {error: string} {
+  if (people.length === 0) return {error: 'Select at least one person.'};
+  if (people.length > BULK_MAX) return {error: `Select up to ${BULK_MAX} at a time.`};
+  const rows: NewContactRow[] = [];
+  let skipped = 0;
+  for (const p of people) {
+    const k = loggableKeys(p, legacy);
+    if (!k.email && !k.instagram && !k.mobile) {
+      skipped++;
+      continue;
+    }
+    const v = readContactInput({...k, ...input}, now);
+    if ('error' in v) return {error: v.error};
+    rows.push(rowOf(v, by));
+  }
+  if (rows.length === 0) return {error: 'None of the selected have an email, Instagram or mobile to log a contact against.'};
+  return {rows, skipped};
+}
+
+export type BulkLogResult = {ok: true; logged: number; skipped: number; ids: string[]} | {ok: false; error: string};
+export type UndoResult = {ok: true; undone: number} | {ok: false; error: string};
+
+export interface BulkContactDeps {
+  actor: ContactLogDeps['actor'];
+  /** ONE insert for every row (all or nothing); returns the new ids so the log can be undone. */
+  insertMany: (rows: NewContactRow[]) => Promise<{error: DbError | null; ids: string[]}>;
+  /** Deletes those ids ONLY where created_by is `by`; returns how many rows went. */
+  deleteOwnMany: (ids: string[], by: string) => Promise<{error: DbError | null; deleted: number}>;
+}
+
+export async function logContactsWith(
+  deps: BulkContactDeps,
+  people: readonly ContactKeys[],
+  input: Parameters<typeof buildBulkRows>[1],
+  legacy: boolean,
+  now: Date = new Date(),
+): Promise<BulkLogResult> {
+  const by = await deps.actor();
+  if (!by) return fail(SIGN_IN);
+  const built = buildBulkRows(people, input, legacy, by, now);
+  if ('error' in built) return fail(built.error);
+  let r = await deps.insertMany(built.rows);
+  const outcome = built.rows[0].outcome ?? (built.rows[0].replied ? 'replied' : null);
+  if (r.error && isMissingColumn(r.error) && outcome === 'replied') r = await deps.insertMany(built.rows.map(withoutOutcome));
+  if (r.error) return insertFailure(r.error, outcome);
+  return {ok: true, logged: built.rows.length, skipped: built.skipped, ids: r.ids};
+}
+
+/** Undo a bulk log: delete-own, so only rows the caller logged go; returns how many. */
+export async function undoContactsWith(deps: BulkContactDeps, ids: unknown): Promise<UndoResult> {
+  if (!Array.isArray(ids) || ids.length > BULK_MAX || !ids.every((i) => typeof i === 'string' && UUID.test(i))) return fail('Those contacts could not be found.');
+  const by = await deps.actor();
+  if (!by) return fail(SIGN_IN);
+  if (ids.length === 0) return {ok: true, undone: 0};
+  const {error, deleted} = await deps.deleteOwnMany(ids as string[], by);
+  if (error) {
+    console.warn(`customer_contacts undo failed: ${error.code ?? ''} ${error.message}`);
+    return fail('Undoing the log failed; delete the contacts one by one from each person.');
+  }
+  return {ok: true, undone: deleted};
 }
 
 /** Delete-own: the delete is filtered by id AND the caller's email, so another person's row matches nothing and stays. */
