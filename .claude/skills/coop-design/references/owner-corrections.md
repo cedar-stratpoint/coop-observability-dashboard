@@ -18,6 +18,9 @@ Read these first. Most individual corrections below are one of these:
 
 ## Log
 
+### 2026-12-01
+- **A page opened from Flags had no BA field, so a misread BA ("Aia Nikta Trazona") could only be committed as read; Flags showed each page's raw read, a different spelling per page.** → Every field the commit saves is visible and editable on every route into the page, not only the main one. A name shown in a list is the one the page will save (committed, else the field's default), never the reader's raw text. *Patterns 2, 8.*
+
 ### 2026-11-30
 - **Products written in that aren't in the catalog couldn't be added, and the ones the reader found were silently dropped at commit** ("Liquid Eyebrow Duo", 93 pieces for pull out, ₱27,632; Caramel, Sugar Rush). The commit skipped any row without an item code. → Keep them (written_in_counts), list them on SKU Linking to link or dismiss, value them in the totals check; and a "Pulled out" mark that still counts. *Pattern 2.*
 - **v1.34.12 pointers jumped a row** (Honey Waffle pointed at Caramel Swirl; Tweezer at Twissor; Black at its heading). On faint, broken rules the trace missed lines, and snapping guessed rows by spacing, turning a reader box that was half a row high into a pointer a full row off. Tested on the arced pages only. → Snap only when the lines agree with the box; never move a pointer off its box. Test on scans with faint rules too, and assert the invariant over every row. *Pattern 8.*

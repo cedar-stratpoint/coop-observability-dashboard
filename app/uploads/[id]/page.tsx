@@ -7,7 +7,8 @@ import {notFound, redirect} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
 import {scanPeriodYear, catalogForCodes, formPageStrip, getBatch, getExtraction, getPageSuggestion, getUpload, listScanFiles, listStores} from '@/src/goldline-data';
-import {getCurrentBas} from '@/src/goldline-ba-data';
+import {getCurrentBas, getStoreBas} from '@/src/goldline-ba-data';
+import {normName, shownBa} from '@/src/goldline-ba';
 import {uploadSource} from '@/src/goldline-upload-groups';
 import {fileListParams, fileNeighbours, fileReviewQuery, parseFileFilter, filePages} from '@/src/scan-file-nav';
 import {scanPageLabel} from '@/src/upload-batch';
@@ -124,7 +125,9 @@ export default async function Page(props: {params: Promise<{id: string}>; search
   // suggestion for its store, period and BA: this page's own read first, then the batch.
   let nav = null;
   let suggestion = null;
-  let bas: {byStore: Record<string, string>; names: string[]} | undefined;
+  let bas: {byStore: Record<string, string>; names: string[]; roster?: string[]} | undefined;
+  // The BA as read (after the form's vote), for the BA field's default below.
+  let readBa: {written: string | null; formRead?: string | null} | null = null;
   if (fromFile) {
     const source = uploadSource(upload.filename);
     const version = VERSIONS.find((v) => v === one('version')) ?? null;
@@ -207,13 +210,48 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       ...(read.consultantRead !== undefined ? {consultantRead: read.consultantRead} : {}),
     };
     bas = baReg;
+    readBa = {written: suggestion.consultant, ...(read.consultantRead !== undefined ? {formRead: read.consultantRead} : {})};
   }
   // Opened on its own (not from the scan's page list, e.g. a direct or "earlier copy" link):
   // still fill the period boxes from the page sort's date, else the reader's converted text.
   let periodDefault: {start: string | null; end: string | null; yearRead?: number | null; endDayRead?: number; readAs?: {start: string; end: string}} | null = null;
   if (!suggestion && extraction) {
-    const [read, scanYear] = await Promise.all([getPageSuggestion(ctx.companyId, upload.id), scanPeriodYear(ctx.companyId, upload).catch(() => null)]);
+    const [read, scanYear, baReg] = await Promise.all([
+      getPageSuggestion(ctx.companyId, upload.id),
+      scanPeriodYear(ctx.companyId, upload).catch(() => null),
+      getCurrentBas(ctx.companyId),
+    ]);
     periodDefault = snapPeriodYear(isoPeriod([read.periodStart, extraction.data?.period_start], [read.periodEnd, extraction.data?.period_end]), scanYear);
+    // Every page gets the BA field, not only the scan's Per file view (owner QA, Dec 1: a page
+    // opened from Flags had no way to correct a misread BA, and committed the read as is).
+    bas = baReg;
+    const v = (x: string | null | undefined) => (x && x.trim() ? x.trim() : null);
+    readBa = {written: v(read.consultant) ?? v(extraction.data?.consultant), ...(read.consultantRead !== undefined ? {formRead: read.consultantRead} : {})};
+  }
+  // The BA field's default on a page still in review: a recorded spelling of what the page reads,
+  // else the store's BA for the period from the BA list, else the read (shownBa). The note under
+  // the field says when it isn't the page's own read. The Flags list shows the same name.
+  let baDefault: {name: string | null; note: string | null} | null = null;
+  if (readBa && extraction && upload.status === 'needs_review') {
+    const store = suggestion?.storeCode ?? (extraction.data?.store_code?.trim() || null);
+    const periodEnd = suggestion?.periodEnd ?? periodDefault?.end ?? null;
+    const storeBas = store ? ((await getStoreBas(ctx.companyId, [store]).catch(() => new Map())).get(store) ?? []) : [];
+    const shown = shownBa({written: readBa.written, storeBas, known: bas?.roster ?? bas?.names, periodEnd});
+    const onPage = readBa.formRead !== undefined ? readBa.formRead : readBa.written;
+    const same = (a: string | null | undefined, b: string | null | undefined) => normName(a ?? '') === normName(b ?? '');
+    const note =
+      shown.from === 'store'
+        ? onPage
+          ? `This page reads “${onPage}”; using this store’s BA for the period from the BA list.`
+          : 'No BA name on this page; using this store’s BA for the period from the BA list.'
+        : !same(shown.name, readBa.written) && readBa.written
+          ? `This page reads “${onPage ?? readBa.written}”; using the BA list’s spelling.`
+          : readBa.formRead !== undefined
+            ? readBa.formRead
+              ? `This page reads “${readBa.formRead}”; the rest of the form agrees on this name.`
+              : 'No BA name on this page; the rest of the form agrees on this name.'
+            : null;
+    baDefault = {name: shown.name, note};
   }
   // History check (flags only): rows the same store's last committed count can't explain.
   let rowNotes: Record<number, string> = {};
@@ -258,6 +296,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       rowNotes={rowNotes}
       endMoments={endMomentsEnabled(ctx.companyId)}
       bas={bas}
+      baDefault={baDefault}
     />
     </div>
   );
