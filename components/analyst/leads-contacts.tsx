@@ -3,8 +3,9 @@
 // RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useMemo, useState} from 'react';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Heart, Mail, MessageSquarePlus, Reply, TriangleAlert} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {useRouter} from 'next/navigation';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
@@ -30,6 +31,11 @@ import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
+import {OUTCOME_UI} from './contact-outcome-ui';
+import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {ContactLogDialog} from './contact-log-dialog';
+import {useToasts, ToastStack} from './toast-stack';
+import {undoContacts} from '@/src/customer-contacts-actions';
 import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
@@ -68,12 +74,12 @@ export const hasContactKey = (l: SpinLead): boolean => hasLoggableKey(l);
 const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
-  replied: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
-  liked: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
-  invalid_handle: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
+  replied: OUTCOME_UI.replied.chip,
+  liked: OUTCOME_UI.liked.chip,
+  invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: Reply, liked: Heart, invalid_handle: TriangleAlert, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -129,12 +135,15 @@ export function LogButton({onClick, name, compact = false}: {onClick: () => void
 const iconLink =
   'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-[color,border-color,transform] duration-150 hover:border-primary hover:text-foreground active:scale-[0.97]';
 
+/** The handle the lead originally gave when the team corrected it (shown as "was @old"); null when not fixed. */
+const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
+
 /** The Instagram cell: the handle in use (a link); struck through when logged as wrong; a fixed lead shows "was @old". */
 function HandleCell({lead, wrong}: {lead: SpinLead; wrong: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   if (!handle || !ig) return <span className="text-muted-foreground">—</span>;
-  const was = lead.instagramFixed && lead.instagram && lead.instagramFixed !== lead.instagram ? lead.instagram : null;
+  const was = wasOf(lead);
   return (
     <span className="flex min-w-0 flex-col">
       <a
@@ -198,6 +207,7 @@ export function LeadsContacts({
   matches,
   data,
   logRead,
+  legacy = false,
   onLog,
 }: {
   leads: SpinLead[];
@@ -205,6 +215,8 @@ export function LeadsContacts({
   data: LeadsContactsData;
   /** False = the contact log could not be read: every status is Unknown. */
   logRead: boolean;
+  /** The log was read without the Instagram / mobile columns: bulk logging keeps the email only, like the single log. */
+  legacy?: boolean;
   onLog: (l: SpinLead) => void;
 }) {
   const {vouchers, statuses, passports, pawsportRead} = data;
@@ -221,9 +233,16 @@ export function LeadsContacts({
   const [psFilter, setPsFilter] = useState<PawsportFilter>('all');
   const psEffective: PawsportFilter = pawsportRead.status === 'ok' ? psFilter : 'all';
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
+  const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
+  // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const router = useRouter();
+  const {toasts, push, dismiss} = useToasts(10000);
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     setPage(1);
+    setSelected(new Set());
   };
 
   const prizes = useMemo(() => prizeTally(leads), [leads]);
@@ -280,6 +299,48 @@ export function LeadsContacts({
   const current = Math.min(page, pageCount);
   const start = (current - 1) * size;
   const rows = filtered.slice(start, start + size);
+
+  // Only leads still shown count, so a stale key can never be logged.
+  const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
+  const canSelect = logRead;
+  const allOnPage = rows.length > 0 && rows.every((l) => selected.has(leadKey(l)));
+  const someOnPage = rows.some((l) => selected.has(leadKey(l)));
+  const toggle = (l: SpinLead) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(leadKey(l))) next.add(leadKey(l));
+      return next;
+    });
+  // "Select all shown": the current page of the filtered list only.
+  const togglePage = () =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      for (const l of rows) allOnPage ? next.delete(leadKey(l)) : next.add(leadKey(l));
+      return next;
+    });
+  const pageBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (pageBox.current) pageBox.current.indeterminate = someOnPage && !allOnPage;
+  }, [someOnPage, allOnPage]);
+  const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
+  function onBulkLogged(res: {logged: number; skipped: number; ids: string[]}) {
+    setBulkOpen(false);
+    setSelected(new Set());
+    const ids = res.ids;
+    push({
+      kind: 'ok',
+      text: `${res.logged.toLocaleString()} logged${res.skipped ? ` · ${res.skipped.toLocaleString()} skipped: no contact info` : ''}`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void undoContacts(ids).then((r) => {
+            push(r.ok ? {kind: 'ok', text: `${r.undone.toLocaleString()} undone`} : {kind: 'error', text: r.error});
+            if (r.ok) router.refresh();
+          });
+        },
+      },
+    });
+  }
 
   const handles = filtered.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
   const emails = filtered.flatMap((l) => (l.email ? [l.email] : []));
@@ -424,6 +485,11 @@ export function LeadsContacts({
         <table className="w-max min-w-full text-xs">
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
+              {canSelect && (
+                <th className="w-8 px-3 py-2">
+                  <input ref={pageBox} type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Select all shown" className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                </th>
+              )}
               <th className="px-3 py-2 font-semibold">Status</th>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Actions</th>
@@ -445,7 +511,12 @@ export function LeadsContacts({
             {rows.map((l) => {
               const w = websiteText(vouchers[leadKey(l)]);
               return (
-                <tr key={leadKey(l)} className="border-b last:border-0">
+                <tr key={leadKey(l)} className={cn('border-b last:border-0', selected.has(leadKey(l)) && 'bg-primary/5')}>
+                  {canSelect && (
+                    <td className="px-3 py-2">
+                      <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                    </td>
+                  )}
                   <td className="px-3 py-2">
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                   </td>
@@ -480,22 +551,27 @@ export function LeadsContacts({
         {rows.map((l) => {
           const w = websiteText(vouchers[leadKey(l)]);
           return (
-            <li key={leadKey(l)} className="flex flex-col gap-2 px-3.5 py-3">
+            <li key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3', selected.has(leadKey(l)) && 'bg-primary/5')}>
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                {canSelect && (
+                  <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
+                )}
+                <div className="min-w-0 flex-1">
+                  {/* A lead with no name is titled by its handle: that title carries the strike-through. */}
                   <div className="flex min-w-0 items-center text-sm font-medium">
-                    <span className="truncate">{leadName(l)}</span>
+                    <span className={cn('truncate', !l.name && wrongOf(l) && 'text-muted-foreground line-through')} title={!l.name && wrongOf(l) ? 'Logged as wrong handle' : undefined}>{leadName(l)}</span>
                     <PawsportChip badge={passports[leadKey(l)]} />
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
                     {l.name && leadHandle(l) && (
                       <>
-                        <span className={cn(statusOf(l).state === 'invalid_handle' && 'line-through')} title={statusOf(l).state === 'invalid_handle' ? 'Logged as wrong handle' : undefined}>@{leadHandle(l)}</span>
-                        {l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram && ` (was @${l.instagram})`}
+                        <span className={cn(wrongOf(l) && 'line-through')} title={wrongOf(l) ? 'Logged as wrong handle' : undefined}>@{leadHandle(l)}</span>
+                        {wasOf(l) && ` (was @${wasOf(l)})`}
                         {(l.email || l.mobile) && ' · '}
                       </>
                     )}
-                    {[l.email, l.mobile].filter(Boolean).join(' · ') || (l.name && leadHandle(l) ? '' : 'No contact details')}
+                    {!l.name && wasOf(l) && <>was @{wasOf(l)}{(l.email || l.mobile) && ' · '}</>}
+                    {[l.email, l.mobile].filter(Boolean).join(' · ') || (leadHandle(l) ? '' : 'No contact details')}
                   </div>
                 </div>
                 <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
@@ -526,6 +602,17 @@ export function LeadsContacts({
           label="Contacts pagination"
         />
       )}
+      {canSelect && (
+        <BulkLogBar count={chosen.length} scope="from the current filter" noun="leads" onClear={() => setSelected(new Set())} onLog={() => setBulkOpen(true)}>
+          <CopyButton text={chosenHandles.join('\n')} className={cn(BULK_BAR_BTN, !chosenHandles.length && 'pointer-events-none opacity-50')}>
+            Copy IG handles
+          </CopyButton>
+        </BulkLogBar>
+      )}
+      {bulkOpen && chosen.length > 0 && (
+        <ContactLogDialog name="" legacy={legacy} bulk={{people: chosen.map(leadPerson), onLogged: onBulkLogged}} onClose={() => setBulkOpen(false)} />
+      )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
       <p className="text-xs text-muted-foreground">
         Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and Log records a contact you already made.
         Public codes like GRAND300 have no recipient list: Coop can only show who used them (Website CRM &rarr; Used code (any order)).
