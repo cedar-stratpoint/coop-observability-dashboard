@@ -7,6 +7,7 @@ import {contactStatus, type ContactState, type ContactStatus, type LogRead, type
 
 /** One spin-the-wheel booth lead, as the event card consumes it. */
 export interface SpinLead {
+  leadId?: string; // spin_wheel_leads.lead_id (uuid); what a fix is written against
   email: string | null; // null when the lead gave an Instagram handle instead
   instagram: string | null; // handle without the "@" (Sep 27 event onwards)
   name: string | null; // full name (late Oct 2026 events onwards)
