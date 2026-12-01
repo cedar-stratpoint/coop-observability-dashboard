@@ -10,7 +10,7 @@ import {useEffect, useState} from 'react';
 import {Download, Search, Sheet} from 'lucide-react';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {columnName} from '@/src/sheet-columns';
+import {columnName, sheetLook} from '@/src/sheet-columns';
 import type {SheetPage} from '@/src/goldline-sheet-preview';
 import {cn} from '@/lib/utils';
 
@@ -54,10 +54,13 @@ export function SheetViewer({uploadId, filename}: {uploadId: string; filename: s
   }, [uploadId, attempt, sheetIx, query, page, size]);
 
   const sheetInfo = data?.sheets[data.sheet] ?? null;
+  // Each sheet's colour: on its tab, and as a rule over the grid so the sheet on screen stays named.
+  const look = data && sheetInfo ? sheetLook(sheetInfo.name, data.sheet) : null;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / size));
   const safePage = Math.min(page, pageCount);
   const shown = data?.rows ?? [];
   const cols = data ? Array.from({length: data.cols}, (_, i) => i) : [];
+  const rule = look && data && data.sheets.length > 1 ? {boxShadow: `inset 0 2px 0 ${look.color}`} : undefined;
 
   return (
     <section aria-label="Spreadsheet" className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -96,12 +99,16 @@ export function SheetViewer({uploadId, filename}: {uploadId: string; filename: s
         <div className="border-b border-border px-4 py-2.5">
           <SegmentedControl
             ariaLabel="Sheets in this file"
+            tint
             value={sheetIx}
             onChange={(v) => {
               setSheetIx(v);
               setPage(1);
             }}
-            options={data.sheets.map((s, i) => ({value: String(i), label: s.name, count: s.rows, hint: `${s.rows.toLocaleString('en-US')} rows with data${s.truncated ? ', showing the first ones' : ''}.`}))}
+            options={data.sheets.map((s, i) => {
+              const l = sheetLook(s.name, i);
+              return {value: String(i), label: s.name, dot: l.color, count: s.rows, hint: `${l.use} ${s.rows.toLocaleString('en-US')} rows with data${s.truncated ? ', showing the first ones' : ''}.`};
+            })}
           />
         </div>
       )}
@@ -133,9 +140,9 @@ export function SheetViewer({uploadId, filename}: {uploadId: string; filename: s
             <table className="border-separate border-spacing-0 text-[13px]">
               <thead>
                 <tr>
-                  <th className="sticky top-0 left-0 z-30 h-7 min-w-12 border-r border-b border-border bg-muted px-2" aria-label="Row" />
+                  <th className="sticky top-0 left-0 z-30 h-7 min-w-12 border-r border-b border-border bg-muted px-2" aria-label="Row" style={rule} />
                   {cols.map((c) => (
-                    <th key={c} scope="col" className="sticky top-0 z-20 h-7 min-w-20 border-r border-b border-border bg-muted px-2 text-center font-mono text-[11px] font-medium text-muted-foreground">
+                    <th key={c} scope="col" style={rule} className="sticky top-0 z-20 h-7 min-w-20 border-r border-b border-border bg-muted px-2 text-center font-mono text-[11px] font-medium text-muted-foreground">
                       {columnName(c)}
                     </th>
                   ))}

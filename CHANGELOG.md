@@ -260,6 +260,11 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.22: colour-coded sheet tabs in the Excel viewer
+
+PROD release (cherry-picked onto main after v1.34.21). No SQL. Owner QA, Dec 1 ("make this color coded instead so it is easily recognizable"):
+- #951 Each sheet in the Uploads Excel viewer has its own colour (`--sheet-1..4`, light and dark): a dot on its tab, the open tab tinted in it (new opt-in `SegmentedControl tint`), and a matching line over the grid. Watsons' sheets keep fixed colours in every file (Per_Store_Per_SKU green = loaded into Sales, Per_SubClass_Per_SKU blue = categories, Per_SKU plum, Per_Store_Per_Class clay); hints say what Coop does with each. Decision: categorical hues, not the status trio, so a sheet never reads as a warning.
+
 ## 2026-12-01 — Release v1.34.21: disregard a BA flag; filter a BA's form by kind; Excel viewer on Uploads; backwards periods
 
 PROD release (cherry-picked onto main after v1.34.20). SQL on Nichido prod first (owner OK, Dec 1): p14 (`flags.status` 'disregarded' + disregarded_by/_at/disregard_reason/_from, additive). Owner QA, Dec 1:
