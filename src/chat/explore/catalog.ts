@@ -162,6 +162,10 @@ const eventLeads: ViewDoc = {
     created_at: col('when the row was created', TS),
     instagram: col('instagram handle, no @', [], 'null when email is set instead'),
     pet: col('free text typed as "name / breed"', ["'Name / Breed'"], 'only on newer sign-ups', ['split_part(pet, \'/\', 2) is the breed; probe distinct values first']),
+    instagram_fixed: col('the corrected handle, no @; the handle to use is coalesce(instagram_fixed, instagram)', [], 'null unless the team fixed it; absent until the RET-19 SQL and the Explore rebuild ran', ['the original stays in instagram; use coalesce(instagram_fixed, instagram) as the handle']),
+    fixed_by: col('who fixed the handle', [], 'null unless fixed'),
+    fixed_at: col('when the handle was fixed', TS, 'null unless fixed'),
+    added_by: col('email of the team member who added this lead by hand', [], 'null for booth sign-ups; not null = added by hand, no voucher', ['added_by is not null means added by hand']),
   },
 };
 

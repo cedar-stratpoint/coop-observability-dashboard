@@ -2,11 +2,13 @@ import type {CustomerContact} from './customer-contacts';
 import type {CustomerLink} from './customer-links';
 import {fmtPh, fmtPhDate} from './crm-compute';
 import {leadKey} from './lead-order-match';
+import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import type {SpinVoucherInfo} from './spin-voucher';
 import {contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
 
 /** One spin-the-wheel booth lead, as the event card consumes it. */
 export interface SpinLead {
+  leadId?: string; // spin_wheel_leads.lead_id (uuid); what a fix is written against
   email: string | null; // null when the lead gave an Instagram handle instead
   instagram: string | null; // handle without the "@" (Sep 27 event onwards)
   name: string | null; // full name (late Oct 2026 events onwards)
@@ -16,14 +18,18 @@ export interface SpinLead {
   prize: string;
   campaign: string | null; // the storefront admin's event slug, e.g. "modern-market-sept2026"
   collectedAt: string; // ISO instant
+  instagramFixed?: string | null; // RET-19: the corrected handle, beside (never over) `instagram`; null until supabase/spin_wheel_leads_fixes.sql has run
+  fixedBy?: string | null;
+  fixedAt?: string | null;
+  addedBy?: string | null; // RET-19: the signed-in email of whoever added this lead by hand; null for booth leads
   consentAt?: string | null; // when the FIRST sign-up of this contact gave consent (Shopify); never updated, so it says nothing about a later unsubscribe
 }
 
-/** Leads collected on any of an event's days (Manila). */
+/** Booth leads collected on any of an event's days (Manila). A lead added by hand with no event picked is not one of them. */
 export function leadsInDays(leads: SpinLead[], days: string[], dayKey: (iso: string) => string): SpinLead[] {
   if (days.length === 0) return [];
   const set = new Set(days);
-  return leads.filter((l) => set.has(dayKey(l.collectedAt)));
+  return leads.filter((l) => l.campaign !== ADDED_BY_HAND && set.has(dayKey(l.collectedAt)));
 }
 
 /** Prize tally, biggest first. */
@@ -61,13 +67,20 @@ export function leadStatuses(leads: readonly SpinLead[], contacts: readonly Cust
   return out;
 }
 
-/** A lead as a person: the keys it gave at the booth. */
-export const leadPerson = (l: SpinLead): Person => ({email: l.email, instagram: l.instagram, mobile: l.mobile});
+export {leadHandle};
+
+/** A lead as a person: the keys it gave at the booth; a fixed handle is `instagram`, the original rides along as `instagramAlts`. */
+export const leadPerson = (l: SpinLead): Person => ({
+  email: l.email,
+  instagram: leadHandle(l),
+  mobile: l.mobile,
+  instagramAlts: l.instagramFixed && l.instagramFixed !== l.instagram && l.instagram ? [l.instagram] : [],
+});
 
 export type StatusCounts = Record<ContactState, number>;
 /** How many leads are in each status, from statuses already computed (a lead missing from `statuses` counts as unknown). */
 export function countStates(leads: readonly SpinLead[], statuses: Readonly<Record<string, ContactStatus>>): StatusCounts {
-  const c: StatusCounts = {not_contacted: 0, contacted: 0, replied: 0, unknown: 0};
+  const c: StatusCounts = {not_contacted: 0, contacted: 0, replied: 0, liked: 0, invalid_handle: 0, unknown: 0};
   for (const l of leads) c[statuses[leadKey(l)]?.state ?? 'unknown']++;
   return c;
 }
@@ -90,11 +103,21 @@ export const filterByStatus = (leads: readonly SpinLead[], status: StatusFilter,
 const phDayShort = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
-/** The chip text: "Not contacted", "Contacted · Nov 20", "Replied · Nov 21" or "Unknown". */
+/** The status word alone: "Not contacted", "Contacted", "Liked", "Replied", "Wrong IG" or "Unknown". */
+const STATE_WORD: Record<ContactStatus['state'], string> = {
+  not_contacted: 'Not contacted',
+  contacted: 'Contacted',
+  liked: 'Liked',
+  replied: 'Replied',
+  invalid_handle: 'Wrong IG',
+  unknown: 'Unknown',
+};
+
+/** The chip text: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". */
 export function contactStatusLabel(s: ContactStatus): string {
   if (s.state === 'unknown') return 'Unknown';
   if (s.state === 'not_contacted') return 'Not contacted';
-  const word = s.state === 'replied' ? 'Replied' : 'Contacted';
+  const word = STATE_WORD[s.state];
   return s.lastAt && Number.isFinite(Date.parse(s.lastAt)) ? `${word} · ${phDayShort(s.lastAt)}` : word;
 }
 
@@ -111,11 +134,11 @@ export function leadsCsv(
     const known = s.state !== 'unknown';
     const v = vouchers[leadKey(l)]?.state ?? null;
     return [
-      s.state === 'unknown' ? 'Unknown' : s.state === 'not_contacted' ? 'Not contacted' : s.state === 'replied' ? 'Replied' : 'Contacted',
+      STATE_WORD[s.state],
       !known ? 'Unknown' : s.lastAt ? fmtPhDate(s.lastAt) : 'Never',
       !known ? 'Unknown' : s.state === 'replied' ? 'Yes' : 'No',
       l.name ?? '',
-      l.instagram ? `@${l.instagram}` : '',
+      leadHandle(l) ? `@${leadHandle(l)}` : '',
       l.email ?? '',
       l.mobile ?? '',
       l.pet ?? '',

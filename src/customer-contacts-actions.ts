@@ -2,7 +2,7 @@
 
 import {revalidatePath, updateTag} from 'next/cache';
 import {CUSTOMER_CONTACTS_TAG} from './customer-contacts-data';
-import {deleteContactWith, logContactWith, type ContactLogDeps, type ContactResult} from './customer-contacts';
+import {deleteContactWith, logContactsWith, logContactWith, undoContactsWith, type BulkContactDeps, type BulkLogResult, type ContactChannel, type ContactKeys, type ContactLogDeps, type ContactOutcome, type ContactResult, type UndoResult} from './customer-contacts';
 import {posClient, usingPosMock} from './pos-data';
 import {reportsViewerEmail} from './reports-session';
 import {writeError} from './supabase-errors';
@@ -27,7 +27,7 @@ function deps(): ContactLogDeps {
   };
 }
 
-function done(r: ContactResult): ContactResult {
+function done<T extends {ok: boolean}>(r: T): T {
   if (r.ok) {
     updateTag(CUSTOMER_CONTACTS_TAG); // read-your-own-write: the next render waits for the fresh log
     revalidatePath(PAGE);
@@ -36,8 +36,8 @@ function done(r: ContactResult): ContactResult {
   return r;
 }
 
-/** Logs a contact against an email, an Instagram handle or a mobile (at least one; RET-17), optionally "they replied" and a past PH day ("When"). */
-export async function logContact(input: {email?: string | null; instagram?: string | null; mobile?: string | null; channel: string; note: string; replied?: boolean; contactedAt?: string}): Promise<ContactResult> {
+/** Logs a contact against an email, an Instagram handle or a mobile (at least one; RET-17), optionally a result (`outcome`; legacy `replied` = 'replied') and a past PH day ("When"). */
+export async function logContact(input: {email?: string | null; instagram?: string | null; mobile?: string | null; channel: string; note: string; replied?: boolean; outcome?: ContactOutcome | null; contactedAt?: string}): Promise<ContactResult> {
   if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
   return done(await logContactWith(deps(), input));
 }
@@ -45,4 +45,39 @@ export async function logContact(input: {email?: string | null; instagram?: stri
 export async function deleteContact(id: string): Promise<ContactResult> {
   if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
   return done(await deleteContactWith(deps(), id));
+}
+
+function bulkDeps(): BulkContactDeps {
+  const supabase = posClient();
+  return {
+    actor: reportsViewerEmail,
+    // One statement = all or nothing; the new ids come back so the toast can undo.
+    insertMany: async (rows) => {
+      const r = await supabase.from('customer_contacts').insert(rows).select('id'); // pagination-ok: returns only the rows just inserted (at most 500)
+      return {error: writeError(r), ids: (r.data ?? []).map((x: {id: string}) => String(x.id))};
+    },
+    deleteOwnMany: async (ids, by) => {
+      const r = await supabase.from('customer_contacts').delete().in('id', ids).eq('created_by', by).select('id'); // pagination-ok: at most 500 ids
+      return {error: writeError(r), deleted: r.data?.length ?? 0};
+    },
+  };
+}
+
+/**
+ * Bulk "Log contact" (RET-19): one result, channel, note and day for many people, in one insert (all or nothing). People with
+ * no loggable key are skipped and counted. `legacy` mirrors the single log: the lead-key columns are not applied yet.
+ */
+export async function logContacts(
+  people: ContactKeys[],
+  input: {channel: ContactChannel; outcome?: ContactOutcome | null; note?: string; contactedAt?: string},
+  legacy = false,
+): Promise<BulkLogResult> {
+  if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
+  return done(await logContactsWith(bulkDeps(), people, input, legacy));
+}
+
+/** Undoes a bulk log: deletes the given contacts, only those the signed-in person logged. */
+export async function undoContacts(ids: string[]): Promise<UndoResult> {
+  if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
+  return done(await undoContactsWith(bulkDeps(), ids));
 }

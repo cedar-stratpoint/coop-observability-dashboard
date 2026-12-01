@@ -3,12 +3,12 @@
 import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
-import {contactStatus, contactsOf, samePerson, type Person} from '../src/person-identity';
+import {contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
 
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
 const C = (o: Partial<CustomerContact>): CustomerContact => ({
-  id: `c${++n}`, email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false,
+  id: `c${++n}`, email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false, outcome: null,
   contactedAt: '2026-11-20T02:00:00Z', createdBy: 'ana@zoomy.ph', ...o,
 });
 const L = (o: Partial<CustomerLink>): CustomerLink => ({
@@ -146,5 +146,47 @@ describe('samePerson: household mobile with different Instagram handles', () => 
 describe('keys that cannot be logged are not keys (status Unknown, no Log)', () => {
   it('a lead with only an invalid IG handle and a junk mobile is unknown', () => {
     expect(contactStatus(P({instagram: '@karla sy', mobile: 'N/A'}), [], []).state).toBe('unknown');
+  });
+});
+
+// RET-19 Task 2: a lead with a fixed Instagram handle. Person.instagram = handle in use (the fix), Person.instagramAlts = the original(s).
+describe('a lead with a fixed handle (RET-19 D7)', () => {
+  const FIXED = P({instagram: 'karla.sy', instagramAlts: ['karlasy']});
+  it('matches contacts logged under either handle', () => {
+    expect(samePerson(FIXED, P({instagram: 'karlasy'}), [])).toBe(true);
+    expect(samePerson(P({instagram: 'karla.sy'}), FIXED, [])).toBe(true);
+    expect(contactStatus(FIXED, [C({instagram: 'karlasy'})], []).state).toBe('contacted');
+    expect(contactStatus(FIXED, [C({instagram: 'karla.sy'})], []).state).toBe('contacted');
+  });
+  it('ignores an invalid_handle contact on the OLD handle once fixed', () => {
+    const log = [C({instagram: 'karlasy', outcome: 'invalid_handle'})];
+    expect(contactStatus(FIXED, log, []).state).toBe('not_contacted');
+    expect(contactStatus(P({instagram: 'karlasy'}), log, []).state).toBe('invalid_handle');
+  });
+  it('still counts invalid_handle on the new handle, and other outcomes on the old one', () => {
+    expect(contactStatus(FIXED, [C({instagram: 'karla.sy', outcome: 'invalid_handle'})], []).state).toBe('invalid_handle');
+    expect(contactStatus(FIXED, [C({instagram: 'karlasy', outcome: 'replied'})], []).state).toBe('replied');
+    expect(contactStatus(FIXED, [C({instagram: 'karlasy', outcome: 'invalid_handle'}), C({instagram: 'karla.sy', outcome: 'liked'})], []).state).toBe('liked');
+  });
+  it('a different mobile-sharing handle still blocks the mobile join', () => {
+    expect(samePerson(P({instagram: 'a', instagramAlts: ['b'], mobile: '09171488749'}), P({instagram: 'c', mobile: '09171488749'}), [])).toBe(false);
+    expect(samePerson(P({instagram: 'a', instagramAlts: ['b'], mobile: '09171488749'}), P({instagram: 'b', mobile: '09171488749'}), [])).toBe(true);
+  });
+});
+
+// RET-19 fix wave M3: the old Wrong IG log stays in the lead's history (marked), but no longer counts toward the status.
+describe('a fixed handle keeps the old Wrong IG log in the history', () => {
+  const FIXED = P({instagram: 'karla.sy', instagramAlts: ['karlasy']});
+  const stale = C({instagram: 'karlasy', outcome: 'invalid_handle', id: 'old'});
+  it('contactsOf still lists it, isStaleContact marks it, the status ignores it', () => {
+    expect(contactsOf(FIXED, [stale], [])?.map((c) => c.id)).toEqual(['old']);
+    expect(isStaleContact(FIXED, stale)).toBe(true);
+    expect(contactStatus(FIXED, [stale], []).state).toBe('not_contacted');
+    expect(contactStatus(FIXED, [stale, C({instagram: 'karla.sy', outcome: 'liked'})], []).state).toBe('liked');
+  });
+  it('is not stale before the fix, on the new handle, or for other results', () => {
+    expect(isStaleContact(P({instagram: 'karlasy'}), stale)).toBe(false);
+    expect(isStaleContact(FIXED, C({instagram: 'karla.sy', outcome: 'invalid_handle'}))).toBe(false);
+    expect(isStaleContact(FIXED, C({instagram: 'karlasy', outcome: 'replied'}))).toBe(false);
   });
 });

@@ -49,6 +49,7 @@ const spinLeadsCached = unstable_cache(async (): Promise<SpinLead[]> => {
   }
 
   return data.map((l): SpinLead => ({
+    leadId: (l.lead_id as string | null) ?? undefined,
     email: (l.email as string | null) ?? null,
     // Absent until spin_wheel_leads_instagram.sql has run on this environment.
     instagram: (l.instagram as string | null) ?? null,
@@ -62,5 +63,10 @@ const spinLeadsCached = unstable_cache(async (): Promise<SpinLead[]> => {
     campaign: (l.campaign as string | null) ?? null,
     collectedAt: l.collected_at as string,
     consentAt: (l.consent_at as string | null) ?? null,
+    // Absent until spin_wheel_leads_fixes.sql has run on this environment.
+    instagramFixed: (l.instagram_fixed as string | null) ?? null,
+    fixedBy: (l.fixed_by as string | null) ?? null,
+    fixedAt: (l.fixed_at as string | null) ?? null,
+    addedBy: (l.added_by as string | null) ?? null,
   }));
 }, ['spin-wheel-leads'], {revalidate: POS_CACHE_REVALIDATE, tags: [SPIN_LEADS_TAG]});

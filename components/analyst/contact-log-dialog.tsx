@@ -1,41 +1,66 @@
 'use client';
 
 // "Log contact" (RET-05, RET-17): record a DM, SMS, call, hand-sent email or other contact that a team member already made with a
-// website customer or an event lead (by email, Instagram or mobile), whether they replied, and on which day ("When", the
-// editable last contacted). It records, it never sends: there is no send control anywhere here. A wrong entry is fixed by
-// deleting it and logging again. Only the person who logged a contact sees its Delete control; the server action checks again.
-import {useEffect, useId, useRef, useState, useTransition} from 'react';
+// website customer or an event lead (by email, Instagram or mobile), the Result (no reply yet / liked / replied / wrong IG),
+// and on which day ("When", the editable last contacted). With `bulk` the same fields log one contact for many people at once
+// (RET-19): no per-person history, one insert, all or nothing. It records, it never sends: there is no send control anywhere
+// here. A wrong entry is fixed by deleting it and logging again (bulk: Undo on the toast). Only the person who logged a contact
+// sees its Delete control; the server action checks again.
+import {useId, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/navigation';
-import {MessageSquarePlus, Reply, Trash2, X} from 'lucide-react';
+import {MessageSquarePlus, Trash2, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
-import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, loggableKeys, type ContactChannel, type CustomerContact} from '@/src/customer-contacts';
-import {deleteContact, logContact} from '@/src/customer-contacts-actions';
+import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, CONTACT_OUTCOMES, hasLoggableKey, loggableKeys, outcomeLabel, type BulkLogResult, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
+import {deleteContact, logContact, logContacts} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import type {Person} from '@/src/person-identity';
+import {OUTCOME_UI} from './contact-outcome-ui';
+import {useDialogA11y} from './use-dialog-a11y';
 
 /** "2026-11-20" → "Nov 20". */
 const fmtDay = (day: string): string => new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
+/** The Result choices; null = "No reply yet". Picking Wrong IG also picks Instagram (you only find out on Instagram). */
+const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES];
+/** The icon of a result, from the shared map. */
+function OutcomeIcon({outcome}: {outcome: ContactOutcome}) {
+  const Icon = OUTCOME_UI[outcome].icon;
+  return <Icon className="size-3" aria-hidden />;
+}
+
+const NO_REPLY_ON = 'border-primary bg-primary/10 text-primary';
+
 const label = 'mb-1.5 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground';
+
+/** Bulk mode: log one contact for each of these people. `onLogged` gets the saved result (the page toasts and clears its selection). */
+export type BulkLog = {people: Person[]; onLogged: (res: Extract<BulkLogResult, {ok: true}>) => void; /** What the people are called in the title (default "leads"). */ noun?: string};
+
+const EMPTY_PERSON: Person = {email: null, instagram: null, mobile: null};
 
 export function ContactLogDialog({
   name,
-  person,
-  history,
-  viewer,
+  person = EMPTY_PERSON,
+  history = null,
+  viewer = null,
   legacy = false,
+  bulk,
+  wrongIg = true,
   onClose,
 }: {
   name: string;
   /** Who: the keys a contact is logged against (every key they have, so the same person matches on any of them). */
-  person: Person;
-  /** This person's logged contacts (contactsOf), newest first; null = they cannot be read here (nothing can be logged). */
-  history: CustomerContact[] | null;
-  viewer: string | null;
+  person?: Person;
+  /** This person's logged contacts (contactsOf), newest first; null = they cannot be read here (nothing can be logged). Unused in bulk mode. */
+  history?: CustomerContact[] | null;
+  viewer?: string | null;
+  /** Log for many people at once instead of one: `person`, `history` and `viewer` are ignored. */
+  bulk?: BulkLog;
   /** The log was read without the RET-17 columns: log by email only, so email logging keeps working before the SQL. */
   legacy?: boolean;
+  /** Offer the "Wrong / can't find IG" result at all (false on the Website CRM, whose customers have no Instagram handle). It also needs a handle on the person (bulk: on someone selected). */
+  wrongIg?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -43,10 +68,10 @@ export function ContactLogDialog({
   const noteId = useId();
   const whenId = useId();
   const today = manilaDayKey(new Date().toISOString());
-  const first = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [channel, setChannel] = useState<ContactChannel | null>(null);
   const [note, setNote] = useState('');
-  const [replied, setReplied] = useState(false);
+  const [outcome, setOutcome] = useState<ContactOutcome | null>(null);
   const [when, setWhen] = useState(today);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -54,29 +79,44 @@ export function ContactLogDialog({
   // Normalised and only the keys the server accepts: a junk booth mobile never blocks a good email (legacy: email only).
   const keys = loggableKeys(person, legacy);
   const hasKey = Boolean(keys.email || keys.instagram || keys.mobile);
-  const ready = history !== null && hasKey;
+  const bulkable = bulk ? bulk.people.filter((p) => hasLoggableKey(p, legacy)).length : 0;
+  const ready = bulk ? bulkable > 0 : history !== null && hasKey;
   const who = [person.instagram ? `@${person.instagram.replace(/^@/, '')}` : null, person.email, person.mobile].filter(Boolean).join(' · ');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  // Focus the first channel once, on open: not again when a refresh re-renders the dialog.
-  useEffect(() => first.current?.focus(), []);
+  // Focus in (the first channel, once), Tab trap, Escape, and focus back to the button that opened it (use-dialog-a11y.ts).
+  useDialogA11y(box, onClose);
+  // Wrong IG is about a handle (I1): only offered when there is one to mark. In bulk, people without one are skipped and counted.
+  const withIg = bulk ? bulk.people.filter((p) => loggableKeys(p, legacy).instagram).length : 0;
+  const wrongIgOk = wrongIg && !legacy && (bulk ? withIg > 0 : Boolean(keys.instagram));
+  const results = RESULTS.filter((o) => o !== 'invalid_handle' || wrongIgOk);
+  const skippedNoIg = bulk && outcome === 'invalid_handle' ? bulk.people.length - withIg : 0;
+  const toLog = bulk ? (outcome === 'invalid_handle' ? withIg : bulkable) : 1;
+
+  function pickResult(o: ContactOutcome | null) {
+    setOutcome(o);
+    if (o === 'invalid_handle') setChannel('instagram');
+  }
 
   function submit() {
     if (!ready || !channel) return;
     setMsg(null);
+    if (bulk) {
+      startTransition(async () => {
+        const res = await logContacts(bulk.people, {channel, note, outcome: legacy ? null : outcome, contactedAt: when}, legacy);
+        if (res.ok) {
+          router.refresh();
+          bulk.onLogged(res);
+        } else setMsg({ok: false, text: res.error});
+      });
+      return;
+    }
     startTransition(async () => {
-      const res = await logContact({...keys, channel, note, replied: !legacy && replied, contactedAt: when});
+      const res = await logContact({...keys, channel, note, outcome: legacy ? null : outcome, contactedAt: when});
       if (res.ok) {
         setMsg({ok: true, text: `${CHANNEL_LABEL[channel]} logged${when === today ? '' : ` for ${fmtDay(when)}`}.`});
         setChannel(null);
         setNote('');
-        setReplied(false);
+        setOutcome(null);
         setWhen(today);
         router.refresh();
       } else setMsg({ok: false, text: res.error});
@@ -105,15 +145,16 @@ export function ContactLogDialog({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 cursor-default bg-foreground/40 backdrop-blur-[1px] animate-in fade-in-0 duration-200 motion-reduce:animate-none" />
-      <div className="relative flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-lg animate-in fade-in-0 zoom-in-[0.97] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none">
+      <div ref={box} className="relative flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-lg animate-in fade-in-0 zoom-in-[0.97] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none">
         <div className="flex items-start justify-between gap-3 border-b px-5 py-4">
           <div className="min-w-0">
             <h2 id={titleId} className="flex items-center gap-2 text-base font-semibold">
-              <MessageSquarePlus className="size-4" /> Log a contact
+              <MessageSquarePlus className="size-4" /> {bulk ? `Log contact for ${bulk.people.length.toLocaleString()} ${bulk.noun ?? 'leads'}` : 'Log a contact'}
             </h2>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {name ? `${name}${who ? ', ' : ''}` : ''}
-              {who || (name ? '' : 'no email, Instagram or mobile')}
+              {bulk
+                ? bulk.people.slice(0, 4).map((p) => (p.instagram ? `@${p.instagram.replace(/^@/, '')}` : (p.email ?? p.mobile ?? 'no contact info'))).join(', ') + (bulk.people.length > 4 ? ` and ${bulk.people.length - 4} more` : '')
+                : `${name ? `${name}${who ? ', ' : ''}` : ''}${who || (name ? '' : 'no email, Instagram or mobile')}`}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="text-muted-foreground transition-colors hover:text-foreground">
@@ -122,39 +163,78 @@ export function ContactLogDialog({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          {history === null ? (
+          {!bulk && history === null ? (
             <p className="rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">
               {legacy
                 ? 'Contacts by Instagram or mobile are not set up in this environment yet (supabase/customer_contacts_lead_keys.sql), so this person’s status is unknown and nothing can be logged here.'
                 : 'The contact log is not set up in this environment yet, so contacts cannot be logged here and the manual count shows as unavailable.'}
             </p>
-          ) : !hasKey ? (
+          ) : !bulk && !hasKey ? (
             <p className="rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">
               No email, Instagram or mobile on file, so a contact cannot be logged against this person.
             </p>
           ) : (
             <>
               <p className="mb-4 text-xs text-muted-foreground">
-                Record a contact you already made by hand, on the day it happened. It counts toward times contacted, apart from the automated emails. Nothing is sent from here; to fix a wrong entry, delete yours below and log it again.
+                {bulk
+                  ? 'Record the same contact you already made by hand for each person, on the day it happened. Each gets its own entry. Nothing is sent from here; after saving you can undo it.'
+                  : 'Record a contact you already made by hand, on the day it happened. It counts toward times contacted, apart from the automated emails. Nothing is sent from here; to fix a wrong entry, delete yours below and log it again.'}
               </p>
+              {bulk && bulk.people.length > bulkable && (
+                <p className="mb-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">
+                  {(bulk.people.length - bulkable).toLocaleString()} of {bulk.people.length.toLocaleString()} have no email, Instagram or mobile we can log against and will be skipped.
+                </p>
+              )}
+              {skippedNoIg > 0 && (
+                <p className="mb-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">
+                  Wrong IG needs an Instagram handle: {skippedNoIg.toLocaleString()} of {bulk!.people.length.toLocaleString()} have none and will be skipped.
+                </p>
+              )}
               <fieldset>
                 <legend className={label}>Channel</legend>
                 <div className="flex flex-wrap gap-1.5">
-                  {CONTACT_CHANNELS.map((c, i) => (
+                  {CONTACT_CHANNELS.map((c, i) => {
+                    // "Wrong / can't find IG" is only ever found on Instagram: the other channels wait until another result is picked.
+                    const locked = outcome === 'invalid_handle' && c !== 'instagram';
+                    return (
                     <label
                       key={c}
                       className={cn(
-                        'cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97]',
+                        'rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[color,border-color,background-color,transform] duration-150',
                         'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50',
-                        channel === c ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:border-primary hover:text-foreground',
+                        locked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer active:scale-[0.97]',
+                        channel === c ? 'border-primary bg-primary/10 text-primary' : cn('text-muted-foreground', !locked && 'hover:border-primary hover:text-foreground'),
                       )}
                     >
-                      <input ref={i === 0 ? first : undefined} type="radio" name="contact-channel" value={c} checked={channel === c} onChange={() => setChannel(c)} className="sr-only" />
+                      <input data-autofocus={i === 0 ? '' : undefined} type="radio" name="contact-channel" value={c} checked={channel === c} disabled={locked} onChange={() => setChannel(c)} className="sr-only" />
                       {CHANNEL_LABEL[c]}
                     </label>
-                  ))}
+                    );
+                  })}
                 </div>
               </fieldset>
+
+              {/* Result needs the outcome columns (supabase/customer_contacts_lead_keys.sql): hidden on the legacy log. */}
+              {!legacy && (
+                <fieldset className="mt-4">
+                  <legend className={label}>Result</legend>
+                  <div className="grid grid-cols-2 gap-1.5 max-[420px]:grid-cols-1">
+                    {results.map((o) => (
+                      <label
+                        key={o ?? 'none'}
+                        className={cn(
+                          'cursor-pointer rounded-md border px-2.5 py-2 text-xs font-medium transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97]',
+                          'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50',
+                          outcome === o ? (o ? OUTCOME_UI[o].on : NO_REPLY_ON) : 'text-muted-foreground hover:border-primary hover:text-foreground',
+                        )}
+                      >
+                        <input type="radio" name="contact-result" value={o ?? ''} checked={outcome === o} onChange={() => pickResult(o)} className="sr-only" />
+                        {outcomeLabel(o)}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
 
               <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -171,17 +251,6 @@ export function ContactLogDialog({
                     className="h-8 rounded-md border bg-background px-2 text-xs tabular-nums text-foreground outline-none focus-visible:border-ring"
                   />
                 </div>
-                {/* "They replied" needs the replied column (supabase/customer_contacts_lead_keys.sql): hidden on the legacy log. */}
-                {!legacy && <label
-                  className={cn(
-                    'inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-[color,border-color,background-color] duration-150',
-                    'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50',
-                    replied ? 'border-[var(--status-good)] bg-[var(--status-good)]/10 text-[var(--status-good)]' : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <input type="checkbox" checked={replied} onChange={(e) => setReplied(e.target.checked)} className="size-3.5 accent-[var(--status-good)]" />
-                  They replied
-                </label>}
               </div>
 
               <div className="mt-4">
@@ -204,7 +273,7 @@ export function ContactLogDialog({
             </>
           )}
 
-          {history !== null && (
+          {!bulk && history !== null && (
             <div className="mt-5">
               <span className={label}>Logged by the team ({history.length})</span>
               {history.length === 0 ? (
@@ -218,9 +287,11 @@ export function ContactLogDialog({
                         <div className="min-w-0 text-xs">
                           <div className="font-medium text-foreground">
                             {CHANNEL_LABEL[h.channel] ?? h.channel}
-                            {h.replied && (
-                              <span className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--status-good)]">
-                                <Reply className="size-3" aria-hidden /> replied
+                            {h.outcome && (
+                              <span className={cn('ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium', OUTCOME_UI[h.outcome].text)}>
+                                <OutcomeIcon outcome={h.outcome} />{' '}
+                                {outcomeLabel(h.outcome)}
+                                {h.oldHandle && ' (old handle)'}
                               </span>
                             )}
                             <span className="ml-1.5 font-normal text-muted-foreground">
@@ -272,7 +343,7 @@ export function ContactLogDialog({
               disabled={pending || !ready || !channel}
               className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-[background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.97] disabled:opacity-50"
             >
-              {pending ? 'Saving…' : 'Log contact'}
+              {pending ? 'Saving…' : bulk ? `Log ${toLog.toLocaleString()} ${toLog === 1 ? 'contact' : 'contacts'}` : 'Log contact'}
             </button>
           </div>
         </div>

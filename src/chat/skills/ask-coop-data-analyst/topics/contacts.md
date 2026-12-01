@@ -10,3 +10,8 @@
 - PawSport = pet passport = raffle entry. Holder count: quote "Shopify has N holders in all".
 - Status ("not contacted", "who replied"): contact_status / has_pawsport / contacted_since (mode people, list_leads, list_crm_customers). Contacted = logged by the team; automated emails never count. Replied this week = replied + contacted_since Monday.
 - Unknown is not never: say "can't tell", never "not contacted" or "no PawSport".
+- Statuses: not_contacted, contacted (logged, no reply yet), liked (liked a post or story, no reply), invalid_handle (shown "Wrong IG": the handle was wrong or not found), replied. Best result wins: replied > liked > invalid_handle > contacted. The `result` column says it in words.
+- "Liked but no reply" = contact_status liked. "Wrong IG leads" = contact_status invalid_handle; they need a corrected handle, not another DM.
+- A lead's Instagram can be fixed by the team: `instagram` in list_leads is the handle in use, `was` is the original. Contacts match both handles; a wrong-IG log on the old handle stops counting once fixed. In SQL the handle is coalesce(l.instagram_fixed, l.instagram); customer_contacts.outcome null = no reply yet.
+- Leads added by hand (source "added by hand", added_by not null) are real leads with prize None: no voucher. Say so when voucher counts matter.
+- "column does not exist" on instagram_fixed, fixed_by, fixed_at, added_by or outcome: this environment has not run the RET-19 SQL or the Explore rebuild yet. Say so plainly; do not guess or retry other names.
