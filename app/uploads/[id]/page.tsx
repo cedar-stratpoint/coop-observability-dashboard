@@ -89,7 +89,9 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       : pageRead;
   // Same-origin proxy (streams the private file) so the browser can embed it in an
   // <iframe> under the app CSP; null when there's no stored file.
-  const scanUrl = upload.storage_path ? `/api/goldline/uploads/${upload.id}/file` : null;
+  // A sales spreadsheet isn't a scan: the page shows it in the sheet viewer, full width, instead of a
+  // scan pane that made the browser download the file (owner QA, Dec 1).
+  const scanUrl = upload.storage_path && upload.kind === 'inventory_pdf' ? `/api/goldline/uploads/${upload.id}/file` : null;
   // Product names come from the detected page's manifest (item_code → printed product),
   // so the reviewer sees names next to the codes.
   const productNames: Record<string, string> = {};
