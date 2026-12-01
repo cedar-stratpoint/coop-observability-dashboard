@@ -8,24 +8,33 @@
  */
 import {emailKey} from './contacts-merge';
 import {loggableKeys, type ContactChannel, type CustomerContact} from './customer-contacts';
-import type {CustomerLink} from './customer-links';
+import {igHandle, type CustomerLink} from './customer-links';
 
-export type Person = {email: string | null; instagram: string | null; mobile: string | null};
+/**
+ * `instagram` is the handle in use. A lead whose handle was fixed (RET-19 D7) also carries `instagramAlt`, the original handle it
+ * was captured with: contacts under either handle are theirs, but an invalid_handle log on the old one stops counting.
+ */
+export type Person = {email: string | null; instagram: string | null; mobile: string | null; instagramAlt?: string | null};
 
-type Keys = {email: string | null; instagram: string | null; mobile: string | null};
+type Keys = {email: string | null; handles: string[]; mobile: string | null};
 /** A key a contact could not be logged against (an invalid email or handle, a short mobile) is not a key here either. */
-const keysOf = (p: Person): Keys => loggableKeys(p);
+const keysOf = (p: Person): Keys => {
+  const k = loggableKeys(p);
+  const alt = loggableKeys({email: null, instagram: p.instagramAlt ?? null, mobile: null}).instagram;
+  return {email: k.email, handles: [k.instagram, alt].filter((h): h is string => h !== null), mobile: k.mobile};
+};
 
 /** Direct match on the records' own keys. */
 function sameKeys(a: Keys, b: Keys): boolean {
   if (a.email && a.email === b.email) return true;
-  if (a.instagram && a.instagram === b.instagram) return true;
+  const shareHandle = a.handles.some((h) => b.handles.includes(h));
+  if (shareHandle) return true;
   // One mobile, two different emails or two different Instagram handles = two people sharing a phone (Review Focus 2): not joined.
   return (
     a.mobile !== null &&
     a.mobile === b.mobile &&
     !(a.email && b.email && a.email !== b.email) &&
-    !(a.instagram && b.instagram && a.instagram !== b.instagram)
+    !(a.handles.length && b.handles.length)
   );
 }
 
@@ -49,7 +58,7 @@ export function samePerson(a: Person, b: Person, links: readonly CustomerLink[])
 function isTheirs(p: Person, c: CustomerContact, links: readonly CustomerLink[]): boolean {
   const kp = keysOf(p);
   const kc = keysOf(c);
-  if (kc.mobile && !kc.email && !kc.instagram && kp.email) return links.some((l) => linkedBy(l, kp, kc));
+  if (kc.mobile && !kc.email && !kc.handles.length && kp.email) return links.some((l) => linkedBy(l, kp, kc));
   return samePerson(p, c, links);
 }
 
@@ -63,7 +72,10 @@ export type LogRead = {legacy?: boolean};
 export function contactsOf(p: Person, contacts: readonly CustomerContact[] | null, links: readonly CustomerLink[], read: LogRead = {}): CustomerContact[] | null {
   if (contacts === null) return null;
   if (read.legacy && !keysOf(p).email) return null;
-  return contacts.filter((c) => isTheirs(p, c, links));
+  // A lead whose handle was fixed: "wrong / can't find IG" logged on the old handle was about the old handle, so it no longer counts.
+  const old = keysOf({email: null, instagram: p.instagramAlt ?? null, mobile: null}).handles[0];
+  const stale = (c: CustomerContact) => Boolean(old) && c.outcome === 'invalid_handle' && igHandle(c.instagram) === old && igHandle(p.instagram) !== old;
+  return contacts.filter((c) => isTheirs(p, c, links) && !stale(c));
 }
 
 export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'liked' | 'invalid_handle' | 'unknown';
@@ -77,7 +89,7 @@ const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: nul
  */
 export function contactStatus(p: Person, contacts: readonly CustomerContact[] | null, links: readonly CustomerLink[], read: LogRead = {}): ContactStatus {
   const k = keysOf(p);
-  if (!k.email && !k.instagram && !k.mobile) return UNKNOWN;
+  if (!k.email && !k.handles.length && !k.mobile) return UNKNOWN;
   const mine = contactsOf(p, contacts, links, read);
   if (mine === null) return UNKNOWN;
   if (mine.length === 0) return {state: 'not_contacted', lastAt: null, lastChannel: null};
