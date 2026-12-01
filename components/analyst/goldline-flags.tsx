@@ -463,7 +463,17 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
           {tile.storeName ?? `Store ${tile.store_code}`} · {tile.ba ?? 'BA not named on the form'}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {cycle ? `${fmtCycle(cycle.periodStart, cycle.periodEnd)} · ${pg?.page != null ? `page ${pg.page}` : 'form'} of ${cycle.pages.length}` : fmtMonth(tile.month)}
+          {cycle
+            ? // The form's own page number and how many of its pages are saved for this period; never
+              // "page 2 of 1" (owner QA, Dec 1).
+              [
+                fmtCycle(cycle.periodStart, cycle.periodEnd),
+                pg?.page != null ? `form page ${pg.page}` : null,
+                cycle.pages.length > 1 ? `${pi + 1} of ${cycle.pages.length} pages saved` : 'the only page saved for this period',
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : fmtMonth(tile.month)}
         </p>
       </div>
 
