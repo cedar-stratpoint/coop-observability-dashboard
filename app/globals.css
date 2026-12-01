@@ -175,6 +175,11 @@
   --cat-2: #C9873F; /* clay  */
   --cat-3: #7FB08E; /* sage  */
   --cat-4: #B8894F; /* tan   */
+  /* Spreadsheet viewer sheet tabs (Dec 1): four hues told apart at a glance, in light and dark. */
+  --sheet-1: #336C4F; /* green: the sheet Coop loads into Sales */
+  --sheet-2: #2F6496; /* blue: the categories sheet */
+  --sheet-3: #7B4B8F; /* plum */
+  --sheet-4: #B0602A; /* clay */
   /* Status — always shipped with an icon + label, never a series. */
   /* Light-mode status inks darkened to clear AA as text (Nov 30; dark mode already did). */
   --status-good: #336C4F;
@@ -231,6 +236,10 @@
   --cat-2: #D08B4A;
   --cat-3: #9CC9A8;
   --cat-4: #C79A5E;
+  --sheet-1: #4FAE7C;
+  --sheet-2: #6FA3D6;
+  --sheet-3: #B88BD0;
+  --sheet-4: #D98B52;
   --status-good: #4FAE7C;
   --status-warn: #D8A33E;
   --status-crit: #E0876B;

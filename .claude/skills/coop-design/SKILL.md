@@ -24,7 +24,7 @@ The audience is the owner plus Nichido's Justin and his dad: non-technical peopl
 Each of these came from an owner QA note. Treat them as defaults, not extras.
 
 ### Explain and colour every choice
-- **No bare filter, pill, letter or tile.** Each one carries a status **dot** (`var(--status-good|warn|crit)`, grey for unknown) and a one-line **hint** on hover and focus that says what it shows. Use `SegmentedControl` options `{label, dot, count, hint}`. A hover card for richer meaning should give one plain sentence and one real example from the user's own data (Flags tiles, Reco pills).
+- **No bare filter, pill, letter or tile.** Each one carries a status **dot** (`var(--status-good|warn|crit)`, grey for unknown) and a one-line **hint** on hover and focus that says what it shows. Use `SegmentedControl` options `{label, dot, count, hint}`. Tabs that name things rather than statuses (sheets in a file) are colour-coded too, with categorical hues (`--sheet-1..4`) and `tint` on the open one. A hover card for richer meaning should give one plain sentence and one real example from the user's own data (Flags tiles, Reco pills).
 - **Hover timing:** about 350ms before the first tooltip or card (250ms for pills); moving along a row swaps them at once with no re-animation (one `Tooltip.Provider` per row, `data-[instant]:transition-none`).
 - **Every action button says what it does** before it is pressed (a tooltip with the consequence: "Values this band at ₱180 a piece on this form…").
 - **Colour points at the next step.** Numbers in a reason sit in full ink; a value wears the colour of the button that answers it. Only one tinted surface per area (Von Restorff): the thing that needs the user.
