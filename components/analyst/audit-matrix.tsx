@@ -14,6 +14,9 @@ import {keptId, useReturnTrip} from '@/components/analyst/back-nav';
 import {PagerBar} from '@/components/analyst/pager-bar';
 import {ink, Mark, monthLabel, NeedsStepStat, NeedsStepTip, NoSalesNotice, NotebookGrid, ReconContext, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
+import {NotOnReconcile, UNLINKED_ID, UnlinkedStrip, useMissingOpen} from '@/components/analyst/recon-unlinked';
+import type {SearchableOption} from '@/components/analyst/searchable-select';
+import type {RecoUnlinked} from '@/src/goldline-reco-unlinked';
 
 // Reconciliation · By store (NICH-17). One store (or every store) and month: every product's
 // three legs (Watsons · Inventory · PO) and its recommendation on the line. The tiles are the
@@ -40,7 +43,14 @@ function toParams(store: string, month: string, query: AuditQuery): URLSearchPar
   return sp;
 }
 
-export function AuditMatrix({data}: {data: AuditResult}) {
+/** `unlinked`: the month's Watsons SKUs with no product (only for a role that sees every store);
+ *  `canLink` adds the Link buttons, with `products` for the picker. */
+export function AuditMatrix({data, company, unlinked = null, canLink = false, products = []}: {data: AuditResult; company?: string; unlinked?: RecoUnlinked | null; canLink?: boolean; products?: SearchableOption[]}) {
+  const [missingOpen, setMissingOpen] = useMissingOpen();
+  const showMissing = () => {
+    setMissingOpen(true);
+    requestAnimationFrame(() => document.getElementById(UNLINKED_ID)?.scrollIntoView({behavior: 'smooth', block: 'start'}));
+  };
   const router = useRouter();
   // Opening a product remembers this view (its URL holds the store, month, box, search and page)
   // and the row, so the product page's Back returns here with the row marked (Nov 30).
@@ -169,7 +179,8 @@ export function AuditMatrix({data}: {data: AuditResult}) {
                 tip={<NeedsStepTip summary={data.summary} noun={all ? 'pair' : 'product'} all={all} coverage={data.coverage} />}
               />
             </div>
-            <ReconContext po={data.po} month={sel.month} coverage={data.coverage} all={all} summary={data.summary} reasonsOpen={!searching && !letter && state === 'unknown'}>
+            {unlinked && data.coverage.loaded && <UnlinkedStrip data={unlinked} onShow={showMissing} />}
+            <ReconContext po={data.po} month={sel.month} coverage={data.coverage} all={all} summary={data.summary} reasonsOpen={!searching && !letter && state === 'unknown'} unlinkedShown={Boolean(unlinked && data.coverage.loaded)}>
               <UnknownReasons summary={data.summary} active={!searching && !letter && state === 'unknown'} activeWhy={query.why} onPick={(why) => go({state: 'unknown', reco: null, why, q: ''})} />
             </ReconContext>
           </section>
@@ -302,6 +313,7 @@ export function AuditMatrix({data}: {data: AuditResult}) {
           <p className="text-xs text-muted-foreground">
             Inventory is a yes with stock counted and a no at a counted zero or when the store&apos;s form doesn&apos;t list the product. A blank is not known. This page recommends only: nothing is retired or changed here.
           </p>
+          {unlinked && company && data.coverage.loaded && <NotOnReconcile company={company} data={unlinked} canLink={canLink} products={products} open={missingOpen} onOpen={setMissingOpen} />}
         </>
       )}
     </div>
