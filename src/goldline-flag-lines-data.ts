@@ -8,6 +8,8 @@ import type {MarkKind} from './goldline-review-marks';
 import {cleanBands, type PaperBand} from './band-prices';
 import {getCurrentBas, getStoreBas} from './goldline-ba-data';
 import {shownBa} from './goldline-ba';
+import {dominantYear} from './goldline-segment';
+import {firstIsoDate, snapPeriodYear} from './period-date';
 
 // Every flag as one line, with where it is (NICH-43 §3, §4). Reads the BA scorecard flags and
 // the review flags, then joins each to its page (uploads), the page's form (upload_batches:
@@ -20,7 +22,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}/;
 
 type MarkRow = {id: string; upload_id: string; item_code: string | null; row_index: number | null; kind: MarkKind; source: 'reader' | 'reviewer'; reason: string | null; status: string; created_at: string};
 type CheckRow = {id: string; kind: string; status: string; details: Record<string, unknown> | null; store_code: string; item_code: string; period_end: string; consultant: string | null; source_upload_id: string | null; remark: string | null; created_at: string};
-type PageInfo = {filename: string; batchId: string | null; batchName: string | null; status: string | null};
+type PageInfo = {filename: string; batchId: string | null; batchName: string | null; status: string | null; sortStart: string | null; sortEnd: string | null};
 type FormInfo = {store: string | null; periodEnd: string | null};
 type HeadInfo = {store: string | null; periodEnd: string | null; ba: string | null; bands: PaperBand[]};
 
@@ -63,9 +65,9 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
   // pagination-ok: chunks of 100 ids, one row per upload (and one extraction per upload) each.
   const [ups, exts] = await Promise.all([
     inChunks(uploadIds, async (chunk) => {
-      const r = await db().from('uploads').select('id,filename,batch_id,batch_name,status').eq('company_id', companyId).in('id', chunk);
+      const r = await db().from('uploads').select('id,filename,batch_id,batch_name,status,cps:classification->>period_start,cpe:classification->>period_end').eq('company_id', companyId).in('id', chunk);
       if (r.error) throw new Error(`uploads read failed: ${r.error.message}`);
-      return (r.data ?? []) as Array<{id: string; filename: string; batch_id: string | null; batch_name: string | null; status: string | null}>;
+      return (r.data ?? []) as unknown as Array<{id: string; filename: string; batch_id: string | null; batch_name: string | null; status: string | null; cps: string | null; cpe: string | null}>;
     }),
     inChunks(uploadIds, async (chunk) => {
       const r = await db().from('extractions').select('upload_id,store:rows->>store_code,pe:rows->>period_end,ba:rows->>consultant,bands:rows->bands').eq('company_id', companyId).in('upload_id', chunk); // pagination-ok: ≤100 ids, one extraction each
@@ -73,7 +75,15 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       return (r.data ?? []) as unknown as Array<{upload_id: string; store: string | null; pe: string | null; ba: string | null; bands: unknown}>;
     }),
   ]);
-  for (const u of ups) pages.set(u.id, {filename: u.filename, batchId: u.batch_id, batchName: u.batch_name, status: u.status});
+  for (const u of ups) pages.set(u.id, {filename: u.filename, batchId: u.batch_id, batchName: u.batch_name, status: u.status, sortStart: firstIsoDate(u.cps), sortEnd: firstIsoDate(u.cpe)});
+  // The scan's year (most of its pages), to move a misread year on one page's date, as the review does.
+  const scanYear = new Map<string, number | null>();
+  const byScan = new Map<string, Array<{period_start: string | null; period_end: string | null}>>();
+  for (const u of ups) {
+    const key = u.batch_id ?? u.filename.replace(/ \(page.*$/i, '');
+    byScan.set(key, [...(byScan.get(key) ?? []), {period_start: firstIsoDate(u.cps), period_end: firstIsoDate(u.cpe)}]);
+  }
+  for (const [key, group] of byScan) scanYear.set(key, dominantYear(group));
 
   // The BA a flag shows (owner QA, Dec 1: the list showed each page's raw read, "Aia Nikta
   // Trazona" beside "Aira Nikka Trazona", even on committed pages). A committed page shows the BA
@@ -82,13 +92,17 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
   const committedIds = ups.filter((u) => u.status === 'committed').map((u) => u.id);
   const [committedBa, storeBas, baReg] = await Promise.all([
     (async () => {
+      // One row per committed page (every row of a page carries the same BA), ten at a time.
       const out = new Map<string, string>();
-      for (let i = 0; i < committedIds.length; i += 25) {
-        const chunk = committedIds.slice(i, i + 25);
-        const rows = (await fetchAllRows('inventory', (from, to) =>
-          db().from('inventory').select('source_upload_id,consultant').eq('company_id', companyId).in('source_upload_id', chunk).order('id').range(from, to),
-        )) as unknown as Array<{source_upload_id: string; consultant: string | null}>;
-        for (const r of rows) if (r.consultant?.trim() && !out.has(r.source_upload_id)) out.set(r.source_upload_id, r.consultant.trim());
+      for (let i = 0; i < committedIds.length; i += 10) {
+        await Promise.all(
+          committedIds.slice(i, i + 10).map(async (id) => {
+            // pagination-ok: one row
+            const r = await db().from('inventory').select('consultant').eq('company_id', companyId).eq('source_upload_id', id).not('consultant', 'is', null).limit(1).maybeSingle();
+            const name = (r.data as {consultant: string | null} | null)?.consultant?.trim();
+            if (name) out.set(id, name);
+          }),
+        );
       }
       return out;
     })().catch((e) => (console.error('flag lines committed BA', e), new Map<string, string>())),
@@ -115,9 +129,13 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
     const head = uploadId ? heads.get(uploadId) : undefined;
     const store = form?.store ?? head?.store ?? null;
     const periodEnd = form?.periodEnd ?? head?.periodEnd ?? null;
+    // The read's own date is often "10/31" (not a date): the BA lookup takes the page sort's date
+    // instead, year-checked against the scan, like the review's Period field (owner QA, Dec 1).
+    const sortKey = pg ? pg.batchId ?? pg.filename.replace(/ \(page.*$/i, '') : null;
+    const lookupEnd = periodEnd ?? (pg ? snapPeriodYear({start: pg.sortStart, end: pg.sortEnd}, sortKey ? scanYear.get(sortKey) ?? null : null).end : null);
     const ba =
       (uploadId ? committedBa.get(uploadId) : undefined) ??
-      (pg?.status === 'committed' ? head?.ba ?? null : shownBa({written: head?.ba, storeBas: (store ? storeBas.get(store) : undefined) ?? [], known: baReg.roster, periodEnd}).name);
+      (pg?.status === 'committed' ? head?.ba ?? null : shownBa({written: head?.ba, storeBas: (store ? storeBas.get(store) : undefined) ?? [], known: baReg.roster, periodEnd: lookupEnd}).name);
     return {pg, ...filePage(pg?.filename, pg?.batchName), store, periodEnd, ba, bands: head?.bands ?? []};
   };
 

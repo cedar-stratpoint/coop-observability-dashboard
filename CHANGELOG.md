@@ -245,6 +245,13 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.17: regression fixes for v1.34.16 (BA on Flags and the review)
+
+PROD release (cherry-picked onto main after v1.34.16). No SQL, env vars or flags. #940, from the regression review the owner asked for after v1.34.16:
+- Flags: pages in review read the period as "10/31" (not a date) and their form has no period, so the store-BA lookup never ran and store 317 still showed "Aia Nikta Trazona". The lookup now takes the page sort's date (classification), year-checked against the scan, as the review's Period field does.
+- Review: only a BA the reviewer picks or types counts as typed (`baTyped` can respell a roster BA everywhere at commit). A restored draft or a name carried from the previous page no longer does; the carry fills the BA only when there is no default.
+- Flags: the committed BA is read with one row per page instead of every inventory row.
+
 ## 2026-12-01 — Release v1.34.16: BA field on every page review; scan beside a BA's form; scorecard skeleton; Run checks explained
 
 PROD release (cherry-picked onto main after v1.34.15). No SQL, env vars or flags. Owner QA, Dec 1:

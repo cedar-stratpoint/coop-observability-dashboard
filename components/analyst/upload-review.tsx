@@ -255,6 +255,9 @@ export function UploadReview({
   const goRef = useRef<((href: string, replace?: boolean) => void) | null>(null);
   // What the BA field started as: a name the reviewer typed over it is saved as typed (QA Nov 29).
   const [baStart] = useState(ba);
+  // Only a name the reviewer picked or typed counts as typed (it can respell a roster BA at commit).
+  // A restored draft or a name carried from the previous page doesn't (regression review, Dec 1).
+  const baEdited = useRef(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   // After "Reopen page" the dialog closes and the page reloads with the page back in review;
   // that reload takes a few seconds, so the banner says it's under way (Nov 29).
@@ -323,7 +326,7 @@ export function UploadReview({
       fill(suggestion?.storeCode, c.storeCode, setStoreCode),
       fill(suggestion?.periodStart, c.periodStart, setPeriodStart),
       fill(suggestion?.periodEnd, c.periodEnd, setPeriodEnd),
-      fill(suggestion?.consultant, c.ba, setBa),
+      fill(baDefault?.name ?? suggestion?.consultant, c.ba, setBa),
     ].some(Boolean);
     setCarried(used);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page (the route keys this component by upload id)
@@ -566,7 +569,7 @@ export function UploadReview({
       periodStart,
       periodEnd,
       consultant: showBa ? ba.trim() || null : head?.consultant ?? null,
-      baTyped: showBa && ba.trim() !== baStart.trim(),
+      baTyped: showBa && baEdited.current && ba.trim() !== baStart.trim(),
       rows: rows.map((r) => ({
         item_code: r.item_code,
         stockroom: r.stockroom,
@@ -1171,6 +1174,7 @@ export function UploadReview({
                           ariaLabel="BA on the form"
                           value={ba}
                           onChange={(v) => {
+                            baEdited.current = true;
                             setBa(v.slice(0, 80));
                             setHeaderTouched(true);
                           }}
