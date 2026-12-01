@@ -73,6 +73,7 @@ import {
   sampleLine,
   tileKeyOf,
   tileLines,
+  todoCounts,
   type FlagMeta,
   type FlagTone,
   type HubCategory,
@@ -302,7 +303,12 @@ export function FlagsHub({
       setToast(null);
       restore([l.key]);
       start(async () => {
-        const res = await reopenMarkAction({company, id: l.id as string});
+        // An answered band price: take the pick back too (Dec 1). Clearing the band's price
+        // reopens its mark, so the line returns to To do with Use / Keep, as on the page.
+        const res =
+          l.pickedGroup && l.uploadId
+            ? await setBandPriceAction({company, uploadId: l.uploadId, group: l.pickedGroup, price: null})
+            : await reopenMarkAction({company, id: l.id as string});
         if (!res.ok) return fail(res.error);
         router.refresh();
       });
@@ -370,14 +376,17 @@ export function FlagsHub({
 
   if (!data.configured) return <p className="py-16 text-center text-sm text-muted-foreground">Connect the database to see flags.</p>;
 
-  const blocking = tiles.prices.reduce((s, t) => s + t.blocking, 0) + (view === 'todo' ? tiles.reading.reduce((s, t) => s + t.blocking, 0) : 0);
+  // Same rule as the drawer badge (Dec 1, owner): notes worth knowing need nothing, so neither
+  // number counts them; Worth knowing keeps its own count in its folded section.
+  const counts = todoCounts(filtered);
+  const blocking = view === 'todo' ? counts.blocking : 0;
 
   return (
     <Tooltip.Provider delay={300} closeDelay={60}>
     <div ref={top} className="flex w-full min-w-0 max-w-[80rem] scroll-mt-24 flex-col gap-8 [--flag-info:#3d6a99] dark:[--flag-info:#8eb2d9]">
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <ViewSwitch view={view} counts={{todo: byView.todo.length, handled: byView.handled.length}} onChange={setView} />
+          <ViewSwitch view={view} counts={{todo: counts.todo, handled: byView.handled.length}} onChange={setView} />
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {view === 'todo'
               ? blocking
@@ -413,7 +422,7 @@ export function FlagsHub({
           endMoments={endMoments}
         />
       ) : (
-        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={byView[view === 'todo' ? 'handled' : 'todo'].length} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} endMoments={endMoments} celebrate={clearedNow} />
+        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={view === 'todo' ? byView.handled.length : counts.todo} blocking={blocking} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} endMoments={endMoments} celebrate={clearedNow} />
       )}
 
       <ToastBar toast={toast} onDone={() => setToast(null)} />
@@ -564,6 +573,7 @@ function Overview({
   reset,
   onOpen,
   onView,
+  blocking,
   endMoments = false,
   celebrate = false,
 }: {
@@ -576,6 +586,8 @@ function Overview({
   reset: () => void;
   onOpen: (key: string) => void;
   onView: (v: HubView) => void;
+  /** Lines in this view that block a commit (unanswered band prices on pages in review). */
+  blocking: number;
   endMoments?: boolean;
   celebrate?: boolean;
 }) {
@@ -637,7 +649,7 @@ function Overview({
           </p>
         </div>
       )}
-      {view === 'todo' && work.length > 0 && tiles.prices.length === 0 && (
+      {view === 'todo' && work.length > 0 && blocking === 0 && (
         <p className="-mb-4 flex items-center gap-2.5 text-sm text-muted-foreground">
           <CircleCheck aria-hidden className="size-4 shrink-0 text-[var(--status-good)]" />
           Nothing blocks a commit. Every band price on pages in review is answered.
@@ -929,7 +941,7 @@ function TileView({
             body={clearedHere ? 'You handled every flag in this group. They are in Handled if you need them again.' : 'Every flag in this group is handled.'}
           >
             <Button size="sm" variant="outline" onClick={onBack}>
-              Back to {VIEW_LABEL[view].toLowerCase()}
+              Back to {VIEW_LABEL[view]}
             </Button>
           </ClearedState>
         </div>
@@ -938,7 +950,7 @@ function TileView({
           <CircleCheck aria-hidden className="size-5 text-[var(--status-good)]" />
           <p className="text-sm text-muted-foreground">{handled ? 'Nothing here yet.' : 'All done here.'}</p>
           <Button size="sm" variant="outline" onClick={onBack}>
-            Back to {VIEW_LABEL[view].toLowerCase()}
+            Back to {VIEW_LABEL[view]}
           </Button>
         </div>
       ) : (
@@ -1077,7 +1089,7 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
   }
   if (!l.open) {
     return (
-      <Hint label="Moves this flag back to To do.">
+      <Hint label={l.pickedGroup ? 'Moves this flag back to To do and takes back the price picked, so you can pick again.' : 'Moves this flag back to To do.'}>
         <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopen(l)}>
           Reopen
         </Button>

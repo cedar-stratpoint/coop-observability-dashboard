@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Flags fixes before QA: one blocking rule, one To do count, BA links, reopening a price (Dec 1)
+
+Found while writing the Reconcile / Flags / Review user stories for QA; each was checked against the code and Nichido Staging data before fixing.
+- **Only an unanswered band price blocks a commit** (owner decision). "Can't read the number" no longer counts as blocking on Flags, which matches the review page and Commit all (Syl's rule: leave the cell blank and flag it). Its tile is no longer red, and the "N flags block a commit" line and the "Nothing blocks a commit" note can't contradict each other any more (the note now reads the same count as the header, not "no price tiles").
+- **To do leaves out Worth knowing** (owner decision): the To do pill now shows the same number as the drawer badge. On Staging the pill counted 982 notes (931 BA notes, 46 written-in products, 5 columns changed) that need nothing. Worth knowing keeps its own count in its folded section.
+- **BA list links open the BA scorecard**: `/bas` linked to `/flags?open=…` without `view=ba`, so with the hub on it landed on All flags and the form never opened.
+- **Reopen on an answered price flag takes the pick back**: it used to reopen the flag but keep the picked price, so the flag counted as blocking while the page wasn't blocked and Flags offered only Clear. Now Reopen clears the band's price (as Change on the page does), and Use / Keep come back. Its tooltip says so.
+- "Back to to do" reads "Back to To do".
+- Not changed (checked, not bugs): PO form Discard and Adjustments delete work as built (no confirm by design); Run checks can't change the To do badge because Coop's checks sit on committed pages, in Handled.
+
 ## Unreleased — RET-19 Event leads outreach: bulk log, Liked / Wrong IG, fix handle, add lead, Website CRM bulk (Dec 1)
 
 What Syl gets: she logs a whole batch of DMs in one go, records what came back (liked the post, wrong / can't-find IG, replied), fixes a lead's Instagram handle, adds a lead she met by hand, and asks Ask Coop about all of it ("Liked but no reply", "Wrong IG leads"). Nothing sends from Coop; it only records what the team did.

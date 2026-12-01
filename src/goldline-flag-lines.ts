@@ -49,6 +49,9 @@ export type FlagLine = {
   /** For an open "Price written" mark on a page still in review: the band, so the hub can
    *  offer the same two prices the review page does. */
   band?: {group: string; printed: number; offer: number} | null;
+  /** For an answered "Price written" mark on a page still in review: the band whose price was
+   *  picked, so Reopen takes the pick back too and Use / Keep come back (Dec 1). */
+  pickedGroup?: string | null;
   /** A check's stored details (what Coop saw), for its one-sentence reason. */
   details?: Record<string, unknown> | null;
   /** How a closed line was closed: a check 'resolved' or 'withdrawn', a mark 'cleared'. */

@@ -573,7 +573,7 @@ function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
                     {r.stores.map((code, i) => (
                       <Link
                         key={code}
-                        href={`/flags?open=${encodeURIComponent(`${code}|${r.month}|${r.ba}`)}`}
+                        href={`/flags?view=ba&open=${encodeURIComponent(`${code}|${r.month}|${r.ba}`)}`}
                         className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-foreground/30 hover:bg-muted/40"
                       >
                         {titleName(r.storeNames[i])}
