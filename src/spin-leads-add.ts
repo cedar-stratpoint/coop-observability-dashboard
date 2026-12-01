@@ -41,7 +41,7 @@ export function validateAddLead(input: AddLeadInput, actor: string, now: Date = 
   const email = emailRaw ? emailKey(emailRaw) : null;
   if (emailRaw && (!email || !EMAIL.test(email) || email.length > 254)) return fail('The email address is not valid.');
   const mobileRaw = str(input.mobile);
-  if (mobileRaw && !phoneKey(mobileRaw)) return fail('The mobile number is not valid.');
+  if (mobileRaw && (!phoneKey(mobileRaw) || mobileRaw.length > 40)) return fail('The mobile number is not valid.');
   if (!instagram && !email) return fail('Add an Instagram handle or an email. A mobile alone cannot be saved.');
   const name = str(input.name);
   const pet = str(input.pet);
@@ -71,6 +71,12 @@ export function findDuplicateLead(leads: readonly SpinLead[], keys: LeadKeys): S
         (mobile && phoneKey(l.mobile) === mobile),
     ) ?? null
   );
+}
+
+/** The "Also log a contact now" call: logged NOW (no contactedAt), channel from the best key, Result only on a log that has the column. */
+export function logNowInput(keys: LeadKeys, outcome: 'liked' | 'replied' | 'invalid_handle' | null, legacy: boolean) {
+  const channel = keys.instagram ? 'instagram' : keys.email ? 'email' : 'sms';
+  return {...keys, channel, note: '', outcome: legacy ? null : outcome};
 }
 
 export type AddLeadResult = {ok: true; keys: LeadKeys} | {ok: false; error: string};
