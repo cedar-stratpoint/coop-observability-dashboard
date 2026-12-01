@@ -15,6 +15,14 @@ Owner QA (Dec 1, prod, All stores · Sep 2026): "What does pairs mean? Why is it
 - **Hover card on the headline**: what a pair is, what "checked" means, a to-scale bar and legend (Need a step · Keep · Can't tell yet · all pairs), and "Only 4 of 299 stores have a scanned form" when that's why. By product gets its own card ("a product counts when at least one store's line needs a step").
 - **Reason chips redesigned**: each reason is one rounded group (icon, name, count badge, then its fix behind a hairline with an ↗ that nudges on hover); the lead "Can't tell yet" has a count badge. Every chip and fix explains itself on hover (what the reason means, how many lines, what the fix opens), one provider per row so moving along swaps cards at once. Labels truncate on a phone so the fix stays visible.
 
+## Unreleased — Duplicate check: pages 2 to 5 follow their form's page 1 (Dec 1)
+
+Follow-up to #923, owner decision Dec 1: a store-less page 2 to 5 had no duplicate check at all after the false-match fix.
+- `duplicateMatchFor`: a page with no store key finds its physical form (the scan drop's run of rising page numbers, `formRunOf`), takes the form's page that has a store key (page 1, else the lowest; `formAnchor`), finds the latest other upload of that page, and matches the same page number of THAT upload's form. The banner says it was "matched through page 1 of this form, which has the store".
+- No guessing: a form whose pages read two different stores matches nothing; a re-upload under the same scan name is its own drop (batch family), so the two copies never merge into one form. Pages with their own store key keep the direct match.
+- Checked on Nichido Staging: 300 store-less pages, 47 matched (all re-uploads of the same scan, same page number, identical counts), none cross-page or self. Prod has no re-uploaded page 1 yet, so no banner appears there until one comes in.
+- No SQL.
+
 ## Unreleased — Products written in that aren't in the catalog: kept, valued, and linked on SKU Linking; "Pulled out" mark (Dec 1)
 
 Owner QA (Nov 30, Nov 20 scan, Gaisano Capital Luna 1759): "Liquid Eyebrow Duo" (93 pieces, "for pull out, won't be included for the next cut off", ₱27,632) couldn't be added, "still it's important inventory and revenue data". Found: the commit dropped every row without an item code, so every written-in product the reader found (Caramel, Sugar Rush, ...) never reached Inventory and nothing recorded it.
