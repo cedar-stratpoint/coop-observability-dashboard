@@ -21,7 +21,7 @@ export const NO_FACT_FILTER: FactFilter = {contact_status: 'all', has_pawsport: 
 export const factFilterOn = (f: FactFilter): boolean => f.contact_status !== 'all' || f.has_pawsport !== 'all' || f.contacted_since !== '';
 
 /** Every key a person is known by (a merged person can carry several emails and mobiles). */
-export type PersonKeys = {emails: readonly (string | null)[]; mobiles: readonly (string | null)[]; instagram: string | null; /** RET-19: the original handle of a lead whose handle was fixed (leadPerson's instagramAlt). */ instagramAlt?: string | null; shopifyCustomerId?: string | null};
+export type PersonKeys = {emails: readonly (string | null)[]; mobiles: readonly (string | null)[]; instagram: string | null; /** RET-19: the original handle of a lead whose handle was fixed (leadPerson's instagramAlts). */ instagramAlts?: readonly string[]; shopifyCustomerId?: string | null};
 export type PawsportYesNo = 'yes' | 'no' | 'unknown';
 export type PersonFacts = {state: ContactState; lastAt: string | null; contacts: CustomerContact[] | null; pawsport: PawsportYesNo; badge: PawsportBadge | null};
 
@@ -32,7 +32,7 @@ const uniq = (xs: readonly (string | null)[]): (string | null)[] => {
   return s.length ? s : [null];
 };
 /** One Person per email x mobile, so each carries the email when the person has one (the legacy log then still reads them). */
-const expand = (k: PersonKeys): Person[] => uniq(k.emails).flatMap((email) => uniq(k.mobiles).map((mobile) => ({email, instagram: k.instagram, instagramAlt: k.instagramAlt ?? null, mobile})));
+const expand = (k: PersonKeys): Person[] => uniq(k.emails).flatMap((email) => uniq(k.mobiles).map((mobile) => ({email, instagram: k.instagram, instagramAlts: k.instagramAlts ?? [], mobile})));
 
 const RANK: Record<ContactState, number> = {replied: 5, liked: 4, invalid_handle: 3, contacted: 2, not_contacted: 1, unknown: 0};
 

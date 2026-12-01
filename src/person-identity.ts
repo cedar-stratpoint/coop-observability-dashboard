@@ -11,17 +11,18 @@ import {loggableKeys, type ContactChannel, type CustomerContact} from './custome
 import {igHandle, type CustomerLink} from './customer-links';
 
 /**
- * `instagram` is the handle in use. A lead whose handle was fixed (RET-19 D7) also carries `instagramAlt`, the original handle it
- * was captured with: contacts under either handle are theirs, but an invalid_handle log on the old one stops counting.
+ * `instagram` is the handle in use. A lead whose handle was fixed (RET-19 D7) also carries `instagramAlts`, the original handle(s) it
+ * was captured with (several when a merged person has several fixed leads): contacts under any handle are theirs, but an invalid_handle
+ * log on an old one stops counting.
  */
-export type Person = {email: string | null; instagram: string | null; mobile: string | null; instagramAlt?: string | null};
+export type Person = {email: string | null; instagram: string | null; mobile: string | null; instagramAlts?: readonly string[]};
 
 type Keys = {email: string | null; handles: string[]; mobile: string | null};
 /** A key a contact could not be logged against (an invalid email or handle, a short mobile) is not a key here either. */
+const oldHandles = (p: Person): string[] => (p.instagramAlts ?? []).map((a) => loggableKeys({email: null, instagram: a, mobile: null}).instagram).filter((h): h is string => h !== null);
 const keysOf = (p: Person): Keys => {
   const k = loggableKeys(p);
-  const alt = loggableKeys({email: null, instagram: p.instagramAlt ?? null, mobile: null}).instagram;
-  return {email: k.email, handles: [k.instagram, alt].filter((h): h is string => h !== null), mobile: k.mobile};
+  return {email: k.email, handles: [k.instagram, ...oldHandles(p)].filter((h): h is string => h !== null), mobile: k.mobile};
 };
 
 /** Direct match on the records' own keys. */
@@ -73,8 +74,8 @@ export function contactsOf(p: Person, contacts: readonly CustomerContact[] | nul
   if (contacts === null) return null;
   if (read.legacy && !keysOf(p).email) return null;
   // A lead whose handle was fixed: "wrong / can't find IG" logged on the old handle was about the old handle, so it no longer counts.
-  const old = keysOf({email: null, instagram: p.instagramAlt ?? null, mobile: null}).handles[0];
-  const stale = (c: CustomerContact) => Boolean(old) && c.outcome === 'invalid_handle' && igHandle(c.instagram) === old && igHandle(p.instagram) !== old;
+  const old = oldHandles(p).filter((h) => h !== igHandle(p.instagram));
+  const stale = (c: CustomerContact) => c.outcome === 'invalid_handle' && old.includes(igHandle(c.instagram) ?? '');
   return contacts.filter((c) => isTheirs(p, c, links) && !stale(c));
 }
 

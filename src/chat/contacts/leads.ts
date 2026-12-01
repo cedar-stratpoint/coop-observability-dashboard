@@ -262,7 +262,7 @@ export function selectLeads(input: Target, source: LeadsSource): Selection | Cla
   const label = eventLabel(event);
   if (withContact.length === 0) return {error: `There are no leads with ${input.contact === 'all' ? 'a contact' : input.contact.replace('_', ' ')} for ${label} (${inEvent.length} leads collected on its days).`};
   const factsOf = personFacts(source.facts ?? null);
-  const kept = withContact.map((l) => ({l, f: factsOf({emails: [l.email], mobiles: [l.mobile], instagram: leadPerson(l).instagram, instagramAlt: leadPerson(l).instagramAlt})})).filter((x) => keepFacts(x.f, input.filter ?? NO_FACT_FILTER));
+  const kept = withContact.map((l) => ({l, f: factsOf({emails: [l.email], mobiles: [l.mobile], instagram: leadPerson(l).instagram, instagramAlts: leadPerson(l).instagramAlts})})).filter((x) => keepFacts(x.f, input.filter ?? NO_FACT_FILTER));
   if (kept.length === 0) return {error: [`None of the ${withContact.length} leads of ${label} match that status or PawSport filter.`, ...factCaveats(source.facts ?? null)].join(' ')};
   return {event, label, dates: rangeLabel(event.starts_on, event.ends_on ?? event.starts_on), inEvent, listed: kept.map((x) => x.l), facts: kept.map((x) => x.f), beforeFilter: withContact.length};
 }

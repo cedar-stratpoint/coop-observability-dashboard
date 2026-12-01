@@ -69,12 +69,12 @@ export function leadStatuses(leads: readonly SpinLead[], contacts: readonly Cust
 
 export {leadHandle};
 
-/** A lead as a person: the keys it gave at the booth; a fixed handle is `instagram`, the original rides along as `instagramAlt`. */
+/** A lead as a person: the keys it gave at the booth; a fixed handle is `instagram`, the original rides along as `instagramAlts`. */
 export const leadPerson = (l: SpinLead): Person => ({
   email: l.email,
   instagram: leadHandle(l),
   mobile: l.mobile,
-  instagramAlt: l.instagramFixed && l.instagramFixed !== l.instagram ? l.instagram : null,
+  instagramAlts: l.instagramFixed && l.instagramFixed !== l.instagram && l.instagram ? [l.instagram] : [],
 });
 
 export type StatusCounts = Record<ContactState, number>;

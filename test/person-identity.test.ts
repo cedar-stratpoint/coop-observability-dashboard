@@ -149,9 +149,9 @@ describe('keys that cannot be logged are not keys (status Unknown, no Log)', () 
   });
 });
 
-// RET-19 Task 2: a lead with a fixed Instagram handle. Person.instagram = handle in use (the fix), Person.instagramAlt = the original.
+// RET-19 Task 2: a lead with a fixed Instagram handle. Person.instagram = handle in use (the fix), Person.instagramAlts = the original(s).
 describe('a lead with a fixed handle (RET-19 D7)', () => {
-  const FIXED = P({instagram: 'karla.sy', instagramAlt: 'karlasy'});
+  const FIXED = P({instagram: 'karla.sy', instagramAlts: ['karlasy']});
   it('matches contacts logged under either handle', () => {
     expect(samePerson(FIXED, P({instagram: 'karlasy'}), [])).toBe(true);
     expect(samePerson(P({instagram: 'karla.sy'}), FIXED, [])).toBe(true);
@@ -169,7 +169,7 @@ describe('a lead with a fixed handle (RET-19 D7)', () => {
     expect(contactStatus(FIXED, [C({instagram: 'karlasy', outcome: 'invalid_handle'}), C({instagram: 'karla.sy', outcome: 'liked'})], []).state).toBe('liked');
   });
   it('a different mobile-sharing handle still blocks the mobile join', () => {
-    expect(samePerson(P({instagram: 'a', instagramAlt: 'b', mobile: '09171488749'}), P({instagram: 'c', mobile: '09171488749'}), [])).toBe(false);
-    expect(samePerson(P({instagram: 'a', instagramAlt: 'b', mobile: '09171488749'}), P({instagram: 'b', mobile: '09171488749'}), [])).toBe(true);
+    expect(samePerson(P({instagram: 'a', instagramAlts: ['b'], mobile: '09171488749'}), P({instagram: 'c', mobile: '09171488749'}), [])).toBe(false);
+    expect(samePerson(P({instagram: 'a', instagramAlts: ['b'], mobile: '09171488749'}), P({instagram: 'b', mobile: '09171488749'}), [])).toBe(true);
   });
 });
