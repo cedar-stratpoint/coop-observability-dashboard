@@ -65,8 +65,9 @@ export const EXPLORE_VIEWS = {
     source: 'spin_wheel_leads',
     grain: 'one row per booth sign-up (spin-the-wheel lead)',
     columns: ['lead_id', 'email', 'mobile', 'prize', 'campaign', 'collected_at', 'consent_at', 'created_at', 'instagram', 'pet'],
-    optionalColumns: [],
-    types: {lead_id: 'uuid', email: 'text', mobile: 'text', prize: 'text', campaign: 'text', collected_at: 'timestamptz', consent_at: 'timestamptz', created_at: 'timestamptz', instagram: 'text', pet: 'text'},
+    // RET-19 (supabase/spin_wheel_leads_fixes.sql): present only once it has run and the Explore views were rebuilt on that environment.
+    optionalColumns: ['instagram_fixed', 'fixed_by', 'fixed_at', 'added_by'],
+    types: {lead_id: 'uuid', email: 'text', mobile: 'text', prize: 'text', campaign: 'text', collected_at: 'timestamptz', consent_at: 'timestamptz', created_at: 'timestamptz', instagram: 'text', pet: 'text', instagram_fixed: 'text', fixed_by: 'text', fixed_at: 'timestamptz', added_by: 'text'},
   },
   coop_explore_digest: {
     source: 'digest_archive',

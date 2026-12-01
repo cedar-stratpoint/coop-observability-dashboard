@@ -103,7 +103,7 @@ with contract(view_name, cols, optional_cols) as (values
   ('coop_explore_events',        'event_id,name,venue,city,organizer,starts_on,ends_on,opening_cash,cash_note,closing_cash,status,created_by,created_at,updated_at', ''),
   ('coop_explore_prices',        'product_id,price', 'currency,updated_by,updated_at'),
   ('coop_explore_price_changes', 'id,product_id,old_price,new_price,changed_at', 'reason,changed_by,device_id'),
-  ('coop_explore_event_leads',   'lead_id,email,mobile,prize,campaign,collected_at,consent_at,created_at,instagram,pet', ''),
+  ('coop_explore_event_leads',   'lead_id,email,mobile,prize,campaign,collected_at,consent_at,created_at,instagram,pet', 'instagram_fixed,fixed_by,fixed_at,added_by'),
   ('coop_explore_digest',        'id,window_from,window_to,bundle,digest,created_at', ''),
   ('coop_explore_inventory',     'product_id,stock,next_expiry', ''),
   ('coop_explore_inventory_by_location', 'product_id,location,stock', ''),

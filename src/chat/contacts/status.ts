@@ -14,14 +14,14 @@ import type {MetricRow, ResultColumn} from '../result-types';
 export type PeopleFacts = {log: {rows: CustomerContact[]; legacy: boolean} | null; links: CustomerLink[] | null; pawsport: PawsportRead};
 export type PeopleFactsRead = () => Promise<PeopleFacts>;
 
-export const CONTACT_STATUSES = ['all', 'not_contacted', 'contacted', 'replied', 'unknown'] as const;
+export const CONTACT_STATUSES = ['all', 'not_contacted', 'contacted', 'liked', 'invalid_handle', 'replied', 'unknown'] as const;
 export const HAS_PAWSPORT = ['all', 'yes', 'no', 'unknown'] as const;
 export type FactFilter = {contact_status: (typeof CONTACT_STATUSES)[number]; has_pawsport: (typeof HAS_PAWSPORT)[number]; contacted_since: string};
 export const NO_FACT_FILTER: FactFilter = {contact_status: 'all', has_pawsport: 'all', contacted_since: ''};
 export const factFilterOn = (f: FactFilter): boolean => f.contact_status !== 'all' || f.has_pawsport !== 'all' || f.contacted_since !== '';
 
 /** Every key a person is known by (a merged person can carry several emails and mobiles). */
-export type PersonKeys = {emails: readonly (string | null)[]; mobiles: readonly (string | null)[]; instagram: string | null; shopifyCustomerId?: string | null};
+export type PersonKeys = {emails: readonly (string | null)[]; mobiles: readonly (string | null)[]; instagram: string | null; /** RET-19: the original handle of a lead whose handle was fixed (leadPerson's instagramAlt). */ instagramAlt?: string | null; shopifyCustomerId?: string | null};
 export type PawsportYesNo = 'yes' | 'no' | 'unknown';
 export type PersonFacts = {state: ContactState; lastAt: string | null; contacts: CustomerContact[] | null; pawsport: PawsportYesNo; badge: PawsportBadge | null};
 
@@ -32,7 +32,7 @@ const uniq = (xs: readonly (string | null)[]): (string | null)[] => {
   return s.length ? s : [null];
 };
 /** One Person per email x mobile, so each carries the email when the person has one (the legacy log then still reads them). */
-const expand = (k: PersonKeys): Person[] => uniq(k.emails).flatMap((email) => uniq(k.mobiles).map((mobile) => ({email, instagram: k.instagram, mobile})));
+const expand = (k: PersonKeys): Person[] => uniq(k.emails).flatMap((email) => uniq(k.mobiles).map((mobile) => ({email, instagram: k.instagram, instagramAlt: k.instagramAlt ?? null, mobile})));
 
 const RANK: Record<ContactState, number> = {replied: 5, liked: 4, invalid_handle: 3, contacted: 2, not_contacted: 1, unknown: 0};
 
@@ -64,15 +64,19 @@ export function personFacts(facts: PeopleFacts | null) {
   };
 }
 
+const RESULT_OF: Record<string, true | undefined> = {replied: true, liked: true, invalid_handle: true};
+const resultOf = (c: CustomerContact): string | null => c.outcome ?? (c.replied ? 'replied' : null);
+
 /** The filter: unknown matches only "unknown" (never "not contacted" or "no"); contacted_since needs a logged contact on or after that PH day (a replied one with contact_status replied). */
 export function keepFacts(f: PersonFacts, filter: FactFilter): boolean {
   // With a contact day, "contacted" includes those who replied (a reply implies a contact); without one it is "contacted, no reply yet".
-  const okState = f.state === filter.contact_status || (filter.contacted_since !== '' && filter.contact_status === 'contacted' && f.state === 'replied');
+  const logged = f.state === 'replied' || f.state === 'liked' || f.state === 'invalid_handle';
+  const okState = f.state === filter.contact_status || (filter.contacted_since !== '' && filter.contact_status === 'contacted' && logged);
   if (filter.contact_status !== 'all' && !okState) return false;
   if (filter.has_pawsport !== 'all' && f.pawsport !== filter.has_pawsport) return false;
   if (filter.contacted_since) {
     const since = filter.contacted_since;
-    return (f.contacts ?? []).some((c) => Number.isFinite(Date.parse(c.contactedAt)) && manilaDayKey(c.contactedAt) >= since && (filter.contact_status !== 'replied' || c.replied));
+    return (f.contacts ?? []).some((c) => Number.isFinite(Date.parse(c.contactedAt)) && manilaDayKey(c.contactedAt) >= since && (!RESULT_OF[filter.contact_status] || resultOf(c) === filter.contact_status));
   }
   return true;
 }
@@ -114,16 +118,20 @@ export const factColumns = (identity: boolean): ResultColumn[] => [
   col('contact_status', 'Status (team)'),
   col('team_last_contacted', 'Last contacted by the team (PH day)', 'date', 'time'),
   col('replied', 'Replied'),
+  col('result', 'Result (team)'),
   col('pawsport', 'PawSport'),
   ...(identity ? [col('pawsport_detail', 'PawSport details')] : []),
 ];
 /** Customer-typed pet text stays one plain line. */
 const plain = (s: string): string => s.replace(/[<>{}]/g, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+/** What came back, in the team's words (the Result field): contacted with no outcome = no reply yet. */
+const RESULT_LABEL: Record<ContactState, string | null> = {replied: 'Replied', liked: 'Liked, no reply', invalid_handle: "Wrong / can't find IG", contacted: 'No reply yet', not_contacted: null, unknown: null};
 export function factRow(f: PersonFacts, identity: boolean): MetricRow {
   return {
     contact_status: f.state,
     team_last_contacted: f.lastAt && Number.isFinite(Date.parse(f.lastAt)) ? manilaDayKey(f.lastAt) : null,
     replied: f.state === 'unknown' ? null : f.state === 'replied' ? 'yes' : 'no',
+    result: RESULT_LABEL[f.state],
     pawsport: f.pawsport,
     ...(identity ? {pawsport_detail: f.badge ? plain(pawsportLine(f.badge)) : null} : {}),
   };
@@ -141,7 +149,7 @@ export function factCounts(all: readonly PersonFacts[]): FactCounts {
 
 /** The rules said once (tool result notes; the skill topic says them too). */
 export const STATUS_RULE =
-  'contact_status is the team\'s own log in Coop (a DM, SMS, call, email by hand or other contact a team member logged): not_contacted, contacted, replied (the person answered a logged contact) or unknown. Automated emails (cart reminder, win-back, Leave a review email, birthday voucher, membership email) never count as contacted. unknown means it could not be told: never say "not contacted" or "never" for it. The log keeps no reply time: "replied this week" = a replied contact logged this week (contacted_since).';
+  'contact_status is the team\'s own log in Coop (a DM, SMS, call, email by hand or other contact a team member logged): not_contacted, contacted (logged, no reply yet), liked (they liked a post or story, no reply), invalid_handle (Wrong / can\'t find IG: the handle did not work), replied (the person answered a logged contact) or unknown. A person with several logs shows the best result: replied > liked > invalid_handle > contacted. A lead whose Instagram was fixed matches on both the fixed and the original handle, and a wrong-IG log on the old handle stops counting once it is fixed. Automated emails (cart reminder, win-back, Leave a review email, birthday voucher, membership email) never count as contacted. unknown means it could not be told: never say "not contacted" or "never" for it. The log keeps no reply time: "replied this week" = a replied contact logged this week (contacted_since).';
 export const PAWSPORT_RULE = 'PawSport = Zoomy\'s pet passport (a ZMY26-… number on the Shopify customer, also the raffle entry). pawsport yes / no / unknown: unknown = Shopify could not be read (or the list was cut off) for this person, never "no".';
 
 /** Notes about what could not be read, and the open count of holders (D3: counts are for everyone). */
