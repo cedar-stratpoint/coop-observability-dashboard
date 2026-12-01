@@ -18,7 +18,8 @@
  */
 import type {EnrichedCustomer} from './crm-compute';
 import type {LazadaCustomer} from './lazada-types';
-import {leadHandle, type SpinLead} from './spin-leads-types';
+import type {SpinLead} from './spin-leads-types';
+import {leadHandle} from './lead-handle';
 
 export type ContactSource = 'website' | 'booth' | 'lazada';
 

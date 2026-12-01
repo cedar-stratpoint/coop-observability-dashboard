@@ -2,6 +2,7 @@ import type {CustomerContact} from './customer-contacts';
 import type {CustomerLink} from './customer-links';
 import {fmtPh, fmtPhDate} from './crm-compute';
 import {leadKey} from './lead-order-match';
+import {leadHandle} from './lead-handle';
 import type {SpinVoucherInfo} from './spin-voucher';
 import {contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
 
@@ -66,8 +67,7 @@ export function leadStatuses(leads: readonly SpinLead[], contacts: readonly Cust
   return out;
 }
 
-/** The handle in use: the fix when the team corrected it, else the one captured. */
-export const leadHandle = (l: Pick<SpinLead, 'instagram' | 'instagramFixed'>): string | null => l.instagramFixed ?? l.instagram;
+export {leadHandle};
 
 /** A lead as a person: the keys it gave at the booth; a fixed handle is `instagram`, the original rides along as `instagramAlt`. */
 export const leadPerson = (l: SpinLead): Person => ({
