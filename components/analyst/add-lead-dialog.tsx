@@ -64,6 +64,12 @@ export function AddLeadDialog({
   );
   const dupWhy = dup && igHandle(f.instagram) && [dup.instagram, leadHandle(dup)].some((h) => igHandle(h) === igHandle(f.instagram)) ? `@${igHandle(f.instagram)}` : dup && emailKey(f.email) && emailKey(dup.email) === emailKey(f.email) ? emailKey(f.email) : dup && phoneKey(f.mobile) ? f.mobile.trim() : '';
   const canSave = Boolean(igHandle(f.instagram) || emailKey(f.email));
+  // Wrong IG is about a handle (I1): offered only once there is a valid one; a result already picked is dropped if the handle goes.
+  const hasIg = Boolean(loggableKeys({email: null, instagram: f.instagram, mobile: null}).instagram);
+  const results = RESULTS.filter((o) => o !== 'invalid_handle' || hasIg);
+  const chosen = outcome === 'invalid_handle' && !hasIg ? null : outcome;
+  // The error is announced with the field that caused it (it is not always one field: this ties it to every input).
+  const err = error ? {'aria-describedby': errId, 'aria-invalid': true as const} : {};
 
   function save() {
     setError(null);
@@ -73,7 +79,7 @@ export function AddLeadDialog({
       let message = 'Lead added. It is marked Added by hand.';
       if (logIt) {
         const keys = loggableKeys(res.keys, legacy);
-        const logged = await logContact(logNowInput(keys, outcome, legacy));
+        const logged = await logContact(logNowInput(keys, chosen, legacy));
         message = logged.ok ? 'Lead added and the contact logged.' : `Lead added, but logging the contact failed: ${logged.error}`;
       }
       router.refresh();
@@ -106,11 +112,11 @@ export function AddLeadDialog({
             <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
               <div>
                 <label htmlFor={nameId} className={label}>Name</label>
-                <input id={nameId} data-autofocus value={f.name} onChange={set('name')} autoComplete="off" className={field} />
+                <input id={nameId} {...err} data-autofocus value={f.name} onChange={set('name')} autoComplete="off" className={field} />
               </div>
               <div>
                 <label htmlFor={igId} className={label}>Instagram</label>
-                <input id={igId} value={f.instagram} onChange={set('instagram')} placeholder="@handle" autoComplete="off" autoCapitalize="none" spellCheck={false} className={field} />
+                <input id={igId} {...err} value={f.instagram} onChange={set('instagram')} placeholder="@handle" autoComplete="off" autoCapitalize="none" spellCheck={false} className={field} />
               </div>
             </div>
             {dup && (
@@ -126,21 +132,21 @@ export function AddLeadDialog({
             <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
               <div>
                 <label htmlFor={emailId} className={label}>Email</label>
-                <input id={emailId} type="email" value={f.email} onChange={set('email')} placeholder="optional" autoComplete="off" className={field} />
+                <input id={emailId} {...err} type="email" value={f.email} onChange={set('email')} placeholder="optional" autoComplete="off" className={field} />
               </div>
               <div>
                 <label htmlFor={mobileId} className={label}>Mobile</label>
-                <input id={mobileId} type="tel" value={f.mobile} onChange={set('mobile')} placeholder="optional" autoComplete="off" className={field} />
+                <input id={mobileId} {...err} type="tel" value={f.mobile} onChange={set('mobile')} placeholder="optional" autoComplete="off" className={field} />
               </div>
             </div>
             <div>
               <label htmlFor={petId} className={label}>Pet</label>
-              <input id={petId} value={f.pet} onChange={set('pet')} placeholder="Kitkat / Corgi" autoComplete="off" className={field} />
+              <input id={petId} {...err} value={f.pet} onChange={set('pet')} placeholder="Kitkat / Corgi" autoComplete="off" className={field} />
             </div>
             <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
               <div>
                 <label htmlFor={eventId} className={label}>Event</label>
-                <select id={eventId} value={f.campaign} onChange={set('campaign')} className={field}>
+                <select id={eventId} {...err} value={f.campaign} onChange={set('campaign')} className={field}>
                   <option value={ADDED_BY_HAND}>Added by hand</option>
                   {events.filter((e) => e !== ADDED_BY_HAND).map((e) => (
                     <option key={e} value={e}>{e}</option>
@@ -149,7 +155,7 @@ export function AddLeadDialog({
               </div>
               <div>
                 <label htmlFor={dateId} className={label}>Date</label>
-                <input id={dateId} type="date" value={f.date} max={today} onChange={set('date')} className={field} />
+                <input id={dateId} {...err} type="date" value={f.date} max={today} onChange={set('date')} className={field} />
               </div>
             </div>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -159,9 +165,9 @@ export function AddLeadDialog({
             {logIt && !legacy && (
               <fieldset className="flex flex-wrap gap-1.5">
                 <legend className={label}>Result</legend>
-                {RESULTS.map((o) => (
-                  <label key={o ?? 'none'} className={`mt-1 inline-flex h-7 cursor-pointer items-center rounded-full border px-2.5 text-[11px] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 ${outcome === o ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground hover:border-primary'}`}>
-                    <input type="radio" name="add-lead-result" checked={outcome === o} onChange={() => setOutcome(o)} className="sr-only" />
+                {results.map((o) => (
+                  <label key={o ?? 'none'} className={`mt-1 inline-flex h-7 cursor-pointer items-center rounded-full border px-2.5 text-[11px] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 ${chosen === o ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground hover:border-primary'}`}>
+                    <input type="radio" name="add-lead-result" checked={chosen === o} onChange={() => setOutcome(o)} className="sr-only" />
                     {outcomeLabel(o)}
                   </label>
                 ))}
