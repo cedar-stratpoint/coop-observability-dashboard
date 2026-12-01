@@ -3,17 +3,20 @@ import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {cachedSalesView} from './goldline-ref-data';
 import {getSkuLinkData} from './goldline-sku-links-data';
 import {itemDisplayName} from './goldline-item-name';
-import {recoUnlinked, type RawUnlinked, type RecoUnlinked} from './goldline-reco-unlinked';
+import {getGlCatalog} from './goldline-ref-data';
+import {listWrittenIn} from './goldline-written-in-data';
+import {recoUnlinked, writtenInGroups, type RawUnlinked, type RecoUnlinked} from './goldline-reco-unlinked';
 
 // Reads for Reconcile's "Not on Reconcile yet" (owner QA, Dec 1): the month's Watsons SKUs that
 // sold with no product (p15 reco_unlinked_skus), joined to SKU linking's rows for names and
-// Coop's guess. Company-wide decisions, so only for a role that sees every store (the caller
+// Coop's guess, and (P2) the month's written-in products still waiting for a link, grouped by
+// spelling. Company-wide decisions, so only for a role that sees every store (the caller
 // checks). Cached with the sales views; a link drops the catalog tag.
 
 export async function getRecoUnlinked(companyId: string, month: string, storeCode: string | null): Promise<RecoUnlinked | null> {
   if (!nichidoConfigured()) return null;
   const first = `${month.slice(0, 7)}-01`;
-  const [raw, links] = await Promise.all([
+  const [raw, links, written, catalog] = await Promise.all([
     cachedSalesView(
       companyId,
       ['reco-unlinked', first, storeCode ?? '*'],
@@ -26,6 +29,12 @@ export async function getRecoUnlinked(companyId: string, month: string, storeCod
       ['sales', 'catalog'],
     ),
     getSkuLinkData(companyId),
+    listWrittenIn(companyId).catch((e) => {
+      console.error('reco written-in', e);
+      return [];
+    }),
+    getGlCatalog(companyId),
   ]);
-  return recoUnlinked(month, storeCode, raw, links.rows, (code, line, variant) => itemDisplayName(line, variant, code));
+  const r = recoUnlinked(month, storeCode, raw, links.rows, (code, line, variant) => itemDisplayName(line, variant, code));
+  return {...r, writtenIn: writtenInGroups(written, month, storeCode, catalog, (p) => itemDisplayName(p.product_line, p.variant, p.item_code))};
 }
