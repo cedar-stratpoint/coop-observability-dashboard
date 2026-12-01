@@ -152,6 +152,7 @@ export function UploadReview({
   periodDefault = null,
   rowNotes = {},
   bas,
+  baDefault = null,
   endMoments = false,
   marks = [],
   addable = [],
@@ -190,6 +191,8 @@ export function UploadReview({
   rowNotes?: Record<number, string>;
   /** The BA list (each store's current BA and every name), for the BA field. */
   bas?: {byStore: Record<string, string>; names: string[]; roster?: string[]};
+  /** The BA field's default on a page in review, and the note when it isn't the page's own read. */
+  baDefault?: {name: string | null; note: string | null} | null;
   /** Peak-end plan (GOLDLINE_END_MOMENTS_COMPANIES): calm recovery card for a page that didn't read. */
   endMoments?: boolean;
 }) {
@@ -243,7 +246,10 @@ export function UploadReview({
   const [periodStart, setPeriodStart] = useState(savedAs?.period_start ?? suggestion?.periodStart ?? periodDefault?.start ?? '');
   const [periodEnd, setPeriodEnd] = useState(savedAs?.period_end ?? suggestion?.periodEnd ?? periodDefault?.end ?? '');
   // The BA written on the form. Blank saves under the store's BA from earlier forms.
-  const [ba, setBa] = useState(savedAs?.consultant ?? suggestion?.consultant ?? head?.consultant ?? '');
+  const [ba, setBa] = useState(savedAs?.consultant ?? baDefault?.name ?? suggestion?.consultant ?? head?.consultant ?? '');
+  // The BA field shows on every page with the BA list, not only the scan's Per file view (owner
+  // QA, Dec 1: a page opened from Flags couldn't correct a misread BA).
+  const showBa = Boolean(nav || bas);
   const initialHeader = useRef({storeCode, periodStart, periodEnd, ba});
   // The leave guard's navigate, for the ← / → keys (the guard is set up further down, with the draft).
   const goRef = useRef<((href: string, replace?: boolean) => void) | null>(null);
@@ -559,8 +565,8 @@ export function UploadReview({
       storeCode,
       periodStart,
       periodEnd,
-      consultant: nav ? ba.trim() || null : head?.consultant ?? null,
-      baTyped: Boolean(nav) && ba.trim() !== baStart.trim(),
+      consultant: showBa ? ba.trim() || null : head?.consultant ?? null,
+      baTyped: showBa && ba.trim() !== baStart.trim(),
       rows: rows.map((r) => ({
         item_code: r.item_code,
         stockroom: r.stockroom,
@@ -1089,7 +1095,7 @@ export function UploadReview({
                   field with the app's range calendar (the browser's date popup can't be styled). */}
               <fieldset className="@container min-w-0">
                 <legend className="text-sm font-medium text-foreground">
-                  {nav ? 'Store, period and BA for this page' : 'Which store and period is this count for?'}
+                  {nav ? 'Store, period and BA for this page' : showBa ? 'Which store, period and BA is this count for?' : 'Which store and period is this count for?'}
                 </legend>
                 {nav && !committed && !storeNote ? (
                   <p className="mt-1.5 max-w-[68ch] text-[13px] leading-relaxed text-muted-foreground">{suggestionNote}</p>
@@ -1100,7 +1106,7 @@ export function UploadReview({
                   </p>
                 ) : null}
                 <div className="mt-5 flex flex-col gap-5">
-                  <div className={cn('grid grid-cols-1 gap-x-5 gap-y-5 @lg:grid-cols-2', nav && '@2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)_minmax(0,1fr)]')}>
+                  <div className={cn('grid grid-cols-1 gap-x-5 gap-y-5 @lg:grid-cols-2', showBa && '@2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.12fr)_minmax(0,1fr)]')}>
                     <div className="flex min-w-0 flex-col gap-2">
                       <span className="text-[13px] font-medium">Store</span>
                       <StoreCodeField
@@ -1153,7 +1159,7 @@ export function UploadReview({
                         </span>
                       )}
                     </div>
-                    {nav && (
+                    {showBa && (
                       // A div, not a <label>: a label hands focus back to the trigger on click,
                       // which pulled it out of the picker's search box.
                       <div className="flex min-w-0 flex-col gap-2">
@@ -1176,14 +1182,10 @@ export function UploadReview({
                           suggest={suggestBa}
                           className="h-10"
                         />
-                        {suggestion?.consultantRead !== undefined && ba === suggestion?.consultant && !committed && (
+                        {baDefault?.note && ba === baDefault.name && !committed && (
                           <span className="inline-flex items-start gap-1.5 text-xs leading-relaxed text-[#3d6a99] dark:text-[#8eb2d9]">
                             <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                            <span>
-                            {suggestion.consultantRead
-                              ? `This page reads “${suggestion.consultantRead}”; the rest of the form agrees on this name.`
-                              : 'No BA name on this page; the rest of the form agrees on this name.'}
-                            </span>
+                            <span>{baDefault.note}</span>
                           </span>
                         )}
                       </div>

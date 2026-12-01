@@ -92,6 +92,23 @@ export function resolveBa(input: {written: string | null | undefined; storeBas: 
 }
 
 /**
+ * The BA to show for a page that isn't committed yet (owner QA, Dec 1): the reader misspells
+ * handwritten names differently on every page ("Aia Nikta Trazona", "Aira Nikka Trazona") and a
+ * slip in the first name never matches the roster. So a recorded spelling first (resolveBa), else
+ * the store's BA for the period from the BA list, else the name as read. Only a default: the
+ * reviewer can still pick or type another BA. Pure.
+ */
+export function shownBa(input: {written: string | null | undefined; storeBas: StoreBa[]; known?: string[]; periodEnd: string | null}): {name: string | null; from: 'read' | 'store'} {
+  const r = resolveBa({...input, periodEnd: input.periodEnd ?? ''});
+  if (r.source === 'new' && input.periodEnd) {
+    const onRoster = baOnDate(input.storeBas, input.periodEnd);
+    if (onRoster) return {name: onRoster, from: 'store'};
+  }
+  if (r.source === 'directory') return {name: r.name, from: 'store'};
+  return {name: r.name, from: 'read'};
+}
+
+/**
  * Whether a form's named BA should become the store's BA from the form's first day:
  * not when it already is, and not when the form is older than the current assignment
  * (an old form uploaded late never rewrites who covers the store now).

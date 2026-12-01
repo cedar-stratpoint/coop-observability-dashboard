@@ -6,6 +6,8 @@ import {itemDisplayName} from './goldline-item-name';
 import {checkWhy, filePage, markWhy, withdrawnNote, type FlagLine} from './goldline-flag-lines';
 import type {MarkKind} from './goldline-review-marks';
 import {cleanBands, type PaperBand} from './band-prices';
+import {getCurrentBas, getStoreBas} from './goldline-ba-data';
+import {shownBa} from './goldline-ba';
 
 // Every flag as one line, with where it is (NICH-43 §3, §4). Reads the BA scorecard flags and
 // the review flags, then joins each to its page (uploads), the page's form (upload_batches:
@@ -72,6 +74,27 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
     }),
   ]);
   for (const u of ups) pages.set(u.id, {filename: u.filename, batchId: u.batch_id, batchName: u.batch_name, status: u.status});
+
+  // The BA a flag shows (owner QA, Dec 1: the list showed each page's raw read, "Aia Nikta
+  // Trazona" beside "Aira Nikka Trazona", even on committed pages). A committed page shows the BA
+  // it was committed with; a page in review shows what its BA field defaults to (shownBa): a
+  // recorded spelling, else the store's BA for the period, else the read.
+  const committedIds = ups.filter((u) => u.status === 'committed').map((u) => u.id);
+  const [committedBa, storeBas, baReg] = await Promise.all([
+    (async () => {
+      const out = new Map<string, string>();
+      for (let i = 0; i < committedIds.length; i += 25) {
+        const chunk = committedIds.slice(i, i + 25);
+        const rows = (await fetchAllRows('inventory', (from, to) =>
+          db().from('inventory').select('source_upload_id,consultant').eq('company_id', companyId).in('source_upload_id', chunk).order('id').range(from, to),
+        )) as unknown as Array<{source_upload_id: string; consultant: string | null}>;
+        for (const r of rows) if (r.consultant?.trim() && !out.has(r.source_upload_id)) out.set(r.source_upload_id, r.consultant.trim());
+      }
+      return out;
+    })().catch((e) => (console.error('flag lines committed BA', e), new Map<string, string>())),
+    getStoreBas(companyId).catch((e) => (console.error('flag lines store BAs', e), new Map())),
+    getCurrentBas(companyId),
+  ]);
   for (const e of exts) heads.set(e.upload_id, {store: e.store?.trim() || null, periodEnd: e.pe && ISO.test(e.pe) ? e.pe.slice(0, 10) : null, ba: e.ba?.trim() || null, bands: cleanBands(e.bands)});
 
   const batchIds = [...new Set(ups.map((u) => u.batch_id).filter((x): x is string => Boolean(x)))];
@@ -90,7 +113,12 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
     const pg = uploadId ? pages.get(uploadId) : undefined;
     const form = pg?.batchId ? forms.get(pg.batchId) : undefined;
     const head = uploadId ? heads.get(uploadId) : undefined;
-    return {pg, ...filePage(pg?.filename, pg?.batchName), store: form?.store ?? head?.store ?? null, periodEnd: form?.periodEnd ?? head?.periodEnd ?? null, ba: head?.ba ?? null, bands: head?.bands ?? []};
+    const store = form?.store ?? head?.store ?? null;
+    const periodEnd = form?.periodEnd ?? head?.periodEnd ?? null;
+    const ba =
+      (uploadId ? committedBa.get(uploadId) : undefined) ??
+      (pg?.status === 'committed' ? head?.ba ?? null : shownBa({written: head?.ba, storeBas: (store ? storeBas.get(store) : undefined) ?? [], known: baReg.roster, periodEnd}).name);
+    return {pg, ...filePage(pg?.filename, pg?.batchName), store, periodEnd, ba, bands: head?.bands ?? []};
   };
 
   const lines: FlagLine[] = [];
