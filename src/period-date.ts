@@ -111,6 +111,19 @@ export function isoPeriod(
       break;
     }
   }
+  // The page sort lists a period's two dates low to high, so a period written backwards
+  // ("October-16-2024 / October-01-2024") arrives as Oct 1 to 16 and was committed that way (owner
+  // QA, Dec 1: Lee Plaza page 8). When the written dates are backwards and are the same two days,
+  // the written order decides (fixInvertedPeriod then reads it as the 16th to the month's end).
+  if (s && e) {
+    const isIso = (c: string | null | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(c?.trim() ?? '');
+    const rs = toIsoDate(start.find((c) => c?.trim() && !isIso(c)), yearOf(s));
+    const re = toIsoDate(end.find((c) => c?.trim() && !isIso(c)), yearOf(e));
+    const day = (iso: string) => iso.slice(5);
+    if (rs && re && day(re) < day(rs) && s <= e && day(s) === day(re) && day(e) === day(rs)) {
+      [s, e] = [`${e.slice(0, 4)}${rs.slice(4)}`, `${s.slice(0, 4)}${re.slice(4)}`];
+    }
+  }
   const fixed = fixInvertedPeriod({start: s, end: e});
   return {
     start: fixed.start,
