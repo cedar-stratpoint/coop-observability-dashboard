@@ -207,3 +207,19 @@ describe('bulkLoggedText', () => {
     expect(bulkLoggedText({logged: 3, skipped: 5, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram · 3 skipped: no contact info');
   });
 });
+
+// RET-19 Task 9: "Mark wrong IG" is one logContacts call; without the outcome column it says so and saves nothing.
+describe('Mark wrong IG (one-click)', () => {
+  const marks = {channel: 'instagram', outcome: 'invalid_handle'};
+  it('logs one invalid_handle row on Instagram for a person with a handle', async () => {
+    const d = deps();
+    const r = await logContactsWith(d, [person('luna', 'l@x.co')], marks, false, NOW);
+    expect(r).toMatchObject({ok: true, logged: 1, skipped: 0});
+    expect(d.calls[0]).toEqual([expect.objectContaining({channel: 'instagram', outcome: 'invalid_handle', contact_instagram: 'luna', customer_email: 'l@x.co', note: null})]);
+  });
+  it('says "not set up yet ... Nothing was saved." when the outcome column is missing', async () => {
+    const d = deps({insertMany: async () => ({error: {code: '42703', message: 'column customer_contacts.outcome does not exist'}, ids: []})});
+    const r = await logContactsWith(d, [person('luna')], marks, false, NOW);
+    expect(r).toEqual({ok: false, error: expect.stringMatching(/not set up yet.*customer_contacts_outcome\.sql.*Nothing was saved\./)});
+  });
+});
