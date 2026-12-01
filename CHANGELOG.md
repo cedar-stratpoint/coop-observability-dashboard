@@ -260,6 +260,10 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.20: impeccable detector ignores the chat markdown security test
+
+PROD release (cherry-picked onto main after v1.34.19). No SQL, env vars, flags or UI changes. #946: `.impeccable/config.json` (force-added; `.impeccable/` stays ignored for the local hook cache) with one `broken-image` ignore scoped to `test/chat-markdown.test.tsx`, a fixture that asserts model-written image markdown renders no `<img>`.
+
 ## 2026-12-01 — Release v1.34.19: Reconcile headline counts checked lines; "Can't tell yet" chips restyled and explained on hover
 
 PROD release (cherry-picked onto main after v1.34.18). No SQL, env vars or flags. #944, owner QA Dec 1 ("What does pairs mean? Why is it 33k+?"):
