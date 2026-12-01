@@ -2,7 +2,7 @@ import type {CustomerContact} from './customer-contacts';
 import type {CustomerLink} from './customer-links';
 import {fmtPh, fmtPhDate} from './crm-compute';
 import {leadKey} from './lead-order-match';
-import {leadHandle} from './lead-handle';
+import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import type {SpinVoucherInfo} from './spin-voucher';
 import {contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
 
@@ -25,11 +25,11 @@ export interface SpinLead {
   consentAt?: string | null; // when the FIRST sign-up of this contact gave consent (Shopify); never updated, so it says nothing about a later unsubscribe
 }
 
-/** Leads collected on any of an event's days (Manila). */
+/** Booth leads collected on any of an event's days (Manila). A lead added by hand with no event picked is not one of them. */
 export function leadsInDays(leads: SpinLead[], days: string[], dayKey: (iso: string) => string): SpinLead[] {
   if (days.length === 0) return [];
   const set = new Set(days);
-  return leads.filter((l) => set.has(dayKey(l.collectedAt)));
+  return leads.filter((l) => l.campaign !== ADDED_BY_HAND && set.has(dayKey(l.collectedAt)));
 }
 
 /** Prize tally, biggest first. */
