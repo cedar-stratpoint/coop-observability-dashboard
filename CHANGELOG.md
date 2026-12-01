@@ -21,6 +21,7 @@ What Syl gets: she logs a whole batch of DMs in one go, records what came back (
 - **Hand-added leads** no longer block the booth import of the same person (the Update button leaves them out of the "already have it" set) and no longer count as booth leads of an event running that day (event analytics, Ask Coop), unless an event was picked for them.
 - **Undo stays until dismissed** (a toast with an action no longer auto-dismisses). After a handle fix, the old Wrong IG log stays in the lead's history marked "(old handle)" and only drops out of the status. The "not set up yet" message names the SQL file of the column that is really missing; the Log dialog now traps focus, closes on Escape and returns focus to its opener; the bulk dialog title says customers on the Website CRM; Add lead errors are tied to the inputs.
 - **Rollout, per environment (Staging first):** `supabase/customer_contacts_outcome.sql` + `supabase/spin_wheel_leads_fixes.sql` -> re-run `supabase/coop_chat_explore.sql` (the Explore view copies its column list when built) -> `select coop_explore_admin.reapply_all();` -> deploy. Until the SQL runs the dashboard still loads and writes that need the new columns say "not set up yet ... Nothing was saved."
+- Event leads with no lead yet (or no lead in the chosen dates) still show the leads toolbar, so "+ Add lead" is always reachable.
 
 ## Unreleased — Reconcile: headline counts checked lines; "Can't tell yet" reasons restyled and explained on hover (Dec 1)
 
