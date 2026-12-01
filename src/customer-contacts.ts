@@ -255,20 +255,33 @@ export function buildBulkRows(
   if (people.length > BULK_MAX) return {error: `Select up to ${BULK_MAX} at a time.`};
   const rows: NewContactRow[] = [];
   let skipped = 0;
-  // One person, one row. People are the same when they share an email or an Instagram handle (not a mobile: a household phone can
-  // belong to two customers). Dedupe is transitive: every key of a dropped duplicate joins `seen` too, so A(email x), B(x + ig b),
-  // C(ig b) collapse to one row.
-  const seen = {email: new Set<string>(), instagram: new Set<string>()};
-  for (const p of people as ContactKeys[]) {
-    const k = loggableKeys(p, legacy);
+  // One person, one row. People are the same person when linked, directly or through others, by an email or an Instagram handle
+  // (connected components, so input order never matters). A mobile does not link: a household phone can belong to two customers.
+  // The row uses the first member, in input order, that has a loggable key.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = parent.get(x) ?? x;
+    while (r !== (parent.get(r) ?? r)) r = parent.get(r) ?? r;
+    parent.set(x, r);
+    return r;
+  };
+  const all = (people as ContactKeys[]).map((p) => loggableKeys(p, legacy));
+  for (const k of all) {
+    const ids = [k.email && `e:${k.email}`, k.instagram && `i:${k.instagram}`].filter((x): x is string => !!x);
+    for (const id of ids) parent.set(find(id), find(ids[0]));
+  }
+  const done = new Set<string>();
+  for (const k of all) {
     if (!k.email && !k.instagram && !k.mobile) {
       skipped++;
       continue;
     }
-    const dup = (k.email !== null && seen.email.has(k.email)) || (k.instagram !== null && seen.instagram.has(k.instagram));
-    if (k.email) seen.email.add(k.email);
-    if (k.instagram) seen.instagram.add(k.instagram);
-    if (dup) continue;
+    const first = k.email ? `e:${k.email}` : k.instagram ? `i:${k.instagram}` : null;
+    if (first) {
+      const root = find(first);
+      if (done.has(root)) continue;
+      done.add(root);
+    }
     const v = readContactInput({...input, ...k}, now);
     if ('error' in v) return {error: v.error};
     rows.push(rowOf(v, by));
