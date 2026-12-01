@@ -52,7 +52,7 @@ export type FlagLine = {
   /** A check's stored details (what Coop saw), for its one-sentence reason. */
   details?: Record<string, unknown> | null;
   /** How a closed line was closed: a check 'resolved' or 'withdrawn', a mark 'cleared'. */
-  closedAs?: 'resolved' | 'withdrawn' | 'cleared' | null;
+  closedAs?: 'resolved' | 'withdrawn' | 'disregarded' | 'cleared' | null;
 };
 
 // ---- To do or Handled (owner, Nov 30) ----------------------------------------------------
@@ -63,13 +63,14 @@ export type FlagLine = {
 // scorecard, which this never touches. Worked out on every read, so a reopened page brings its
 // flags back to To do with nothing to update.
 
-export type HandledHow = 'committed' | 'answered' | 'cleared' | 'resolved' | 'withdrawn' | 'set_aside' | 'no_page';
+export type HandledHow = 'committed' | 'answered' | 'cleared' | 'resolved' | 'withdrawn' | 'disregarded' | 'set_aside' | 'no_page';
 export const HANDLED_LABEL: Record<HandledHow, string> = {
   committed: 'Page committed',
   answered: 'Price picked',
   cleared: 'Cleared',
   resolved: 'Resolved',
   withdrawn: 'Withdrawn by reopen',
+  disregarded: 'Disregarded',
   set_aside: 'Page set aside',
   no_page: 'Page deleted',
 };
@@ -77,7 +78,7 @@ export const HANDLED_LABEL: Record<HandledHow, string> = {
 /** How a line was handled, or null when it is still to do. */
 export function handledHow(l: Pick<FlagLine, 'source' | 'open' | 'kind' | 'uploadStatus' | 'closedAs'>): HandledHow | null {
   if (!l.open) {
-    if (l.source === 'check') return l.closedAs === 'withdrawn' ? 'withdrawn' : 'resolved';
+    if (l.source === 'check') return l.closedAs === 'withdrawn' ? 'withdrawn' : l.closedAs === 'disregarded' ? 'disregarded' : 'resolved';
     return l.kind === 'price' ? 'answered' : 'cleared';
   }
   if (l.uploadStatus === 'needs_review') return null;
