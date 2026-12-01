@@ -243,17 +243,18 @@ export function DashboardShell({
       ? [usersTab, healthReportTab, ...(multiView ? [settingsTab] : [])]
       : [];
   // Company view (owner decision, Nov 29): grouped by the daily loop. WORK is the scan to
-  // inventory to restock loop, CHECK is the forecast and insights pages (Flags, Reconcile); the
-  // setup and rarer pages sit under More. Section labels in the expanded rail, dividers collapsed.
+  // inventory to restock loop, CHECK is the forecast and insights pages (Flags, Reconcile, and
+  // SKU linking since Dec 1: it feeds Reconcile and carries a to-do count); the setup and rarer
+  // pages sit under More. Section labels in the expanded rail, dividers collapsed.
   const companySections: Array<{label: string | null; items: NavItem[]}> = isCompanyView
     ? [
         {label: null, items: [overviewTab]},
         {label: 'Work', items: [uploadsTab, stockTab, restockTab, ordersTab]},
-        {label: 'Check', items: [flagsTab, auditTab]},
+        {label: 'Check', items: [flagsTab, auditTab, skuLinksTab]},
       ]
     : [];
   // The less-used company tabs, collapsed under a single "More" disclosure in the rail.
-  const moreTabs: NavItem[] = isCompanyView ? [skuLinksTab, basTab, storesTab, actionsTab, healthTab] : [];
+  const moreTabs: NavItem[] = isCompanyView ? [basTab, storesTab, actionsTab, healthTab] : [];
   // Settings sits below the More group (pinned to the bottom) for the company view; Zoomy
   // and the Coop Admin console keep it inside flatTabs as before.
   const moreTail: NavItem[] = isCompanyView && multiView ? [settingsTab] : [];
@@ -298,13 +299,13 @@ export function DashboardShell({
       ]
     : isCoopAdminView
       ? [healthReportTab, ...(multiView ? [settingsTab] : [])]
-      : [overviewTab, restockTab, ordersTab, skuLinksTab, basTab, storesTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
+      : [skuLinksTab, overviewTab, restockTab, ordersTab, basTab, storesTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
   const moreActive = moreItems.some((i) => leafActive(i.href, pathname, channel));
 
 
   // Live counts beside Uploads and Flags (company view): fetched after the page shows, refreshed
   // on navigation, so they never hold a page up.
-  const [badges, setBadges] = useState<{uploads: number; flagsOpen: number; flagsNeeds: number} | null>(null);
+  const [badges, setBadges] = useState<{uploads: number; flagsOpen: number; flagsNeeds: number; skus?: number; writtenIn?: number; unlinkedUnits?: number} | null>(null);
   useEffect(() => {
     if (!isCompanyView) return;
     let live = true;
@@ -321,18 +322,31 @@ export function DashboardShell({
       window.clearTimeout(t);
     };
   }, [isCompanyView, pathname, nav?.companyId]);
-  const badgeFor = (href: string): {n: number; tone: 'crit' | 'neutral'; title: string} | null => {
+  type BadgeTone = 'crit' | 'warn' | 'neutral';
+  const badgeFor = (href: string): {n: number; tone: BadgeTone; title: string} | null => {
     if (!badges) return null;
     if (href === '/uploads' && badges.uploads > 0) return {n: badges.uploads, tone: 'neutral', title: `${badges.uploads} ${badges.uploads === 1 ? 'page' : 'pages'} to review`};
     if (href === '/flags' && badges.flagsOpen > 0)
       return {n: badges.flagsOpen, tone: badges.flagsNeeds > 0 ? 'crit' : 'neutral', title: `${badges.flagsOpen} open ${badges.flagsOpen === 1 ? 'flag' : 'flags'}${badges.flagsNeeds ? `, ${badges.flagsNeeds} need you` : ''}`};
+    // SKU linking (owner decision, Dec 1): amber, since unlinked SKUs skew Reconcile and Restock
+    // but never block a commit (red stays for that).
+    const skus = badges.skus ?? 0;
+    const written = badges.writtenIn ?? 0;
+    if (href === '/stock/skus' && skus + written > 0) {
+      const parts = [skus ? `${skus.toLocaleString('en-US')} Watsons ${skus === 1 ? 'SKU' : 'SKUs'}` : '', written ? `${written} written-in ${written === 1 ? 'product' : 'products'}` : ''].filter(Boolean).join(' and ');
+      const units = badges.unlinkedUnits ? `. ${badges.unlinkedUnits.toLocaleString('en-US')} units they sold aren’t counted yet` : '';
+      return {n: skus + written, tone: 'warn', title: `${parts} to link${units}`};
+    }
     return null;
   };
+  /** A filled count on an icon (collapsed rail, phone): solid status colour, or quiet ink. */
+  const solidStyle = (tone: BadgeTone) =>
+    tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : tone === 'warn' ? {color: 'var(--background)', background: 'var(--status-warn)'} : undefined;
   const badgeText = (n: number) => (n > 99 ? '99+' : String(n));
   // The collapsed rail and the phone bar have room for one or two characters on the icon.
   const badgeShort = (n: number) => (n > 9 ? '9+' : String(n));
-  const badgeStyle = (tone: 'crit' | 'neutral') =>
-    tone === 'crit' ? {color: 'var(--status-crit)', background: 'color-mix(in oklab, var(--status-crit) 14%, transparent)'} : undefined;
+  const badgeStyle = (tone: BadgeTone) =>
+    tone === 'neutral' ? undefined : {color: `var(--status-${tone})`, background: `color-mix(in oklab, var(--status-${tone}) 14%, transparent)`};
   /** One rail link: icon, label when expanded, the accent rail when active, and its live count. */
   const renderTab = (t: NavItem) => {
     const active = leafActive(t.href, pathname, channel);
@@ -366,7 +380,7 @@ export function DashboardShell({
             <span
               aria-hidden
               className={cn('absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-sidebar', badge.tone === 'neutral' && 'bg-foreground/80 text-background')}
-              style={badge.tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : undefined}
+              style={solidStyle(badge.tone)}
             >
               {badgeShort(badge.n)}
             </span>
@@ -879,7 +893,7 @@ export function DashboardShell({
                 <span
                   aria-hidden
                   className={cn('absolute -top-1 -right-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-card', badgeFor(t.href)!.tone === 'neutral' && 'bg-foreground/80 text-background')}
-                  style={badgeFor(t.href)!.tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : undefined}
+                  style={solidStyle(badgeFor(t.href)!.tone)}
                 >
                   {badgeShort(badgeFor(t.href)!.n)}
                 </span>
@@ -898,7 +912,11 @@ export function DashboardShell({
             moreActive ? 'text-primary' : 'text-muted-foreground',
           )}
         >
-          <Menu className="size-[26px]" strokeWidth={2} />
+          <span className="relative">
+            <Menu className="size-[26px]" strokeWidth={2} />
+            {/* Something under More waits for a person (SKU linking): a dot, the count is inside. */}
+            {moreItems.some((i) => badgeFor(i.href)) && <span aria-hidden className="absolute -top-0.5 -right-1 size-2.5 rounded-full ring-2 ring-card" style={{background: 'var(--status-warn)'}} />}
+          </span>
           <span>More</span>
         </button>
       </nav>
@@ -936,13 +954,21 @@ export function DashboardShell({
                   key={item.label}
                   href={withWeek(item.href)}
                   onClick={() => setMobileNavOpen(false)}
+                  aria-label={badgeFor(item.href) ? `${item.label}, ${badgeFor(item.href)!.title}` : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex flex-col items-center gap-1.5 rounded-xl px-2 py-3 text-center text-[11px] font-medium leading-tight transition-colors active:scale-95',
                     active ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted',
                   )}
                 >
-                  <item.icon className="size-5 shrink-0" />
+                  <span className="relative">
+                    <item.icon className="size-5 shrink-0" />
+                    {badgeFor(item.href) && (
+                      <span aria-hidden className="absolute -top-1.5 -right-3 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-popover" style={solidStyle(badgeFor(item.href)!.tone)}>
+                        {badgeShort(badgeFor(item.href)!.n)}
+                      </span>
+                    )}
+                  </span>
                   <span>{item.label}</span>
                 </Link>
               );

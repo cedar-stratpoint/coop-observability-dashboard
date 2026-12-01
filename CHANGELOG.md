@@ -260,6 +260,12 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.23: SKU linking under Check with an amber to-do count
+
+PROD release (cherry-picked onto main after v1.34.22). No SQL. Owner QA, Dec 1 ("put the SKU Linking page under Check tabs; put a number on it also to attract eyes and warn users"):
+- #955 Drawer Check is Flags · Reconcile · SKU linking. SKU linking carries an amber count of the decisions waiting there: Watsons SKUs that sold in the last 12 months with no product, plus written-in products to link (the same set as the page's tiles). Hover says how many units those SKUs sold that aren't counted yet. Only roles that can link see it; on the phone it sits in the More sheet with a dot on More. Decisions: amber, not red (unlinked SKUs skew Reconcile and Restock but never block a commit); 12-month window, not one month, so it matches the page. P0 of the Reconcile "Not on Reconcile yet" plan.
+- Data (owner OK, Nichido prod): store 2166's four Oct 30 scan pages (p56, p57, p63, p64) were committed with misread years (2016, 2020, 2024) before the year snap. Moved to Sept 2026 across inventory (221 rows), flags, review corrections, the write-in and the uploads.
+
 ## 2026-12-01 — Release v1.34.22: colour-coded sheet tabs in the Excel viewer
 
 PROD release (cherry-picked onto main after v1.34.21). No SQL. Owner QA, Dec 1 ("make this color coded instead so it is easily recognizable"):
