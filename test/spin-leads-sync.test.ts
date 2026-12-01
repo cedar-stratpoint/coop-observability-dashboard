@@ -73,4 +73,10 @@ describe('spin-lead sync', () => {
       {column: 'email', value: 'Old@x.com', name: 'Old Lead'},
     ]);
   });
+
+  // RET-19: dedupe stays on the ORIGINAL handle, so a lead whose handle was fixed is not re-added by Update.
+  it('does not re-add a lead whose Instagram was fixed (existing rows carry the original handle)', () => {
+    const existing = [{email: null, instagram: 'andrhey16', instagramFixed: 'andrhey.16'}];
+    expect(newSpinLeadRows([remote()], existing)).toEqual([]);
+  });
 });

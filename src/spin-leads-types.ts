@@ -16,6 +16,10 @@ export interface SpinLead {
   prize: string;
   campaign: string | null; // the storefront admin's event slug, e.g. "modern-market-sept2026"
   collectedAt: string; // ISO instant
+  instagramFixed?: string | null; // RET-19: the corrected handle, beside (never over) `instagram`; null until supabase/spin_wheel_leads_fixes.sql has run
+  fixedBy?: string | null;
+  fixedAt?: string | null;
+  addedBy?: string | null; // RET-19: the signed-in email of whoever added this lead by hand; null for booth leads
   consentAt?: string | null; // when the FIRST sign-up of this contact gave consent (Shopify); never updated, so it says nothing about a later unsubscribe
 }
 
@@ -61,8 +65,16 @@ export function leadStatuses(leads: readonly SpinLead[], contacts: readonly Cust
   return out;
 }
 
-/** A lead as a person: the keys it gave at the booth. */
-export const leadPerson = (l: SpinLead): Person => ({email: l.email, instagram: l.instagram, mobile: l.mobile});
+/** The handle in use: the fix when the team corrected it, else the one captured. */
+export const leadHandle = (l: Pick<SpinLead, 'instagram' | 'instagramFixed'>): string | null => l.instagramFixed ?? l.instagram;
+
+/** A lead as a person: the keys it gave at the booth; a fixed handle is `instagram`, the original rides along as `instagramAlt`. */
+export const leadPerson = (l: SpinLead): Person => ({
+  email: l.email,
+  instagram: leadHandle(l),
+  mobile: l.mobile,
+  instagramAlt: l.instagramFixed && l.instagramFixed !== l.instagram ? l.instagram : null,
+});
 
 export type StatusCounts = Record<ContactState, number>;
 /** How many leads are in each status, from statuses already computed (a lead missing from `statuses` counts as unknown). */

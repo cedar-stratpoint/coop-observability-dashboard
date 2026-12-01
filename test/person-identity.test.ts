@@ -148,3 +148,28 @@ describe('keys that cannot be logged are not keys (status Unknown, no Log)', () 
     expect(contactStatus(P({instagram: '@karla sy', mobile: 'N/A'}), [], []).state).toBe('unknown');
   });
 });
+
+// RET-19 Task 2: a lead with a fixed Instagram handle. Person.instagram = handle in use (the fix), Person.instagramAlt = the original.
+describe('a lead with a fixed handle (RET-19 D7)', () => {
+  const FIXED = P({instagram: 'karla.sy', instagramAlt: 'karlasy'});
+  it('matches contacts logged under either handle', () => {
+    expect(samePerson(FIXED, P({instagram: 'karlasy'}), [])).toBe(true);
+    expect(samePerson(P({instagram: 'karla.sy'}), FIXED, [])).toBe(true);
+    expect(contactStatus(FIXED, [C({instagram: 'karlasy'})], []).state).toBe('contacted');
+    expect(contactStatus(FIXED, [C({instagram: 'karla.sy'})], []).state).toBe('contacted');
+  });
+  it('ignores an invalid_handle contact on the OLD handle once fixed', () => {
+    const log = [C({instagram: 'karlasy', outcome: 'invalid_handle'})];
+    expect(contactStatus(FIXED, log, []).state).toBe('not_contacted');
+    expect(contactStatus(P({instagram: 'karlasy'}), log, []).state).toBe('invalid_handle');
+  });
+  it('still counts invalid_handle on the new handle, and other outcomes on the old one', () => {
+    expect(contactStatus(FIXED, [C({instagram: 'karla.sy', outcome: 'invalid_handle'})], []).state).toBe('invalid_handle');
+    expect(contactStatus(FIXED, [C({instagram: 'karlasy', outcome: 'replied'})], []).state).toBe('replied');
+    expect(contactStatus(FIXED, [C({instagram: 'karlasy', outcome: 'invalid_handle'}), C({instagram: 'karla.sy', outcome: 'liked'})], []).state).toBe('liked');
+  });
+  it('a different mobile-sharing handle still blocks the mobile join', () => {
+    expect(samePerson(P({instagram: 'a', instagramAlt: 'b', mobile: '09171488749'}), P({instagram: 'c', mobile: '09171488749'}), [])).toBe(false);
+    expect(samePerson(P({instagram: 'a', instagramAlt: 'b', mobile: '09171488749'}), P({instagram: 'b', mobile: '09171488749'}), [])).toBe(true);
+  });
+});

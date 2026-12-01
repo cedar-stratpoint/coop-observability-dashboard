@@ -86,3 +86,22 @@ describe('spin-the-wheel CSV import, name layout', () => {
     expect(rows[0]).toMatchObject({instagram: 'zo3_.png', name: 'Zoe Taylor Go', picky: null, pet: 'Akira, Zelda, Mochi / Cats'});
   });
 });
+
+// RET-19 Task 2
+import {leadHandle, leadPerson} from '../src/spin-leads-types';
+describe('lead fixed handle', () => {
+  const base: SpinLead = {email: null, instagram: 'karlasy', name: null, pet: null, picky: null, mobile: null, prize: 'None', campaign: null, collectedAt: '2026-11-01T00:00:00Z'};
+  const fixed = {...base, instagramFixed: 'karla.sy', fixedBy: 'a@z.ph', fixedAt: '2026-11-02T00:00:00Z', addedBy: null};
+  it('handle in use is the fix, else the original', () => {
+    expect(leadHandle(fixed)).toBe('karla.sy');
+    expect(leadHandle(base)).toBe('karlasy');
+    expect(leadHandle({...base, instagram: null})).toBeNull();
+  });
+  it('person carries the fix as instagram and the original as instagramAlt', () => {
+    expect(leadPerson(fixed)).toMatchObject({instagram: 'karla.sy', instagramAlt: 'karlasy'});
+  });
+  it('legacy rows (no new keys) and a fix equal to the original behave as before', () => {
+    expect(leadPerson(base)).toEqual({email: null, instagram: 'karlasy', mobile: null, instagramAlt: null});
+    expect(leadPerson({...fixed, instagramFixed: 'karlasy'})).toMatchObject({instagram: 'karlasy', instagramAlt: null});
+  });
+});
