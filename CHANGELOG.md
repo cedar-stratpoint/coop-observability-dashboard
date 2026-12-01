@@ -260,6 +260,11 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.24: Reconcile shows what isn't on it yet (unlinked Watsons SKUs)
+
+PROD release (cherry-picked onto main after v1.34.23). SQL on Nichido prod first (owner OK, Dec 1): p15 (`reco_unlinked_skus`, one read-only function, service_role only). Owner QA, Dec 1 ("are the products in Reconcile considering Unlinked Products?"; they weren't: Reconcile rows Coop products only):
+- #957 An amber strip under Reconcile's headline: "17,344 units sold (9%) aren't on Reconcile yet. 69 Watsons SKUs have no Coop product…" (prod, Sept), with Show what's missing. A "Not on Reconcile yet" section under the table lists the month's unlinked SKUs for the picked store, largest first, with stores, units, Coop's guess and how sure, Link to X and Pick. Linking reuses SKU linking's actions (decision log, Undo toast) and the page recounts. Decisions: only for roles that see every store (links are company-wide), Link buttons for roles that edit; it replaces the grey "units on unlinked SKUs" line. P1 of the plan; written-ins (P2) and a hover preview of what a link changes (P3) follow.
+
 ## 2026-12-01 — Release v1.34.23: SKU linking under Check with an amber to-do count
 
 PROD release (cherry-picked onto main after v1.34.22). No SQL. Owner QA, Dec 1 ("put the SKU Linking page under Check tabs; put a number on it also to attract eyes and warn users"):
