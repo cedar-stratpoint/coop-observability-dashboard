@@ -40,10 +40,15 @@ export async function updateSpinLeads(): Promise<UpdateLeadsResult> {
   }
 
   const supabase = posClient();
+  const readExisting = (cols: string) =>
+    fetchAllRows('spin_wheel_leads contacts', (from, to) => supabase.from('spin_wheel_leads').select(cols).order('lead_id').range(from, to));
   let existing;
   try {
-    existing = await fetchAllRows('spin_wheel_leads contacts', (from, to) =>
-      supabase.from('spin_wheel_leads').select('email,instagram,name').order('lead_id').range(from, to));
+    // added_by (spin_wheel_leads_fixes.sql) marks hand-added leads; before that SQL runs there are none, so read without it.
+    existing = await readExisting('email,instagram,name,added_by').catch((e) => {
+      if (!/added_by/.test(e instanceof Error ? e.message : String(e))) throw e;
+      return readExisting('email,instagram,name');
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.warn(`spin-leads update: reading existing leads failed: ${message}`);
@@ -55,6 +60,7 @@ export async function updateSpinLeads(): Promise<UpdateLeadsResult> {
     email: (r.email as string | null) ?? null,
     instagram: (r.instagram as string | null) ?? null,
     name: (r.name as string | null) ?? null,
+    addedBy: (r.added_by as string | null | undefined) ?? null,
   }));
   const rows = newSpinLeadRows(remote, stored);
   const fills = nameFills(remote, stored);
