@@ -3,6 +3,7 @@
 // RET-19: the row selection both bulk tables share (Event leads, Website CRM Customers): a set of keys, "Select all shown" for the
 // current page, and the header checkbox's indeterminate state. And the toast a finished bulk log shows, with Undo.
 import {useEffect, useRef, useState} from 'react';
+import {bulkLoggedText} from '@/src/customer-contacts';
 import {undoContacts} from '@/src/customer-contacts-actions';
 import type {ToastItem} from './toast-stack';
 
@@ -33,11 +34,11 @@ export function useBulkSelection<T>(pageRows: readonly T[], keyOf: (row: T) => s
 }
 
 /** What to do when a bulk log saved: the "N logged · M skipped" toast with Undo, which deletes those rows and refreshes. */
-export function bulkLoggedToast(res: {logged: number; skipped: number; ids: string[]}, push: (t: Omit<ToastItem, 'id'>) => void, refresh: () => void) {
+export function bulkLoggedToast(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}, push: (t: Omit<ToastItem, 'id'>) => void, refresh: () => void) {
   const ids = res.ids;
   push({
     kind: 'ok',
-    text: `${res.logged.toLocaleString()} logged${res.skipped ? ` · ${res.skipped.toLocaleString()} skipped: no contact info` : ''}`,
+    text: bulkLoggedText(res),
     action: {
       label: 'Undo',
       onClick: () => {

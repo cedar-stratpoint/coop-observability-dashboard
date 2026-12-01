@@ -1916,7 +1916,9 @@ export function CrmView({
         <ContactLogDialog
           name=""
           legacy={contactLogLegacy}
+          wrongIg={false}
           bulk={{
+            noun: 'customers',
             people: chosen.map(crmPerson),
             onLogged: (res) => {
               setBulkOpen(false);
@@ -1935,6 +1937,7 @@ export function CrmView({
           history={historyOf(logFor)}
           viewer={viewer}
           legacy={contactLogLegacy}
+          wrongIg={false}
           onClose={() => setLogFor(null)}
         />
       )}

@@ -427,3 +427,14 @@ export async function loadContactLog(primary: MakePage, legacy: MakePage, withou
   const rows = await loadContactRows(make);
   return rows === null ? null : {rows, legacy: usedLegacy};
 }
+
+/** The toast line after a bulk log: how many were logged and what was skipped (no Instagram for Wrong IG, else no contact info). */
+export function bulkLoggedText(res: {logged: number; skipped: number; noInstagram?: number}): string {
+  const noIg = res.noInstagram ?? 0;
+  const other = res.skipped - noIg;
+  return [
+    `${res.logged.toLocaleString()} logged`,
+    noIg > 0 ? `${noIg.toLocaleString()} skipped: no Instagram` : '',
+    other > 0 ? `${other.toLocaleString()} skipped: no contact info` : '',
+  ].filter(Boolean).join(' · ');
+}

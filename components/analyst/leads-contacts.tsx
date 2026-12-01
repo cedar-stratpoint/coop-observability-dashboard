@@ -347,7 +347,7 @@ export function LeadsContacts({
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
   const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
-  function onBulkLogged(res: {logged: number; skipped: number; ids: string[]}) {
+  function onBulkLogged(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}) {
     setBulkOpen(false);
     clear();
     bulkLoggedToast(res, push, () => router.refresh());
