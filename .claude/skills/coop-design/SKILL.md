@@ -41,6 +41,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 ### Chrome that doesn't move
 - **Sibling views share one frame.** When several routes are views of one page (Reconcile By store / By product / PO form; Restock Run / Inputs / Hit or miss), put the title, the ? explainer and the switcher in a **route-group layout** (`app/x/(group)/layout.tsx`) so they stay mounted. Only the content below changes. Measure the switcher's position on every view; it must match to the pixel.
 - **Switching views never flickers the page.** The indicator moves on click, before the route loads (optimistic `shown` state), as an interruptible CSS transition on `transform` + `width`. A quick second click retargets mid-flight without bouncing back. Content fades up with `.tab-panel-in`. Every route has its **own `loading.tsx`**; never let it fall back to a sibling's skeleton.
+- **Tabs driven by a search param** (`/flags?view=ba`) never show `loading.tsx`: wrap the view in `<Suspense key={view} fallback={<ThatViewSkeleton/>}>` so the click shows the new view's skeleton at once (Dec 1).
 - Use `UnderlineTabs` / `TabPanel` for a page's tabs and the pill switcher pattern (`components/analyst/recon-frame.tsx`) for view switchers.
 
 ### Loading, progress, landing
