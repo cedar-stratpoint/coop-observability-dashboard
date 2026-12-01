@@ -4,13 +4,14 @@
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
 import {useMemo, useState} from 'react';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Reply} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Heart, Mail, MessageSquarePlus, Reply, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
   contactStatusLabel,
   countStates,
   inDayRange,
+  leadHandle,
   leadPerson,
   leadsCsv,
   matchesLeadSearch,
@@ -68,14 +69,14 @@ const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
   replied: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
-  liked: 'border-primary/25 bg-accent text-accent-foreground',
+  liked: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
   invalid_handle: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: Reply, liked: Check, invalid_handle: CircleHelp, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: Reply, liked: Heart, invalid_handle: TriangleAlert, unknown: CircleHelp};
 
 /**
- * The status chip: "Not contacted", "Contacted · Nov 20", "Replied · Nov 21" or "Unknown". With `onLog` it is the Last
+ * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
  * contacted control: a click opens the Log dialog for this person (a chosen day sets the last contacted date).
  */
 export function StatusChip({status, onLog, name}: {status: ContactStatus; onLog?: () => void; name?: string}) {
@@ -128,16 +129,39 @@ export function LogButton({onClick, name, compact = false}: {onClick: () => void
 const iconLink =
   'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-[color,border-color,transform] duration-150 hover:border-primary hover:text-foreground active:scale-[0.97]';
 
+/** The Instagram cell: the handle in use (a link); struck through when logged as wrong; a fixed lead shows "was @old". */
+function HandleCell({lead, wrong}: {lead: SpinLead; wrong: boolean}) {
+  const handle = leadHandle(lead);
+  const ig = instagramUrl(handle);
+  if (!handle || !ig) return <span className="text-muted-foreground">—</span>;
+  const was = lead.instagramFixed && lead.instagram && lead.instagramFixed !== lead.instagram ? lead.instagram : null;
+  return (
+    <span className="flex min-w-0 flex-col">
+      <a
+        href={ig}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={wrong ? 'Logged as wrong handle' : undefined}
+        className={cn('truncate underline-offset-2 hover:underline', wrong ? 'text-muted-foreground line-through' : 'text-primary')}
+      >
+        @{handle}
+      </a>
+      {was && <span className="truncate text-[11px] text-muted-foreground">was @{was}</span>}
+    </span>
+  );
+}
+
 /** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
 function Actions({lead, onLog}: {lead: SpinLead; onLog: () => void}) {
-  const ig = instagramUrl(lead.instagram);
+  const handle = leadHandle(lead);
+  const ig = instagramUrl(handle);
   const who = leadName(lead);
   return (
     <span className="inline-flex items-center gap-1">
       {/* Log first, so it lines up row to row whatever else the lead gave. */}
       {hasContactKey(lead) && <LogButton onClick={onLog} name={who} compact />}
       {ig && (
-        <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${lead.instagram} on Instagram`} title="Open on Instagram">
+        <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${handle} on Instagram`} title="Open on Instagram">
           <AtSign className="size-3.5" aria-hidden />
         </a>
       )}
@@ -151,7 +175,7 @@ function Actions({lead, onLog}: {lead: SpinLead; onLog: () => void}) {
   );
 }
 
-const leadName = (l: SpinLead): string => l.name ?? (l.instagram ? `@${l.instagram}` : (l.email ?? l.mobile ?? 'this lead'));
+const leadName = (l: SpinLead): string => l.name ?? (leadHandle(l) ? `@${leadHandle(l)}` : (l.email ?? l.mobile ?? 'this lead'));
 
 /** "2026-09-18" → "Sep 18" for the date filter. */
 const dayShort = (key: string): string => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'});
@@ -257,7 +281,7 @@ export function LeadsContacts({
   const start = (current - 1) * size;
   const rows = filtered.slice(start, start + size);
 
-  const handles = filtered.flatMap((l) => (l.instagram ? [`@${l.instagram}`] : []));
+  const handles = filtered.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
   const emails = filtered.flatMap((l) => (l.email ? [l.email] : []));
   const mobiles = filtered.flatMap((l) => (l.mobile ? [l.mobile] : []));
   const exportCsv = () => {
@@ -333,7 +357,7 @@ export function LeadsContacts({
           label="Status"
           value={status}
           onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'replied', 'unknown'] as const).map((s): [string, string] => [
+          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'unknown'] as const).map((s): [string, string] => [
             s,
             `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
           ])}
@@ -419,7 +443,6 @@ export function LeadsContacts({
           </thead>
           <tbody>
             {rows.map((l) => {
-              const ig = instagramUrl(l.instagram);
               const w = websiteText(vouchers[leadKey(l)]);
               return (
                 <tr key={leadKey(l)} className="border-b last:border-0">
@@ -435,12 +458,8 @@ export function LeadsContacts({
                   <td className="whitespace-nowrap px-3 py-1.5">
                     <Actions lead={l} onLog={() => onLog(l)} />
                   </td>
-                  <td className="max-w-[160px] truncate px-3 py-2">
-                    {ig ? (
-                      <a href={ig} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">@{l.instagram}</a>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
+                  <td className="max-w-[160px] px-3 py-2">
+                    <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} />
                   </td>
                   <td className="max-w-[200px] truncate px-3 py-2" title={l.email ?? undefined}>{l.email ?? <span className="text-muted-foreground">—</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{l.mobile ?? '—'}</td>
@@ -469,7 +488,14 @@ export function LeadsContacts({
                     <PawsportChip badge={passports[leadKey(l)]} />
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {[l.name && l.instagram ? `@${l.instagram}` : null, l.email, l.mobile].filter(Boolean).join(' · ') || 'No contact details'}
+                    {l.name && leadHandle(l) && (
+                      <>
+                        <span className={cn(statusOf(l).state === 'invalid_handle' && 'line-through')} title={statusOf(l).state === 'invalid_handle' ? 'Logged as wrong handle' : undefined}>@{leadHandle(l)}</span>
+                        {l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram && ` (was @${l.instagram})`}
+                        {(l.email || l.mobile) && ' · '}
+                      </>
+                    )}
+                    {[l.email, l.mobile].filter(Boolean).join(' · ') || (l.name && leadHandle(l) ? '' : 'No contact details')}
                   </div>
                 </div>
                 <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
