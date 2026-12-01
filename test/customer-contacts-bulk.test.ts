@@ -21,15 +21,17 @@ describe('buildBulkRows hardening', () => {
       expect(buildBulkRows(bad as never, input, false, ME, NOW)).toHaveProperty('error');
     }
   });
-  it('dedupes people sharing an email, a handle or a mobile: one row each', () => {
-    const r = buildBulkRows(
-      [person('luna', 'a@b.co'), person('@Luna'), person(null, 'A@B.co'), person('kit', null, '09171234567'), person('kit2', null, '0917 123 4567'), person('zed')],
-      input,
-      false,
-      ME,
-      NOW,
-    );
-    expect('rows' in r && r.rows).toHaveLength(3);
+  it('dedupes people sharing an email or a handle: one row each', () => {
+    const r = buildBulkRows([person('luna', 'a@b.co'), person('@Luna'), person(null, 'A@B.co'), person('zed')], input, false, ME, NOW);
+    expect('rows' in r && r.rows).toHaveLength(2);
+  });
+  it('dedupe is transitive: A(email x), B(email x + ig b), C(ig b) is one person', () => {
+    const r = buildBulkRows([person(null, 'x@y.co'), person('b', 'x@y.co'), person('b')], input, false, ME, NOW);
+    expect('rows' in r && r.rows).toHaveLength(1);
+  });
+  it('a shared mobile alone does not merge people with different emails', () => {
+    const r = buildBulkRows([person(null, 'a@y.co', '09171234567'), person(null, 'b@y.co', '09171234567')], input, false, ME, NOW);
+    expect('rows' in r && r.rows).toHaveLength(2);
   });
 });
 

@@ -255,18 +255,20 @@ export function buildBulkRows(
   if (people.length > BULK_MAX) return {error: `Select up to ${BULK_MAX} at a time.`};
   const rows: NewContactRow[] = [];
   let skipped = 0;
-  // One person, one row: someone who shares an email, a handle or a mobile with an earlier row is that same person.
-  const seen = {email: new Set<string>(), instagram: new Set<string>(), mobile: new Set<string>()};
+  // One person, one row. People are the same when they share an email or an Instagram handle (not a mobile: a household phone can
+  // belong to two customers). Dedupe is transitive: every key of a dropped duplicate joins `seen` too, so A(email x), B(x + ig b),
+  // C(ig b) collapse to one row.
+  const seen = {email: new Set<string>(), instagram: new Set<string>()};
   for (const p of people as ContactKeys[]) {
     const k = loggableKeys(p, legacy);
     if (!k.email && !k.instagram && !k.mobile) {
       skipped++;
       continue;
     }
-    if ((k.email && seen.email.has(k.email)) || (k.instagram && seen.instagram.has(k.instagram)) || (k.mobile && seen.mobile.has(k.mobile))) continue;
+    const dup = (k.email !== null && seen.email.has(k.email)) || (k.instagram !== null && seen.instagram.has(k.instagram));
     if (k.email) seen.email.add(k.email);
     if (k.instagram) seen.instagram.add(k.instagram);
-    if (k.mobile) seen.mobile.add(k.mobile);
+    if (dup) continue;
     const v = readContactInput({...input, ...k}, now);
     if ('error' in v) return {error: v.error};
     rows.push(rowOf(v, by));

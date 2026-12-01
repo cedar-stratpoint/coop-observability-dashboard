@@ -33,7 +33,7 @@ export function ToastStack({toasts, dismiss}: {toasts: ToastItem[]; dismiss: (id
   return createPortal(
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end"
+      className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] [[data-bulk-bar]_&]:max-md:bottom-[calc(env(safe-area-inset-bottom)+12rem)] z-50 flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end"
     >
       {toasts.map((t) => (
         <div
