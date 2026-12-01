@@ -722,7 +722,7 @@ export function NeedsStepTip({summary, noun, all, coverage}: {summary: AuditSumm
  * and stay open while the table shows "Can't tell yet". A missing PO form keeps its banner:
  * nothing can be recommended without it.
  */
-export function ReconContext({po, month, coverage, all, summary, reasonsOpen, children}: {
+export function ReconContext({po, month, coverage, all, summary, reasonsOpen, unlinkedShown = false, children}: {
   po: PoLeg;
   month: string | null;
   coverage: AuditCoverage | null;
@@ -730,6 +730,8 @@ export function ReconContext({po, month, coverage, all, summary, reasonsOpen, ch
   summary: AuditSummary | null;
   /** Open the reasons from the start (the table is on "Can't tell yet"). */
   reasonsOpen?: boolean;
+  /** The "Not on Reconcile yet" strip is on the page, so the one-line unlinked total isn't repeated. */
+  unlinkedShown?: boolean;
   /** The reason chips (UnknownReasons). */
   children?: ReactNode;
 }) {
@@ -765,7 +767,7 @@ export function ReconContext({po, month, coverage, all, summary, reasonsOpen, ch
         </span>,
       );
   }
-  if (coverage && coverage.unlinkedUnits > 0)
+  if (coverage && coverage.unlinkedUnits > 0 && !unlinkedShown)
     facts.push(
       <span key="unl" className="inline-flex items-center gap-1.5" title="Units sold on Watsons SKUs with no product link can't show here.">
         <span className="text-foreground/85 tabular-nums">{coverage.unlinkedUnits.toLocaleString('en-US')}</span> units on unlinked SKUs
