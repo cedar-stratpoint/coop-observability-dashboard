@@ -102,11 +102,21 @@ export const filterByStatus = (leads: readonly SpinLead[], status: StatusFilter,
 const phDayShort = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
-/** The chip text: "Not contacted", "Contacted · Nov 20", "Replied · Nov 21" or "Unknown". */
+/** The status word alone: "Not contacted", "Contacted", "Liked", "Replied", "Wrong IG" or "Unknown". */
+const STATE_WORD: Record<ContactStatus['state'], string> = {
+  not_contacted: 'Not contacted',
+  contacted: 'Contacted',
+  liked: 'Liked',
+  replied: 'Replied',
+  invalid_handle: 'Wrong IG',
+  unknown: 'Unknown',
+};
+
+/** The chip text: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". */
 export function contactStatusLabel(s: ContactStatus): string {
   if (s.state === 'unknown') return 'Unknown';
   if (s.state === 'not_contacted') return 'Not contacted';
-  const word = s.state === 'replied' ? 'Replied' : 'Contacted';
+  const word = STATE_WORD[s.state];
   return s.lastAt && Number.isFinite(Date.parse(s.lastAt)) ? `${word} · ${phDayShort(s.lastAt)}` : word;
 }
 
@@ -123,11 +133,11 @@ export function leadsCsv(
     const known = s.state !== 'unknown';
     const v = vouchers[leadKey(l)]?.state ?? null;
     return [
-      s.state === 'unknown' ? 'Unknown' : s.state === 'not_contacted' ? 'Not contacted' : s.state === 'replied' ? 'Replied' : 'Contacted',
+      STATE_WORD[s.state],
       !known ? 'Unknown' : s.lastAt ? fmtPhDate(s.lastAt) : 'Never',
       !known ? 'Unknown' : s.state === 'replied' ? 'Yes' : 'No',
       l.name ?? '',
-      l.instagram ? `@${l.instagram}` : '',
+      leadHandle(l) ? `@${leadHandle(l)}` : '',
       l.email ?? '',
       l.mobile ?? '',
       l.pet ?? '',

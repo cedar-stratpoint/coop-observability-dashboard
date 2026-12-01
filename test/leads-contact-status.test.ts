@@ -77,6 +77,9 @@ describe('contactStatusLabel', () => {
     expect(contactStatusLabel({state: 'replied', lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram'})).toBe('Replied · Nov 21');
     expect(contactStatusLabel({state: 'contacted', lastAt: null, lastChannel: null})).toBe('Contacted');
     expect(contactStatusLabel({state: 'unknown', lastAt: null, lastChannel: null})).toBe('Unknown');
+    expect(contactStatusLabel({state: 'liked', lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram'})).toBe('Liked · Nov 21');
+    expect(contactStatusLabel({state: 'invalid_handle', lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram'})).toBe('Wrong IG · Nov 21');
+    expect(contactStatusLabel({state: 'liked', lastAt: null, lastChannel: null})).toBe('Liked');
   });
 });
 
@@ -89,5 +92,12 @@ describe('leadsCsv', () => {
     expect(byIg('@jo.pets').slice(0, 3)).toEqual(['Replied', 'Nov 21, 2026', 'Yes']);
     expect(byIg('@bea.cat').slice(0, 3)).toEqual(['Not contacted', 'Never', 'No']);
     expect(rows.find((r) => r.includes('Walk-in'))!.slice(0, 3)).toEqual(['Unknown', 'Unknown', 'Unknown']);
+  });
+
+  it('writes Liked and Wrong IG as their own status, not Contacted', () => {
+    const l = LEADS[0];
+    const st = (state: 'liked' | 'invalid_handle') => ({[leadKey(l)]: {state, lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram' as const}});
+    expect(leadsCsv([l], st('liked'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Liked', 'Nov 21, 2026', 'No']);
+    expect(leadsCsv([l], st('invalid_handle'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Wrong IG', 'Nov 21, 2026', 'No']);
   });
 });

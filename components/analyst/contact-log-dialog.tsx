@@ -7,16 +7,25 @@
 import {useEffect, useId, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/navigation';
-import {MessageSquarePlus, Reply, Trash2, X} from 'lucide-react';
+import {Heart, MessageSquarePlus, Reply, Trash2, TriangleAlert, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
-import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, loggableKeys, type ContactChannel, type CustomerContact} from '@/src/customer-contacts';
+import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, CONTACT_OUTCOMES, loggableKeys, outcomeLabel, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
 import {deleteContact, logContact} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import type {Person} from '@/src/person-identity';
 
 /** "2026-11-20" → "Nov 20". */
 const fmtDay = (day: string): string => new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
+
+/** The Result choices; null = "No reply yet". Picking Wrong IG also picks Instagram (you only find out on Instagram). */
+const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES];
+const RESULT_ON: Record<ContactOutcome | 'none', string> = {
+  none: 'border-primary bg-primary/10 text-primary',
+  liked: 'border-[var(--status-good)] bg-[var(--status-good)]/10 text-[var(--status-good)]',
+  replied: 'border-[var(--status-good)] bg-[var(--status-good)]/10 text-[var(--status-good)]',
+  invalid_handle: 'border-[var(--amber-fg)] bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
+};
 
 const label = 'mb-1.5 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground';
 
@@ -46,7 +55,7 @@ export function ContactLogDialog({
   const first = useRef<HTMLInputElement>(null);
   const [channel, setChannel] = useState<ContactChannel | null>(null);
   const [note, setNote] = useState('');
-  const [replied, setReplied] = useState(false);
+  const [outcome, setOutcome] = useState<ContactOutcome | null>(null);
   const [when, setWhen] = useState(today);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -67,16 +76,21 @@ export function ContactLogDialog({
   // Focus the first channel once, on open: not again when a refresh re-renders the dialog.
   useEffect(() => first.current?.focus(), []);
 
+  function pickResult(o: ContactOutcome | null) {
+    setOutcome(o);
+    if (o === 'invalid_handle') setChannel('instagram');
+  }
+
   function submit() {
     if (!ready || !channel) return;
     setMsg(null);
     startTransition(async () => {
-      const res = await logContact({...keys, channel, note, replied: !legacy && replied, contactedAt: when});
+      const res = await logContact({...keys, channel, note, outcome: legacy ? null : outcome, contactedAt: when});
       if (res.ok) {
         setMsg({ok: true, text: `${CHANNEL_LABEL[channel]} logged${when === today ? '' : ` for ${fmtDay(when)}`}.`});
         setChannel(null);
         setNote('');
-        setReplied(false);
+        setOutcome(null);
         setWhen(today);
         router.refresh();
       } else setMsg({ok: false, text: res.error});
@@ -156,6 +170,28 @@ export function ContactLogDialog({
                 </div>
               </fieldset>
 
+              {/* Result needs the outcome columns (supabase/customer_contacts_lead_keys.sql): hidden on the legacy log. */}
+              {!legacy && (
+                <fieldset className="mt-4">
+                  <legend className={label}>Result</legend>
+                  <div className="grid grid-cols-2 gap-1.5 max-[420px]:grid-cols-1">
+                    {RESULTS.map((o) => (
+                      <label
+                        key={o ?? 'none'}
+                        className={cn(
+                          'cursor-pointer rounded-md border px-2.5 py-2 text-xs font-medium transition-[color,border-color,background-color,transform] duration-150 active:scale-[0.97]',
+                          'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50',
+                          outcome === o ? RESULT_ON[o ?? 'none'] : 'text-muted-foreground hover:border-primary hover:text-foreground',
+                        )}
+                      >
+                        <input type="radio" name="contact-result" value={o ?? ''} checked={outcome === o} onChange={() => pickResult(o)} className="sr-only" />
+                        {outcomeLabel(o)}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+
               <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <label htmlFor={whenId} className={label}>
@@ -171,17 +207,7 @@ export function ContactLogDialog({
                     className="h-8 rounded-md border bg-background px-2 text-xs tabular-nums text-foreground outline-none focus-visible:border-ring"
                   />
                 </div>
-                {/* "They replied" needs the replied column (supabase/customer_contacts_lead_keys.sql): hidden on the legacy log. */}
-                {!legacy && <label
-                  className={cn(
-                    'inline-flex h-8 cursor-pointer select-none items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-[color,border-color,background-color] duration-150',
-                    'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50',
-                    replied ? 'border-[var(--status-good)] bg-[var(--status-good)]/10 text-[var(--status-good)]' : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  <input type="checkbox" checked={replied} onChange={(e) => setReplied(e.target.checked)} className="size-3.5 accent-[var(--status-good)]" />
-                  They replied
-                </label>}
+
               </div>
 
               <div className="mt-4">
@@ -218,9 +244,10 @@ export function ContactLogDialog({
                         <div className="min-w-0 text-xs">
                           <div className="font-medium text-foreground">
                             {CHANNEL_LABEL[h.channel] ?? h.channel}
-                            {h.replied && (
-                              <span className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--status-good)]">
-                                <Reply className="size-3" aria-hidden /> replied
+                            {h.outcome && (
+                              <span className={cn('ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium', h.outcome === 'invalid_handle' ? 'text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]' : 'text-[var(--status-good)]')}>
+                                {h.outcome === 'replied' ? <Reply className="size-3" aria-hidden /> : h.outcome === 'liked' ? <Heart className="size-3" aria-hidden /> : <TriangleAlert className="size-3" aria-hidden />}{' '}
+                                {outcomeLabel(h.outcome).toLowerCase()}
                               </span>
                             )}
                             <span className="ml-1.5 font-normal text-muted-foreground">
