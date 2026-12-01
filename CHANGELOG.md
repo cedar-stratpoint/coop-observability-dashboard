@@ -260,6 +260,11 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.26: Reconcile's Link tooltips say what a link changes
+
+PROD release (cherry-picked onto main after v1.34.25). SQL on Nichido prod first (owner OK, Dec 1): p16 (`reco_sku_stores`, one read-only function, service_role only). P3 of the Dec 1 "Not on Reconcile yet" plan:
+- #961 Hovering Link to X (or Link after picking) on an unlinked Watsons SKU works out on the server which recommendations change this month for the store on screen or every store ("4 rows: Can't tell yet → Keep · 272 rows: not on Reconcile → Can't tell yet"), using the page's own rules (`cellFor` with an as-if-linked SKU). Changes that reach a recommendation are listed first. If the product already has a Watsons SKU, it says so before the click. Decision: no preview on the Written in tab (a write-in changes one store's count, and its add-or-keep question already shows that).
+
 ## 2026-12-01 — Release v1.34.25: Reconcile's Written in tab (handwritten products to link)
 
 PROD release (cherry-picked onto main after v1.34.24). No SQL. P2 of the Dec 1 "Not on Reconcile yet" plan:
