@@ -2,7 +2,7 @@
 
 import {revalidatePath, updateTag} from 'next/cache';
 import {CUSTOMER_CONTACTS_TAG} from './customer-contacts-data';
-import {deleteContactWith, logContactWith, type ContactLogDeps, type ContactResult} from './customer-contacts';
+import {deleteContactWith, logContactWith, type ContactLogDeps, type ContactOutcome, type ContactResult} from './customer-contacts';
 import {posClient, usingPosMock} from './pos-data';
 import {reportsViewerEmail} from './reports-session';
 import {writeError} from './supabase-errors';
@@ -36,8 +36,8 @@ function done(r: ContactResult): ContactResult {
   return r;
 }
 
-/** Logs a contact against an email, an Instagram handle or a mobile (at least one; RET-17), optionally "they replied" and a past PH day ("When"). */
-export async function logContact(input: {email?: string | null; instagram?: string | null; mobile?: string | null; channel: string; note: string; replied?: boolean; contactedAt?: string}): Promise<ContactResult> {
+/** Logs a contact against an email, an Instagram handle or a mobile (at least one; RET-17), optionally a result (`outcome`; legacy `replied` = 'replied') and a past PH day ("When"). */
+export async function logContact(input: {email?: string | null; instagram?: string | null; mobile?: string | null; channel: string; note: string; replied?: boolean; outcome?: ContactOutcome | null; contactedAt?: string}): Promise<ContactResult> {
   if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
   return done(await logContactWith(deps(), input));
 }

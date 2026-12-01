@@ -67,7 +67,7 @@ export const leadPerson = (l: SpinLead): Person => ({email: l.email, instagram: 
 export type StatusCounts = Record<ContactState, number>;
 /** How many leads are in each status, from statuses already computed (a lead missing from `statuses` counts as unknown). */
 export function countStates(leads: readonly SpinLead[], statuses: Readonly<Record<string, ContactStatus>>): StatusCounts {
-  const c: StatusCounts = {not_contacted: 0, contacted: 0, replied: 0, unknown: 0};
+  const c: StatusCounts = {not_contacted: 0, contacted: 0, replied: 0, liked: 0, invalid_handle: 0, unknown: 0};
   for (const l of leads) c[statuses[leadKey(l)]?.state ?? 'unknown']++;
   return c;
 }

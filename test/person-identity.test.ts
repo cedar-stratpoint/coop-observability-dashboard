@@ -8,7 +8,7 @@ import {contactStatus, contactsOf, samePerson, type Person} from '../src/person-
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
 const C = (o: Partial<CustomerContact>): CustomerContact => ({
-  id: `c${++n}`, email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false,
+  id: `c${++n}`, email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false, outcome: null,
   contactedAt: '2026-11-20T02:00:00Z', createdBy: 'ana@zoomy.ph', ...o,
 });
 const L = (o: Partial<CustomerLink>): CustomerLink => ({

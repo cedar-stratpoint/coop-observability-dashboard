@@ -13,7 +13,7 @@ const lead = (o: Partial<SpinLead>): SpinLead => ({
 });
 let n = 0;
 const contact = (o: Partial<CustomerContact>): CustomerContact => ({
-  id: `c${++n}`, email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false,
+  id: `c${++n}`, email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false, outcome: null,
   contactedAt: '2026-11-20T02:00:00Z', createdBy: 'ana@zoomy.ph', ...o,
 });
 
@@ -34,13 +34,13 @@ const LINKS: CustomerLink[] = [];
 
 describe('leadStatusCounts', () => {
   it('counts each lead once by its status; a lead with no keys is unknown, never not contacted', () => {
-    expect(leadStatusCounts(LEADS, LOG, LINKS)).toEqual({not_contacted: 3, contacted: 1, replied: 1, unknown: 1});
+    expect(leadStatusCounts(LEADS, LOG, LINKS)).toEqual({not_contacted: 3, contacted: 1, replied: 1, liked: 0, invalid_handle: 0, unknown: 1});
   });
   it('an unreadable log makes every lead unknown (never "not contacted")', () => {
-    expect(leadStatusCounts(LEADS, null, LINKS)).toEqual({not_contacted: 0, contacted: 0, replied: 0, unknown: 6});
+    expect(leadStatusCounts(LEADS, null, LINKS)).toEqual({not_contacted: 0, contacted: 0, replied: 0, liked: 0, invalid_handle: 0, unknown: 6});
   });
   it('on the legacy log (no Instagram / mobile columns) only leads with an email have a known status', () => {
-    expect(leadStatusCounts(LEADS, LOG.filter((c) => c.email), LINKS, {legacy: true})).toEqual({not_contacted: 1, contacted: 1, replied: 0, unknown: 4});
+    expect(leadStatusCounts(LEADS, LOG.filter((c) => c.email), LINKS, {legacy: true})).toEqual({not_contacted: 1, contacted: 1, replied: 0, liked: 0, invalid_handle: 0, unknown: 4});
   });
 });
 

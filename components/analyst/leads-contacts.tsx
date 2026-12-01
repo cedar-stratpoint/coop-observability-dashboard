@@ -68,9 +68,11 @@ const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
   replied: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
+  liked: 'border-primary/25 bg-accent text-accent-foreground',
+  invalid_handle: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: Reply, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: Reply, liked: Check, invalid_handle: CircleHelp, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Replied · Nov 21" or "Unknown". With `onLog` it is the Last
@@ -165,7 +167,7 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', unknown: 'Unknown'};
+const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', invalid_handle: 'Wrong IG', unknown: 'Unknown'};
 
 export function LeadsContacts({
   leads,
