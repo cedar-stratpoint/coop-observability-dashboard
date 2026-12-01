@@ -49,6 +49,7 @@ const spinLeadsCached = unstable_cache(async (): Promise<SpinLead[]> => {
   }
 
   return data.map((l): SpinLead => ({
+    leadId: (l.lead_id as string | null) ?? undefined,
     email: (l.email as string | null) ?? null,
     // Absent until spin_wheel_leads_instagram.sql has run on this environment.
     instagram: (l.instagram as string | null) ?? null,

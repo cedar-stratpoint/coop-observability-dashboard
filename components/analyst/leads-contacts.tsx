@@ -5,7 +5,7 @@
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
 import {useMemo, useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
@@ -35,6 +35,7 @@ import {OUTCOME_UI} from './contact-outcome-ui';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
+import {FixHandleDialog} from './fix-handle-dialog';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
@@ -139,24 +140,48 @@ const iconLink =
 const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
 
 /** The Instagram cell: the handle in use (a link); struck through when logged as wrong; a fixed lead shows "was @old". */
-function HandleCell({lead, wrong}: {lead: SpinLead; wrong: boolean}) {
+function HandleCell({lead, wrong, onFix}: {lead: SpinLead; wrong: boolean; onFix: () => void}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   if (!handle || !ig) return <span className="text-muted-foreground">—</span>;
   const was = wasOf(lead);
   return (
     <span className="flex min-w-0 flex-col">
-      <a
-        href={ig}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={wrong ? 'Logged as wrong handle' : undefined}
-        className={cn('truncate underline-offset-2 hover:underline', wrong ? 'text-muted-foreground line-through' : 'text-primary')}
-      >
-        @{handle}
-      </a>
+      <span className="flex min-w-0 items-center gap-1">
+        <a
+          href={ig}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={wrong ? 'Logged as wrong handle' : undefined}
+          className={cn('truncate underline-offset-2 hover:underline', wrong ? 'text-muted-foreground line-through' : 'text-primary')}
+        >
+          @{handle}
+        </a>
+        <FixPencil lead={lead} onFix={onFix} />
+      </span>
       {was && <span className="truncate text-[11px] text-muted-foreground">was @{was}</span>}
+      {wrong && lead.leadId && (
+        <button type="button" onClick={onFix} className="mt-0.5 w-fit text-[11px] font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+          Fix handle
+        </button>
+      )}
     </span>
+  );
+}
+
+/** The pencil beside a handle: opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
+function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
+  if (!lead.leadId) return null;
+  return (
+    <button
+      type="button"
+      onClick={onFix}
+      aria-label={`Fix Instagram handle for ${leadName(lead)}`}
+      title="Fix handle"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]"
+    >
+      <Pencil className="size-3" aria-hidden />
+    </button>
   );
 }
 
@@ -236,6 +261,7 @@ export function LeadsContacts({
   const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
   // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [fixing, setFixing] = useState<SpinLead | null>(null);
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
@@ -498,7 +524,7 @@ export function LeadsContacts({
                     <Actions lead={l} onLog={() => onLog(l)} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
-                    <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} />
+                    <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
                   </td>
                   <td className="max-w-[200px] truncate px-3 py-2" title={l.email ?? undefined}>{l.email ?? <span className="text-muted-foreground">—</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{l.mobile ?? '—'}</td>
@@ -554,7 +580,20 @@ export function LeadsContacts({
                 {[l.pet, l.prize, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
-              <Actions lead={l} onLog={() => onLog(l)} />
+              <div className="flex flex-wrap items-center gap-1">
+                <Actions lead={l} onLog={() => onLog(l)} />
+                {leadHandle(l) && l.leadId && (
+                  <button
+                    type="button"
+                    onClick={() => setFixing(l)}
+                    aria-label={`Fix Instagram handle for ${leadName(l)}`}
+                    className={cn(iconLink, wrongOf(l) ? 'h-7 w-auto gap-1 border-primary/40 px-2 text-[11px] font-semibold text-primary' : '')}
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                    {wrongOf(l) && 'Fix handle'}
+                  </button>
+                )}
+              </div>
             </li>
           );
         })}
@@ -585,6 +624,14 @@ export function LeadsContacts({
       )}
       {bulkOpen && chosen.length > 0 && (
         <ContactLogDialog name="" legacy={legacy} bulk={{people: chosen.map(leadPerson), onLogged: onBulkLogged}} onClose={() => setBulkOpen(false)} />
+      )}
+      {fixing && (
+        <FixHandleDialog
+          lead={fixing}
+          name={leadName(fixing)}
+          onClose={() => setFixing(null)}
+          onSaved={(h) => push({kind: 'ok', text: h ? `Handle fixed: @${h}. The original is kept.` : 'Fix removed. The original handle is back in use.'})}
+        />
       )}
       <ToastStack toasts={toasts} dismiss={dismiss} />
       <p className="text-xs text-muted-foreground">

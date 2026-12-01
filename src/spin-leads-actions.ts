@@ -8,6 +8,8 @@ import {posClient, usingPosMock} from './pos-data';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {SPIN_LEADS_TAG} from './spin-leads';
 import {nameFills, newSpinLeadRows} from './spin-leads-sync';
+import {fixLeadWith, type FixResult} from './spin-leads-fix';
+import {reportsViewerEmail} from './reports-session';
 
 export type UpdateLeadsResult = {ok: true; added: number; named: number; total: number} | {ok: false; error: string};
 
@@ -85,4 +87,40 @@ export async function updateSpinLeads(): Promise<UpdateLeadsResult> {
   revalidatePath('/customers/leads');
   revalidatePath('/offline-sales/events', 'layout'); // the list and each event's own page
   return {ok: true, added: rows.length, named, total: existing.length + rows.length};
+}
+
+/**
+ * RET-19: fix a lead's Instagram handle. The corrected handle goes in `instagram_fixed` beside the original (never over it);
+ * an empty handle, or the original again, clears the fix. The actor is the signed-in email read here, never client-sent.
+ */
+export async function fixLeadInstagram(leadId: string, handle: string): Promise<FixResult> {
+  if (usingPosMock()) return {ok: false, error: 'Leads are not connected in this environment.'};
+  if (typeof leadId !== 'string' || !leadId) return {ok: false, error: 'That lead was not found. Refresh the page.'};
+  const supabase = posClient();
+  const res = await fixLeadWith(
+    {
+      actor: reportsViewerEmail,
+      original: async (id) => {
+        const {data, error} = await supabase.from('spin_wheel_leads').select('instagram').eq('lead_id', id).maybeSingle();
+        if (error) throw new Error(error.message);
+        return data ? {found: true, instagram: (data.instagram as string | null) ?? null} : {found: false};
+      },
+      update: async (id, patch) => {
+        const {error} = await supabase.from('spin_wheel_leads').update(patch).eq('lead_id', id);
+        return error ? {message: error.message, code: error.code} : null;
+      },
+      now: () => new Date().toISOString(),
+    },
+    leadId,
+    String(handle ?? ''),
+  ).catch((e): FixResult => {
+    console.warn(`spin-leads fix: read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return {ok: false, error: 'Could not read the lead. Nothing was saved.'};
+  });
+  if (res.ok) {
+    revalidateTag(SPIN_LEADS_TAG, 'max');
+    revalidatePath('/customers/leads');
+    revalidatePath('/offline-sales/events', 'layout');
+  }
+  return res;
 }

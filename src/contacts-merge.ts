@@ -18,7 +18,7 @@
  */
 import type {EnrichedCustomer} from './crm-compute';
 import type {LazadaCustomer} from './lazada-types';
-import type {SpinLead} from './spin-leads-types';
+import {leadHandle, type SpinLead} from './spin-leads-types';
 
 export type ContactSource = 'website' | 'booth' | 'lazada';
 
@@ -137,11 +137,11 @@ export function mergeContacts(
       // A handle-only lead has no email or phone to merge on, so it stands alone;
       // the handle is at least something to show as its headline.
       // ponytail: handle isn't an identity key; add one if the same handle spins at several events.
-      name: l.instagram ? `@${l.instagram}` : null,
+      name: leadHandle(l) ? `@${leadHandle(l)}` : null,
       email: l.email,
       mobile: l.mobile,
       prize: l.prize,
-      instagram: l.instagram?.trim().replace(/^@/, '') || null,
+      instagram: leadHandle(l)?.trim().replace(/^@/, '') || null, // the handle in use (RET-19: a team fix wins over the original)
       campaign: l.campaign,
       pet: l.pet,
       lastSeen: l.collectedAt,
