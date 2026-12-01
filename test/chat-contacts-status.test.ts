@@ -220,7 +220,7 @@ describe('RET-19: liked, wrong IG, fixed handles, hand-added leads', () => {
       lead({email: 'li@example.com', instagram: 'li.cat'}),
       lead({instagram: 'oldhandle', instagramFixed: 'newhandle', leadId: 'l2'}),
       lead({instagram: 'wrongone', leadId: 'l3'}),
-      lead({email: 'hand@example.com', prize: 'None', campaign: 'added-by-hand', addedBy: 'syl@example.com'}),
+      lead({email: 'hand@example.com', prize: 'None', campaign: 'circuit-makati', addedBy: 'syl@example.com'}),
     ],
     facts: {
       ...FACTS,
@@ -311,5 +311,15 @@ describe('RET-19 fix round 2: a person with two fixed leads honours every origin
     for (const h of ['old.one', 'old.two']) {
       expect(people({source: 'booth'}, src([contact({instagram: h, outcome: 'invalid_handle'})])).table.rows[0]).toMatchObject({contact_status: 'not_contacted'});
     }
+  });
+});
+
+describe('RET-19 fix wave M1: hand-added leads without an event are not booth leads', () => {
+  it('Ask Coop leaves a lead added by hand (campaign added-by-hand) out of an event running that day', () => {
+    const src: LeadsSource = {...EVENT_SRC, leads: [...EVENT_SRC.leads, lead({email: 'hand@example.com', prize: 'None', campaign: 'added-by-hand', addedBy: 'syl@example.com'})]};
+    const before = listEventLeads(contactsReq({mode: 'list_leads'}) as never, EVENT_SRC);
+    const after = listEventLeads(contactsReq({mode: 'list_leads'}) as never, src);
+    if (!('model' in before) || !('model' in after)) throw new Error('expected lists');
+    expect(after.model.counts.in_event).toBe(before.model.counts.in_event);
   });
 });

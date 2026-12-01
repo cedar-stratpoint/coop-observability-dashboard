@@ -3,12 +3,12 @@
 // that reaches crm-compute and would bring back the load-order cycle test/load-order.test.ts guards).
 import {emailKey, phoneKey} from './contacts-merge';
 import {igHandle} from './customer-links';
-import {leadHandle} from './lead-handle';
+import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import {manilaDayKey} from './pos-sales-compute';
 import {isMissingColumn, type DbError} from './supabase-errors';
 import type {SpinLead} from './spin-leads-types';
+export {ADDED_BY_HAND};
 
-export const ADDED_BY_HAND = 'added-by-hand';
 const HANDLE = /^[a-z0-9._]{1,30}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;

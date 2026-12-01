@@ -75,6 +75,14 @@ describe('event card lead helpers', () => {
     expect(leadsInDays(leads, [], manilaDayKey)).toEqual([]);
     expect(prizeTally(leads)).toEqual([{prize: '35% Off', count: 2}, {prize: 'Zoomy! Bandana', count: 1}]);
   });
+  // RET-19 fix wave M1: a lead added by hand (campaign 'added-by-hand') is not a booth lead of an event running that day.
+  it('leaves hand-added leads out of an event, unless an event was picked for them', () => {
+    const [a, b] = asLeads();
+    const day = manilaDayKey(a.collectedAt);
+    const byHand = {...b, collectedAt: a.collectedAt, campaign: 'added-by-hand', addedBy: 'me@x.com'};
+    const picked = {...b, collectedAt: a.collectedAt, campaign: 'some-event', addedBy: 'me@x.com'};
+    expect(leadsInDays([a, byHand, picked], [day], manilaDayKey)).toEqual([a, picked]);
+  });
 });
 
 // Oct 2026 onwards: a Name column, and no Picky eater column.
