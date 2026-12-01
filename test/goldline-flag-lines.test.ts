@@ -81,6 +81,7 @@ describe('handledHow (To do or Handled, Nov 30)', () => {
     expect(handledHow({...base, kind: 'price', open: false, closedAs: 'cleared'})).toBe('answered');
     expect(handledHow({...base, source: 'check', open: false, closedAs: 'resolved'})).toBe('resolved');
     expect(handledHow({...base, source: 'check', open: false, closedAs: 'withdrawn'})).toBe('withdrawn');
+    expect(handledHow({...base, source: 'check', open: false, closedAs: 'disregarded'})).toBe('disregarded');
   });
   it('counts a set-aside or deleted page as handled', () => {
     expect(handledHow({...base, uploadStatus: 'rejected'})).toBe('set_aside');
