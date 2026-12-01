@@ -66,7 +66,7 @@ export function contactsOf(p: Person, contacts: readonly CustomerContact[] | nul
   return contacts.filter((c) => isTheirs(p, c, links));
 }
 
-export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'unknown';
+export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'liked' | 'invalid_handle' | 'unknown';
 export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null};
 
 const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null};
@@ -84,5 +84,8 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   // The newest contact with a readable time; an unparseable contactedAt still counts as a contact but never as "last".
   let last: CustomerContact | null = null;
   for (const c of mine) if (Number.isFinite(Date.parse(c.contactedAt)) && (!last || Date.parse(c.contactedAt) > Date.parse(last.contactedAt))) last = c;
-  return {state: mine.some((c) => c.replied) ? 'replied' : 'contacted', lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null};
+  // Precedence over several logs (RET-19 D2): replied > liked > invalid_handle > contacted.
+  const has = (o: string) => mine.some((c) => (c.outcome ?? (c.replied ? 'replied' : null)) === o);
+  const state: ContactState = has('replied') ? 'replied' : has('liked') ? 'liked' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
+  return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null};
 }

@@ -34,7 +34,7 @@ const uniq = (xs: readonly (string | null)[]): (string | null)[] => {
 /** One Person per email x mobile, so each carries the email when the person has one (the legacy log then still reads them). */
 const expand = (k: PersonKeys): Person[] => uniq(k.emails).flatMap((email) => uniq(k.mobiles).map((mobile) => ({email, instagram: k.instagram, mobile})));
 
-const RANK: Record<ContactState, number> = {replied: 3, contacted: 2, not_contacted: 1, unknown: 0};
+const RANK: Record<ContactState, number> = {replied: 5, liked: 4, invalid_handle: 3, contacted: 2, not_contacted: 1, unknown: 0};
 
 /** The facts reader for one result. `facts` null = the seam is absent or failed: everything reads unknown. */
 export function personFacts(facts: PeopleFacts | null) {
@@ -131,7 +131,7 @@ export function factRow(f: PersonFacts, identity: boolean): MetricRow {
 
 export type FactCounts = Record<`status_${ContactState}` | `pawsport_${PawsportYesNo}`, number>;
 export function factCounts(all: readonly PersonFacts[]): FactCounts {
-  const c: FactCounts = {status_not_contacted: 0, status_contacted: 0, status_replied: 0, status_unknown: 0, pawsport_yes: 0, pawsport_no: 0, pawsport_unknown: 0};
+  const c: FactCounts = {status_not_contacted: 0, status_contacted: 0, status_replied: 0, status_liked: 0, status_invalid_handle: 0, status_unknown: 0, pawsport_yes: 0, pawsport_no: 0, pawsport_unknown: 0};
   for (const f of all) {
     c[`status_${f.state}`] += 1;
     c[`pawsport_${f.pawsport}`] += 1;

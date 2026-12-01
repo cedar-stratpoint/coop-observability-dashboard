@@ -29,6 +29,24 @@ export const CHANNEL_LABEL: Readonly<Record<ContactChannel, string>> = Object.fr
   email: 'Email (by hand)',
   other: 'Other',
 });
+/**
+ * The Contact Result (RET-19, supabase/customer_contacts_outcome.sql): what came back from a contact. null = no reply yet.
+ * `replied` on a contact stays as the derived boolean `outcome === 'replied'` for older callers.
+ */
+export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle'] as const;
+export type ContactOutcome = (typeof CONTACT_OUTCOMES)[number];
+export const OUTCOME_LABEL: Readonly<Record<ContactOutcome, string>> = Object.freeze({
+  liked: 'Liked, no reply',
+  replied: 'Replied',
+  invalid_handle: "Wrong / can't find IG",
+});
+const NO_REPLY_LABEL = 'No reply yet';
+/** The label of a result; null = "No reply yet". */
+export const outcomeLabel = (o: ContactOutcome | null): string => (o ? OUTCOME_LABEL[o] : NO_REPLY_LABEL);
+/** The outcome of a stored row: the column when valid, else (column missing / older row) replied -> 'replied'. */
+const outcomeOfRow = (outcome: unknown, replied: unknown): ContactOutcome | null =>
+  (CONTACT_OUTCOMES as readonly unknown[]).includes(outcome) ? (outcome as ContactOutcome) : replied === true ? 'replied' : null;
+
 /** Characters; the table checks the same limit. */
 export const CONTACT_NOTE_MAX = 500;
 
@@ -43,7 +61,9 @@ export type CustomerContact = {
   mobile: string | null;
   channel: ContactChannel;
   note: string | null;
+  /** Derived: outcome === 'replied'. */
   replied: boolean;
+  outcome: ContactOutcome | null;
   contactedAt: string;
   createdBy: string;
 };
@@ -58,6 +78,7 @@ export type NewContactRow = {
   contact_instagram?: string;
   contact_mobile?: string;
   replied?: true;
+  outcome?: ContactOutcome;
   /** Only for a past day ("When"); otherwise the database's now(). */
   contacted_at?: string;
   channel: ContactChannel;
@@ -70,7 +91,9 @@ export type ContactInput = {
   mobile: string | null;
   channel: ContactChannel;
   note: string | null;
+  /** Derived: outcome === 'replied'. */
   replied: boolean;
+  outcome: ContactOutcome | null;
   /** Set only when the "When" day is before today (PH): noon PH that day. Absent = now. */
   contactedAt?: string;
 };
@@ -86,6 +109,7 @@ export interface ContactLogDeps {
 const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
 const SIGN_IN = 'Sign in again to log contacts.';
 const LEAD_KEYS_NOT_SET_UP = 'Logging by Instagram or mobile, and "they replied", is not set up yet in this environment (supabase/customer_contacts_lead_keys.sql has not been applied). Nothing was saved.';
+const OUTCOME_NOT_SET_UP = 'Logging "Liked" or "Wrong IG" is not set up yet in this environment (supabase/customer_contacts_outcome.sql has not been applied). Nothing was saved.';
 const CHANNEL_NOT_ENABLED = "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql). Nothing was saved.";
 /** The pre-7B channel check refused the row (Postgres check_violation 23514 on customer_contacts_channel_check). */
 const isOldChannelCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_channel_check/.test(e.message);
@@ -160,9 +184,12 @@ export function readContactInput(input: unknown, now: Date = new Date()): Contac
   const note = typeof o.note === 'string' ? o.note.trim() : '';
   if (note.length > CONTACT_NOTE_MAX) return {error: `Keep the note to ${CONTACT_NOTE_MAX} characters.`};
   if (o.replied !== undefined && o.replied !== null && typeof o.replied !== 'boolean') return {error: '"They replied" must be yes or no.'};
+  if (o.outcome !== undefined && o.outcome !== null && !(CONTACT_OUTCOMES as readonly unknown[]).includes(o.outcome)) return {error: `Pick a result: ${CONTACT_OUTCOMES.join(', ')}.`};
+  // The legacy `replied: true` means 'replied'; when both are given, `outcome` wins.
+  const outcome: ContactOutcome | null = (o.outcome as ContactOutcome | undefined | null) ?? (o.replied === true ? 'replied' : null);
   const when = readContactedAt(o.contactedAt, now);
   if ('error' in when) return when;
-  return {email, instagram, mobile, channel: o.channel as ContactChannel, note: note || null, replied: o.replied === true, ...(when.at ? {contactedAt: when.at} : {})};
+  return {email, instagram, mobile, channel: o.channel as ContactChannel, note: note || null, replied: outcome === 'replied', outcome, ...(when.at ? {contactedAt: when.at} : {})};
 }
 
 export async function logContactWith(deps: ContactLogDeps, input: unknown, now: Date = new Date()): Promise<ContactResult> {
@@ -170,18 +197,26 @@ export async function logContactWith(deps: ContactLogDeps, input: unknown, now: 
   if ('error' in v) return fail(v.error);
   const by = await deps.actor();
   if (!by) return fail(SIGN_IN);
-  const error = await deps.insert({
+  const row: NewContactRow = {
     customer_email: v.email,
     ...(v.instagram ? {contact_instagram: v.instagram} : {}),
     ...(v.mobile ? {contact_mobile: v.mobile} : {}),
-    ...(v.replied ? {replied: true as const} : {}),
+    ...(v.outcome === 'replied' ? {replied: true as const} : {}),
+    ...(v.outcome ? {outcome: v.outcome} : {}),
     ...(v.contactedAt ? {contacted_at: v.contactedAt} : {}),
     channel: v.channel,
     note: v.note,
     created_by: by,
-  });
+  };
+  let error = await deps.insert(row);
+  // Before supabase/customer_contacts_outcome.sql: 'replied' still saves through the old `replied` column.
+  if (error && isMissingColumn(error) && v.outcome === 'replied') {
+    const {outcome: _omit, ...withoutOutcome} = row;
+    error = await deps.insert(withoutOutcome);
+  }
   if (!error) return {ok: true};
   if (isMissingTable(error)) return fail(NOT_SET_UP);
+  if (isMissingColumn(error) && (v.outcome === 'liked' || v.outcome === 'invalid_handle')) return fail(OUTCOME_NOT_SET_UP);
   if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
   if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
   console.warn(`customer_contacts insert failed: ${error.code ?? ''} ${error.message}`);
@@ -221,7 +256,8 @@ export async function loadContactRows(makePage: MakePage): Promise<CustomerConta
       mobile: phoneKey(r.contact_mobile as string | null),
       channel: r.channel as ContactChannel,
       note: (r.note as string | null) ?? null,
-      replied: r.replied === true,
+      replied: outcomeOfRow(r.outcome, r.replied) === 'replied',
+      outcome: outcomeOfRow(r.outcome, r.replied),
       contactedAt: String(r.contacted_at),
       createdBy: String(r.created_by),
     }));
@@ -258,8 +294,12 @@ export function withColumnFallback(primary: MakePage, legacy: MakePage, onFallba
 export type ContactLog = {rows: CustomerContact[]; legacy: boolean};
 
 /** {@link loadContactRows} through {@link withColumnFallback}, saying whether the legacy select was used. Null = unreadable. */
-export async function loadContactLog(primary: MakePage, legacy: MakePage): Promise<ContactLog | null> {
+export async function loadContactLog(primary: MakePage, legacy: MakePage, withoutOutcome?: MakePage): Promise<ContactLog | null> {
   let usedLegacy = false;
-  const rows = await loadContactRows(withColumnFallback(primary, legacy, () => (usedLegacy = true)));
+  const onLegacy = () => (usedLegacy = true);
+  // RET-19: `primary` selects `outcome`; `withoutOutcome` (the RET-17 select) is tried before `legacy`, so a database with the
+  // lead-key columns but not the outcome column is not read as legacy.
+  const make = withoutOutcome ? withColumnFallback(primary, withColumnFallback(withoutOutcome, legacy, onLegacy)) : withColumnFallback(primary, legacy, onLegacy);
+  const rows = await loadContactRows(make);
   return rows === null ? null : {rows, legacy: usedLegacy};
 }
