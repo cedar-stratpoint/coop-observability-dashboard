@@ -41,8 +41,8 @@ export function withdrawnBy(stopped: ReadonlyArray<{id: string; source_upload_id
 }
 
 /** Whether a stored check counts on the BA scorecard: every one does (open or resolved, Oct 26)
- *  except one withdrawn by a reopen. */
-export const countsAgainstBa = (status: string | null | undefined) => status !== 'withdrawn';
+ *  except one withdrawn by a reopen, or one an admin disregarded (owner QA, Dec 1). */
+export const countsAgainstBa = (status: string | null | undefined) => status !== 'withdrawn' && status !== 'disregarded';
 
 /** A sales gap is named by its direction: POS sold more than the counts show is padding. */
 export const gapCause = (gap: number): FlagCause => (gap < 0 ? 'padding' : 'incorrect_total');

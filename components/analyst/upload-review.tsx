@@ -38,6 +38,7 @@ import {ConfidenceSticky} from '@/components/analyst/confidence-sticky';
 import {ScanPageViewer, type ScanHighlight} from '@/components/analyst/scan-page-viewer';
 import {scanPointBox, scanPointNote, useScanRotation, viewLines} from '@/components/analyst/scan-rotation';
 import {usePageLines} from '@/components/analyst/page-lines';
+import {SheetViewer} from '@/components/analyst/sheet-viewer';
 import {measuredAt} from '@/src/goldline-ruled-lines';
 import {estimateRowBoxes, totalBoxEstimate} from '@/src/row-box-fill';
 import {sendReread} from '@/src/upload-transport';
@@ -985,18 +986,17 @@ export function UploadReview({
 
       {/* A sales CSV / POS export: commits straight to sales, nothing to review. */}
       {!extraction && isCsv && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{upload.kind === 'pos_csv' ? 'Sales CSV' : 'POS Sales Data'}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 text-sm">
-            <p className="text-muted-foreground">Sales files commit directly to the sales table, so there is nothing to review here.</p>
-            <p>
-              Status: <span className="font-medium">{upload.status}</span>
-            </p>
-            {upload.reject_reason && <p className="text-destructive">{upload.reject_reason}</p>}
-          </CardContent>
-        </Card>
+        <>
+          <p className="text-sm text-muted-foreground">
+            {upload.kind === 'pos_csv' ? 'Sales CSV' : 'POS Sales Data'} · sales files go straight to Sales, so there is nothing to review. This is the file as it was loaded.
+            {upload.reject_reason && <span className="mt-1 block text-destructive">{upload.reject_reason}</span>}
+          </p>
+          {upload.storage_path ? (
+            <SheetViewer uploadId={upload.id} filename={upload.filename} />
+          ) : (
+            <p className="text-sm text-muted-foreground">The file itself wasn’t stored, so it can’t be shown.</p>
+          )}
+        </>
       )}
 
       {/* Peak-end plan P3: a page that didn't read is a pause, not a failure. Calm amber, what

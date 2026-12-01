@@ -45,6 +45,17 @@ describe('firstIsoDate', () => {
 });
 
 describe('isoPeriod', () => {
+  it('a period written backwards wins over the page sort that ordered it low to high (Lee Plaza p8, Dec 1)', () => {
+    expect(isoPeriod(['2024-10-01', 'October-16-2024'], ['2024-10-16', 'October-01-2024'])).toEqual({
+      start: '2024-10-16',
+      end: '2024-10-31',
+      readAs: {start: '2024-10-16', end: '2024-10-01'},
+    });
+  });
+  it('keeps the page sort when the written dates are in order', () => {
+    expect(isoPeriod(['2026-10-16', '10/16/2026'], ['2026-10-31', '10/31/2026'])).toEqual({start: '2026-10-16', end: '2026-10-31'});
+    expect(isoPeriod(['2026-10-01'], ['2026-10-15'])).toEqual({start: '2026-10-01', end: '2026-10-15'});
+  });
   it('borrows the year across the two ends', () => {
     expect(isoPeriod(['10/16'], ['10/31/2024'])).toEqual({start: '2024-10-16', end: '2024-10-31'});
     expect(isoPeriod(['Sep 1, 2026'], ['09/15'])).toEqual({start: '2026-09-01', end: '2026-09-15'});

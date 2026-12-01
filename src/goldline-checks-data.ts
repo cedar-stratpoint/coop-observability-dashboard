@@ -34,7 +34,9 @@ const db = nichidoDb;
 
 // 'withdrawn' (Nov 27): closed because its page was reopened for review. Unlike 'resolved' it does
 // NOT count against the BA; re-committing re-runs the checks, so a real problem opens again.
-export type FlagStatus = 'open' | 'resolved' | 'withdrawn';
+// 'disregarded' (Dec 1): an admin looked at the form and took it off the BA's scorecard, with a
+// reason. Check runs never reopen it; only "Count it again" does.
+export type FlagStatus = 'open' | 'resolved' | 'withdrawn' | 'disregarded';
 export type MonthCoverage = {month: string; match: number; flag: number; baseline: number; waiting_sales: number; unlinked: number; not_counted: number};
 export type ChecksRun = {opened: number; updated: number; resolved: number; withdrawn?: number; months: MonthCheck[]};
 
@@ -183,6 +185,8 @@ export async function runChecks(companyId: string, stores?: string[], opts: {wit
     const k = fkey(f);
     seen.add(k);
     const prev = byKey.get(k);
+    // A disregarded flag stays disregarded: an admin decided it (Dec 1). Its numbers stay as decided.
+    if (prev?.status === 'disregarded') continue;
     const fields = {cause: f.cause, consultant: f.consultant, source_upload_id: f.source_upload_id, details: f.details, updated_at: now};
     if (!prev) inserts.push({company_id: companyId, kind: f.kind, store_code: f.store_code, item_code: f.item_code, period_start: f.period_start, period_end: f.period_end, ...fields});
     else if (prev.status === 'resolved' || prev.status === 'withdrawn' || (prev.status === 'open' && !sameFlag(prev, f))) {

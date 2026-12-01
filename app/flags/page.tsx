@@ -64,5 +64,6 @@ async function Scorecard({companyId, scope, canEdit, openKey, month: m, hub}: {c
   // Deep link from the BA scorecard: ?open=<store|YYYY-MM|BA> opens that tile.
   const open = openKey && data.tiles.some((t) => t.key === openKey) ? openKey : null;
   const month = m && /^\d{4}-\d{2}$/.test(m) ? m : (open?.split('|')[1] ?? null);
-  return <GoldlineFlags company={companyId} data={data} canEdit={canEdit} initialOpen={open} initialMonth={month} embedded={hub} />;
+  // Disregarding a flag (Dec 1) is for a role that can edit and sees every store.
+  return <GoldlineFlags company={companyId} data={data} canEdit={canEdit} canDisregard={canEdit && !scope} initialOpen={open} initialMonth={month} embedded={hub} />;
 }
