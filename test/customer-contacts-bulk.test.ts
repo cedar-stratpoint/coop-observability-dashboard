@@ -49,6 +49,7 @@ describe('buildBulkRows', () => {
         {customer_email: 'a@b.co', outcome: 'liked', channel: 'instagram', note: 'Dec promo', created_by: ME},
       ],
       skipped: 0,
+      noInstagram: 0,
     });
   });
   it('skips people with no loggable key (junk handle / mobile) and counts them', () => {
@@ -99,7 +100,7 @@ describe('logContactsWith', () => {
   it('inserts once and returns logged, skipped and the new ids', async () => {
     const d = deps();
     const r = await logContactsWith(d, [person('a'), person('b'), person(null)], input, false, NOW);
-    expect(r).toEqual({ok: true, logged: 2, skipped: 1, ids: [ID(1), ID(2)]});
+    expect(r).toEqual({ok: true, logged: 2, skipped: 1, noInstagram: 0, ids: [ID(1), ID(2)]});
     expect(d.calls).toHaveLength(1);
     expect(d.calls[0]).toHaveLength(2);
   });
@@ -170,5 +171,30 @@ describe('undoContactsWith', () => {
   });
   it('nothing to undo is ok with 0', async () => {
     expect(await undoContactsWith(deps(), [])).toEqual({ok: true, undone: 0});
+  });
+});
+
+// RET-19 fix wave I1: bulk Wrong IG skips (and counts) people with no loggable Instagram instead of failing the save.
+describe('buildBulkRows with Wrong IG', () => {
+  const wrong = {...input, outcome: 'invalid_handle'};
+  it('skips people with no Instagram handle and reports how many', () => {
+    const r = buildBulkRows([person('luna'), person(null, 'a@b.co'), person('@bad handle', 'c@d.co'), person(null, null, '09171234567')], wrong, false, ME, NOW);
+    expect(r).toMatchObject({skipped: 3, noInstagram: 3});
+    expect('rows' in r && r.rows).toEqual([expect.objectContaining({contact_instagram: 'luna', outcome: 'invalid_handle'})]);
+  });
+  it('a person with email and handle keeps both keys', () => {
+    const r = buildBulkRows([person('luna', 'a@b.co')], wrong, false, ME, NOW);
+    expect('rows' in r && r.rows[0]).toMatchObject({customer_email: 'a@b.co', contact_instagram: 'luna'});
+    expect(r).toMatchObject({skipped: 0, noInstagram: 0});
+  });
+  it('nobody with a handle is an error', () => {
+    expect(buildBulkRows([person(null, 'a@b.co')], wrong, false, ME, NOW)).toEqual({error: expect.stringMatching(/Instagram/)});
+  });
+  it('other results do not count noInstagram', () => {
+    expect(buildBulkRows([person(null, 'a@b.co')], input, false, ME, NOW)).toMatchObject({skipped: 0, noInstagram: 0});
+  });
+  it('logContactsWith passes noInstagram through', async () => {
+    const r = await logContactsWith(deps(), [person('luna'), person(null, 'a@b.co')], wrong, false, NOW);
+    expect(r).toMatchObject({ok: true, logged: 1, skipped: 1, noInstagram: 1});
   });
 });

@@ -145,3 +145,16 @@ describe('supabase/customer_contacts_outcome.sql', () => {
     expect(sql).not.toMatch(/create policy|grant /i);
   });
 });
+
+// RET-19 fix wave I1: Wrong IG is about an Instagram handle, so a person without one cannot be marked.
+describe('Wrong IG needs an Instagram handle', () => {
+  it('readContactInput refuses invalid_handle without an Instagram handle', () => {
+    expect(readContactInput({email: 'a@b.co', channel: 'email', outcome: 'invalid_handle'})).toEqual({error: 'Wrong IG needs an Instagram handle.'});
+    expect(readContactInput({mobile: '09171234567', channel: 'sms', outcome: 'invalid_handle'})).toEqual({error: 'Wrong IG needs an Instagram handle.'});
+  });
+  it('still accepts it with a handle (alone or with an email), and other results without one', () => {
+    expect(readContactInput({...base, outcome: 'invalid_handle'})).toMatchObject({outcome: 'invalid_handle'});
+    expect(readContactInput({...base, email: 'a@b.co', outcome: 'invalid_handle'})).toMatchObject({outcome: 'invalid_handle'});
+    expect(readContactInput({email: 'a@b.co', channel: 'email', outcome: 'liked'})).toMatchObject({outcome: 'liked'});
+  });
+});
