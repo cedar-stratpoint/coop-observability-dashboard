@@ -1,7 +1,7 @@
 // RET-19 Task 4: bulk log. One insert for many people, all or nothing; people with no loggable key are skipped and counted;
 // undo removes only the actor's own rows. Fakes are injected, no network.
 import {describe, expect, it} from 'vitest';
-import {buildBulkRows, logContactsWith, undoContactsWith, type BulkContactDeps, type NewContactRow} from '../src/customer-contacts';
+import {buildBulkRows, bulkLoggedText, logContactsWith, undoContactsWith, type BulkContactDeps, type NewContactRow} from '../src/customer-contacts';
 
 const ME = 'ana@zoomy.ph';
 const NOW = new Date('2026-12-01T04:00:00Z');
@@ -196,5 +196,14 @@ describe('buildBulkRows with Wrong IG', () => {
   it('logContactsWith passes noInstagram through', async () => {
     const r = await logContactsWith(deps(), [person('luna'), person(null, 'a@b.co')], wrong, false, NOW);
     expect(r).toMatchObject({ok: true, logged: 1, skipped: 1, noInstagram: 1});
+  });
+});
+
+describe('bulkLoggedText', () => {
+  it('says logged, and what was skipped and why', () => {
+    expect(bulkLoggedText({logged: 3, skipped: 0})).toBe('3 logged');
+    expect(bulkLoggedText({logged: 3, skipped: 2})).toBe('3 logged · 2 skipped: no contact info');
+    expect(bulkLoggedText({logged: 3, skipped: 2, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram');
+    expect(bulkLoggedText({logged: 3, skipped: 5, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram · 3 skipped: no contact info');
   });
 });
