@@ -16,6 +16,7 @@ import {
   productRollup,
   type AuditCell,
   type AuditInput,
+  type AuditState,
   type AuditQuery,
   type AuditSort,
   type AuditSummary,
@@ -24,7 +25,7 @@ import {
 import {inventoryAnswer, type FormCount} from './goldline-audit-form';
 import {onHandOf} from './goldline-inventory';
 import {itemDisplayName} from './goldline-item-name';
-import {getGlCatalog} from './goldline-ref-data';
+import {cachedSalesView, getGlCatalog} from './goldline-ref-data';
 import {forecastHistory, forecastMonths} from './goldline-forecast-data';
 import {addMonthKey, manilaDate} from './goldline-supply';
 import {getActivePoSet, shadeOf} from './goldline-po-form-data';
@@ -172,22 +173,36 @@ async function readMonth(companyId: string, month: string, loaded: boolean, coun
   const names = new Map(
     visible.map((p) => [p.item_code, {product: itemDisplayName(p.product_line, p.variant, p.item_code), shade: shadeOf(p.product_line, p.variant) || null, line: p.product_line, retired: Boolean(p.retired_at)}]),
   );
-  const cells = (store: string): AuditCell[] => {
+  // One product at one store. `link` (P3 link preview, Dec 1): as if a Watsons SKU selling `units`
+  // at this store were linked to the product (it has none yet: linking needs that).
+  const cellFor = (store: string, p: (typeof visible)[number], link?: {units: number}): AuditCell | null => {
     const form = counts.get(store) ?? null;
     const units = sold.get(store);
-    return visible.flatMap((p) => {
-      const watsons: AuditInput['watsons'] = !loaded ? 'month_not_loaded' : !p.sku_code?.trim() ? 'not_linked' : !units ? 'store_not_in_file' : Number(units[p.item_code]?.[0] ?? 0);
-      const cell = auditCell({
-        item_code: p.item_code,
-        watsons,
-        inventory: inventoryAnswer(form, p.item_code),
-        po: po ? po.items.has(p.item_code) : 'no_po_form',
-        onForm: Boolean(form?.has(p.item_code)),
-        retired: Boolean(p.retired_at),
-      });
-      return cell ? [cell] : [];
+    const watsons: AuditInput['watsons'] = !loaded
+      ? 'month_not_loaded'
+      : link
+        ? units || link.units
+          ? Number(units?.[p.item_code]?.[0] ?? 0) + link.units
+          : 'store_not_in_file'
+        : !p.sku_code?.trim()
+          ? 'not_linked'
+          : !units
+            ? 'store_not_in_file'
+            : Number(units[p.item_code]?.[0] ?? 0);
+    return auditCell({
+      item_code: p.item_code,
+      watsons,
+      inventory: inventoryAnswer(form, p.item_code),
+      po: po ? po.items.has(p.item_code) : 'no_po_form',
+      onForm: Boolean(form?.has(p.item_code)),
+      retired: Boolean(p.retired_at),
     });
   };
+  const cells = (store: string): AuditCell[] =>
+    visible.flatMap((p) => {
+      const cell = cellFor(store, p);
+      return cell ? [cell] : [];
+    });
   const coverage: AuditCoverage = {
     loaded,
     storesSold: sold.size,
@@ -196,7 +211,7 @@ async function readMonth(companyId: string, month: string, loaded: boolean, coun
     unlinkedUnits: loaded && !scope ? Math.max(0, Number(status[0]?.unlinked_units ?? 0)) : 0,
   };
   const poLeg: PoLeg = po ? {source: 'form', fileName: po.fileName, activatedAt: po.activatedAt, onPo: visible.filter((p) => po.items.has(p.item_code)).length} : {source: 'none'};
-  return {stores, only, pick, cells, names, coverage, poLeg};
+  return {stores, only, pick, cells, cellFor, visible, names, coverage, poLeg};
 }
 
 type Loaded = {months: AuditMonth[]; month: string; code: string; stores: string[]; counted: Set<string>; storeName: Map<string, string | null>; rows: AuditRow[]; summary: AuditSummary; coverage: AuditCoverage; poLeg: PoLeg};
@@ -332,4 +347,54 @@ function mockAudit(p: AuditParams): AuditResult {
 function mockProductAudit(opts: {month?: string | null}): ProductAuditResult {
   const rows = mockRows(MOCK_STORES.map((s) => s.code));
   return {configured: false, mock: true, months: MOCK_MONTHS, month: opts.month ?? '2026-09', storeCount: MOCK_STORES.length, rows: rollup(rows), summary: auditSummary(rows), coverage: MOCK_COVERAGE, po: MOCK_PO};
+}
+
+// ── Link preview (Dec 1, P3 of "Not on Reconcile yet") ──────────────────────────────────────────
+
+/** What linking a Watsons SKU to a product would do to Reconcile this month: each change of
+ *  recommendation with how many rows make it, or why the link can't be made. */
+export type LinkPreview = {item: string; blocked: string | null; units: number; stores: number; moves: Array<{from: AuditState | null; to: AuditState | null; n: number}>};
+
+/** A change that ends on a recommendation (not "Can't tell yet" or off the list) is listed first. */
+const decided = (m: {to: AuditState | null}) => (m.to && m.to !== 'unknown' ? 1 : 0);
+
+export async function linkPreview(companyId: string, month: string, store: string | null, sku: string, item: string): Promise<LinkPreview> {
+  const none: LinkPreview = {item, blocked: null, units: 0, stores: 0, moves: []};
+  if (!nichidoConfigured()) return none;
+  const {months, countedIn} = await monthIndex(companyId, null);
+  const mm = months.find((m) => m.month === month);
+  if (!mm?.loaded) return {...none, blocked: 'Watsons sales for this month aren’t loaded.'};
+  const first = `${month.slice(0, 7)}-01`;
+  const [m, skuUnits] = await Promise.all([
+    readMonth(companyId, month, true, countedIn.get(month) ?? [], null, store ?? ALL_STORES),
+    cachedSalesView(
+      companyId,
+      ['reco-sku-stores', first, sku],
+      async (): Promise<Record<string, number>> => {
+        // pagination-ok: one jsonb value ({store: units}), not rows.
+        const {data, error} = await nichidoDb().rpc('reco_sku_stores', {p_company: companyId, p_month: first, p_sku: sku});
+        if (error) throw new Error(`reco_sku_stores failed: ${error.message}`);
+        return (data ?? {}) as Record<string, number>;
+      },
+      ['sales'],
+    ),
+  ]);
+  const p = m.visible.find((x) => x.item_code === item);
+  if (!p) return {...none, blocked: `${item} isn’t in the catalog.`};
+  if (p.sku_code?.trim()) return {...none, blocked: `${item} already has Watsons SKU ${p.sku_code.trim()}. Unlink that first on SKU linking.`};
+  const at = (s: string) => Number(skuUnits[s] ?? 0);
+  // One store, or every store with a form or a sale, plus any that sold only this SKU.
+  const stores = store ? [store] : [...new Set([...m.stores, ...Object.keys(skuUnits)])];
+  const moves = new Map<string, {from: AuditState | null; to: AuditState | null; n: number}>();
+  for (const s of stores) {
+    const before = m.cellFor(s, p)?.state ?? null;
+    const after = m.cellFor(s, p, {units: at(s)})?.state ?? null;
+    if (before === after) continue;
+    const k = `${before}>${after}`;
+    const cur = moves.get(k) ?? {from: before, to: after, n: 0};
+    cur.n++;
+    moves.set(k, cur);
+  }
+  const counted = stores.filter((s) => at(s) !== 0);
+  return {item, blocked: null, units: counted.reduce((n, s) => n + at(s), 0), stores: counted.length, moves: [...moves.values()].sort((a, b) => decided(b) - decided(a) || b.n - a.n)};
 }

@@ -22,6 +22,9 @@ import {approveSuggestionAction, linkSkuAction, undoDecisionAction, type LinkAct
 import {linkWrittenInAction, setWrittenInStatusAction} from '@/app/stock/skus/written-in-actions';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import type {Counts} from '@/src/goldline-written-in';
+import {linkPreviewAction} from '@/app/stock/(reconcile)/audit/link-preview-action';
+import type {LinkPreview} from '@/src/goldline-audit-data';
+import {AUDIT_META, type AuditState} from '@/src/goldline-audit';
 import {unlinkedShare, type RecoUnlinked, type UnlinkedSku, type WrittenInGroup} from '@/src/goldline-reco-unlinked';
 import {cn} from '@/lib/utils';
 
@@ -276,7 +279,7 @@ export function NotOnReconcile({
                     {shown.map((s) => (
                       <li key={s.sku} className={leaveRow(leaving.has(s.sku))}>
                         <div className="min-h-0 overflow-hidden">
-                          <UnlinkedRow s={s} company={company} canLink={canLink} products={products} busy={working.has(s.sku)} act={act} />
+                          <UnlinkedRow s={s} company={company} month={data.month} store={data.storeCode} canLink={canLink} products={products} busy={working.has(s.sku)} act={act} />
                         </div>
                       </li>
                     ))}
@@ -452,7 +455,7 @@ function WrittenRow({
   );
 }
 
-function UnlinkedRow({s, company, canLink, products, busy, act}: {s: UnlinkedSku; company: string; canLink: boolean; products: SearchableOption[]; busy: boolean; act: Act}) {
+function UnlinkedRow({s, company, month, store, canLink, products, busy, act}: {s: UnlinkedSku; company: string; month: string; store: string | null; canLink: boolean; products: SearchableOption[]; busy: boolean; act: Act}) {
   const [picking, setPicking] = useState(!s.guess);
   const [pick, setPick] = useState('');
   const where = `${n(s.units)} ${s.units === 1 ? 'unit' : 'units'} sold at ${n(s.stores)} ${s.stores === 1 ? 'store' : 'stores'}`;
@@ -488,7 +491,9 @@ function UnlinkedRow({s, company, canLink, products, busy, act}: {s: UnlinkedSku
                     </Button>
                   </Tooltip.Trigger>
                   <TipPopup>
-                    Puts {where} on {s.guess.itemCode} ({s.guess.label}). Undo is offered right after.
+                    Puts {where} on {s.guess.itemCode} ({s.guess.label}).
+                    <LinkEffect company={company} month={month} store={store} sku={s.sku} item={s.guess.itemCode} />
+                    Undo is offered right after.
                   </TipPopup>
                 </Tooltip.Root>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPicking(true)}>
@@ -507,7 +512,17 @@ function UnlinkedRow({s, company, canLink, products, busy, act}: {s: UnlinkedSku
                   {busy ? 'Linking…' : 'Link'}
                 </Button>
               </Tooltip.Trigger>
-              <TipPopup>{pick ? `Puts ${where} on ${pick}. Undo is offered right after.` : 'Pick our product first.'}</TipPopup>
+              <TipPopup>
+                {pick ? (
+                  <>
+                    Puts {where} on {pick}.
+                    <LinkEffect company={company} month={month} store={store} sku={s.sku} item={pick} />
+                    Undo is offered right after.
+                  </>
+                ) : (
+                  'Pick our product first.'
+                )}
+              </TipPopup>
             </Tooltip.Root>
             {s.guess && (
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPicking(false)}>
@@ -521,6 +536,48 @@ function UnlinkedRow({s, company, canLink, products, busy, act}: {s: UnlinkedSku
       </div>
       <RowProgress on={busy} />
     </div>
+  );
+}
+
+// What a link would change on Reconcile, worked out on the server when the tooltip opens (P3, Dec 1):
+// each change of recommendation and how many rows make it. Kept per SKU, product, month and store.
+const effects = new Map<string, Promise<{ok: true; preview: LinkPreview} | {ok: false; error: string}>>();
+const stateName = (st: AuditState | null) => (st ? AUDIT_META[st].label : 'not on Reconcile');
+
+function LinkEffect({company, month, store, sku, item}: {company: string; month: string; store: string | null; sku: string; item: string}) {
+  const key = `${company}|${month}|${store ?? '*'}|${sku}|${item}`;
+  const [res, setRes] = useState<Awaited<ReturnType<typeof linkPreviewAction>> | null>(null);
+  useEffect(() => {
+    let live = true;
+    let p = effects.get(key);
+    if (!p) {
+      p = linkPreviewAction({company, month, store, sku, item});
+      effects.set(key, p);
+      p.then((r) => !r.ok && effects.delete(key));
+    }
+    void p.then((r) => live && setRes(r));
+    return () => {
+      live = false;
+    };
+  }, [key, company, month, store, sku, item]);
+  const box = 'my-1.5 block border-y border-background/15 py-1.5';
+  if (!res) return <span className={cn(box, 'opacity-70')}>Working out what changes on Reconcile…</span>;
+  if (!res.ok) return <span className={box}>{res.error}</span>;
+  const pv = res.preview;
+  if (pv.blocked) return <span className={cn(box, 'font-medium')}>{pv.blocked}</span>;
+  if (!pv.moves.length) return <span className={box}>No recommendation on Reconcile changes{store ? ' at this store' : ''} this month.</span>;
+  const top = pv.moves.slice(0, 4);
+  const rest = pv.moves.slice(4).reduce((n, m) => n + m.n, 0);
+  return (
+    <span className={box}>
+      <span className="block opacity-80">On Reconcile this month{store ? ' at this store' : ''}:</span>
+      {top.map((m) => (
+        <span key={`${m.from}>${m.to}`} className="block tabular-nums">
+          {plural(m.n, 'row', 'rows')}: {stateName(m.from)} → <span className="font-medium">{stateName(m.to)}</span>
+        </span>
+      ))}
+      {rest > 0 && <span className="block opacity-80">and {plural(rest, 'more row', 'more rows')} change</span>}
+    </span>
   );
 }
 
