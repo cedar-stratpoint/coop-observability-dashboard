@@ -2,7 +2,7 @@
 
 // RET-19: the sticky bar that appears when rows are selected, shared by the Event leads table and (Task 5) the Website CRM
 // Customers table. It only knows a count and the buttons; what "Log contact for all" does is the caller's.
-import type {ReactNode} from 'react';
+import {useEffect, type ReactNode} from 'react';
 import {MessageSquarePlus} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {BULK_MAX} from '@/src/customer-contacts';
@@ -27,7 +27,14 @@ export type BulkLogBarProps = {
 };
 
 export function BulkLogBar({count, scope, noun = 'rows', onClear, onLog, children, logLabel = 'Log contact for all'}: BulkLogBarProps) {
-  if (count === 0) return null;
+  const visible = count > 0;
+  // Tells the toast stack a bar is showing, so on a phone it lifts above the bar instead of covering it (toast-stack.tsx).
+  useEffect(() => {
+    if (!visible) return;
+    document.documentElement.setAttribute('data-bulk-bar', '');
+    return () => document.documentElement.removeAttribute('data-bulk-bar');
+  }, [visible]);
+  if (!visible) return null;
   const tooMany = count > BULK_MAX;
   return (
     <div
