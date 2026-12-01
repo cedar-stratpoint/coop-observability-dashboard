@@ -123,7 +123,9 @@ export async function deleteAdjustmentAction(input: {company: string | null; id:
 export async function runChecksAction(input: {company: string | null}): Promise<FlagActionResult> {
   return run(input.company, async (e) => {
     const r = await runChecks(e.companyId, e.scope ?? undefined);
-    return `Checks done · ${r.opened} new, ${r.updated} still open, ${r.resolved} cleared.`;
+    // `updated` is flags whose numbers changed or that came back, not every open flag.
+    const parts = [r.opened && `${r.opened} new`, r.updated && `${r.updated} changed`, r.resolved && `${r.resolved} cleared`].filter(Boolean);
+    return parts.length ? `Checks done · ${parts.join(', ')}.` : 'Checks done · nothing changed. Every flag is up to date.';
   });
 }
 
