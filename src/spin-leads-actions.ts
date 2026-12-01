@@ -9,6 +9,7 @@ import {fetchAllRows} from './pos-fetch-paginate';
 import {SPIN_LEADS_TAG} from './spin-leads';
 import {nameFills, newSpinLeadRows} from './spin-leads-sync';
 import {fixLeadWith, type FixResult} from './spin-leads-fix';
+import {addLeadWith, type AddLeadInput, type AddLeadResult} from './spin-leads-add';
 import {reportsViewerEmail} from './reports-session';
 
 export type UpdateLeadsResult = {ok: true; added: number; named: number; total: number} | {ok: false; error: string};
@@ -117,6 +118,32 @@ export async function fixLeadInstagram(leadId: string, handle: string): Promise<
     console.warn(`spin-leads fix: read failed: ${e instanceof Error ? e.message : String(e)}`);
     return {ok: false, error: 'Could not read the lead. Nothing was saved.'};
   });
+  if (res.ok) {
+    revalidateTag(SPIN_LEADS_TAG, 'max');
+    revalidatePath('/customers/leads');
+    revalidatePath('/offline-sales/events', 'layout');
+  }
+  return res;
+}
+
+/**
+ * RET-19: add a lead by hand (prize 'None', added_by = the signed-in email read here, never client-sent). The caller logs a contact
+ * afterwards with logContact when the owner ticked "also log a contact now".
+ */
+export async function addLead(input: AddLeadInput): Promise<AddLeadResult> {
+  if (usingPosMock()) return {ok: false, error: 'Leads are not connected in this environment.'};
+  const supabase = posClient();
+  const res = await addLeadWith(
+    {
+      actor: reportsViewerEmail,
+      insert: async (row) => {
+        const {error} = await supabase.from('spin_wheel_leads').insert(row);
+        return error ? {message: error.message, code: error.code} : null;
+      },
+      now: () => new Date(),
+    },
+    input && typeof input === 'object' ? input : {},
+  );
   if (res.ok) {
     revalidateTag(SPIN_LEADS_TAG, 'max');
     revalidatePath('/customers/leads');

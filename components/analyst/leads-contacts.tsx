@@ -3,9 +3,9 @@
 // RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil, Plus} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
@@ -36,6 +36,8 @@ import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
 import {FixHandleDialog} from './fix-handle-dialog';
+import {AddLeadDialog} from './add-lead-dialog';
+import {addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
@@ -51,6 +53,16 @@ export type LeadsContactsData = {
   /** RET-18 P1b: whether Shopify was read (and in full); not 'ok' = every lead's PawSport is Can't tell. */
   pawsportRead: Pick<PawsportRead, 'status' | 'incomplete'>;
 };
+
+/** RET-19: marks a lead the team added by hand (not collected at a booth). */
+function HandChip({lead}: {lead: SpinLead}) {
+  if (!addedByHand(lead)) return null;
+  return (
+    <span className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 align-middle text-[10.5px] font-medium leading-5 text-muted-foreground" title={`Added by hand by ${lead.addedBy}`}>
+      Added by hand
+    </span>
+  );
+}
 
 /** RET-18 P1: a small chip on a lead who holds a PawSport (same email or mobile as the Shopify holder). */
 function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
@@ -254,6 +266,10 @@ export function LeadsContacts({
   const [collectedTo, setCollectedTo] = useState('all');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [unused, setUnused] = useState(false);
+  // RET-19: Source All / Booth / Added by hand; the add dialog; the row to flash after "Open lead".
+  const [source, setSource] = useState<'all' | 'booth' | 'hand'>('all');
+  const [adding, setAdding] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
   // RET-18 P1b: PawSport All / Has / None / Can't tell. Unread Shopify = All, so a stale choice can't empty the list.
   const [psFilter, setPsFilter] = useState<PawsportFilter>('all');
   const psEffective: PawsportFilter = pawsportRead.status === 'ok' ? psFilter : 'all';
@@ -298,6 +314,7 @@ export function LeadsContacts({
         .filter(
           (l) =>
             (!unused || vouchers[leadKey(l)]?.state === 'not_used') &&
+            (source === 'all' || (source === 'hand') === addedByHand(l)) &&
             (event === 'all' || l.campaign === event) &&
             (prize === 'all' || l.prize === prize) &&
             inDayRange(manilaDayKey(l.collectedAt), collectedFrom, collectedTo) &&
@@ -305,7 +322,7 @@ export function LeadsContacts({
         )
         // Newest first, so "Not contacted yet" starts with the freshest leads.
         .sort((a, b) => Date.parse(b.collectedAt) - Date.parse(a.collectedAt)),
-    [leads, unused, vouchers, event, prize, collectedFrom, collectedTo, q],
+    [leads, unused, vouchers, source, event, prize, collectedFrom, collectedTo, q],
   );
   // Status and PawSport each count over the other's choice, so every count says what picking it would show.
   const psScoped = useMemo(
@@ -335,6 +352,31 @@ export function LeadsContacts({
     clear();
     bulkLoggedToast(res, push, () => router.refresh());
   }
+
+  // "Open lead" from the duplicate warning: clear every filter, go to the page that holds it, then scroll to it and flash it.
+  function openLead(lead: SpinLead) {
+    setAdding(false);
+    setQ('');
+    setEvent('all');
+    setPrize('all');
+    setCollectedFrom('all');
+    setCollectedTo('all');
+    setStatus('all');
+    setPsFilter('all');
+    setUnused(false);
+    setSource('all');
+    clear();
+    const order = [...leads].sort((a, b) => Date.parse(b.collectedAt) - Date.parse(a.collectedAt));
+    setPage(Math.floor(order.findIndex((l) => leadKey(l) === leadKey(lead)) / size) + 1);
+    setHighlight(leadKey(lead));
+  }
+  useEffect(() => {
+    if (!highlight) return;
+    const els = [...document.querySelectorAll<HTMLElement>('[data-lead-key]')].filter((el) => el.dataset.leadKey === highlight && el.offsetParent !== null);
+    els[0]?.scrollIntoView({block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    const t = setTimeout(() => setHighlight(null), 3000);
+    return () => clearTimeout(t);
+  }, [highlight]);
 
   const handles = filtered.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
   const emails = filtered.flatMap((l) => (l.email ? [l.email] : []));
@@ -407,6 +449,12 @@ export function LeadsContacts({
             />
           </>
         )}
+        <FilterSelect
+          label="Source"
+          value={source}
+          onChange={(v) => reset(setSource)(v as 'all' | 'booth' | 'hand')}
+          options={[['all', 'All'], ['booth', 'Booth'], ['hand', 'Added by hand']]}
+        />
         <FilterSelect label="Prize" value={prize} onChange={reset(setPrize)} options={[['all', 'All prizes'], ...prizes.map((p): [string, string] => [p.prize, `${p.prize} (${p.count})`])]} />
         <FilterSelect
           label="Status"
@@ -438,6 +486,14 @@ export function LeadsContacts({
               : [['all', 'Unavailable']]
           }
         />
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/5 px-2.5 text-xs font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] motion-reduce:transition-none"
+        >
+          <Plus className="size-3.5" aria-hidden />
+          Add lead
+        </button>
         <button
           type="button"
           aria-pressed={unused}
@@ -505,7 +561,7 @@ export function LeadsContacts({
             {rows.map((l) => {
               const w = websiteText(vouchers[leadKey(l)]);
               return (
-                <tr key={leadKey(l)} className={cn('border-b last:border-0', selected.has(leadKey(l)) && 'bg-primary/5')}>
+                <tr key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
                   {canSelect && (
                     <td className="px-3 py-2">
                       <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
@@ -517,6 +573,7 @@ export function LeadsContacts({
                   <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
                     <span className="flex min-w-0 items-center">
                       <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
+                      <HandChip lead={l} />
                       <PawsportChip badge={passports[leadKey(l)]} />
                     </span>
                   </td>
@@ -551,7 +608,7 @@ export function LeadsContacts({
         {rows.map((l) => {
           const w = websiteText(vouchers[leadKey(l)]);
           return (
-            <li key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3', selected.has(leadKey(l)) && 'bg-primary/5')}>
+            <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
               <div className="flex items-start justify-between gap-3">
                 {canSelect && (
                   <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
@@ -560,6 +617,7 @@ export function LeadsContacts({
                   {/* A lead with no name is titled by its handle: that title carries the strike-through. */}
                   <div className="flex min-w-0 items-center text-sm font-medium">
                     <span className={cn('truncate', !l.name && wrongOf(l) && 'text-muted-foreground line-through')} title={!l.name && wrongOf(l) ? 'Logged as wrong handle' : undefined}>{leadName(l)}</span>
+                    <HandChip lead={l} />
                     <PawsportChip badge={passports[leadKey(l)]} />
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
@@ -624,6 +682,16 @@ export function LeadsContacts({
       )}
       {bulkOpen && chosen.length > 0 && (
         <ContactLogDialog name="" legacy={legacy} bulk={{people: chosen.map(leadPerson), onLogged: onBulkLogged}} onClose={() => setBulkOpen(false)} />
+      )}
+      {adding && (
+        <AddLeadDialog
+          leads={leads}
+          events={events.map(([e]) => e)}
+          legacy={legacy}
+          onClose={() => setAdding(false)}
+          onOpenLead={openLead}
+          onAdded={(text) => push({kind: 'ok', text})}
+        />
       )}
       {fixing && (
         <FixHandleDialog
