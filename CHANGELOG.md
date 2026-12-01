@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Reconcile: headline counts checked lines; "Can't tell yet" reasons restyled and explained on hover (Dec 1)
+
+Owner QA (Dec 1, prod, All stores · Sep 2026): "What does pairs mean? Why is it 33k+?" The headline read "179 of 33,867 pairs need a step", as if 33k lines were checked. Prod breakdown: 4 of 299 stores have a scanned form (4 × 286 products = 1,144 pairs); the other 295 stores only list what they sold (32,723 pairs), all "Can't tell yet". Only 568 pairs could be checked (179 need a step, 389 Keep).
+- **Headline is out of checked lines**: "179 of 568 checked pairs need a step" (one store: "52 of 175 checked products"). Checked = Watsons sales, form count and PO form all known (`total − unknown`).
+- **Hover card on the headline**: what a pair is, what "checked" means, a to-scale bar and legend (Need a step · Keep · Can't tell yet · all pairs), and "Only 4 of 299 stores have a scanned form" when that's why. By product gets its own card ("a product counts when at least one store's line needs a step").
+- **Reason chips redesigned**: each reason is one rounded group (icon, name, count badge, then its fix behind a hairline with an ↗ that nudges on hover); the lead "Can't tell yet" has a count badge. Every chip and fix explains itself on hover (what the reason means, how many lines, what the fix opens), one provider per row so moving along swaps cards at once. Labels truncate on a phone so the fix stays visible.
+
 ## Unreleased — Duplicate check: pages 2 to 5 follow their form's page 1 (Dec 1)
 
 Follow-up to #923, owner decision Dec 1: a store-less page 2 to 5 had no duplicate check at all after the false-match fix.
@@ -252,6 +259,13 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-12-01 — Release v1.34.19: Reconcile headline counts checked lines; "Can't tell yet" chips restyled and explained on hover
+
+PROD release (cherry-picked onto main after v1.34.18). No SQL, env vars or flags. #944, owner QA Dec 1 ("What does pairs mean? Why is it 33k+?"):
+- The headline reads "179 of 568 checked pairs need a step" instead of "of 33,867 pairs" (32,723 of those were "Can't tell yet" lines at the 295 stores with no scanned form). Hover card: what a pair and "checked" mean, a to-scale breakdown, and how many stores have a form.
+- "Can't tell yet" reasons: one rounded group each (icon, name, count badge, fix link), every chip and fix explained on hover; labels truncate on phones.
+- coop-design: denominator rule + corrections log.
 
 ## 2026-12-01 — Release v1.34.18: duplicate check for pages 2 to 5 follows their form's page 1
 

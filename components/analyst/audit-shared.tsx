@@ -4,9 +4,9 @@
 // chip, the notebook grid of the eight recommendations (the page's only filter), the
 // "Can't tell yet" reasons, the no-sales notice, and the section tabs.
 
-import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
+import {Fragment, useEffect, useId, useRef, useState, type ReactElement, type ReactNode} from 'react';
 import Link from 'next/link';
-import {AlertTriangle, ArrowDown, Check, ChevronDown, FileSpreadsheet, X} from 'lucide-react';
+import {AlertTriangle, ArrowDown, ArrowUpRight, CalendarX2, Check, ChevronDown, CircleDashed, ClipboardX, FileSpreadsheet, FileX2, Link2Off, SquareDashed, Store, X, type LucideIcon} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {AUDIT_META, MATRIX_STATES, NEEDS_ACTION, RECO_LETTERS, RECO_META, WHY_LABEL, WHY_ORDER, type AuditState, type AuditSummary, type Leg, type RecoLetter, type WhyUnknown} from '@/src/goldline-audit';
 import type {AuditCoverage, PoLeg} from '@/src/goldline-audit-data';
@@ -200,19 +200,59 @@ function GridCell({state, n, on, onClick, unit, col}: {state: AuditState; n: num
   );
 }
 
-/** What each kind of missing data asks someone to do. */
-const WHY_FIX: Partial<Record<WhyUnknown, {label: string; href: string}>> = {
-  month_not_loaded: {label: 'Upload POS sales', href: '/uploads'},
-  no_count: {label: 'Upload a form', href: '/uploads'},
-  page_missing: {label: 'Upload the page', href: '/uploads'},
-  blank: {label: 'Open the scan', href: '/uploads/forms'},
-  not_linked: {label: 'Link SKUs', href: '/stock/skus'},
-  no_po_form: {label: 'Upload the PO form', href: '/stock/po-form'},
+/** What each kind of missing data asks someone to do, and what pressing the fix does. */
+const WHY_FIX: Partial<Record<WhyUnknown, {label: string; href: string; does: string}>> = {
+  month_not_loaded: {label: 'Upload POS sales', href: '/uploads', does: 'Opens Uploads to add this month’s Watsons sales file. Every line then gets its Watsons answer.'},
+  no_count: {label: 'Upload a form', href: '/uploads', does: 'Opens Uploads to add the store’s inventory form for this month.'},
+  page_missing: {label: 'Upload the page', href: '/uploads', does: 'Opens Uploads to add the missing form page. Its products then get a recommendation.'},
+  blank: {label: 'Open the scan', href: '/uploads/forms', does: 'Opens the scanned forms so you can check the paper and fill in the empty rows.'},
+  not_linked: {label: 'Link SKUs', href: '/stock/skus', does: 'Opens SKU Linking to match these products to their Watsons SKU, so their sales can be read.'},
+  no_po_form: {label: 'Upload the PO form', href: '/stock/po-form', does: 'Opens the PO form page to upload and activate one.'},
 };
+
+/** What each reason means, in one plain sentence, with an icon to tell them apart at a glance. */
+const WHY_INFO: Record<WhyUnknown, {icon: LucideIcon; means: string}> = {
+  month_not_loaded: {icon: CalendarX2, means: 'Watsons sales for this month aren’t uploaded, so whether it sold isn’t known.'},
+  store_not_in_file: {icon: Store, means: 'This store isn’t in the month’s Watsons sales file, so its sales aren’t known.'},
+  no_count: {icon: ClipboardX, means: 'The store has no inventory form for this month, so its stock isn’t known.'},
+  page_missing: {icon: FileX2, means: 'The form page that lists this product wasn’t uploaded, so its count isn’t known.'},
+  blank: {icon: SquareDashed, means: 'The product’s row is on an uploaded page, but nothing is written in it.'},
+  not_linked: {icon: Link2Off, means: 'The product has no Watsons SKU linked, so its Watsons sales can’t be matched to it.'},
+  no_po_form: {icon: FileSpreadsheet, means: 'No PO form is in use, so whether it’s still delivered isn’t known.'},
+};
+
+/** The house tooltip card: 150ms fade and scale from 0.97, instant when moving along a row. */
+const TIP_POPUP = cn(
+  'max-w-[min(18rem,calc(100vw-2rem))] origin-[var(--transform-origin)] rounded-xl border bg-popover px-3.5 py-3 text-popover-foreground',
+  'shadow-[0_16px_40px_-16px_color-mix(in_oklab,var(--foreground)_35%,transparent)]',
+  'transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]',
+  'data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[ending-style]:duration-100 data-[instant]:transition-none',
+  'motion-reduce:data-[starting-style]:scale-100 motion-reduce:data-[ending-style]:scale-100',
+);
+
+/** A trigger (rendered as `render`) with the house hover card. Needs a Tooltip.Provider above. */
+function HoverTip({render, className, content, align = 'start', label, children}: {render: ReactElement; className?: string; content: ReactNode; align?: 'start' | 'center' | 'end'; label?: string; children: ReactNode}) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={render} className={className} aria-label={label}>
+        {children}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="bottom" align={align} sideOffset={8} collisionPadding={12} className="z-50">
+          <Tooltip.Popup className={cn(TIP_POPUP, 'w-72')}>{content}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+const lines = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'line' : 'lines'}`;
 
 /**
  * "Can't tell yet", broken down by what is missing (Nov 25). The lead lists every such
  * line; each reason lists just its lines and links to the fix. Hidden when nothing is missing.
+ * Dec 1 (owner: "more modern", explain each): each reason is one rounded group (icon, name,
+ * count badge, then its fix behind a hairline), and every part says what it does on hover.
  */
 export function UnknownReasons({
   summary,
@@ -231,51 +271,106 @@ export function UnknownReasons({
 }) {
   const reasons = WHY_ORDER.filter((w) => summary.why[w] > 0);
   if (!summary.unknown) return null;
-  const Pick = ({why, on, children, className}: {why: WhyUnknown | null; on: boolean; children: ReactNode; className?: string}) => (
-    <ReasonChip on={on} onClick={onPick ? () => onPick(why) : undefined} href={onPick ? undefined : hrefFor!(why)} className={className}>
-      {children}
-    </ReasonChip>
-  );
+  const leadOn = active && !activeWhy;
+  // Filters the table here (onClick), or links to the lines (By product goes to All stores).
+  const pick = (why: WhyUnknown | null, on: boolean): ReactElement =>
+    onPick ? <button type="button" aria-pressed={on} onClick={() => onPick(why)} /> : <Link href={hrefFor!(why)} />;
+  const listHint = onPick ? 'click to list them' : 'click to list them on All stores';
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="What the unknown lines are missing">
-      <Pick why={null} on={active && !activeWhy} className="font-medium">
-        <span aria-hidden className="inline-grid size-5 place-items-center rounded-md border border-dashed border-muted-foreground/50 text-[10.5px] font-semibold text-muted-foreground">?</span>
-        <span className="tabular-nums">{summary.unknown.toLocaleString('en-US')}</span> can&apos;t tell yet
-      </Pick>
-      {reasons.map((w) => {
-        const fix = WHY_FIX[w];
-        return (
-          <span key={w} className="inline-flex items-center gap-1">
-            <Pick why={w} on={active && activeWhy === w}>
-              {WHY_LABEL[w]} <span className="font-semibold tabular-nums">{summary.why[w].toLocaleString('en-US')}</span>
-            </Pick>
-            {fix && (
-              <Link href={fix.href} className="rounded-md px-1.5 py-1 text-xs font-medium text-primary underline-offset-4 [@media(hover:hover)]:hover:underline">
-                {fix.label}
-              </Link>
-            )}
-          </span>
-        );
-      })}
-    </div>
+    <Tooltip.Provider delay={350} closeDelay={60}>
+      <div role="group" className="flex flex-wrap items-center gap-2" aria-label="What the unknown lines are missing">
+        <HoverTip
+          render={pick(null, leadOn)}
+          className={cn(GROUP, PART, 'gap-2 pr-1.5 pl-2.5 font-medium', leadOn ? GROUP_ON : GROUP_OFF)}
+          content={
+            <>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <CircleDashed className="size-3.5 text-muted-foreground" aria-hidden />
+                Can&apos;t tell yet
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Lines where the Watsons sales, the form count or the PO form is missing, so no recommendation is made. Fix what&apos;s missing and they get one.
+              </p>
+              {reasons.length > 1 && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">A line can miss more than one thing, so the reasons can add up to more than {summary.unknown.toLocaleString('en-US')}.</p>}
+              <p className="mt-2.5 border-t pt-2 text-[11px] text-muted-foreground">
+                <span className="font-medium text-foreground tabular-nums">{lines(summary.unknown)}</span> · {listHint}
+              </p>
+            </>
+          }
+        >
+          <CircleDashed className="size-4 text-muted-foreground" aria-hidden />
+          Can&apos;t tell yet
+          <Count n={summary.unknown} strong />
+        </HoverTip>
+        <span aria-hidden className="mx-0.5 h-5 w-px bg-border max-sm:hidden" />
+        {reasons.map((w) => {
+          const fix = WHY_FIX[w];
+          const {icon: Icon, means} = WHY_INFO[w];
+          const on = active && activeWhy === w;
+          const n = summary.why[w];
+          return (
+            <span key={w} className={cn(GROUP, 'max-w-full min-w-0 items-stretch has-[>:first-child:active]:scale-[0.98] motion-reduce:has-[>:first-child:active]:scale-100', on ? GROUP_ON : GROUP_OFF)}>
+              <HoverTip
+                render={pick(w, on)}
+                className={cn(PART, 'min-w-0 gap-2 pr-2 pl-2.5', !on && '[@media(hover:hover)]:hover:bg-muted/60')}
+                content={
+                  <>
+                    <p className="flex items-center gap-2 text-sm font-medium">
+                      <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                      {WHY_LABEL[w]}
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{means}</p>
+                    <p className="mt-2.5 border-t pt-2 text-[11px] text-muted-foreground">
+                      <span className="font-medium text-foreground tabular-nums">{lines(n)}</span> · {listHint}
+                    </p>
+                  </>
+                }
+              >
+                <Icon className={cn('size-3.5 shrink-0', on ? 'text-foreground' : 'text-muted-foreground')} aria-hidden />
+                <span className="min-w-0 truncate">{WHY_LABEL[w]}</span>
+                <Count n={n} />
+              </HoverTip>
+              {fix && (
+                <>
+                  <span aria-hidden className="my-2 w-px bg-border" />
+                  <HoverTip
+                    render={<Link href={fix.href} />}
+                    align="end"
+                    className={cn(PART, 'group/fix shrink-0 gap-1 px-2.5 text-xs font-medium text-primary [@media(hover:hover)]:hover:bg-primary/8 active:bg-primary/12')}
+                    content={
+                      <>
+                        <p className="text-sm font-medium">{fix.label}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{fix.does}</p>
+                      </>
+                    }
+                  >
+                    {fix.label}
+                    <ArrowUpRight
+                      aria-hidden
+                      className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)]:group-hover/fix:translate-x-0.5 [@media(hover:hover)]:group-hover/fix:-translate-y-0.5 motion-reduce:transform-none"
+                    />
+                  </HoverTip>
+                </>
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </Tooltip.Provider>
   );
 }
 
-const CHIP = 'inline-flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] transition-[transform,border-color,background-color] duration-150 ease-out active:scale-[0.97] focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none';
-const CHIP_ON = {borderColor: 'color-mix(in oklab, var(--muted-foreground) 55%, transparent)', background: tint('var(--muted-foreground)', 10)};
+/** One reason group: a rounded card the filter and its fix sit in. */
+const GROUP = 'inline-flex h-9 overflow-hidden rounded-xl border text-[13px] transition-[scale,border-color,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]';
+const GROUP_OFF = 'border-border bg-card shadow-[var(--elev-1,none)] [@media(hover:hover)]:hover:border-foreground/20';
+const GROUP_ON = 'border-[color-mix(in_oklab,var(--muted-foreground)_55%,transparent)] bg-[color-mix(in_oklab,var(--muted-foreground)_12%,var(--card))] shadow-[0_0_0_3px_color-mix(in_oklab,var(--muted-foreground)_12%,transparent)]';
+/** A pressable part inside a group (the filter, or the fix). */
+const PART = 'inline-flex items-center whitespace-nowrap outline-none transition-[background-color,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:ring-inset active:scale-[0.97] motion-reduce:active:scale-100';
 
-/** A reason chip: filters the table (onClick), or links to the lines (href). */
-function ReasonChip({on, onClick, href, className, children}: {on: boolean; onClick?: () => void; href?: string; className?: string; children: ReactNode}) {
-  if (href)
-    return (
-      <Link href={href} className={cn(CHIP, 'border-border bg-card [@media(hover:hover)]:hover:border-foreground/25', className)}>
-        {children}
-      </Link>
-    );
+/** The count badge inside a chip. */
+function Count({n, strong}: {n: number; strong?: boolean}) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={cn(CHIP, !on && 'border-border bg-card [@media(hover:hover)]:hover:border-foreground/25', className)} style={on ? CHIP_ON : undefined}>
-      {children}
-    </button>
+    <span className={cn('shrink-0 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums', strong ? 'bg-foreground/10 text-foreground' : 'bg-muted text-foreground/85')}>{n.toLocaleString('en-US')}</span>
   );
 }
 
@@ -525,39 +620,99 @@ export function RecoPills({summary, active, onPick, size = 'md'}: {summary: Audi
  *  Sits in its own column beside the controls (Nov 30: as an item in their wrapping row it fell
  *  to a line of its own, right-aligned over a wide empty gap). On a phone it is a full-width
  *  summary bar, figure first. */
-export function NeedsStepStat({n, of, unit, target}: {n: number; of?: number; unit: string; target: string}) {
+export function NeedsStepStat({n, of, unit, target, tip}: {n: number; of?: number; unit: string; target: string; tip?: ReactNode}) {
   return (
-    <button
-      type="button"
-      onClick={() => {
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        document.getElementById(target)?.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'});
-      }}
-      className={cn(
-        'group/need flex items-center gap-3 rounded-xl py-1 pr-1 pl-3 text-right outline-none',
-        'max-sm:w-full max-sm:justify-between max-sm:bg-muted/40 max-sm:py-3 max-sm:pr-3 max-sm:pl-4 max-sm:text-left',
-        'transition-[background-color,scale] duration-150 active:scale-[0.98] motion-reduce:active:scale-100',
-        EASE,
-        'focus-visible:ring-3 focus-visible:ring-ring/40 [@media(hover:hover)]:hover:bg-primary/8',
-      )}
-    >
-      <span className="flex flex-col items-end max-sm:items-start">
-        <span className="font-heading text-4xl leading-none font-semibold text-primary tabular-nums">{n.toLocaleString('en-US')}</span>
-        <span className="mt-1.5 text-xs whitespace-nowrap text-muted-foreground">
-          {of != null ? `of ${of.toLocaleString('en-US')} ${unit} need a step` : `${unit} need a step`}
-        </span>
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          'grid size-8 place-items-center rounded-full bg-primary/12 text-primary transition-[translate,background-color] duration-200',
-          EASE,
-          'group-hover/need:translate-y-0.5 group-hover/need:bg-primary/20 motion-reduce:group-hover/need:translate-y-0',
+    <Tooltip.Provider delay={350} closeDelay={60}>
+      <Tooltip.Root>
+        <Tooltip.Trigger
+          render={<button type="button" />}
+          onClick={() => {
+            const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            document.getElementById(target)?.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'});
+          }}
+          className={cn(
+            'group/need flex items-center gap-3 rounded-xl py-1 pr-1 pl-3 text-right outline-none',
+            'max-sm:w-full max-sm:justify-between max-sm:bg-muted/40 max-sm:py-3 max-sm:pr-3 max-sm:pl-4 max-sm:text-left',
+            'transition-[background-color,scale] duration-150 active:scale-[0.98] motion-reduce:active:scale-100',
+            EASE,
+            'focus-visible:ring-3 focus-visible:ring-ring/40 [@media(hover:hover)]:hover:bg-primary/8',
+          )}
+        >
+          <span className="flex flex-col items-end max-sm:items-start">
+            <span className="font-heading text-4xl leading-none font-semibold text-primary tabular-nums">{n.toLocaleString('en-US')}</span>
+            <span className="mt-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              {of != null ? `of ${of.toLocaleString('en-US')} ${unit} need a step` : `${unit} need a step`}
+            </span>
+          </span>
+          <span
+            aria-hidden
+            className={cn(
+              'grid size-8 place-items-center rounded-full bg-primary/12 text-primary transition-[translate,background-color] duration-200',
+              EASE,
+              'group-hover/need:translate-y-0.5 group-hover/need:bg-primary/20 motion-reduce:group-hover/need:translate-y-0',
+            )}
+          >
+            <ArrowDown className="size-4" />
+          </span>
+        </Tooltip.Trigger>
+        {tip && (
+          <Tooltip.Portal>
+            <Tooltip.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="z-50">
+              <Tooltip.Popup className={cn(TIP_POPUP, 'w-80 max-w-[min(20rem,calc(100vw-2rem))]')}>{tip}</Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
         )}
-      >
-        <ArrowDown className="size-4" />
-      </span>
-    </button>
+      </Tooltip.Root>
+    </Tooltip.Provider>
+  );
+}
+
+/**
+ * What the headline figure counts (Dec 1, owner: "what does pairs mean, why 33k?"). A line is
+ * checked when all three answers are known; only checked lines can need a step, so the figure
+ * is out of those, and this card shows where the rest went. The bar is the whole month to scale,
+ * so a big "Can't tell yet" share reads at a glance.
+ */
+export function NeedsStepTip({summary, noun, all, coverage}: {summary: AuditSummary; noun: 'pair' | 'product'; all: boolean; coverage: AuditCoverage | null}) {
+  const plural = (k: number) => `${noun}${k === 1 ? '' : 's'}`;
+  const rows = [
+    {key: 'need', label: 'Need a step', n: summary.needsAction, color: 'var(--primary)'},
+    // Keep is neutral here (not green) so it never reads as the headline's colour.
+    {key: 'keep', label: 'Keep, nothing to do', n: summary.ok, color: 'color-mix(in oklab, var(--foreground) 45%, transparent)'},
+    {key: 'unknown', label: 'Can’t tell yet', n: summary.unknown, color: 'color-mix(in oklab, var(--muted-foreground) 22%, transparent)'},
+  ];
+  const total = Math.max(1, summary.total);
+  const fewForms = all && coverage && coverage.storesCounted > 0 && coverage.storesCounted < coverage.storesSold;
+  return (
+    <>
+      <p className="text-sm font-medium">
+        <span className="tabular-nums">{summary.needsAction.toLocaleString('en-US')}</span> {plural(summary.needsAction)} need a step
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        {noun === 'pair' ? 'A pair is one product at one store. ' : ''}It&apos;s checked when its Watsons sales, form count and PO form are all known. Only checked {noun}s can need a step.
+      </p>
+      <div aria-hidden className="mt-3 flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
+        {rows.map((r) => r.n > 0 && <span key={r.key} className="h-full min-w-[3px]" style={{width: `${(r.n / total) * 100}%`, background: r.color}} />)}
+      </div>
+      <dl className="mt-2.5 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1.5 text-xs">
+        {rows.map((r) => (
+          <Fragment key={r.key}>
+            <span aria-hidden className={cn('size-2 rounded-full', r.key === 'unknown' && 'border border-dashed border-muted-foreground')} style={{background: r.color}} />
+            <dt className={r.key === 'unknown' ? 'text-muted-foreground' : 'text-foreground/90'}>{r.label}</dt>
+            <dd className="text-right font-medium tabular-nums">{r.n.toLocaleString('en-US')}</dd>
+          </Fragment>
+        ))}
+        <span />
+        <dt className="border-t pt-1.5 text-muted-foreground">All {noun}s this month</dt>
+        <dd className="border-t pt-1.5 text-right font-medium tabular-nums">{summary.total.toLocaleString('en-US')}</dd>
+      </dl>
+      {fewForms && (
+        <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+          Only <span className="text-foreground tabular-nums">{coverage.storesCounted}</span> of {coverage.storesSold} stores have a scanned form, so most {noun}s can&apos;t be told yet.
+        </p>
+      )}
+      <p className="mt-2.5 border-t pt-2 text-[11px] text-muted-foreground">Click to jump to the table</p>
+    </>
   );
 }
 
