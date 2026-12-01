@@ -2,7 +2,7 @@
 
 // RET-19 Task 6: "Fix Instagram handle" (mockup C). Shows what the lead wrote (read-only) and takes the correct handle. The fix is kept
 // beside the original; logs under either handle stay in the lead's history and a Wrong IG status clears. Empty or the original = remove the fix.
-import {useEffect, useId, useRef, useState, useTransition} from 'react';
+import {useId, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/navigation';
 import {AtSign, X} from 'lucide-react';
@@ -10,13 +10,13 @@ import {fixLeadInstagram} from '@/src/spin-leads-actions';
 import {validateFix} from '@/src/spin-leads-fix';
 import {igHandle} from '@/src/customer-links';
 import {leadHandle, type SpinLead} from '@/src/spin-leads-types';
+import {useDialogA11y} from './use-dialog-a11y';
 
 export function FixHandleDialog({lead, name, onClose, onSaved}: {lead: SpinLead; name: string; onClose: () => void; onSaved?: (handle: string | null) => void}) {
   const router = useRouter();
   const titleId = useId();
   const inputId = useId();
   const errId = useId();
-  const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState(leadHandle(lead) ? `@${leadHandle(lead)}` : '');
   const [error, setError] = useState<string | null>(null);
@@ -24,34 +24,7 @@ export function FixHandleDialog({lead, name, onClose, onSaved}: {lead: SpinLead;
   const original = lead.instagram ? `@${lead.instagram}` : '—';
   const check = validateFix(value, lead.instagram);
 
-  // Focus moves in on open and back to what opened it on close (the pencil / Fix handle button).
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    input.current?.focus();
-    input.current?.select();
-    return () => {
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key !== 'Tab' || !box.current) return;
-      const f = [...box.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')];
-      if (!f.length) return;
-      const [a, z] = [f[0], f[f.length - 1]];
-      if (e.shiftKey && document.activeElement === a) {
-        e.preventDefault();
-        z.focus();
-      } else if (!e.shiftKey && document.activeElement === z) {
-        e.preventDefault();
-        a.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useDialogA11y(box, onClose);
 
   function save() {
     if (!lead.leadId) return setError('This lead cannot be fixed here. Refresh the page.');
@@ -97,7 +70,7 @@ export function FixHandleDialog({lead, name, onClose, onSaved}: {lead: SpinLead;
               <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">Correct handle</label>
               <input
                 id={inputId}
-                ref={input}
+                data-autofocus
                 value={value}
                 onChange={(e) => {
                   setValue(e.target.value);
