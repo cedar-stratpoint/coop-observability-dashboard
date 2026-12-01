@@ -36,7 +36,7 @@ export function FlagsHubShell({view, company, canEdit, children}: {view: HubTab;
     start(async () => {
       setNotice(null);
       const res = await runChecksAction({company});
-      setNotice(res.ok ? {ok: true, text: res.note ?? 'Checks ran.'} : {ok: false, text: res.error});
+      setNotice(res.ok ? {ok: true, text: res.note ?? 'Checks done.'} : {ok: false, text: res.error});
       if (res.ok) router.refresh();
     });
 
