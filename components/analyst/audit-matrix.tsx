@@ -12,7 +12,7 @@ import {ALL_PAGE, ALL_STORES, AUDIT_META, auditRows, parsePattern, patternState,
 import type {AuditResult, AuditRow} from '@/src/goldline-audit-data';
 import {keptId, useReturnTrip} from '@/components/analyst/back-nav';
 import {PagerBar} from '@/components/analyst/pager-bar';
-import {ink, Mark, monthLabel, NeedsStepStat, NoSalesNotice, NotebookGrid, ReconContext, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
+import {ink, Mark, monthLabel, NeedsStepStat, NeedsStepTip, NoSalesNotice, NotebookGrid, ReconContext, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
 
 // Reconciliation · By store (NICH-17). One store (or every store) and month: every product's
@@ -159,7 +159,15 @@ export function AuditMatrix({data}: {data: AuditResult}) {
                   </span>
                 )}
               </div>
-              <NeedsStepStat n={data.summary.needsAction} of={data.summary.total} unit={all ? 'pairs' : 'products'} target="recon-table" />
+              {/* Out of the lines that could be checked (Dec 1): "179 of 33,867" read as 33k checked when
+                  most were "Can't tell yet". The hover card shows where the rest went. */}
+              <NeedsStepStat
+                n={data.summary.needsAction}
+                of={data.summary.total - data.summary.unknown}
+                unit={all ? 'checked pairs' : 'checked products'}
+                target="recon-table"
+                tip={<NeedsStepTip summary={data.summary} noun={all ? 'pair' : 'product'} all={all} coverage={data.coverage} />}
+              />
             </div>
             <ReconContext po={data.po} month={sel.month} coverage={data.coverage} all={all} summary={data.summary} reasonsOpen={!searching && !letter && state === 'unknown'}>
               <UnknownReasons summary={data.summary} active={!searching && !letter && state === 'unknown'} activeWhy={query.why} onPick={(why) => go({state: 'unknown', reco: null, why, q: ''})} />
