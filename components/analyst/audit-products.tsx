@@ -39,6 +39,7 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
   const setOpen = (key: string | null) => setLp({open: key ?? ''});
   const page = Math.max(0, Number(lp.p) || 0);
   const setPage = (n: number) => setLp({p: String(n)});
+  const needStep = data.rows.filter((r) => r.needsAction > 0).length;
   const [pageSize, setPageSize] = usePageSize('reconcile-products');
 
   const asState = q.trim() ? patternState(q) : null;
@@ -79,7 +80,22 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
               <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <MonthPicker months={data.months} value={data.month} onChange={(month) => router.replace(`/stock/audit/products?month=${month}`, {scroll: false})} />
               </div>
-              <NeedsStepStat n={data.rows.filter((r) => r.needsAction > 0).length} unit="products" target="recon-table" />
+              <NeedsStepStat
+                n={needStep}
+                unit="products"
+                target="recon-table"
+                tip={
+                  <>
+                    <p className="text-sm font-medium">
+                      <span className="tabular-nums">{needStep.toLocaleString('en-US')}</span> of {data.rows.length.toLocaleString('en-US')} products need a step
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      A product counts here when at least one store&apos;s line for it needs a step. Open a product to see which stores and why.
+                    </p>
+                    <p className="mt-2.5 border-t pt-2 text-[11px] text-muted-foreground">Click to jump to the table</p>
+                  </>
+                }
+              />
             </div>
             {/* This view counts products, not lines: a reason opens its lines across all stores. */}
             <ReconContext po={data.po} month={data.month} coverage={data.coverage} all summary={data.summary}>
