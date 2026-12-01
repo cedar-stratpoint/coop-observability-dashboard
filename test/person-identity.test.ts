@@ -3,7 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
-import {contactStatus, contactsOf, samePerson, type Person} from '../src/person-identity';
+import {contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
 
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
@@ -171,5 +171,22 @@ describe('a lead with a fixed handle (RET-19 D7)', () => {
   it('a different mobile-sharing handle still blocks the mobile join', () => {
     expect(samePerson(P({instagram: 'a', instagramAlts: ['b'], mobile: '09171488749'}), P({instagram: 'c', mobile: '09171488749'}), [])).toBe(false);
     expect(samePerson(P({instagram: 'a', instagramAlts: ['b'], mobile: '09171488749'}), P({instagram: 'b', mobile: '09171488749'}), [])).toBe(true);
+  });
+});
+
+// RET-19 fix wave M3: the old Wrong IG log stays in the lead's history (marked), but no longer counts toward the status.
+describe('a fixed handle keeps the old Wrong IG log in the history', () => {
+  const FIXED = P({instagram: 'karla.sy', instagramAlts: ['karlasy']});
+  const stale = C({instagram: 'karlasy', outcome: 'invalid_handle', id: 'old'});
+  it('contactsOf still lists it, isStaleContact marks it, the status ignores it', () => {
+    expect(contactsOf(FIXED, [stale], [])?.map((c) => c.id)).toEqual(['old']);
+    expect(isStaleContact(FIXED, stale)).toBe(true);
+    expect(contactStatus(FIXED, [stale], []).state).toBe('not_contacted');
+    expect(contactStatus(FIXED, [stale, C({instagram: 'karla.sy', outcome: 'liked'})], []).state).toBe('liked');
+  });
+  it('is not stale before the fix, on the new handle, or for other results', () => {
+    expect(isStaleContact(P({instagram: 'karlasy'}), stale)).toBe(false);
+    expect(isStaleContact(FIXED, C({instagram: 'karla.sy', outcome: 'invalid_handle'}))).toBe(false);
+    expect(isStaleContact(FIXED, C({instagram: 'karlasy', outcome: 'replied'}))).toBe(false);
   });
 });

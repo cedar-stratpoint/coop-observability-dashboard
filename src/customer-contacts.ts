@@ -66,6 +66,8 @@ export type CustomerContact = {
   outcome: ContactOutcome | null;
   contactedAt: string;
   createdBy: string;
+  /** Display only, set by the leads page: an invalid_handle log on a handle since fixed (kept in the history, not counted). */
+  oldHandle?: boolean;
 };
 
 export type ContactResult = {ok: true} | {ok: false; error: string};
