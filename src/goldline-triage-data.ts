@@ -2,7 +2,7 @@ import 'server-only';
 import {unstable_cache} from 'next/cache';
 import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {applyStoreRegistry, assignBlankFormRuns, inheritFormStores, isMatchablePageKey, reconcileYears, segmentBundle, type ClassifiedPage, type FormGroup} from './goldline-segment';
+import {applyStoreRegistry, assignBlankFormRuns, formAnchor, formRunOf, inheritFormStores, isMatchablePageKey, reconcileYears, segmentBundle, type ClassifiedPage, type FormGroup} from './goldline-segment';
 import {diffExtractions, type DiffRow, type ExtractionDiff} from './goldline-dup-diff';
 import {knownStores} from './goldline-store-registry';
 import {formConsultants, reconcileBaNames} from './goldline-ba-reconcile';
@@ -281,34 +281,43 @@ export type DuplicateMatch = {
   createdAt: string;
   committed: boolean;
   diff: ExtractionDiff | null; // null if either side has no extraction to compare
+  /** Set when the match went through another page of this form (a store-less page 2 to 5 follows
+   *  the form's page that has the store, normally page 1): that page's number. */
+  via: number | null;
 };
+
+type DupRow = UploadClsRow & {page_key: string | null};
+const DUP_COLS = `${UPLOAD_CLS_COLS},page_key`;
+type Supa = ReturnType<typeof nichidoDb>;
 
 /**
  * Phase 2 — for an upload that shares a page_key with earlier uploads (a re-upload or
  * an in-bundle duplicate), return the most recent prior one plus a diff of its extracted
  * counts against this upload's. Flag-only: the reviewer decides which to keep. Empty
  * when the upload has no page_key or no prior match.
+ *
+ * A store-less page (pages 2 to 5 never print the store) has no key of its own, so it follows
+ * its physical form (QA Nov 30): when the form's page with the store matches an earlier upload,
+ * this page matches the same page number of that earlier form.
  */
 export async function duplicateMatchFor(companyId: string, uploadId: string): Promise<DuplicateMatch | null> {
   if (!nichidoConfigured()) return null;
   const supa = nichidoDb();
-  const self = await supa.from('uploads').select('page_key').eq('company_id', companyId).eq('id', uploadId).maybeSingle();
+  const self = await supa.from('uploads').select(DUP_COLS).eq('company_id', companyId).eq('id', uploadId).maybeSingle();
   if (self.error) throw new Error(`uploads read failed: ${self.error.message}`);
-  const pageKey = (self.data as {page_key: string | null} | null)?.page_key ?? null;
-  // Store-less pages (2 to 5 never print the store) saved a shared `unknown-store|…` key that matched
-  // every store's same page; those are never a duplicate (QA Nov 30).
-  if (!isMatchablePageKey(pageKey)) return null;
+  const row = (self.data as DupRow | null) ?? null;
+  if (!row) return null;
 
-  const priors = await supa
-    .from('uploads')
-    .select('id,filename,status,created_at')
-    .eq('company_id', companyId)
-    .eq('page_key', pageKey)
-    .neq('id', uploadId)
-    .order('created_at', {ascending: false})
-    .limit(1);
-  if (priors.error) throw new Error(`uploads duplicate read failed: ${priors.error.message}`);
-  const prior = (priors.data ?? [])[0] as {id: string; filename: string; status: string; created_at: string} | undefined;
+  // Store-less pages saved a shared `unknown-store|…` key that matched every store's same page;
+  // those never match directly (QA Nov 30). They go through their form instead.
+  let prior: DupRow | null = null;
+  let via: number | null = null;
+  if (isMatchablePageKey(row.page_key)) {
+    prior = await latestWithKey(supa, companyId, row.page_key, uploadId);
+  } else {
+    const hit = await priorThroughForm(supa, companyId, row);
+    if (hit) ({prior, via} = hit);
+  }
   if (!prior) return null;
 
   const [curExt, priorExt] = await Promise.all([
@@ -324,7 +333,77 @@ export async function duplicateMatchFor(companyId: string, uploadId: string): Pr
     createdAt: prior.created_at,
     committed: prior.status === 'committed',
     diff,
+    via,
   };
+}
+
+/** The most recent other upload saved with this page key, or null. */
+async function latestWithKey(supa: Supa, companyId: string, pageKey: string, excludeId: string): Promise<DupRow | null> {
+  const res = await supa
+    .from('uploads')
+    .select(DUP_COLS)
+    .eq('company_id', companyId)
+    .eq('page_key', pageKey)
+    .neq('id', excludeId)
+    .order('created_at', {ascending: false})
+    .limit(1);
+  if (res.error) throw new Error(`uploads duplicate read failed: ${res.error.message}`);
+  return ((res.data ?? [])[0] as DupRow | undefined) ?? null;
+}
+
+/**
+ * A store-less page's earlier copy, found through its form: this page's form (one scan drop's run of
+ * rising page numbers) → the form's page that has a store key → the latest other upload of that page
+ * → that upload's form → its page with this page number. Null at the first step that finds nothing.
+ */
+async function priorThroughForm(supa: Supa, companyId: string, row: DupRow): Promise<{prior: DupRow; via: number} | null> {
+  if (row.page_kind === 'sales' || !row.page_no || row.page_no < 2 || row.page_no > 5) return null;
+  let batches: BatchLink[] | null = null;
+  const batchLinks = async () =>
+    (batches ??= (await fetchAllRows('upload_batches', (from, to) =>
+      supa.from('upload_batches').select('id,parent_batch_id').eq('company_id', companyId).order('id').range(from, to),
+    )) as unknown as BatchLink[]);
+
+  const mine = await dropPages(supa, companyId, row, batchLinks);
+  const run = runOf(mine, row.id);
+  if (!run) return null;
+  const keyOf = new Map(mine.map((r) => [r.id, r.page_key]));
+  const anchor = formAnchor(run, row.id, (p) => keyOf.get(p.id));
+  if (!anchor) return null;
+
+  const priorAnchor = await latestWithKey(supa, companyId, anchor.key, anchor.page.id);
+  if (!priorAnchor) return null;
+  const theirs = await dropPages(supa, companyId, priorAnchor, batchLinks);
+  const twin = runOf(theirs, priorAnchor.id)?.find((p) => p.page === row.page_no && p.id !== row.id);
+  const prior = twin ? theirs.find((r) => r.id === twin.id) : undefined;
+  return prior ? {prior, via: anchor.page.page} : null;
+}
+
+/** The form (run of pages) `id` sits in, among one scan drop's pages. */
+function runOf(rows: DupRow[], id: string): ClassifiedPage[] | null {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return formRunOf(inScanOrder(rows).map(toClassifiedPage), id, (p) => scanPosition(byId.get(p.id)?.filename ?? ''));
+}
+
+/** Every classified page of the scan drop `row` came in with: same scan name, same upload drop
+ *  (a re-upload under the same name is another drop). Empty for a file that isn't a scan page. */
+async function dropPages(supa: Supa, companyId: string, row: DupRow, batchLinks: () => Promise<BatchLink[]>): Promise<DupRow[]> {
+  const pos = scanPosition(row.filename);
+  if (!pos) return [];
+  const likePrefix = `${pos.source.replace(/[\\%_]/g, (c) => `\\${c}`)} (page%`;
+  const family = row.batch_id ? familyOf(await batchLinks(), row.batch_id) : null;
+  const rows = (await fetchAllRows('uploads', (from, to) => {
+    let q = supa
+      .from('uploads') // pagination-ok: paged by fetchAllRows via .range(from, to) below
+      .select(DUP_COLS)
+      .eq('company_id', companyId)
+      .eq('kind', 'inventory_pdf')
+      .not('classified_at', 'is', null)
+      .like('filename', likePrefix);
+    q = family ? q.in('batch_id', family) : q.is('batch_id', null);
+    return q.order('id').range(from, to);
+  })) as unknown as DupRow[];
+  return rows.filter((r) => scanPosition(r.filename)?.source === pos.source);
 }
 
 /** The extraction rows (for the diff) of one upload, or null if none staged. */

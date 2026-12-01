@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Duplicate check: pages 2 to 5 follow their form's page 1 (Dec 1)
+
+Follow-up to #923, owner decision Dec 1: a store-less page 2 to 5 had no duplicate check at all after the false-match fix.
+- `duplicateMatchFor`: a page with no store key finds its physical form (the scan drop's run of rising page numbers, `formRunOf`), takes the form's page that has a store key (page 1, else the lowest; `formAnchor`), finds the latest other upload of that page, and matches the same page number of THAT upload's form. The banner says it was "matched through page 1 of this form, which has the store".
+- No guessing: a form whose pages read two different stores matches nothing; a re-upload under the same scan name is its own drop (batch family), so the two copies never merge into one form. Pages with their own store key keep the direct match.
+- Checked on Nichido Staging: 300 store-less pages, 47 matched (all re-uploads of the same scan, same page number, identical counts), none cross-page or self. Prod has no re-uploaded page 1 yet, so no banner appears there until one comes in.
+- No SQL.
+
 ## Unreleased — Products written in that aren't in the catalog: kept, valued, and linked on SKU Linking; "Pulled out" mark (Dec 1)
 
 Owner QA (Nov 30, Nov 20 scan, Gaisano Capital Luna 1759): "Liquid Eyebrow Duo" (93 pieces, "for pull out, won't be included for the next cut off", ₱27,632) couldn't be added, "still it's important inventory and revenue data". Found: the commit dropped every row without an item code, so every written-in product the reader found (Caramel, Sugar Rush, ...) never reached Inventory and nothing recorded it.
@@ -244,6 +252,13 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 - **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
+
+## 2026-12-01 — Release v1.34.18: duplicate check for pages 2 to 5 follows their form's page 1
+
+PROD release (cherry-picked onto main after v1.34.17). No SQL, env vars or flags. #937, owner decision Dec 1 after v1.34.9 removed the false "already uploaded" matches:
+- A store-less page 2 to 5 now finds its own physical form in its scan drop, takes the form's page with the store (page 1, else the lowest), finds the latest other upload of that page, and compares against the same page number there. The banner adds "matched through page 1 of this form, which has the store".
+- A form whose pages read two different stores matches nothing; a page never matches itself; a re-upload under the same name is its own drop.
+- Staging check: 300 store-less pages, 47 matched (all same-scan re-uploads, same page, identical counts), 0 wrong. Prod has no re-uploaded page 1 yet, so the banner appears only once a real re-scan comes in.
 
 ## 2026-12-01 — Release v1.34.17: regression fixes for v1.34.16 (BA on Flags and the review)
 
