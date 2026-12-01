@@ -3,9 +3,9 @@
 // RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil, Plus} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil, Plus, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
@@ -24,7 +24,8 @@ import {
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
-import {hasLoggableKey} from '@/src/customer-contacts';
+import {BULK_MAX, hasLoggableKey, loggableKeys} from '@/src/customer-contacts';
+import {logContacts} from '@/src/customer-contacts-actions';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
 import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
@@ -198,7 +199,7 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
 }
 
 /** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog}: {lead: SpinLead; onLog: () => void}) {
+function Actions({lead, onLog, onWrong, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; wrongBusy?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const who = leadName(lead);
@@ -206,6 +207,22 @@ function Actions({lead, onLog}: {lead: SpinLead; onLog: () => void}) {
     <span className="inline-flex items-center gap-1">
       {/* Log first, so it lines up row to row whatever else the lead gave. */}
       {hasContactKey(lead) && <LogButton onClick={onLog} name={who} compact />}
+      {onWrong && (
+        <button
+          type="button"
+          onClick={onWrong}
+          disabled={wrongBusy}
+          aria-label={`Mark @${handle} as wrong IG`}
+          title="Mark this handle as wrong / can't find IG"
+          className={cn(
+            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
+            OUTCOME_UI.invalid_handle.chip,
+          )}
+        >
+          <TriangleAlert className="size-3" aria-hidden />
+          Wrong IG
+        </button>
+      )}
       {ig && (
         <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${handle} on Instagram`} title="Open on Instagram">
           <AtSign className="size-3.5" aria-hidden />
@@ -238,6 +255,24 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
 }
 
 const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', invalid_handle: 'Wrong IG', unknown: 'Unknown'};
+
+/** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
+function StatusToggle({on, onToggle, icon: Icon, label, count}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onToggle}
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none',
+        on ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {label} <span className="tabular-nums opacity-80">({count.toLocaleString()})</span>
+    </button>
+  );
+}
 
 export function LeadsContacts({
   leads,
@@ -280,6 +315,7 @@ export function LeadsContacts({
   const [fixing, setFixing] = useState<SpinLead | null>(null);
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
+  const [marking, startMarking] = useTransition();
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     setPage(1);
@@ -347,6 +383,23 @@ export function LeadsContacts({
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
   const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
+  // Task 9: one click logs "Wrong / can't find IG" on Instagram, no dialog (the row's button, and the bulk bar for the selection).
+  // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
+  // "not set up yet ... Nothing was saved." message, shown as a toast.
+  const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle';
+  function markWrong(people: SpinLead[], clearAfter = false) {
+    startMarking(async () => {
+      const res = await logContacts(people.map((l) => {
+        const p = leadPerson(l);
+        return {email: p.email, instagram: p.instagram, mobile: p.mobile};
+      }), {channel: 'instagram', outcome: 'invalid_handle'}, legacy);
+      if (!res.ok) return push({kind: 'error', text: res.error});
+      if (clearAfter) clear();
+      bulkLoggedToast(res, push, () => router.refresh());
+      router.refresh();
+    });
+  }
   function onBulkLogged(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}) {
     setBulkOpen(false);
     clear();
@@ -391,6 +444,7 @@ export function LeadsContacts({
   };
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const notYetOn = status === 'not_contacted';
+  const wrongOn = status === 'invalid_handle';
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
@@ -404,18 +458,10 @@ export function LeadsContacts({
           </h2>
           {!logRead && <p className="mt-0.5 text-xs text-muted-foreground">The contact log could not be read, so every status shows as Unknown.</p>}
         </div>
-        <button
-          type="button"
-          aria-pressed={notYetOn}
-          onClick={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')}
-          className={cn(
-            'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none',
-            notYetOn ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
-          )}
-        >
-          <CircleDashed className="size-3.5" aria-hidden />
-          Not contacted yet <span className="tabular-nums opacity-80">({counts.not_contacted.toLocaleString()})</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
+          <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-3 py-2.5">
@@ -578,7 +624,7 @@ export function LeadsContacts({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} />
+                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
                     <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
@@ -639,7 +685,7 @@ export function LeadsContacts({
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <Actions lead={l} onLog={() => onLog(l)} />
+                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
                 {leadHandle(l) && l.leadId && (
                   <button
                     type="button"
@@ -678,6 +724,12 @@ export function LeadsContacts({
           <CopyButton text={chosenHandles.join('\n')} disabled={!chosenHandles.length} className={BULK_BAR_BTN}>
             Copy IG handles
           </CopyButton>
+          {!legacy && (
+            <button type="button" onClick={() => markWrong(chosen, true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+              <TriangleAlert className="size-3.5" aria-hidden />
+              Mark wrong IG
+            </button>
+          )}
         </BulkLogBar>
       )}
       {bulkOpen && chosen.length > 0 && (
