@@ -260,6 +260,11 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.25: Reconcile's Written in tab (handwritten products to link)
+
+PROD release (cherry-picked onto main after v1.34.24). No SQL. P2 of the Dec 1 "Not on Reconcile yet" plan:
+- #959 "Not on Reconcile yet" gets two tabs, Watsons SKUs and Written in. Written in lists the month's handwritten products with no catalog product (for the picked store), with spellings of one product grouped so one link covers them all ("So Natural (Final Powder)" + "SO NATURAL"), and the strip counts them too. Coop guesses the product from the words written. Decisions: a guess needs a shade word to match (the line alone, like "Pressed Powder", fits every shade), a tie is no guess, and "sure" only when one product has every word; on prod's names that gives Final Powder So Natural and Matte Lipstick Sugar Rush (sure), Juicy Lips Rasp Berry Float (not sure), and no guess for Amber (Pressed Powder). Linking reuses the written-in action and asks add-or-keep inline when the product already has a count there; there's no Undo for a write-in link (said in its tooltip), while Not a product has Undo.
+
 ## 2026-12-01 — Release v1.34.24: Reconcile shows what isn't on it yet (unlinked Watsons SKUs)
 
 PROD release (cherry-picked onto main after v1.34.23). SQL on Nichido prod first (owner OK, Dec 1): p15 (`reco_unlinked_skus`, one read-only function, service_role only). Owner QA, Dec 1 ("are the products in Reconcile considering Unlinked Products?"; they weren't: Reconcile rows Coop products only):
