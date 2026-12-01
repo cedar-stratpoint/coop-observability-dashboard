@@ -521,6 +521,32 @@ export function isMatchablePageKey(key: string | null | undefined): key is strin
   return Boolean(key) && !(key as string).startsWith(`${UNKNOWN_STORE_SLOT}|`);
 }
 
+/** The pages of the physical form (see formRuns) that `id` belongs to, in page order, or null when
+ *  the page sits in no form (no scan position, or not an inventory page). Pure. */
+export function formRunOf<T extends ClassifiedPage>(pages: T[], id: string, positionOf: (p: T) => {source: string; index: number} | null): T[] | null {
+  const run = formRuns(pages, positionOf).find((r) => r.some((x) => x.p.id === id));
+  return run ? run.map((x) => x.p) : null;
+}
+
+/**
+ * The page a store-less page's duplicate check goes through (QA Nov 30): pages 2 to 5 never print
+ * the store, so they follow the page of their own form that has a matchable key, page 1 when there
+ * is one (else the lowest page that has one). Never the page itself. Null when no page of the form
+ * has a store, or when its pages read two different stores (a mis-cut form: no guessing). Pure.
+ */
+export function formAnchor<T extends ClassifiedPage>(run: T[], selfId: string, keyOf: (p: T) => string | null | undefined): {page: T; key: string} | null {
+  let best: {page: T; key: string} | null = null;
+  const stores = new Set<string>();
+  for (const p of run) {
+    if (p.id === selfId) continue;
+    const key = keyOf(p);
+    if (!isMatchablePageKey(key)) continue;
+    stores.add(key.split('|')[0]);
+    if (!best || p.page < best.page.page) best = {page: p, key};
+  }
+  return stores.size > 1 ? null : best;
+}
+
 /**
  * Partition a whole bundle: group the INVENTORY pages into forms, and set aside the
  * sales reports, blanks, and any form-like page with no usable page number. Sales
