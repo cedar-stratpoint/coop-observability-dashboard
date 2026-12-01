@@ -29,6 +29,11 @@ describe('buildBulkRows hardening', () => {
     const r = buildBulkRows([person(null, 'x@y.co'), person('b', 'x@y.co'), person('b')], input, false, ME, NOW);
     expect('rows' in r && r.rows).toHaveLength(1);
   });
+  it('dedupe links a bridge that arrives after both ends already have rows: D(y), A(x), B(x + ig b), C(ig b + y) is one person', () => {
+    const r = buildBulkRows([person(null, 'y@y.co'), person(null, 'x@y.co'), person('b', 'x@y.co'), person('b', 'y@y.co')], input, false, ME, NOW);
+    expect('rows' in r && r.rows).toHaveLength(1);
+    expect('rows' in r && r.rows[0]).toMatchObject({customer_email: 'y@y.co'});
+  });
   it('a shared mobile alone does not merge people with different emails', () => {
     const r = buildBulkRows([person(null, 'a@y.co', '09171234567'), person(null, 'b@y.co', '09171234567')], input, false, ME, NOW);
     expect('rows' in r && r.rows).toHaveLength(2);
