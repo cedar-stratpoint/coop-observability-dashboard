@@ -278,6 +278,15 @@ export function FlagsSkeleton() {
         <Bone className="h-4 w-16" />
         <Bone className="h-4 w-24" />
       </div>
+      <FlagsAllBody />
+    </Shell>
+  );
+}
+
+/** The All flags view under the hub's tabs (its tiles and Needs you strip). */
+function FlagsAllBody() {
+  return (
+    <>
       <div className="flex flex-wrap items-center gap-3">
         <Bone className="h-10 w-56 rounded-full" />
         <Bone className="h-3.5 w-60" />
@@ -315,7 +324,65 @@ export function FlagsSkeleton() {
           <Bone className="h-3 w-72" />
         </div>
       </div>
+    </>
+  );
+}
+
+/** The Flags hub's content while a tab loads (owner QA, Dec 1: switching to BA scorecard kept
+ *  showing All flags for seconds). The title and tabs stay; only the view below is drawn. */
+export function FlagsTabSkeleton({view}: {view: 'all' | 'ba'}) {
+  return (
+    <Shell label={view === 'ba' ? 'the BA scorecard' : 'all flags'} className="flex flex-col gap-7">
+      {view === 'ba' ? <BaScorecardBody /> : <FlagsAllBody />}
     </Shell>
+  );
+}
+
+/** BA scorecard: BAs / Adjustments pills with month and store pickers, the three status tiles,
+ *  the month's causes, the sales line, then the 4-up grid of BA tiles. */
+function BaScorecardBody() {
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2">
+          {pill('w-20', 'h-7')}
+          {pill('w-28', 'h-7')}
+        </div>
+        <div className="flex gap-2">
+          <Bone className="h-8 w-36 rounded-lg" />
+          <Bone className="h-8 w-44 rounded-lg max-sm:hidden" />
+        </div>
+      </div>
+      <div className="-mt-1 grid grid-cols-3 gap-2 sm:gap-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between px-4')}>
+            <Bone className="h-4 w-24" />
+            <Bone className="h-6 w-8 max-sm:hidden" />
+          </div>
+        ))}
+      </div>
+      <div className="-mt-1 flex flex-col gap-3">
+        <Bone className="h-4 w-[30rem] max-w-full" />
+        <Bone className="h-3 w-[38rem] max-w-full" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        {Array.from({length: 8}, (_, i) => (
+          <div key={i} className={cn(CARD, 'flex h-[10.25rem] flex-col gap-3 p-4', i > 3 && 'max-sm:hidden')}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-2">
+                <Bone className="h-4 w-36" />
+                <Bone className="h-3.5 w-28" />
+              </div>
+              <Bone className="h-5 w-20 rounded-full" />
+            </div>
+            <Bone className="h-3 w-44" />
+            <div className="mt-auto border-t border-border/60 pt-3">
+              <Bone className="h-3 w-20" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

@@ -9,7 +9,8 @@ import {TabPanel, UnderlineTabs} from '@/components/analyst/underline-tabs';
 import type {ReactNode} from 'react';
 import {useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {RefreshCw} from 'lucide-react';
+import {CircleAlert, CircleCheck, RefreshCw} from 'lucide-react';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {runChecksAction} from '@/app/flags/actions';
 import {Button} from '@/components/ui/button';
 import {GL_PAGE} from '@/src/goldline-ui';
@@ -47,16 +48,37 @@ export function FlagsHubShell({view, company, canEdit, children}: {view: HubTab;
           <p className="text-sm leading-relaxed text-muted-foreground">{INTRO[view]}</p>
         </div>
         {canEdit && (
-          <Button size="sm" variant="outline" disabled={pending} onClick={runChecks}>
-            <RefreshCw aria-hidden className={cn('size-3.5', pending && 'animate-spin motion-reduce:animate-none')} /> Run checks
-          </Button>
+          <div className="flex flex-col items-end gap-2 max-sm:items-start">
+            {/* Owner QA, Dec 1: say what it does before it's pressed, and say it worked after. */}
+            <Tooltip.Provider delay={350} closeDelay={60}>
+              <Tooltip.Root>
+                <Tooltip.Trigger render={<span className="inline-flex" />}>
+                  <Button size="sm" variant="outline" disabled={pending} onClick={runChecks}>
+                    <RefreshCw aria-hidden className={cn('size-3.5', pending && 'animate-spin motion-reduce:animate-none')} /> {pending ? 'Checking…' : 'Run checks'}
+                  </Button>
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="z-50">
+                    <Tooltip.Popup className="max-w-[19rem] origin-[var(--transform-origin)] rounded-lg bg-foreground px-3 py-2 text-xs leading-snug text-pretty text-background shadow-[0_8px_24px_-8px_rgb(0_0_0/0.45)] transition-[opacity,transform] duration-150 ease-out data-[ending-style]:opacity-0 data-[instant]:transition-none data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:transition-none">
+                      Checks every committed form again: rows that don&apos;t add up, counts at 0 or below, and counts against POS sales. New problems become flags and fixed ones clear. Coop already does this for a store when its page is committed. Run it after adding POS sales or linking SKUs.
+                    </Tooltip.Popup>
+                  </Tooltip.Positioner>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </Tooltip.Provider>
+            {notice && !pending && (
+              <p
+                role="status"
+                className="tab-panel-in inline-flex max-w-[22rem] items-start gap-1.5 text-right text-xs leading-snug max-sm:text-left"
+                style={{color: notice.ok ? 'var(--status-good)' : 'var(--status-crit)'}}
+              >
+                {notice.ok ? <CircleCheck aria-hidden className="mt-px size-3.5 shrink-0" /> : <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" />}
+                <span>{notice.text}</span>
+              </p>
+            )}
+          </div>
         )}
       </header>
-      {notice && (
-        <p role="status" className={cn('mt-3 text-sm', notice.ok ? 'text-muted-foreground' : 'text-destructive')}>
-          {notice.text}
-        </p>
-      )}
       <UnderlineTabs id="flags" label="Flags views" className="mt-8" active={view} tabs={TABS.map((t) => ({key: t.v, label: t.label, href: t.href}))} />
       <TabPanel tab={view} className="pt-8">
         {children}

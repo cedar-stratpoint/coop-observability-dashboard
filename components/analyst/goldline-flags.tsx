@@ -12,6 +12,7 @@ import {addAdjustmentAction, deleteAdjustmentAction, formPagesAction, logLossAct
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
+import {FormScanPane} from '@/components/analyst/form-scan-pane';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
 
@@ -388,6 +389,9 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
   const [ci, setCi] = useState(0);
   const [pi, setPi] = useState(0);
   const [onlyFlagged, setOnlyFlagged] = useState(false);
+  // The row pointed at on the scan beside the form (owner QA, Dec 1): the page's first flagged row
+  // when the page opens, then whichever row the reader hovers or taps.
+  const [point, setPoint] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -432,6 +436,12 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
   // Flags are numbered down the page, so a boxed cell, its note and its card share a number.
   const num = new Map(pageFlags.map((f, i) => [f.id, i + 1]));
   const tag = TAG[tile.tag];
+  const pageKey = pg?.uploadId ?? null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- follows the page turn, not every render
+    setPoint(pg?.rows.find((r) => r.flagIds.length)?.itemCode ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page shown
+  }, [pageKey, ci, pi]);
 
   return (
     <div ref={top} className="flex scroll-mt-20 flex-col gap-4">
@@ -460,7 +470,27 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
       {error ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : !cycles ? (
-        <p className="text-sm text-muted-foreground">Loading the form…</p>
+        // Drawn like the form view itself: the pickers, the scan pane and the table (owner QA, Dec 1).
+        <div role="status" aria-busy="true" aria-label="Loading the form" className="skel-shell flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="skel-bone h-7 w-36 rounded-full" />
+            <div className="skel-bone h-8 w-56 rounded-lg" />
+          </div>
+          <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+            <div className="skel-bone h-[50dvh] rounded-xl lg:h-[calc(100dvh-6rem)]" />
+            <div className="flex flex-col gap-0 overflow-hidden rounded-xl border border-border bg-card">
+              {Array.from({length: 10}, (_, i) => (
+                <div key={i} className="flex items-center gap-6 border-b border-border/60 px-4 py-3 last:border-0">
+                  <div className="skel-bone h-3.5 w-48 rounded-md" />
+                  <div className="skel-bone ml-auto h-3.5 w-8 rounded-md" />
+                  <div className="skel-bone h-3.5 w-8 rounded-md max-sm:hidden" />
+                  <div className="skel-bone h-3.5 w-8 rounded-md" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <span className="sr-only">Loading the form…</span>
+        </div>
       ) : cycles.length === 0 ? (
         <Card>
           <CardContent className="px-6 py-10 text-center text-sm text-muted-foreground">No saved form for this BA in {fmtMonth(tile.month)}.</CardContent>
@@ -519,8 +549,16 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
             )}
           </div>
 
-          <Card className="py-0">
+          <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
+          <FormScanPane
+            company={company}
+            uploadId={pg?.uploadId ?? null}
+            pointCode={point}
+            className="h-[50dvh] lg:sticky lg:top-[calc(3.5rem+1rem)] lg:h-[calc(100dvh-6rem)]"
+          />
+          <Card className="min-w-0 py-0">
             <CardContent className="px-0 py-0">
+              <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">Hover or tap a row to point at it on the scan.</p>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] table-fixed text-sm">
                   <colgroup>
@@ -547,7 +585,7 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
                         </td>
                       </tr>
                     ) : (
-                      rows.map((r, i) => <FormLine key={`${r.itemCode}|${i}`} r={r} byId={byId} num={num} />)
+                      rows.map((r, i) => <FormLine key={`${r.itemCode}|${i}`} r={r} byId={byId} num={num} pointed={point === r.itemCode} onPoint={() => setPoint(r.itemCode)} />)
                     )}
                   </tbody>
                 </table>
@@ -555,6 +593,7 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
               <FormKey />
             </CardContent>
           </Card>
+          </div>
         </>
       )}
 
@@ -575,15 +614,21 @@ function FormView({tile, company, flags, canEdit, pending, act, onBack}: {tile: 
 }
 
 /** One form row, then a note under it for each flag, its arrow on the cell that's wrong. */
-function FormLine({r, byId, num}: {r: FormRow; byId: Map<string, FlagRow>; num: Map<string, number>}) {
+function FormLine({r, byId, num, pointed, onPoint}: {r: FormRow; byId: Map<string, FlagRow>; num: Map<string, number>; pointed: boolean; onPoint: () => void}) {
   const fl = r.flagIds.map((id) => byId.get(id)).filter((f): f is FlagRow => !!f);
   const boxed = new Map<FormCell, FlagRow>();
   for (const f of fl) for (const c of cellsOf(f)) if (!boxed.has(c)) boxed.set(c, f);
   const parts = new Set(fl.flatMap((f) => partsOf(f, r)));
   return (
     <>
-      <tr className={cn('align-top', fl.length ? '' : 'border-b border-border/60 last:border-0')} style={fl.length ? {background: tint(CAUSE[fl[0].cause].tone, 5)} : undefined}>
-        <td className="px-4 py-2.5">{r.name}</td>
+      <tr
+        onMouseEnter={onPoint}
+        onClick={onPoint}
+        aria-current={pointed ? 'true' : undefined}
+        className={cn('cursor-pointer align-top transition-colors duration-150 pointer-fine:hover:bg-muted/50', fl.length ? '' : 'border-b border-border/60 last:border-0', pointed && 'bg-muted/50')}
+        style={fl.length ? {background: tint(CAUSE[fl[0].cause].tone, pointed ? 10 : 5)} : undefined}
+      >
+        <td className={cn('px-4 py-2.5', pointed && 'shadow-[inset_3px_0_0_var(--primary)]')}>{r.name}</td>
         {CELLS.map(([c]) => {
           const f = boxed.get(c);
           const v = r[c];
@@ -625,7 +670,7 @@ function FormLine({r, byId, num}: {r: FormRow; byId: Map<string, FlagRow>; num: 
         const right = at > 60;
         return (
           <Fragment key={f.id}>
-            <tr className={cn(i === fl.length - 1 && 'border-b border-border/60 last:border-0')} style={{background: tint(tone, 5)}}>
+            <tr onMouseEnter={onPoint} onClick={onPoint} className={cn('cursor-pointer', i === fl.length - 1 && 'border-b border-border/60 last:border-0')} style={{background: tint(tone, pointed ? 10 : 5)}}>
               <td colSpan={CELLS.length + 1} className="relative px-3 pt-1.5 pb-3">
                 <span
                   aria-hidden
