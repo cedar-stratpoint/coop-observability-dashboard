@@ -54,6 +54,8 @@ export type UnifiedContact = {
   names: string[];
   emails: string[];
   mobiles: string[];
+  /** RET-19: the original handle of a booth lead whose handle was fixed (the team's log may still sit under it). */
+  instagramAlts?: string[];
 };
 
 /**
@@ -90,6 +92,7 @@ type Incoming = {
   tier?: string | null;
   prize?: string | null;
   instagram?: string | null;
+  instagramAlt?: string | null;
   campaign?: string | null;
   pet?: string | null;
   lastSeen?: string | null;
@@ -143,6 +146,7 @@ export function mergeContacts(
       mobile: l.mobile,
       prize: l.prize,
       instagram: leadHandle(l)?.trim().replace(/^@/, '') || null, // the handle in use (RET-19: a team fix wins over the original)
+      instagramAlt: l.instagramFixed && l.instagramFixed !== l.instagram ? l.instagram?.trim().replace(/^@/, '') || null : null,
       campaign: l.campaign,
       pet: l.pet,
       lastSeen: l.collectedAt,
@@ -237,6 +241,7 @@ export function mergeContacts(
       names: distinct(records.map((r) => r.name)),
       emails: distinct(records.map((r) => r.email)),
       mobiles: distinct(records.map((r) => r.mobile)),
+      instagramAlts: distinct(records.map((r) => r.instagramAlt)),
     });
   }
 

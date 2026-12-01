@@ -14,3 +14,4 @@
 - "Liked but no reply" = contact_status liked. "Wrong IG leads" = contact_status invalid_handle; they need a corrected handle, not another DM.
 - A lead's Instagram can be fixed by the team: `instagram` in list_leads is the handle in use, `was` is the original. Contacts match both handles; a wrong-IG log on the old handle stops counting once fixed. In SQL the handle is coalesce(l.instagram_fixed, l.instagram); customer_contacts.outcome null = no reply yet.
 - Leads added by hand (source "added by hand", added_by not null) are real leads with prize None: no voucher. Say so when voucher counts matter.
+- "column does not exist" on instagram_fixed, fixed_by, fixed_at, added_by or outcome: this environment has not run the RET-19 SQL or the Explore rebuild yet. Say so plainly; do not guess or retry other names.
