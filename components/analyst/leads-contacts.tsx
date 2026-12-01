@@ -3,7 +3,7 @@
 // RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus} from 'lucide-react';
 import {cn} from '@/lib/utils';
@@ -33,9 +33,9 @@ import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
 import {OUTCOME_UI} from './contact-outcome-ui';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
 import {useToasts, ToastStack} from './toast-stack';
-import {undoContacts} from '@/src/customer-contacts-actions';
 import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
@@ -235,14 +235,13 @@ export function LeadsContacts({
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
   const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
   // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     setPage(1);
-    setSelected(new Set());
+    clear();
   };
 
   const prizes = useMemo(() => prizeTally(leads), [leads]);
@@ -300,46 +299,15 @@ export function LeadsContacts({
   const start = (current - 1) * size;
   const rows = filtered.slice(start, start + size);
 
+  const {selected, clear, toggle, togglePage, allOnPage, pageBox} = useBulkSelection(rows, leadKey);
   // Only leads still shown count, so a stale key can never be logged.
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
-  const allOnPage = rows.length > 0 && rows.every((l) => selected.has(leadKey(l)));
-  const someOnPage = rows.some((l) => selected.has(leadKey(l)));
-  const toggle = (l: SpinLead) =>
-    setSelected((cur) => {
-      const next = new Set(cur);
-      if (!next.delete(leadKey(l))) next.add(leadKey(l));
-      return next;
-    });
-  // "Select all shown": the current page of the filtered list only.
-  const togglePage = () =>
-    setSelected((cur) => {
-      const next = new Set(cur);
-      for (const l of rows) allOnPage ? next.delete(leadKey(l)) : next.add(leadKey(l));
-      return next;
-    });
-  const pageBox = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (pageBox.current) pageBox.current.indeterminate = someOnPage && !allOnPage;
-  }, [someOnPage, allOnPage]);
   const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
   function onBulkLogged(res: {logged: number; skipped: number; ids: string[]}) {
     setBulkOpen(false);
-    setSelected(new Set());
-    const ids = res.ids;
-    push({
-      kind: 'ok',
-      text: `${res.logged.toLocaleString()} logged${res.skipped ? ` · ${res.skipped.toLocaleString()} skipped: no contact info` : ''}`,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          void undoContacts(ids).then((r) => {
-            push(r.ok ? {kind: 'ok', text: `${r.undone.toLocaleString()} undone`} : {kind: 'error', text: r.error});
-            if (r.ok) router.refresh();
-          });
-        },
-      },
-    });
+    clear();
+    bulkLoggedToast(res, push, () => router.refresh());
   }
 
   const handles = filtered.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
@@ -547,6 +515,12 @@ export function LeadsContacts({
         {rows.length === 0 && <div className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</div>}
       </div>
 
+      {canSelect && rows.length > 0 && (
+        <label className="flex items-center gap-2 px-1 text-xs text-muted-foreground md:hidden">
+          <input type="checkbox" checked={allOnPage} onChange={togglePage} className="size-4 cursor-pointer accent-[var(--primary)]" />
+          Select all shown
+        </label>
+      )}
       <ul className="flex flex-col divide-y rounded-xl border md:hidden">
         {rows.map((l) => {
           const w = websiteText(vouchers[leadKey(l)]);
@@ -603,8 +577,8 @@ export function LeadsContacts({
         />
       )}
       {canSelect && (
-        <BulkLogBar count={chosen.length} scope="from the current filter" noun="leads" onClear={() => setSelected(new Set())} onLog={() => setBulkOpen(true)}>
-          <CopyButton text={chosenHandles.join('\n')} className={cn(BULK_BAR_BTN, !chosenHandles.length && 'pointer-events-none opacity-50')}>
+        <BulkLogBar count={chosen.length} scope="from the current filter" noun="leads" onClear={() => clear()} onLog={() => setBulkOpen(true)}>
+          <CopyButton text={chosenHandles.join('\n')} disabled={!chosenHandles.length} className={BULK_BAR_BTN}>
             Copy IG handles
           </CopyButton>
         </BulkLogBar>

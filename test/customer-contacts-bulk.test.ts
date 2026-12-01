@@ -9,6 +9,30 @@ const input = {channel: 'instagram', outcome: 'liked', note: 'Dec promo'};
 const person = (instagram: string | null, email: string | null = null, mobile: string | null = null) => ({email, instagram, mobile});
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+describe('buildBulkRows hardening', () => {
+  it('normalised keys win over anything the input carries', () => {
+    const r = buildBulkRows([person('@Luna')], {...input, instagram: 'evil', email: 'x@y.z'} as never, false, ME, NOW);
+    expect('rows' in r && r.rows[0]).toMatchObject({contact_instagram: 'luna'});
+    expect('rows' in r && r.rows[0]).not.toHaveProperty('customer_email', 'x@y.z');
+  });
+  it('malformed people are an error, not a throw', () => {
+    for (const bad of [null, 'a', 5, {}, [null], ['x'], [5], [[]]]) {
+      expect(() => buildBulkRows(bad as never, input, false, ME, NOW)).not.toThrow();
+      expect(buildBulkRows(bad as never, input, false, ME, NOW)).toHaveProperty('error');
+    }
+  });
+  it('dedupes people sharing an email, a handle or a mobile: one row each', () => {
+    const r = buildBulkRows(
+      [person('luna', 'a@b.co'), person('@Luna'), person(null, 'A@B.co'), person('kit', null, '09171234567'), person('kit2', null, '0917 123 4567'), person('zed')],
+      input,
+      false,
+      ME,
+      NOW,
+    );
+    expect('rows' in r && r.rows).toHaveLength(3);
+  });
+});
+
 describe('buildBulkRows', () => {
   it('builds one row per person, with the same shape a single log writes', () => {
     const r = buildBulkRows([person('@Mochi.and.bean'), person(null, 'A@B.co')], input, false, ME, NOW);
@@ -72,6 +96,16 @@ describe('logContactsWith', () => {
     expect(d.calls).toHaveLength(1);
     expect(d.calls[0]).toHaveLength(2);
   });
+  it('malformed people come back as an error result, never a throw', async () => {
+    const d = deps();
+    expect(await logContactsWith(d, 'nope' as never, input, false, NOW)).toMatchObject({ok: false});
+    expect(await logContactsWith(d, [null] as never, input, false, NOW)).toMatchObject({ok: false});
+    expect(d.calls).toHaveLength(0);
+  });
+  it('the count is unique people', async () => {
+    const d = deps();
+    expect(await logContactsWith(d, [person('a'), person('@A'), person('b')], input, false, NOW)).toMatchObject({ok: true, logged: 2, skipped: 0});
+  });
   it('needs a session and never inserts without one', async () => {
     const d = deps({actor: async () => null});
     expect(await logContactsWith(d, [person('a')], input, false, NOW)).toEqual({ok: false, error: 'Sign in again to log contacts.'});
@@ -115,6 +149,17 @@ describe('undoContactsWith', () => {
     expect(await undoContactsWith(deps(), ['nope'])).toMatchObject({ok: false});
     expect(await undoContactsWith(deps({actor: async () => null}), [ID(1)])).toEqual({ok: false, error: 'Sign in again to log contacts.'});
     expect(await undoContactsWith(deps({deleteOwnMany: async () => ({error: {message: 'x'}, deleted: 0})}), [ID(1)])).toMatchObject({ok: false});
+  });
+  it('partial undo reports how many actually went', async () => {
+    const d = deps({deleteOwnMany: async () => ({error: null, deleted: 1})});
+    expect(await undoContactsWith(d, [ID(1), ID(2), ID(3)])).toEqual({ok: true, undone: 1});
+  });
+  it('refuses more than 500 ids without deleting', async () => {
+    let called = false;
+    const d = deps({deleteOwnMany: async () => ((called = true), {error: null, deleted: 0})});
+    const many = Array.from({length: 501}, (_, i) => ID(i + 1));
+    expect(await undoContactsWith(d, many)).toMatchObject({ok: false});
+    expect(called).toBe(false);
   });
   it('nothing to undo is ok with 0', async () => {
     expect(await undoContactsWith(deps(), [])).toEqual({ok: true, undone: 0});

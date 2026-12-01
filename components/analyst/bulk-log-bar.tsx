@@ -5,6 +5,7 @@
 import type {ReactNode} from 'react';
 import {MessageSquarePlus} from 'lucide-react';
 import {cn} from '@/lib/utils';
+import {BULK_MAX} from '@/src/customer-contacts';
 
 /** The look of a button on the bar (inverted: the bar is foreground on background). Pass to CopyButton's className too. */
 export const BULK_BAR_BTN =
@@ -27,14 +28,16 @@ export type BulkLogBarProps = {
 
 export function BulkLogBar({count, scope, noun = 'rows', onClear, onLog, children, logLabel = 'Log contact for all'}: BulkLogBarProps) {
   if (count === 0) return null;
+  const tooMany = count > BULK_MAX;
   return (
     <div
       role="region"
       aria-label={`Bulk actions for selected ${noun}`}
-      className="sticky bottom-3 z-30 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-foreground px-4 py-3 text-background shadow-lg animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-md:bottom-[4.75rem]"
+      className="sticky bottom-3 z-30 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-foreground px-4 py-3 text-background shadow-lg animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-md:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))]"
     >
       <span role="status" aria-live="polite" className="text-xs">
         <strong className="tabular-nums">{count.toLocaleString()}</strong> selected{scope ? ` · ${scope}` : ''}
+        {tooMany && <span className="ml-2 font-semibold"> Select up to {BULK_MAX} at a time</span>}
       </span>
       <span className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={onClear} className={BULK_BAR_BTN}>
@@ -44,6 +47,7 @@ export function BulkLogBar({count, scope, noun = 'rows', onClear, onLog, childre
         <button
           type="button"
           onClick={onLog}
+          disabled={tooMany}
           className={cn(BULK_BAR_BTN, 'border-background bg-background font-semibold text-foreground hover:bg-background/90')}
         >
           <MessageSquarePlus className="size-3.5" aria-hidden />

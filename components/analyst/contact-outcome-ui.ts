@@ -1,8 +1,7 @@
 // One place for how a contact Result looks: the Log dialog (selected choice, history badge) and the leads status chip read it,
-// (full class strings, so Tailwind sees them) so Liked / Replied / Wrong IG keep the same icon and colour everywhere.
+// so Liked / Replied / Wrong IG keep the same icon and colour everywhere. Full class strings, so Tailwind sees them.
 import {Heart, Reply, TriangleAlert} from 'lucide-react';
 import type {ContactOutcome} from '@/src/customer-contacts';
-
 
 export const OUTCOME_UI: Readonly<
   Record<
