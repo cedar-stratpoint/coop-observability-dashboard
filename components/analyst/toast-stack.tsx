@@ -5,11 +5,17 @@ import {createPortal} from 'react-dom';
 import {CheckCircle2, X, XCircle} from 'lucide-react';
 
 // Short confirmations, the same look as the Uploads page's: bottom right on desktop, bottom
-// centre above the phone tab bar, auto-dismissed, announced politely to screen readers.
+// centre above the phone tab bar, auto-dismissed (not one with an Undo: it stays until closed), announced politely to screen readers.
 // Portalled to <body>: an animated (transformed) page wrapper turns `fixed` into "bottom of
 // the page", so on a long scan board the toast landed far below the screen (QA, Nov 25).
 
 export type ToastItem = {id: number; kind: 'ok' | 'error'; text: string; action?: {label: string; onClick: () => void}};
+
+/** What is left after one auto-dismiss: the oldest toast WITHOUT an action goes. A toast with an action (Undo) stays until dismissed. */
+export function dropAutoDismissed(all: ToastItem[]): ToastItem[] {
+  const i = all.findIndex((x) => !x.action);
+  return i < 0 ? all : all.filter((_, j) => j !== i);
+}
 
 export function useToasts(ms = 6000) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -19,8 +25,8 @@ export function useToasts(ms = 6000) {
   }, []);
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((x) => x.id !== id)), []);
   useEffect(() => {
-    if (!toasts.length) return;
-    const t = setTimeout(() => setToasts((all) => all.slice(1)), ms);
+    if (!toasts.some((x) => !x.action)) return;
+    const t = setTimeout(() => setToasts(dropAutoDismissed), ms);
     return () => clearTimeout(t);
   }, [toasts, ms]);
   return {toasts, push, dismiss};
@@ -33,7 +39,7 @@ export function ToastStack({toasts, dismiss}: {toasts: ToastItem[]; dismiss: (id
   return createPortal(
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end"
+      className="pointer-events-none fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] [[data-bulk-bar]_&]:max-md:bottom-[calc(env(safe-area-inset-bottom)+12rem)] z-50 flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end"
     >
       {toasts.map((t) => (
         <div

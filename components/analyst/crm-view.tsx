@@ -72,6 +72,9 @@ import {cn} from '@/lib/utils';
 import {Metric} from './metric';
 import {RefreshControl} from './refresh-control';
 import {ContactLogDialog} from './contact-log-dialog';
+import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
+import {ToastStack, useToasts} from './toast-stack';
 import {FilterSelect} from './filter-select';
 import {CohortBuilderDialog, blankDraft, draftFromProposal, draftOf, type CohortDraft} from './cohort-builder-dialog';
 import {CohortDraftCard, type CohortDraftValue} from './cohort-draft-card';
@@ -738,6 +741,15 @@ export function CrmView({
   // past the end would render an empty table.
   const safePage = Math.min(page, pageCount);
   const shown = <T,>(rows: T[]): T[] => rows.slice((safePage - 1) * per, safePage * per);
+
+  // RET-19 bulk log on the Customers table: the keys per customer are the single "Log a contact"'s (crmPerson: email, plus the phone).
+  // A customer with no email cannot be logged here, so has no checkbox. A filter, search or tab change clears the selection.
+  const pageCustomers = useMemo(() => (tab === 'customers' ? shown(customerList).filter(canLog) : []), [tab, customerList, safePage, per]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bulkSel = useBulkSelection(pageCustomers, (c) => c.shopifyCustomerId, JSON.stringify([tab, needle, customerFilter, preset, cohortSel, igFilter, psFilter]));
+  const chosen = useMemo(() => (tab === 'customers' ? customerList.filter((c) => bulkSel.selected.has(c.shopifyCustomerId) && canLog(c)) : []), [tab, customerList, bulkSel.selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosenEmails = chosen.flatMap((c) => (c.email ? [c.email] : []));
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const {toasts, push, dismiss} = useToasts(10000);
 
   const onTab = (t: Tab) => {
     setTab(t);
@@ -1431,6 +1443,9 @@ export function CrmView({
                     )}
                     {tab === 'customers' && (
                       <tr>
+                        <th className="w-8 px-3 py-2.5">
+                          <input ref={bulkSel.pageBox} type="checkbox" checked={bulkSel.allOnPage} onChange={bulkSel.togglePage} disabled={pageCustomers.length === 0} aria-label="Select all shown" className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                        </th>
                         <SortTh label="Name" k="name" sort={customerSort} onSort={sortCustomers} />
                         <th className={th}>Contact</th>
                         <SortTh label="Email" k="email" sort={customerSort} onSort={sortCustomers} />
@@ -1543,7 +1558,10 @@ export function CrmView({
                       ))}
                     {tab === 'customers' &&
                       shown(customerList).map((c) => (
-                        <tr key={c.shopifyCustomerId} className="border-b last:border-0">
+                        <tr key={c.shopifyCustomerId} className={cn('border-b last:border-0', bulkSel.selected.has(c.shopifyCustomerId) && 'bg-primary/5')}>
+                          <td className="w-8 px-3 py-2.5">
+                            {canLog(c) && <input type="checkbox" checked={bulkSel.selected.has(c.shopifyCustomerId)} onChange={() => bulkSel.toggle(c)} aria-label={`Select ${nameOf(c) || c.email}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />}
+                          </td>
                           <td className="px-4 py-2.5">
                             <ProfileLink onOpen={open} owner={c} className="font-medium">{nameOf(c) || '—'}</ProfileLink>
                           </td>
@@ -1636,6 +1654,12 @@ export function CrmView({
 
               {/* Mobile (below md): the same rows as scannable cards. Same data
                   and order as the table; the desktop table is hidden under md. */}
+              {tab === 'customers' && pageCustomers.length > 0 && (
+                <label className="flex items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:hidden">
+                  <input type="checkbox" checked={bulkSel.allOnPage} onChange={bulkSel.togglePage} className="size-4 cursor-pointer accent-[var(--primary)]" />
+                  Select all shown
+                </label>
+              )}
               <ul className="divide-y divide-border md:hidden">
                 {tab === 'carts' &&
                   shown(cartRows).map((c) => {
@@ -1723,8 +1747,9 @@ export function CrmView({
                   ))}
                 {tab === 'customers' &&
                   shown(customerList).map((c) => (
-                    <li key={c.shopifyCustomerId} className="px-4 py-3">
+                    <li key={c.shopifyCustomerId} className={cn('px-4 py-3', bulkSel.selected.has(c.shopifyCustomerId) && 'bg-primary/5')}>
                       <div className="flex items-start justify-between gap-3">
+                        {canLog(c) && <input type="checkbox" checked={bulkSel.selected.has(c.shopifyCustomerId)} onChange={() => bulkSel.toggle(c)} aria-label={`Select ${nameOf(c) || c.email}`} className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />}
                         <ProfileLink onOpen={open} owner={c} className="min-w-0 flex-1 truncate text-sm font-medium">
                           {nameOf(c) || '—'}
                         </ProfileLink>
@@ -1880,6 +1905,31 @@ export function CrmView({
           }}
         />
       )}
+      {tab === 'customers' && (
+        <BulkLogBar count={chosen.length} scope="from the current filter" noun="customers" onClear={bulkSel.clear} onLog={() => setBulkOpen(true)}>
+          <CopyButton text={chosenEmails.join('\n')} disabled={chosenEmails.length === 0} className={BULK_BAR_BTN}>
+            Copy emails
+          </CopyButton>
+        </BulkLogBar>
+      )}
+      {bulkOpen && chosen.length > 0 && (
+        <ContactLogDialog
+          name=""
+          legacy={contactLogLegacy}
+          wrongIg={false}
+          bulk={{
+            noun: 'customers',
+            people: chosen.map(crmPerson),
+            onLogged: (res) => {
+              setBulkOpen(false);
+              bulkSel.clear();
+              bulkLoggedToast(res, push, () => router.refresh());
+            },
+          }}
+          onClose={() => setBulkOpen(false)}
+        />
+      )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
       {logFor && (
         <ContactLogDialog
           name={nameOf(logFor)}
@@ -1887,6 +1937,7 @@ export function CrmView({
           history={historyOf(logFor)}
           viewer={viewer}
           legacy={contactLogLegacy}
+          wrongIg={false}
           onClose={() => setLogFor(null)}
         />
       )}

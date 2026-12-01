@@ -73,4 +73,27 @@ describe('spin-lead sync', () => {
       {column: 'email', value: 'Old@x.com', name: 'Old Lead'},
     ]);
   });
+
+  // RET-19: dedupe stays on the ORIGINAL handle, so a lead whose handle was fixed is not re-added by Update.
+  it('does not re-add a lead whose Instagram was fixed (existing rows carry the original handle)', () => {
+    const existing = [{email: null, instagram: 'andrhey16', instagramFixed: 'andrhey.16'}];
+    expect(newSpinLeadRows([remote()], existing)).toEqual([]);
+  });
+});
+
+// RET-19 fix wave I2: a lead added by hand must not hide that person's real booth spin from the Update button.
+describe('spin-lead sync and hand-added leads', () => {
+  it('imports the booth spin of a person who was also added by hand (by handle and by email)', () => {
+    const existing = [{email: null, instagram: 'andrhey16', addedBy: 'ana@zoomy.ph'}, {email: 'k@x.com', instagram: null, addedBy: 'ana@zoomy.ph'}];
+    const rows = newSpinLeadRows([remote(), remote({contact: 'K@x.com'})], existing);
+    expect(rows.map((r) => r.email ?? r.instagram)).toEqual(['andrhey16', 'K@x.com']);
+  });
+  it('still skips a booth lead that is already imported', () => {
+    expect(newSpinLeadRows([remote()], [{email: null, instagram: 'andrhey16', addedBy: null}])).toEqual([]);
+    expect(newSpinLeadRows([remote()], [{email: null, instagram: 'andrhey16'}])).toEqual([]);
+  });
+  it('a hand-added row can still receive a name', () => {
+    const fills = nameFills([remote({name: 'Andrhey'})], [{email: null, instagram: 'andrhey16', name: null, addedBy: 'ana@zoomy.ph'} as never]);
+    expect(fills).toEqual([{column: 'instagram', value: 'andrhey16', name: 'Andrhey'}]);
+  });
 });
