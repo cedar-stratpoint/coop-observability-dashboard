@@ -291,3 +291,25 @@ describe('RET-19 fix round: people and matches modes honour a fixed handle like 
     expect('table' in r && r.table.rows.length).toBeGreaterThan(0);
   });
 });
+
+describe('RET-19 fix round 2: a person with two fixed leads honours every original handle', () => {
+  const src = (rows: CustomerContact[]): PeopleSource => ({
+    website: [],
+    lazada: [],
+    leads: [
+      lead({email: 'two@example.com', instagram: 'old.one', instagramFixed: 'new.one'}),
+      lead({email: 'two@example.com', instagram: 'old.two', instagramFixed: 'new.two', collectedAt: '2026-09-26T03:00:00Z'}),
+    ],
+    facts: {...FACTS, log: {rows, legacy: false}},
+  });
+  it('a log under either old handle counts', () => {
+    for (const h of ['old.one', 'old.two']) {
+      expect(people({source: 'booth'}, src([contact({instagram: h, outcome: 'liked'})])).table.rows[0]).toMatchObject({contact_status: 'liked'});
+    }
+  });
+  it('a Wrong IG log on either old handle is ignored', () => {
+    for (const h of ['old.one', 'old.two']) {
+      expect(people({source: 'booth'}, src([contact({instagram: h, outcome: 'invalid_handle'})])).table.rows[0]).toMatchObject({contact_status: 'not_contacted'});
+    }
+  });
+});

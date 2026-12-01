@@ -55,7 +55,7 @@ const COLUMNS: ResultColumn[] = [
 
 const joinClean = (values: string[], max = 80): string | null => clean(values.map((v) => clean(v, 60)).filter(Boolean).join('; '), max);
 
-const keysOf = (p: UnifiedContact) => ({emails: p.emails, mobiles: p.mobiles, instagram: p.instagram, instagramAlt: p.instagramAlts?.[0] ?? null});
+const keysOf = (p: UnifiedContact) => ({emails: p.emails, mobiles: p.mobiles, instagram: p.instagram, instagramAlts: p.instagramAlts});
 const toRow = (p: UnifiedContact, n: number, f: PersonFacts): MetricRow => ({
   n,
   name: clean(p.name, 80),

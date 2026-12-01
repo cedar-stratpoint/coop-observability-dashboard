@@ -97,11 +97,11 @@ describe('lead fixed handle', () => {
     expect(leadHandle(base)).toBe('karlasy');
     expect(leadHandle({...base, instagram: null})).toBeNull();
   });
-  it('person carries the fix as instagram and the original as instagramAlt', () => {
-    expect(leadPerson(fixed)).toMatchObject({instagram: 'karla.sy', instagramAlt: 'karlasy'});
+  it('person carries the fix as instagram and the original as instagramAlts', () => {
+    expect(leadPerson(fixed)).toMatchObject({instagram: 'karla.sy', instagramAlts: ['karlasy']});
   });
   it('legacy rows (no new keys) and a fix equal to the original behave as before', () => {
-    expect(leadPerson(base)).toEqual({email: null, instagram: 'karlasy', mobile: null, instagramAlt: null});
-    expect(leadPerson({...fixed, instagramFixed: 'karlasy'})).toMatchObject({instagram: 'karlasy', instagramAlt: null});
+    expect(leadPerson(base)).toEqual({email: null, instagram: 'karlasy', mobile: null, instagramAlts: []});
+    expect(leadPerson({...fixed, instagramFixed: 'karlasy'})).toMatchObject({instagram: 'karlasy', instagramAlts: []});
   });
 });
