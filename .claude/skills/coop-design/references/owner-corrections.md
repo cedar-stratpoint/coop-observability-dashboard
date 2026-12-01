@@ -20,6 +20,9 @@ Read these first. Most individual corrections below are one of these:
 
 ### 2026-12-01
 - **A page opened from Flags had no BA field, so a misread BA ("Aia Nikta Trazona") could only be committed as read; Flags showed each page's raw read, a different spelling per page.** → Every field the commit saves is visible and editable on every route into the page, not only the main one. A name shown in a list is the one the page will save (committed, else the field's default), never the reader's raw text. *Patterns 2, 8.*
+- **Switching to the BA scorecard tab kept showing All flags for seconds.** The tabs are one route with `?view=`, so `loading.tsx` never ran. → Tabs that change a search param stream their content in a `<Suspense key={view}>` with that view's own skeleton; the frame renders at once. *Pattern 5.*
+- **"Run checks" had no explanation and its result was a grey line nobody noticed** ("I don't know yet what this button does"). → A tooltip that says what it checks and when to use it; "Checking…" while it runs; a green ✓ result beside the button. A repeat of the "every action says what it does" rule. *Patterns 1, 5.*
+- **A BA's form on the scorecard had no scan**, so nobody could confirm a flag against the paper. → Any view that judges what was written shows the scan beside it, with the pointer on the row in focus (`FormScanPane`).
 
 ### 2026-11-30
 - **Products written in that aren't in the catalog couldn't be added, and the ones the reader found were silently dropped at commit** ("Liquid Eyebrow Duo", 93 pieces for pull out, ₱27,632; Caramel, Sugar Rush). The commit skipped any row without an item code. → Keep them (written_in_counts), list them on SKU Linking to link or dismiss, value them in the totals check; and a "Pulled out" mark that still counts. *Pattern 2.*

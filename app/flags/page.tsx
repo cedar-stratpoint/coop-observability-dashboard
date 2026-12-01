@@ -8,6 +8,8 @@ import {endMomentsEnabled} from '@/src/goldline-scan-filed';
 import {GoldlineFlags} from '@/components/analyst/goldline-flags';
 import {FlagsHub} from '@/components/analyst/flags-hub';
 import {FlagsHubShell} from '@/components/analyst/flags-hub-shell';
+import {FlagsTabSkeleton} from '@/components/analyst/skeletons';
+import {Suspense} from 'react';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,30 +34,35 @@ export default async function Page(props: {searchParams: Promise<Search>}) {
   const canEdit = canEditData(ctx.role);
   const hub = flagsHubEnabled();
 
-  if (hub && one('view') !== 'ba') {
-    const data = await flagLines(ctx.companyId, scope);
-    const initial = parseFlagFilter({store: one('store'), month: one('month'), source: one('source'), status: 'all', q: one('q')});
-    // The view (?status=), the open tile (?kind=) and its page (?p=) are read on the client:
-    // switching or opening a tile is instant, in the same page, not a new request.
+  const companyId = ctx.companyId;
+  if (hub) {
+    // The title and tabs render at once; the view streams in behind its own skeleton. Keyed by
+    // the view, so switching tabs shows the new view's skeleton instead of the old view's content
+    // (owner QA, Dec 1: BA scorecard kept showing All flags for seconds on first load).
+    const view = one('view') === 'ba' ? 'ba' : 'all';
     return (
-      <FlagsHubShell view="all" company={ctx.companyId} canEdit={canEdit}>
-        <FlagsHub data={data} initial={initial} company={ctx.companyId} canEdit={canEdit} endMoments={endMomentsEnabled(ctx.companyId)} />
+      <FlagsHubShell view={view} company={companyId} canEdit={canEdit}>
+        <Suspense key={view} fallback={<FlagsTabSkeleton view={view} />}>
+          {view === 'ba' ? <Scorecard companyId={companyId} scope={scope} canEdit={canEdit} openKey={one('open')} month={one('month')} hub /> : <AllFlags companyId={companyId} scope={scope} canEdit={canEdit} one={one} />}
+        </Suspense>
       </FlagsHubShell>
     );
   }
+  return <Scorecard companyId={companyId} scope={scope} canEdit={canEdit} openKey={one('open')} month={one('month')} hub={false} />;
+}
 
-  const data = await getFlagsData(ctx.companyId, scope);
+async function AllFlags({companyId, scope, canEdit, one}: {companyId: string; scope: string[] | null; canEdit: boolean; one: (k: string) => string | null}) {
+  const data = await flagLines(companyId, scope);
+  const initial = parseFlagFilter({store: one('store'), month: one('month'), source: one('source'), status: 'all', q: one('q')});
+  // The view (?status=), the open tile (?kind=) and its page (?p=) are read on the client:
+  // switching or opening a tile is instant, in the same page, not a new request.
+  return <FlagsHub data={data} initial={initial} company={companyId} canEdit={canEdit} endMoments={endMomentsEnabled(companyId)} />;
+}
+
+async function Scorecard({companyId, scope, canEdit, openKey, month: m, hub}: {companyId: string; scope: string[] | null; canEdit: boolean; openKey: string | null; month: string | null; hub: boolean}) {
+  const data = await getFlagsData(companyId, scope);
   // Deep link from the BA scorecard: ?open=<store|YYYY-MM|BA> opens that tile.
-  const openKey = one('open');
   const open = openKey && data.tiles.some((t) => t.key === openKey) ? openKey : null;
-  const m = one('month');
   const month = m && /^\d{4}-\d{2}$/.test(m) ? m : (open?.split('|')[1] ?? null);
-  const board = <GoldlineFlags company={ctx.companyId} data={data} canEdit={canEdit} initialOpen={open} initialMonth={month} embedded={hub} />;
-  return hub ? (
-    <FlagsHubShell view="ba" company={ctx.companyId} canEdit={canEdit}>
-      {board}
-    </FlagsHubShell>
-  ) : (
-    board
-  );
+  return <GoldlineFlags company={companyId} data={data} canEdit={canEdit} initialOpen={open} initialMonth={month} embedded={hub} />;
 }
