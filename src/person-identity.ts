@@ -73,10 +73,17 @@ export type LogRead = {legacy?: boolean};
 export function contactsOf(p: Person, contacts: readonly CustomerContact[] | null, links: readonly CustomerLink[], read: LogRead = {}): CustomerContact[] | null {
   if (contacts === null) return null;
   if (read.legacy && !keysOf(p).email) return null;
-  // A lead whose handle was fixed: "wrong / can't find IG" logged on the old handle was about the old handle, so it no longer counts.
+  // The history keeps every log, stale ones too (the Fix dialog promises it); contactStatus leaves the stale ones out.
+  return contacts.filter((c) => isTheirs(p, c, links));
+}
+
+/**
+ * A lead whose handle was fixed: "wrong / can't find IG" logged on the old handle was about the old handle, so it stays in the
+ * history (marked) but no longer counts toward the status.
+ */
+export function isStaleContact(p: Person, c: CustomerContact): boolean {
   const old = oldHandles(p).filter((h) => h !== igHandle(p.instagram));
-  const stale = (c: CustomerContact) => c.outcome === 'invalid_handle' && old.includes(igHandle(c.instagram) ?? '');
-  return contacts.filter((c) => isTheirs(p, c, links) && !stale(c));
+  return c.outcome === 'invalid_handle' && old.includes(igHandle(c.instagram) ?? '');
 }
 
 export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'liked' | 'invalid_handle' | 'unknown';
@@ -91,8 +98,9 @@ const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: nul
 export function contactStatus(p: Person, contacts: readonly CustomerContact[] | null, links: readonly CustomerLink[], read: LogRead = {}): ContactStatus {
   const k = keysOf(p);
   if (!k.email && !k.handles.length && !k.mobile) return UNKNOWN;
-  const mine = contactsOf(p, contacts, links, read);
-  if (mine === null) return UNKNOWN;
+  const all = contactsOf(p, contacts, links, read);
+  if (all === null) return UNKNOWN;
+  const mine = all.filter((c) => !isStaleContact(p, c));
   if (mine.length === 0) return {state: 'not_contacted', lastAt: null, lastChannel: null};
   // The newest contact with a readable time; an unparseable contactedAt still counts as a contact but never as "last".
   let last: CustomerContact | null = null;

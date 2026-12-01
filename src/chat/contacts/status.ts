@@ -6,7 +6,7 @@
 import type {CustomerContact} from '../../customer-contacts';
 import type {CustomerLink} from '../../customer-links';
 import {pawsportLine, pawsportMatcher, pawsportState, type PawsportBadge, type PawsportRead, type PawsportState} from '../../pawsport';
-import {contactsOf, contactStatus, type ContactState, type Person} from '../../person-identity';
+import {contactsOf, contactStatus, isStaleContact, type ContactState, type Person} from '../../person-identity';
 import {manilaDayKey} from '../../pos-sales-compute';
 import type {MetricRow, ResultColumn} from '../result-types';
 
@@ -55,7 +55,7 @@ export function personFacts(facts: PeopleFacts | null) {
     let contacts: CustomerContact[] | null = null;
     if (state !== 'unknown' && log) {
       const seen = new Map<string, CustomerContact>();
-      for (const p of persons) for (const c of contactsOf(p, log.rows, links, read) ?? []) seen.set(c.id, c);
+      for (const p of persons) for (const c of contactsOf(p, log.rows, links, read) ?? []) if (!isStaleContact(p, c)) seen.set(c.id, c);
       contacts = [...seen.values()];
     }
     if (!facts || !match) return {state, lastAt, contacts, pawsport: 'unknown', badge: null};

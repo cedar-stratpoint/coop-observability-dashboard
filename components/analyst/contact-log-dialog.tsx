@@ -283,6 +283,7 @@ export function ContactLogDialog({
                               <span className={cn('ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium', OUTCOME_UI[h.outcome].text)}>
                                 <OutcomeIcon outcome={h.outcome} />{' '}
                                 {outcomeLabel(h.outcome)}
+                                {h.oldHandle && ' (old handle)'}
                               </span>
                             )}
                             <span className="ml-1.5 font-normal text-muted-foreground">
