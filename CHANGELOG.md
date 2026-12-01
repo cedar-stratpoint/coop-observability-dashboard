@@ -245,6 +245,13 @@ P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by
 ## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
 Dates are local working dates (GMT+8). Newest first.
 
+## 2026-12-01 — Release v1.34.16: BA field on every page review; scan beside a BA's form; scorecard skeleton; Run checks explained
+
+PROD release (cherry-picked onto main after v1.34.15). No SQL, env vars or flags. Owner QA, Dec 1:
+- #936: a page opened from Flags had no BA field, so a misread BA ("Aia Nikta Trazona") could only be committed as read, and Flags showed each page's raw read (a different spelling per page) even on committed pages. Every page review now has the BA field, defaulting to `shownBa`: a recorded spelling of the read, else the store's BA for the period from the BA list, else the read, with a note when it isn't the page's own read. Flags shows the committed BA, or that default for pages in review. Decision: the store's listed BA wins over a first-name misread only as a default the reviewer can change; no prompt at commit (owner declined one).
+- Same day, prod data fix (owner OK): Leonilsa Ramos, Ma Jofia C. Lucero and Marissa Dimaampao merged into Leonisa Ramos, Ma. Sofia Lucero and Vanessa Diumampo (inventory, flags, review_corrections; orphan `bas` rows removed). Diumampo is the right spelling.
+- #938: the BA scorecard tab showed All flags for seconds (a `?view=` tab never shows `loading.tsx`); each Flags view now streams in a Suspense keyed by the view with its own skeleton. A BA's form on the scorecard has the scan beside it (same viewer as the review, pointer on the first flagged row, then the row hovered or tapped). Run checks has a tooltip that says what it checks, "Checking…" while it runs, and a green result beside it that says what changed.
+
 ## 2026-12-01 — Release v1.34.15: products written in that aren't in the catalog are kept and linked; Pulled out mark
 
 PROD release (cherry-picked onto main after v1.34.14). SQL on Nichido prod first (owner OK, Dec 1): p13 (`written_in_counts`, additive) and p13b (recovered 10 written-in rows that earlier commits dropped, from 9 committed pages: Raspberry Float, Soft Black, SO NATURAL, Amber, Sugar rush, ...). No env vars or flags. #934: Add product accepts a product not in the catalog (written price optional); commits keep code-less rows instead of dropping them; SKU Linking lists them to link (counts move into Inventory; add or keep an existing count) or mark not a product; "Pulled out" mark (counted and valued, badged on Inventory, restock treats it as leaving); totals check values written-in rows at their written price.
