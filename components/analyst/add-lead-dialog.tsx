@@ -8,7 +8,7 @@ import {useRouter} from 'next/navigation';
 import {UserPlus, X} from 'lucide-react';
 import {addLead} from '@/src/spin-leads-actions';
 import {logContact} from '@/src/customer-contacts-actions';
-import {ADDED_BY_HAND, findDuplicateLead} from '@/src/spin-leads-add';
+import {ADDED_BY_HAND, findDuplicateLead, logNowInput} from '@/src/spin-leads-add';
 import {CONTACT_OUTCOMES, loggableKeys, outcomeLabel, type ContactOutcome} from '@/src/customer-contacts';
 import {emailKey, phoneKey} from '@/src/contacts-merge';
 import {igHandle} from '@/src/customer-links';
@@ -73,8 +73,7 @@ export function AddLeadDialog({
       let message = 'Lead added. It is marked Added by hand.';
       if (logIt) {
         const keys = loggableKeys(res.keys, legacy);
-        const channel = keys.instagram ? 'instagram' : keys.email ? 'email' : 'sms';
-        const logged = await logContact({...keys, channel, note: '', outcome: legacy ? null : outcome, ...(f.date < today ? {contactedAt: f.date} : {})});
+        const logged = await logContact(logNowInput(keys, outcome, legacy));
         message = logged.ok ? 'Lead added and the contact logged.' : `Lead added, but logging the contact failed: ${logged.error}`;
       }
       router.refresh();
@@ -161,7 +160,7 @@ export function AddLeadDialog({
               <fieldset className="flex flex-wrap gap-1.5">
                 <legend className={label}>Result</legend>
                 {RESULTS.map((o) => (
-                  <label key={o ?? 'none'} className={`mt-1 inline-flex h-7 cursor-pointer items-center rounded-full border px-2.5 text-[11px] font-medium ${outcome === o ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground hover:border-primary'}`}>
+                  <label key={o ?? 'none'} className={`mt-1 inline-flex h-7 cursor-pointer items-center rounded-full border px-2.5 text-[11px] font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 ${outcome === o ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground hover:border-primary'}`}>
                     <input type="radio" name="add-lead-result" checked={outcome === o} onChange={() => setOutcome(o)} className="sr-only" />
                     {outcomeLabel(o)}
                   </label>

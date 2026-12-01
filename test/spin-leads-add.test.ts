@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {addLeadWith, addedByHand, findDuplicateLead, validateAddLead, ADD_NOT_SET_UP, ADDED_BY_HAND, ALREADY_SIGNED_UP, type AddLeadDeps} from '../src/spin-leads-add';
+import {logNowInput, addLeadWith, addedByHand, findDuplicateLead, validateAddLead, ADD_NOT_SET_UP, ADDED_BY_HAND, ALREADY_SIGNED_UP, type AddLeadDeps} from '../src/spin-leads-add';
 import {isVoucherPrize} from '../src/spin-leads-sync';
 import {spinVoucherState} from '../src/spin-voucher';
 import type {SpinLead} from '../src/spin-leads-types';
@@ -97,5 +97,24 @@ describe('addLeadWith', () => {
   it('any other database error is a generic failure', async () => {
     const {deps} = mk({insert: async () => ({message: 'boom'})});
     expect(await addLeadWith(deps, base)).toEqual({ok: false, error: 'Adding the lead failed. Nothing was saved.'});
+  });
+});
+
+describe('logNowInput (also log a contact now)', () => {
+  it('logs now: no contactedAt, whatever the lead date', () => {
+    const input = logNowInput({email: null, instagram: 'bea', mobile: null}, 'liked', false);
+    expect(input).toEqual({email: null, instagram: 'bea', mobile: null, channel: 'instagram', note: '', outcome: 'liked'});
+    expect('contactedAt' in input).toBe(false);
+  });
+  it('channel falls back to email, then sms; legacy drops the result', () => {
+    expect(logNowInput({email: 'a@x.com', instagram: null, mobile: null}, null, false).channel).toBe('email');
+    expect(logNowInput({email: null, instagram: null, mobile: '0917'}, null, false).channel).toBe('sms');
+    expect(logNowInput({email: null, instagram: 'b', mobile: null}, 'replied', true).outcome).toBeNull();
+  });
+});
+
+describe('mobile length cap', () => {
+  it('refuses a mobile over 40 characters', () => {
+    expect(validateAddLead({...base, mobile: '0917123456' + '7'.repeat(40)}, 'a@b.c', NOW).ok).toBe(false);
   });
 });
