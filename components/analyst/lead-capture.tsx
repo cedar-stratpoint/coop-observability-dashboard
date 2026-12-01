@@ -100,11 +100,13 @@ export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; 
 
 
   if (leads.length === 0) {
-    return (
+    const empty = (
       <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
         No spin-the-wheel leads captured on these dates.
       </div>
     );
+    // The Event leads page's list carries "+ Add lead": keep it reachable when there is no lead yet (RET-19).
+    return list ? <div className="flex flex-col gap-6">{empty}{list}</div> : empty;
   }
 
   return (
