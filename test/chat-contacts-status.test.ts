@@ -263,3 +263,31 @@ describe('RET-19: liked, wrong IG, fixed handles, hand-added leads', () => {
     expect(rule).toMatch(/invalid_handle/);
   });
 });
+
+describe('RET-19 fix round: people and matches modes honour a fixed handle like the page', () => {
+  const FIXED_SRC: PeopleSource = {
+    website: [],
+    lazada: [],
+    leads: [lead({instagram: 'oldhandle', instagramFixed: 'newhandle'})],
+    facts: {
+      ...FACTS,
+      log: {rows: [contact({instagram: 'oldhandle', outcome: 'invalid_handle'}), contact({instagram: 'newhandle', outcome: 'liked'})], legacy: false},
+    },
+  };
+  it('people: the row shows the handle in use and reads the liked log (the old wrong-IG log is ignored)', () => {
+    const rows = people({source: 'booth'}, FIXED_SRC).table.rows;
+    expect(rows).toMatchObject([{instagram: '@newhandle', contact_status: 'liked'}]);
+  });
+  it('people: an old-handle log still counts as a contact for a fixed lead', () => {
+    const src: PeopleSource = {...FIXED_SRC, facts: {...FACTS, log: {rows: [contact({instagram: 'oldhandle', outcome: null})], legacy: false}}};
+    expect(people({source: 'booth'}, src).table.rows).toMatchObject([{contact_status: 'contacted'}]);
+  });
+  it('matches: a booth lead is keyed on the handle in use', async () => {
+    const {matchPeople: matchContacts} = await import('../src/chat/contacts/match');
+    const req = readContactsInput({mode: 'matches', scope: 'sources', a: 'booth', b: 'booth', min_tier: 'weak'});
+    if ('error' in req || req.mode !== 'matches') throw new Error('bad');
+    const two: PeopleSource = {website: [], lazada: [], leads: [lead({instagram: 'oldhandle', instagramFixed: 'same.person'}), lead({email: 'x@example.com', instagram: 'same.person'})], facts: FACTS};
+    const r = matchContacts(req, two as never);
+    expect('table' in r && r.table.rows.length).toBeGreaterThan(0);
+  });
+});
