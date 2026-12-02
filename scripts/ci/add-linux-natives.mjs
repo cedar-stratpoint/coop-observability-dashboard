@@ -1,34 +1,45 @@
 #!/usr/bin/env node
-// Prebuilt deploys from the GitLab runner, a macOS arm64 shell runner, need two fixes so the output
-// matches what Vercel's own linux x64 build machines produce:
+// Prebuilt deploys from GitLab need two fixes so the output matches what Vercel's own linux x64 build
+// machines produce. Two runners carry the "coop" tag and either can take the job: a macOS arm64 shell runner
+// and a Docker runner (linux, node:24 image, arm64 on Apple silicon). Whatever the host:
 //
-// 1. Native binaries. `npm ci` on the Mac installs darwin-arm64 builds of the runtime native packages
-//    (@napi-rs/canvas for the PDF renderer, sharp pulled in by Next). Vercel's functions cannot load them:
+// 1. Native binaries. `npm ci` installs the host's builds of the runtime native packages (@napi-rs/canvas
+//    for the PDF renderer, sharp pulled in by Next). Vercel's functions cannot load a darwin or arm64 build:
 //    the renderer would fail with "Cannot find module" and the read silently falls back to the whole PDF.
-// 2. Architecture. `vercel build` stamps every function with the host's arch ("arm64"); production builds
-//    on Vercel are "x86_64".
+// 2. Architecture. `vercel build` stamps every function with the host's arch; production builds on Vercel
+//    are "x86_64".
 //
+// On a linux x64 glibc host there is nothing to swap; only the arch is (re)set.
 // Both steps run AFTER `vercel build`, because `vercel build` reinstalls dependencies itself and would wipe
 // anything added to node_modules before it:
 //   node scripts/ci/add-linux-natives.mjs              add the linux x64 builds to node_modules, at the paths
 //                                                      and versions package-lock.json records (tarball from
 //                                                      the lock's `resolved` URL, checked against `integrity`)
-//   node scripts/ci/add-linux-natives.mjs --finalize   in every function: set x86_64, map the linux package
-//                                                      files in next to each darwin one, drop the darwin files;
-//                                                      fails if a darwin package has no linux build to swap in
+//   node scripts/ci/add-linux-natives.mjs --finalize   in every function: set x86_64, map the linux x64 package
+//                                                      files in next to each host one, drop the host files;
+//                                                      fails if a host package has no linux x64 build to swap in
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 
-// Runtime native packages: linux x64 build -> the darwin arm64 build npm installs on the runner.
-// Build-time natives (@next/swc, lightningcss, esbuild...) only run on the runner and are left alone.
+// The package suffix npm picks for this host, e.g. darwin-arm64 or linux-arm64(-gnu).
+const {platform, arch} = process;
+if (platform === 'linux' && !process.report.getReport().header.glibcVersionRuntime) {
+  throw new Error('musl (Alpine) hosts are not supported: use a glibc image such as node:24');
+}
+const host = `${platform}-${arch}`;
+
+// Runtime native packages: linux x64 build -> the host build npm installs on the runner (same package on a
+// linux x64 host, so those pairs drop out). Build-time natives (@next/swc, lightningcss, esbuild...) only run
+// on the runner and are left alone.
 const PAIRS = [
-  ['@napi-rs/canvas-linux-x64-gnu', '@napi-rs/canvas-darwin-arm64'],
-  ['@img/sharp-linux-x64', '@img/sharp-darwin-arm64'],
-  ['@img/sharp-libvips-linux-x64', '@img/sharp-libvips-darwin-arm64'],
-];
-const DARWIN = /\/(@napi-rs\/canvas|@img\/sharp|@img\/sharp-libvips)-darwin-arm64\//;
+  ['@napi-rs/canvas-linux-x64-gnu', `@napi-rs/canvas-${host}${platform === 'linux' ? '-gnu' : ''}`],
+  ['@img/sharp-linux-x64', `@img/sharp-${host}`],
+  ['@img/sharp-libvips-linux-x64', `@img/sharp-libvips-${host}`],
+].filter(([linux, hostPkg]) => linux !== hostPkg);
+const escape = (t) => t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const HOST_PKG = PAIRS.length ? new RegExp(`/(${PAIRS.map(([, h]) => escape(h)).join('|')})/`) : null;
 
 async function install() {
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
@@ -36,9 +47,9 @@ async function install() {
   for (const [path, meta] of Object.entries(lock.packages)) {
     const pair = PAIRS.find(([linux]) => path === `node_modules/${linux}` || path.endsWith(`/node_modules/${linux}`));
     if (!pair) continue;
-    // Only where npm installed the darwin build of the same package (so the loader is in use here).
-    const darwinPath = path.slice(0, -pair[0].length) + pair[1];
-    if (!existsSync(join(darwinPath, 'package.json'))) continue;
+    // Only where npm installed the host build of the same package (so the loader is in use here).
+    const hostPath = path.slice(0, -pair[0].length) + pair[1];
+    if (!existsSync(join(hostPath, 'package.json'))) continue;
     const pkgJson = join(path, 'package.json');
     if (existsSync(pkgJson) && JSON.parse(readFileSync(pkgJson, 'utf8')).version === meta.version) {
       console.log(`ok ${path}@${meta.version} (already present)`);
@@ -100,24 +111,24 @@ function finalize() {
     cfg.architecture = 'x86_64';
     const map = (cfg.filePathMap ??= {});
     for (const p of copiedFiles(dir)) {
-      if (DARWIN.test(p)) throw new Error(`${p}: darwin binary copied into the function (expected filePathMap only)`);
+      if (HOST_PKG?.test(p)) throw new Error(`${p}: ${host} binary copied into the function (expected filePathMap only)`);
     }
-    // Each darwin package dir the function ships (top level and nested, e.g. under pdf-to-img).
-    const darwinDirs = new Map();
+    // Each host package dir the function ships (top level and nested, e.g. under pdf-to-img).
+    const hostDirs = new Map();
     for (const key of Object.keys(map)) {
-      for (const [linux, darwin] of PAIRS) {
-        const i = key.indexOf(`${darwin}/`);
-        if (i >= 0) darwinDirs.set(key.slice(0, i + darwin.length), key.slice(0, i) + linux);
+      for (const [linux, hostPkg] of PAIRS) {
+        const i = key.indexOf(`${hostPkg}/`);
+        if (i >= 0) hostDirs.set(key.slice(0, i + hostPkg.length), key.slice(0, i) + linux);
       }
     }
-    for (const [darwinDir, linuxDir] of darwinDirs) {
+    for (const [hostDir, linuxDir] of hostDirs) {
       if (!existsSync(join(linuxDir, 'package.json'))) {
         missing.push(`${dir}: ${linuxDir}`);
         continue;
       }
       for (const file of copiedFiles(linuxDir)) map[file] = file; // repo-relative, same as vercel build writes
       for (const key of Object.keys(map)) {
-        if (key.startsWith(`${darwinDir}/`)) {
+        if (key.startsWith(`${hostDir}/`)) {
           delete map[key];
           dropped += 1;
         }
@@ -128,7 +139,7 @@ function finalize() {
   }
   if (nodeFuncs === 0) throw new Error('no Node.js functions found in the build output');
   if (missing.length) throw new Error(`linux x64 native build missing (run without --finalize first):\n  ${missing.join('\n  ')}`);
-  console.log(`ok: ${nodeFuncs} functions set to x86_64, ${swapped} darwin packages swapped for linux x64 (${dropped} darwin files dropped)`);
+  console.log(`ok (host ${host}): ${nodeFuncs} functions set to x86_64, ${swapped} ${host} packages swapped for linux x64 (${dropped} ${host} files dropped)`);
 }
 
 if (process.argv.includes('--finalize')) finalize();
