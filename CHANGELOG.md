@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stop Vercel preview builds on release branches (Dec 2)
+
+- `vercel.json` on `main` now sets `git.deploymentEnabled: { "release/**": false }`, so pushing a `release/*` branch no longer starts a Vercel build. About 100 unused builds a month (Cloud Cost Audit, Dec 1, fix 1; ~$10/mo of build CPU).
+- `main` still builds and ships production on merge. `staging` and `develop` already had Git builds off (GitLab CI deploys staging), so nothing changes there.
+- Trade-off: release PRs into `main` no longer get a Vercel preview or build check. Run `npm run build` on the release branch before opening the PR.
+
 ## Unreleased — RET-19 Event leads outreach: bulk log, Liked / Wrong IG, fix handle, add lead, Website CRM bulk (Dec 1)
 
 What Syl gets: she logs a whole batch of DMs in one go, records what came back (liked the post, wrong / can't-find IG, replied), fixes a lead's Instagram handle, adds a lead she met by hand, and asks Ask Coop about all of it ("Liked but no reply", "Wrong IG leads"). Nothing sends from Coop; it only records what the team did.
