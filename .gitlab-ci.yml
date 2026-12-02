@@ -11,6 +11,11 @@
 # Setup (GitLab project, Settings > CI/CD > Variables): COOP_VERCEL_TOKEN (masked, protected),
 # VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
 # branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
+#
+# Both jobs deploy prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output, so Vercel bills no
+# build time. Both are pinned to Lance's Mac (tag lance-macbook-stratty), a macOS arm64 shell runner (image: is ignored);
+# scripts/ci/add-linux-natives.mjs detects the host and makes the output linux x64 (it also handles linux arm64 Docker).
+# VERCEL_ENV is the environment vercel pull reads (pull has no --prod); DEPLOY_ARGS is the build and deploy target.
 
 workflow:
   rules:
@@ -45,8 +50,23 @@ stages:
       # VERCEL_GIT_* stay empty on CLI deploys, so pass the commit for /api/health to report.
       # The domain follows the target: --prod gets coop-cedar.vercel.app, --environment=staging gets
       # coop-cedar-staging.vercel.app (attached to the custom environment). No alias step needed.
-      vercel deploy $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
-        --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      if [ "${PREBUILT:-0}" = "1" ]; then
+        # Build here on the runner and upload only the output, so Vercel bills no build time.
+        # The runner may be macOS arm64 or linux arm64: after the build (vercel build reinstalls dependencies,
+        # so not before), add-linux-natives.mjs adds the linux x64 native binaries, swaps them into every
+        # function for the host's ones and sets the functions to x86_64.
+        rm -rf .vercel/output
+        npm ci --no-fund --no-audit
+        vercel pull --yes --environment="$VERCEL_ENV" --token "$COOP_VERCEL_TOKEN"
+        vercel build --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
+        node scripts/ci/add-linux-natives.mjs
+        node scripts/ci/add-linux-natives.mjs --finalize
+        vercel deploy --prebuilt $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
+          --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      else
+        vercel deploy $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
+          --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      fi
     # Smoke check: the public domain answers, is on this branch, and its database is reachable.
     - |
       set -eu
@@ -68,6 +88,8 @@ stages:
       done
       echo "Health check failed for $SITE_URL"; exit 1
   after_script:
+    # vercel pull writes the environment's secrets to .vercel/; don't leave them on the runner's disk.
+    - rm -rf .vercel
     # Google Chat notice on success or failure. Skipped when GCHAT_WEBHOOK_URL is not set.
     - |
       if [ -z "${GCHAT_WEBHOOK_URL:-}" ]; then echo "GCHAT_WEBHOOK_URL not set; skipping"; exit 0; fi
@@ -82,26 +104,46 @@ stages:
 
 deploy:staging:
   extends: .vercel_deploy
+  # Pinned to Lance's Mac (shell runner) while prebuilt staging is on trial. Three runners carry "coop"
+  # (Lance MacBook M4, Rick's M4 with Docker, Dave M5) and GitLab hands the job to whichever polls first;
+  # Rick's Docker was down for #75370. If this Mac is offline the job waits (pending) instead of failing.
+  tags:
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
     DEPLOY_ARGS: --environment=staging
+    VERCEL_ENV: staging
+    PREBUILT: '1' # build on the runner, deploy the output (no Vercel build time)
     ENV_LABEL: Staging
     EXPECT_ENV: staging
     SITE_URL: https://coop-cedar-staging.vercel.app
+  cache:
+    key: next-cache-staging
+    paths:
+      - .next/cache
   environment:
     name: staging
     url: https://coop-cedar-staging.vercel.app
 
 deploy:production:
   extends: .vercel_deploy
+  # Same Mac as staging. If it is offline the release waits (pending) instead of failing.
+  tags:
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   variables:
     DEPLOY_ARGS: --prod
+    VERCEL_ENV: production
+    PREBUILT: '1' # build on the runner, deploy the output (no Vercel build time)
     ENV_LABEL: Production
     EXPECT_ENV: production
     SITE_URL: https://coop-cedar.vercel.app
+  cache:
+    key: next-cache-production
+    paths:
+      - .next/cache
   environment:
     name: production
     url: https://coop-cedar.vercel.app

@@ -7,19 +7,19 @@ describe('coop environments', () => {
   });
 
   it('recognises production only by its own host; everything else is Staging', () => {
-    expect(envForHost('coop-brand-os.vercel.app').key).toBe('production');
-    expect(envForHost('COOP-BRAND-OS.vercel.app:443').key).toBe('production');
-    expect(envForHost('coop-brand-os-staging.vercel.app').key).toBe('staging');
+    expect(envForHost('coop-cedar.vercel.app').key).toBe('production');
+    expect(envForHost('COOP-CEDAR.vercel.app:443').key).toBe('production');
+    expect(envForHost('coop-cedar-staging.vercel.app').key).toBe('staging');
     expect(envForHost('localhost:3000').key).toBe('staging');
-    expect(envForHost('coop-brand-os-git-feat-x.vercel.app').key).toBe('staging'); // previews read Staging
+    expect(envForHost('coop-cedar-git-feat-x.vercel.app').key).toBe('staging'); // previews read Staging
     expect(envForHost(null).key).toBe('staging');
-    expect(envForHost('evil.coop-brand-os.vercel.app').key).toBe('staging');
+    expect(envForHost('evil.coop-cedar.vercel.app').key).toBe('staging');
   });
 
   it('links to the same page on the other environment', () => {
-    expect(switchHref('production', '/stock', '?store=1')).toBe('https://coop-brand-os.vercel.app/stock?store=1');
-    expect(switchHref('staging', 'admin/users', 'q=a', 'x')).toBe('https://coop-brand-os-staging.vercel.app/admin/users?q=a#x');
-    expect(switchHref('production', '/')).toBe('https://coop-brand-os.vercel.app/');
+    expect(switchHref('production', '/stock', '?store=1')).toBe('https://coop-cedar.vercel.app/stock?store=1');
+    expect(switchHref('staging', 'admin/users', 'q=a', 'x')).toBe('https://coop-cedar-staging.vercel.app/admin/users?q=a#x');
+    expect(switchHref('production', '/')).toBe('https://coop-cedar.vercel.app/');
   });
 
   it('requires typing PRODUCTION only in production', () => {
@@ -31,22 +31,20 @@ describe('coop environments', () => {
 });
 
 describe('environment from the database (not the address)', () => {
-  const STG = 'https://aufeohbqrxpvylfdvsps.supabase.co';
-  const PROD = 'https://sdwspafqbalwzwiutrow.supabase.co';
-  const OLD_STG = 'https://syxwixxzmytvhwhkwdvw.supabase.co';
-  const OLD_PROD = 'https://qkxbwzdxhwcbwgriwipi.supabase.co';
+  const STG = 'https://syxwixxzmytvhwhkwdvw.supabase.co';
+  const PROD = 'https://qkxbwzdxhwcbwgriwipi.supabase.co';
   it('reads the project ref from the database URL', () => {
-    expect(dbRefOf(PROD)).toBe('sdwspafqbalwzwiutrow');
+    expect(dbRefOf(PROD)).toBe('qkxbwzdxhwcbwgriwipi');
     expect(dbRefOf('not a url')).toBeNull();
     expect(dbRefOf(undefined)).toBeNull();
   });
   it('the database decides, whatever host the site was reached on', () => {
-    expect(resolveEnv(PROD, 'coop-brand-os-abc123-team.vercel.app').key).toBe('production'); // deployment URL
+    expect(resolveEnv(PROD, 'coop-cedar-abc123-team.vercel.app').key).toBe('production'); // deployment URL
     expect(resolveEnv(PROD, 'coop.example.com').key).toBe('production'); // custom domain
-    expect(resolveEnv(STG, 'coop-brand-os.vercel.app').key).toBe('staging'); // the known staging-pointing-wrong case is labelled by data
+    expect(resolveEnv(STG, 'coop-cedar.vercel.app').key).toBe('staging'); // the known staging-pointing-wrong case is labelled by data
   });
   it('falls back to the host only for an unknown database (label only)', () => {
-    expect(resolveEnv(undefined, 'coop-brand-os.vercel.app').key).toBe('production');
+    expect(resolveEnv(undefined, 'coop-cedar.vercel.app').key).toBe('production');
     expect(resolveEnv('https://other.supabase.co', 'localhost:3000').key).toBe('staging');
   });
   it('the safety guard fails closed: only the Staging database counts as Staging', () => {
@@ -55,20 +53,14 @@ describe('environment from the database (not the address)', () => {
     expect(guardEnvKey(undefined)).toBe('production');
     expect(guardEnvKey('https://other.supabase.co')).toBe('production');
   });
-  it('still recognises the pre-Pro databases (repoint/rollback window)', () => {
-    expect(resolveEnv(OLD_STG, 'coop-brand-os.vercel.app').key).toBe('staging');
-    expect(resolveEnv(OLD_PROD, 'localhost:3000').key).toBe('production');
-    expect(guardEnvKey(OLD_STG)).toBe('staging');
-    expect(guardEnvKey(OLD_PROD)).toBe('production');
-  });
   it('uses the first value of a forwarded host list', () => {
-    expect(envForHost('coop-brand-os.vercel.app, proxy.internal').key).toBe('production');
+    expect(envForHost('coop-cedar.vercel.app, proxy.internal').key).toBe('production');
   });
 });
 
 describe('Nichido (Goldline) project pairs with the archive', () => {
-  const STG = 'https://aufeohbqrxpvylfdvsps.supabase.co';
-  const PROD = 'https://sdwspafqbalwzwiutrow.supabase.co';
+  const STG = 'https://syxwixxzmytvhwhkwdvw.supabase.co';
+  const PROD = 'https://qkxbwzdxhwcbwgriwipi.supabase.co';
   const N_STG = 'https://jcqlnrvplaapvcxyhcns.supabase.co';
   const N_PROD = 'https://pfwrkqsjmetibslltmok.supabase.co';
   it('accepts each environment with its own Nichido project', () => {

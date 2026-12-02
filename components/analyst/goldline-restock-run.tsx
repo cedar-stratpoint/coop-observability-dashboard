@@ -6,7 +6,9 @@
 // Score per store = approved as is ÷ decided. All stores = every line with something to
 // send; one store = all of its lines, covered and held included.
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useState, useTransition} from 'react';
+import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
 import {AlertTriangle, CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
@@ -15,7 +17,7 @@ import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
 import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {Pagination} from '@/components/analyst/pagination';
+import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -37,7 +39,7 @@ export type RestockRunViewData = RestockRunData & {
 };
 
 type Filter = 'to_decide' | 'decided' | 'send' | 'covered' | 'held' | 'all';
-const PAGE_SIZE = 25;
+const FILTER_KEYS: Record<Filter, true> = {to_decide: true, decided: true, send: true, covered: true, held: true, all: true};
 
 const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: string | null}> = {
   approved: {label: 'Approved', tone: 'var(--status-good)'},
@@ -48,12 +50,20 @@ const pct = (x: number | null) => (x == null ? 'None yet' : `${Math.round(x * 10
 const half = (cycle: string) => `${cycle.endsWith('a') ? 'first' : 'second'} half of ${monthLabel(cycle.slice(0, 7), {month: 'long'})}`;
 const stamp = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
 
+// Filter + page live in the URL (replaceState) so a line's year-of-sales page returns here as
+// you left it. `show` is blank for the scope's own default (All for one store, To decide for all).
+const RUN_LIST = {show: '', page: '1'};
+
 export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const router = useRouter();
   const pathname = usePathname();
   const {run, store} = data;
-  const [filter, setFilter] = useState<Filter>(store ? 'all' : 'to_decide');
-  const [page, setPage] = useState(1);
+  const [lp, setLp] = useListParams(RUN_LIST);
+  const {leave} = useReturnTrip('restock');
+  const filter: Filter = (Object.hasOwn(FILTER_KEYS, lp.show) ? lp.show : store ? 'all' : 'to_decide') as Filter;
+  const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
+  const setPage = (n: number) => setLp({page: String(n)});
+  const [pageSize, setPageSize] = usePageSize('restock-run');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{line: RunLine; kind: 'edited' | 'rejected'} | null>(null);
@@ -68,9 +78,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
     if (s) q.set('store', s);
     if (a && a !== data.today) q.set('asOf', a);
     setSelected(new Set());
-    setPage(1);
-    setFilter(s ? 'all' : 'to_decide');
-    router.push(q.size ? `${pathname}?${q}` : pathname);
+    // A store or preview date is a filter on this page, not a step: replace keeps Back meaning
+    // "leave Restock". The new URL has no show/page, so the list resets to the scope's default.
+    router.replace(q.size ? `${pathname}?${q}` : pathname, {scroll: false});
   };
 
   const counts = useMemo(() => {
@@ -88,9 +98,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       ),
     [data.lines, filter],
   );
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const at = Math.min(page, pageCount);
-  const pageRows = rows.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
+  const pageRows = rows.slice((at - 1) * pageSize, at * pageSize);
   const selectable = pageRows.filter((l) => l.state === 'send' && l.decision === 'pending');
   const allOnPage = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
@@ -218,17 +228,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 ))}
               </NativeSelect>
             )}
-            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
               <CalendarClock className="size-3.5" aria-hidden />
-              Run date
-              <input
-                id="restock-run-date"
-                type="date"
-                value={data.runDate}
-                onChange={(e) => e.target.value && go({asOf: e.target.value})}
-                className="h-8 rounded-lg border border-border bg-background px-2.5 text-sm text-foreground tabular-nums outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-              />
-            </label>
+              <span id="restock-run-date">Run date</span>
+              <DateField labelId="restock-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
+            </div>
             {data.preview && (
               <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
                 Back to today
@@ -284,10 +288,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   <SegmentedControl<Filter>
                     ariaLabel="Filter lines"
                     value={filter}
-                    onChange={(v) => {
-                      setFilter(v);
-                      setPage(1);
-                    }}
+                    onChange={(v) => setLp({show: v === (store ? 'all' : 'to_decide') ? '' : v, page: '1'})}
                     options={[
                       {value: 'to_decide', label: `To decide ${num(counts.to_decide)}`},
                       {value: 'decided', label: `Decided ${num(counts.decided)}`},
@@ -339,11 +340,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         </th>
                         {!store && <th className={TH}>Store</th>}
                         <th className={cn(TH, 'min-w-[16rem]')}>Product</th>
-                        <th className={cn(TH, 'text-right')}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
-                        <th className={cn(TH, 'text-right')}>On hand</th>
-                        <th className={cn(TH, 'text-right')}>Safety</th>
-                        <th className={cn(TH, 'text-right')}>Send</th>
-                        <th className={cn(TH, 'pr-6')}>Decision</th>
+                        <th className={cn(TH, NUM)}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
+                        <th className={cn(TH, NUM)}>On hand</th>
+                        <th className={cn(TH, NUM)}>Safety</th>
+                        <th className={cn(TH, NUM)}>Send</th>
+                        <th className={cn(TH, DECIDE)}>Decision</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -352,7 +353,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
                         return (
                           <Fragment key={l.id}>
-                            <tr className={cn('border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
+                            <tr data-kept-id={l.id} className={cn('border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
                               <td className={cn(TD, 'pl-6')}>
                                 {canPick && (
                                   <input
@@ -384,7 +385,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   </span>
                                 </button>
                                 <Link
+                                  data-row
                                   href={restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null)}
+                                  onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
                                   aria-label={`${l.name}: a year of sales`}
                                   title="A year of sales"
                                   className="ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -392,15 +395,23 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
                               </td>
-                              <td className={cn(TD, 'text-right whitespace-nowrap tabular-nums')}>
+                              <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
                                 <span className="text-muted-foreground">{l.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ')} =</span> {l.need == null ? '·' : num(l.need)}
                               </td>
-                              <td className={cn(TD, 'text-right whitespace-nowrap tabular-nums')}>
+                              <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
                                 {l.onHand == null ? <span className="text-muted-foreground">Blank</span> : num(l.onHand)}
                                 {l.onTheWay > 0 && <span className="text-muted-foreground"> + {num(l.onTheWay)}</span>}
                               </td>
-                              <td className={cn(TD, 'text-right tabular-nums')}>{l.safety == null ? '·' : num(l.safety)}</td>
-                              <td className={cn(TD, 'text-right whitespace-nowrap tabular-nums')}>
+                              <td className={cn(TD, NUM, 'tabular-nums')}>{l.safety == null ? '·' : num(l.safety)}</td>
+                              <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
+                                {/* The cap explains the number, so it sits with it, before the digits so they stay
+                                    right-aligned (a covered line's chip already says it). */}
+                                {l.warehouseShort && l.state === 'send' && (
+                                  <span title={`Warehouse short. Coop's number before the cap was ${num(l.rawSend ?? 0)}.`} className="mr-1.5 inline-flex align-[-2px] text-[var(--status-warn)]">
+                                    <AlertTriangle className="size-3.5" aria-hidden />
+                                    <span className="sr-only">Warehouse short, capped from {num(l.rawSend ?? 0)}.</span>
+                                  </span>
+                                )}
                                 {l.state === 'held' ? (
                                   <span className="text-muted-foreground">·</span>
                                 ) : l.decision === 'edited' || l.decision === 'rejected' ? (
@@ -411,7 +422,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
                                 )}
                               </td>
-                              <td className={cn(TD, 'pr-6')}>
+                              <td className={cn(TD, DECIDE)}>
                                 <DecisionCell line={l} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                               </td>
                             </tr>
@@ -430,7 +441,20 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   </table>
                 </div>
               )}
-              {pageCount > 1 && <Pagination page={at} pageCount={pageCount} onPage={setPage} className="px-6 py-4" />}
+              <PagerBar
+                page={at}
+                pageCount={pageCount}
+                total={rows.length}
+                size={pageSize}
+                onPage={setPage}
+                onSize={(n) => {
+                  setPageSize(n);
+                  setPage(1);
+                }}
+                noun={rows.length === 1 ? 'line' : 'lines'}
+                label="Restock pages"
+                className="px-6 pb-4"
+              />
             </CardContent>
           </Card>
 
@@ -452,10 +476,19 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   );
 }
 
-const PAGE = 'mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
+// One container and header for Run, Inputs and Hit or miss (Nov 30): the title and the tab bar sit
+// in the same place on all three, so switching tabs never shifts them; `tab-page` fades up
+// everything after the tab bar.
+export const RESTOCK_PAGE = 'tab-page mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
+const PAGE = RESTOCK_PAGE;
 const THEAD = 'border-b border-border/70 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase';
 const TH = 'py-3 pr-4 font-medium';
 const TD = 'py-3.5 pr-4 align-middle';
+// Run table: wider gaps between the number columns, and the decision pinned to the
+// table's right edge (its actions right-aligned) so the row's spare width sits between
+// the data instead of after the buttons.
+const NUM = 'pl-4 text-right';
+const DECIDE = 'w-px pl-8 pr-6 text-right';
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** One cell of the summary strip. Hairlines between cells, not a card per number. */
@@ -517,7 +550,7 @@ function DecisionCell({
 }) {
   if (l.state === 'held') {
     return (
-      <span className="flex flex-wrap items-center gap-1">
+      <span className="ml-auto flex max-w-[18rem] flex-wrap items-center justify-end gap-1">
         <ToneChip tone="var(--status-warn)">Check data first</ToneChip>
         {l.holds.map((h) => (
           <span key={h} title={HOLD_LABEL[h].hint} className="text-xs text-muted-foreground">
@@ -529,10 +562,9 @@ function DecisionCell({
   }
   if (l.state === 'covered') {
     return (
-      <span className="flex flex-wrap items-center gap-1.5">
+      <span className="flex justify-end whitespace-nowrap" title={l.warehouseShort ? 'The store needs some, but the warehouse has none to spare.' : 'Nothing to send.'}>
         {/* Capped to 0: the store needs some, but the warehouse has none left (not covered). */}
         {l.warehouseShort ? <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip> : <ToneChip tone={null}>Covered</ToneChip>}
-        {l.warehouseShort ? <span className="text-xs text-muted-foreground">Warehouse has none to spare</span> : <span className="text-xs text-muted-foreground">Nothing to send</span>}
       </span>
     );
   }
@@ -542,8 +574,8 @@ function DecisionCell({
     // until the stock is received or due to have arrived (F12).
     const locked = l.po?.locked ?? false;
     return (
-      <span className="flex flex-col gap-1">
-        <span className="flex flex-wrap items-center gap-1.5">
+      <span className="flex flex-col items-end gap-1">
+        <span className="flex items-center justify-end gap-1.5 whitespace-nowrap">
           <ToneChip tone={d.tone}>{d.label}</ToneChip>
           {l.po && (
             <Link
@@ -560,17 +592,12 @@ function DecisionCell({
             </button>
           )}
         </span>
-        {l.remark && <span className="max-w-[28ch] text-xs text-muted-foreground text-pretty">&ldquo;{l.remark}&rdquo;</span>}
+        {l.remark && <span className="max-w-[28ch] text-right text-xs text-muted-foreground text-pretty">&ldquo;{l.remark}&rdquo;</span>}
       </span>
     );
   }
   return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      {l.warehouseShort && (
-        <span title={`Coop's number before the cap was ${num(l.rawSend ?? 0)}`}>
-          <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip>
-        </span>
-      )}
+    <span className="flex items-center justify-end gap-1.5 whitespace-nowrap">
       {canDecide ? (
         <>
           <Button size="sm" variant="outline" onClick={onApprove} disabled={pending}>

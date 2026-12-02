@@ -8,6 +8,537 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Production builds on our GitLab runner too (Dec 3)
+
+GitHub is being retired, and main was still built by Vercel's GitHub integration (main had no `.gitlab-ci.yml`).
+- **`deploy:production` deploys prebuilt from Lance's Mac**, same as staging since Dec 3: `npm ci` -> `vercel pull --environment=production` -> `vercel build --prod` -> natives swap -> `vercel deploy --prebuilt --prod`, then the `/api/health` check. Pinned to `lance-macbook-stratty`; a release waits if that Mac is offline. Own `.next/cache` (`next-cache-production`).
+- **Main's `vercel.json` turns Vercel's git deploys off** (`"deploymentEnabled": false`, as staging already does), so a merge to main no longer builds on Vercel. Main now ships through GitLab only: push main to GitLab, the pipeline deploys `coop-cedar.vercel.app`.
+- `VERCEL_ENV` names the environment for `vercel pull` (it has no `--prod`); `DEPLOY_ARGS` stays the build and deploy target.
+- Saves the remaining Vercel build time (~9 production builds a day, ~$10/mo).
+
+## Unreleased — Staging builds on our GitLab runner, not on Vercel (Dec 2)
+
+Cloud Cost Audit follow-up: Vercel bills build time per core-minute (~$0.036 per build), and staging was ~15 builds a day.
+- **`deploy:staging` now deploys prebuilt** (`PREBUILT: '1'`): `npm ci` -> `vercel pull --environment=staging` -> `vercel build` -> `vercel deploy --prebuilt`. Vercel only receives `.vercel/output`, so staging stops using Vercel build time (~$16/mo). `.next/cache` is cached between staging jobs. `main` is unchanged (still built by Vercel) until staging has run this way for a while.
+- **The `coop` runner is a macOS arm64 shell runner** (`image: node:24` is ignored), so a plain prebuilt deploy would ship darwin binaries on arm64 functions. `scripts/ci/add-linux-natives.mjs` adds the linux x64 builds of the runtime natives (`@napi-rs/canvas` for the PDF renderer, both versions; `sharp`) from the lock's tarballs with integrity checks, and `--finalize` sets every function to `x86_64`, drops the darwin binaries and fails the job if any function would ship a native package without its linux build. Rehearsed locally: 180 functions x86_64, linux canvas in every renderer function, no darwin binaries left.
+- `rm -rf .vercel` in `after_script` (pulled env secrets never stay on the runner) and `.vercel/` in `.gitignore`.
+- **First run failed safely (#968):** `vercel build` reinstalls dependencies itself, which removed the linux packages added before it; `--finalize` caught it and stopped the deploy (staging kept the old build). The linux swap now runs after `vercel build` and maps the linux package files into each function's `filePathMap` in place of the darwin ones.
+- **Second run never built (#969, pipeline 75357):** the job went to the other `coop` runner, a Docker runner (`wookie-admin`, linux in `node:24`), during a DNS outage, and failed at `git fetch` (could not resolve gitlab.stratpoint.dev). That runner would also have broken the swap, which only knew the darwin builds. The script now detects the host (`darwin-arm64`, `linux-arm64`, or `linux-x64` where nothing needs swapping) and swaps that build for linux x64, so either runner can take the job. Simulated for all three hosts plus a missing linux build (fails the job).
+- **Pinned to Lance's Mac (Dec 3):** GitLab showed three runners tagged `coop` (Lance MacBook M4, Rick's M4, Dave M5). #75370 (7042f04) went to Rick's M4 and failed before checkout (`Cannot connect to the Docker daemon`). `deploy:staging` now uses the Mac runner's own tag `lance-macbook-stratty`; the job waits if that Mac is offline.
+- **Check after the first run:** `/api/health` on staging reports the commit (the job checks it), then upload a scan on staging and search the logs for "Cannot find module". If anything is off, set `PREBUILT: '0'` to go back to Vercel builds.
+
+## Unreleased — Flags fixes before QA: one blocking rule, one To do count, BA links, reopening a price (Dec 1)
+
+Found while writing the Reconcile / Flags / Review user stories for QA; each was checked against the code and Nichido Staging data before fixing.
+- **Only an unanswered band price blocks a commit** (owner decision). "Can't read the number" no longer counts as blocking on Flags, which matches the review page and Commit all (Syl's rule: leave the cell blank and flag it). Its tile is no longer red, and the "N flags block a commit" line and the "Nothing blocks a commit" note can't contradict each other any more (the note now reads the same count as the header, not "no price tiles").
+- **To do leaves out Worth knowing** (owner decision): the To do pill now shows the same number as the drawer badge. On Staging the pill counted 982 notes (931 BA notes, 46 written-in products, 5 columns changed) that need nothing. Worth knowing keeps its own count in its folded section.
+- **BA list links open the BA scorecard**: `/bas` linked to `/flags?open=…` without `view=ba`, so with the hub on it landed on All flags and the form never opened.
+- **Reopen on an answered price flag takes the pick back**: it used to reopen the flag but keep the picked price, so the flag counted as blocking while the page wasn't blocked and Flags offered only Clear. Now Reopen clears the band's price (as Change on the page does), and Use / Keep come back. Its tooltip says so.
+- "Back to to do" reads "Back to To do".
+- Not changed (checked, not bugs): PO form Discard and Adjustments delete work as built (no confirm by design); Run checks can't change the To do badge because Coop's checks sit on committed pages, in Handled.
+
+## Unreleased — RET-19 Event leads outreach: bulk log, Liked / Wrong IG, fix handle, add lead, Website CRM bulk (Dec 1)
+
+What Syl gets: she logs a whole batch of DMs in one go, records what came back (liked the post, wrong / can't-find IG, replied), fixes a lead's Instagram handle, adds a lead she met by hand, and asks Ask Coop about all of it ("Liked but no reply", "Wrong IG leads"). Nothing sends from Coop; it only records what the team did.
+- **One Result field** in Log contact replaces the "They replied" tick: No reply yet, Liked (no reply), Replied, Wrong / can't find IG. `customer_contacts.outcome` stores it (null = no reply yet); `replied` stays as `outcome = 'replied'`. **Best result wins** when a person has several logs: replied > liked > wrong IG > contacted > not contacted. Status chips Liked and Wrong IG with counts on Event leads.
+- **Fix Instagram handle**: the fix is kept beside the original (`spin_wheel_leads.instagram_fixed`, `fixed_by`, `fixed_at`), never over it. Contacts match both handles, and a wrong-IG log on the old handle stops counting once fixed.
+- **Add a lead by hand** lives in Event leads (`added_by` set, prize "None", campaign `added-by-hand` unless an event is picked, no voucher), with an Added by hand chip and a Source filter and a duplicate warning.
+- **Bulk log contact** on both the Event leads table and the Website CRM Customers table: max 500 rows per save, one all-or-nothing insert, deduped by email / Instagram, rows with no key skipped and counted.
+- **Ask Coop** reads all of it: contact_status gains liked and invalid_handle with a `result` column; list_leads shows the handle in use, `was` (the original when fixed) and `source` (booth / added by hand), matching leads exactly like the Event leads page; Explore SQL gets `instagram_fixed`, `fixed_by`, `fixed_at`, `added_by` (example E19; the handle is `coalesce(l.instagram_fixed, l.instagram)`); two quick chips. Data catalog (`knowledge/data-catalog/tables.md`, `pages.md`) updated.
+- **Wrong IG filter and one-click tag (Task 9):** a "Wrong IG (N)" toggle beside "Not contacted yet" (same count as the Status filter), a small "Wrong IG" button on rows that have a handle, and "Mark wrong IG" in the Event leads bulk bar. One `logContacts` call logs Instagram + invalid_handle with no dialog, then the usual "N logged · Undo" toast; leads without a handle are skipped and counted; a database without the Result column answers "not set up yet ... Nothing was saved."
+- **Wrong IG needs a handle (fix wave):** the server refuses it on a person with no Instagram (it would sit on their email and strike through nobody's handle); bulk skips and counts them ("K skipped: no Instagram"); the Result choice is hidden in the Log dialog and Add lead without a handle, and on the Website CRM entirely.
+- **Hand-added leads** no longer block the booth import of the same person (the Update button leaves them out of the "already have it" set) and no longer count as booth leads of an event running that day (event analytics, Ask Coop), unless an event was picked for them.
+- **Undo stays until dismissed** (a toast with an action no longer auto-dismisses). After a handle fix, the old Wrong IG log stays in the lead's history marked "(old handle)" and only drops out of the status. The "not set up yet" message names the SQL file of the column that is really missing; the Log dialog now traps focus, closes on Escape and returns focus to its opener; the bulk dialog title says customers on the Website CRM; Add lead errors are tied to the inputs.
+- **Rollout, per environment (Staging first):** `supabase/customer_contacts_outcome.sql` + `supabase/spin_wheel_leads_fixes.sql` -> re-run `supabase/coop_chat_explore.sql` (the Explore view copies its column list when built) -> `select coop_explore_admin.reapply_all();` -> deploy. Until the SQL runs the dashboard still loads and writes that need the new columns say "not set up yet ... Nothing was saved."
+- Event leads with no lead yet (or no lead in the chosen dates) still show the leads toolbar, so "+ Add lead" is always reachable.
+
+## Unreleased — Reconcile: headline counts checked lines; "Can't tell yet" reasons restyled and explained on hover (Dec 1)
+
+Owner QA (Dec 1, prod, All stores · Sep 2026): "What does pairs mean? Why is it 33k+?" The headline read "179 of 33,867 pairs need a step", as if 33k lines were checked. Prod breakdown: 4 of 299 stores have a scanned form (4 × 286 products = 1,144 pairs); the other 295 stores only list what they sold (32,723 pairs), all "Can't tell yet". Only 568 pairs could be checked (179 need a step, 389 Keep).
+- **Headline is out of checked lines**: "179 of 568 checked pairs need a step" (one store: "52 of 175 checked products"). Checked = Watsons sales, form count and PO form all known (`total − unknown`).
+- **Hover card on the headline**: what a pair is, what "checked" means, a to-scale bar and legend (Need a step · Keep · Can't tell yet · all pairs), and "Only 4 of 299 stores have a scanned form" when that's why. By product gets its own card ("a product counts when at least one store's line needs a step").
+- **Reason chips redesigned**: each reason is one rounded group (icon, name, count badge, then its fix behind a hairline with an ↗ that nudges on hover); the lead "Can't tell yet" has a count badge. Every chip and fix explains itself on hover (what the reason means, how many lines, what the fix opens), one provider per row so moving along swaps cards at once. Labels truncate on a phone so the fix stays visible.
+
+## Unreleased — Duplicate check: pages 2 to 5 follow their form's page 1 (Dec 1)
+
+Follow-up to #923, owner decision Dec 1: a store-less page 2 to 5 had no duplicate check at all after the false-match fix.
+- `duplicateMatchFor`: a page with no store key finds its physical form (the scan drop's run of rising page numbers, `formRunOf`), takes the form's page that has a store key (page 1, else the lowest; `formAnchor`), finds the latest other upload of that page, and matches the same page number of THAT upload's form. The banner says it was "matched through page 1 of this form, which has the store".
+- No guessing: a form whose pages read two different stores matches nothing; a re-upload under the same scan name is its own drop (batch family), so the two copies never merge into one form. Pages with their own store key keep the direct match.
+- Checked on Nichido Staging: 300 store-less pages, 47 matched (all re-uploads of the same scan, same page number, identical counts), none cross-page or self. Prod has no re-uploaded page 1 yet, so no banner appears there until one comes in.
+- No SQL.
+
+## Unreleased — Products written in that aren't in the catalog: kept, valued, and linked on SKU Linking; "Pulled out" mark (Dec 1)
+
+Owner QA (Nov 30, Nov 20 scan, Gaisano Capital Luna 1759): "Liquid Eyebrow Duo" (93 pieces, "for pull out, won't be included for the next cut off", ₱27,632) couldn't be added, "still it's important inventory and revenue data". Found: the commit dropped every row without an item code, so every written-in product the reader found (Caramel, Sugar Rush, ...) never reached Inventory and nothing recorded it.
+- **Add product** offers "Add “…” as a product not in the catalog" when nothing (or not the right thing) matches, with the price written beside it (optional). The row says "Not in the catalog · ₱298 written · goes to SKU Linking on commit". Drafts keep it.
+- **Kept on commit** (single page, form, Commit all): code-less rows go to `written_in_counts` (p13, additive; saved before the commit so a failed commit can't lose them). Earlier decisions survive a reopen and re-commit (a linked one goes back into the counts).
+- **SKU Linking: "Written on forms, not in our catalog"** (Waiting · Linked · Not a product, with hints): store, period, page, BA, counts and value per entry. **Link** to a product moves its count into Inventory for that store and period; if the product already has a count there it asks "Add 27 to it, or keep 12?" (decided Nov 30). **Not a product** for a note read as a row; Back to waiting. Roles that see every store, like SKU links.
+- **Pulled out** (decided Nov 30): a toggle on any review row (on hover, like Flag). Stored as `inventory.extra.pulled_out`; still counted and valued; Inventory shows a "Pull out" badge (tooltip names the stores); the Restock run treats it as leaving (on hand 0 for its suggestion).
+- **Totals check** values a written-in row at its written price (93 × ₱298 = ₱27,714 joins "Coop counted").
+- **Recovered** (p13b): written-in rows dropped by earlier commits, from committed pages' saved reads (2 on staging: Raspberry Float, PRESSED POWDER AMBER, store 2166, Sep 1 to 15). Counts are the read's.
+- Verified on Nichido Staging: add + price + pull out + totals on the Nov 20 page 15 (not committed); SKU Linking Not a product, Back to waiting, Link new (Inventory row created) and Link with an existing count (asked, Keep); all test changes undone.
+- SQL: p13 + p13b applied on Nichido Staging; prod needs both before this ships. 10 new tests. coop-design skill: rule + correction.
+
+## Unreleased — Scan: the paper-TOTAL pointer says so, and a product row always takes over from it (Dec 1)
+
+Owner QA (Nov 30): a pointer on the TOTAL line under the last row looked like a wrong product pointer. Hovering the Totals check (or typing the paper TOTAL) points the scan at the paper's TOTAL, by design since Nov 29; nothing said so, and it could stay on while a product row was pointed at by keyboard. Now the scan toolbar reads "Pointing at the paper TOTAL" while it shows, and pointing at any row (hover or focus) turns it off. Checked on the Nov 20 page 15: TOTAL field focused → TOTAL line with the note; a Caramel Swirl cell focused → Caramel Swirl.
+
+## Unreleased — Fix: scan pointers never jump to another row (Nov 30)
+
+Owner QA (Nov 30, v1.34.12 on the Nov 20 scan, pages 32 and 33): Honey Waffle pointed at Caramel Swirl, Tweezer at Twissor, Black at its heading. "A user might make mistakes because of this bad pointer."
+- **Cause:** on scans whose row rules are faint and broken, the trace misses many lines, and snapping then guessed rows by spacing; where the reader's box sat half a row high (or straddled two rows), it snapped a full row off.
+- **Fix (`rowBand`):** the reader's box keeps its place. The pointer snaps to the printed lines only when they agree with it (one row tall, the box's middle near the row's middle); otherwise it is the box's own top and bottom, bent like the lines around it. A pointer may tighten onto its row, never move to another (checked on pages 32, 33, 28 and the Oct 30 page 14: largest move 28% of a row). The missed-rule split is removed.
+- **Still open:** on some pages the reader's own row boxes drift upward down the page (page 33: Tweezer's box sits mostly on Twissor), which also misplaced the old straight pointer. Plan: correct boxes against the heading bars, which trace reliably.
+- Tests: the invariant over every box position; a two-row box keeps its extent. coop-design skill: rule and correction.
+
+## Unreleased — Scan pointers follow the paper's printed lines (arcs too); handwritten rows sit where they're written (Nov 30)
+
+Owner QA (Nov 30): an added handwritten row ("Caramel", written under Electric Pink) pointed at the bottom of the page, and pointers didn't line up on curled scans: "those are straight diagonals, these ones are arcs".
+- **Pointers follow the printed lines.** The scan's printed horizontal lines are traced across the table and smoothed locally, so a sag, a curl or a knee is followed (`src/goldline-ruled-lines.ts`). A row snaps to the two printed lines around it and the pointer is drawn as the curved band between them, from the item code to the Ending column; the mouse guide bends with the nearest lines too. A missed rule is split at the page's row pitch; with no clean pair the band is one row tall around the row's middle, bent like its neighbours. Each page calibrates where its row positions were measured (`measuredAt`), since on a hard bend the same height is a row apart at the two ends.
+- **Traced on demand, cached.** `/api/goldline/page-lines` renders the stored scan once, turns it upright, traces it and caches the result (`TRACE_VERSION` in the key), so pages read before this get it too, with no AI cost. The review fetches it after the page shows; until then, the straight pointer.
+- **Handwritten rows (write-ins).** The reader now says which printed row each write-in is written under (`after`), and Coop places it there (`placeWriteIns`), so it's listed inside its family and its pointer lands on its line. Verified with a real read of the Oct 30 page 14: Caramel under Electric Pink, Sugar Rush under Malibu. A write-in Coop can't place gets no pointer and the scan toolbar says "Handwritten row: its spot on the page isn't known" (no more guess at the bottom of the page).
+- **Measured on the 12 most skewed staging sheets (629 rows):** the old straight pointer sat on a different row at the Ending column than at the item code for 131 rows (21%; page 25's slant was -1.79 degrees on a straight sheet); the new pointer is one printed row tall for 623 (99%).
+- No SQL, no flag, no added AI cost (one small field per write-in on the read). New tests: tracing a synthetic arced form, snapping, missed rules, calibration, write-in placement through the reader mapping. The `coop-design` skill gains the rule ("follow the paper's lines; never point at a guess") and the corrections.
+
+## Unreleased — Page review: leaving asks only after real edits; answered band prices stay in Needs review (Nov 30)
+
+Owner QA (Nov 30): "Leave without committing?" should show only when the reviewer has changed the page and tries to leave it, and a band price answered with "Use ₱150" disappeared from Needs review; it should stay so the page's flags are still visible.
+- **Leave guard:** it asks only when something exists only in this browser: a count that differs from the read, an added product, or a store, period or BA the reviewer changed (`pageEdited` in `src/review-draft.ts`). Picking a band price (saved on the server at once) or ticking "Looks right" (kept in the draft) no longer counts as a change. Reload or closing the tab still gets the browser's prompt under the same rule.
+- **Answered band flags stay listed:** Needs review lists every band flag, answered or not (`bandFlagRows(…, {answered: true})`, `flaggedRowIndexes(…, {answered: true})`). A priced band shows resolved, with its "This band is valued at ₱X on this form · Change" line, on the page and batch reviews, including on a later visit (`answeredBandRows`). Counts elsewhere (Uploads "N flagged", Flags To do) still count open flags only.
+- Verified on Nichido Staging (Oct 30 scan, page 44; the pick was undone afterwards): Needs review 7 stays 7 after the pick (1 of 7 resolved), leaving after a pick or a tick goes straight through, and editing a count still asks.
+- Logged in the `coop-design` skill (two rules plus corrections).
+
+## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
+
+Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
+- Cause: the duplicate key is store · half-month · version · page. Pages 2 to 5 never print the store, so every store-less page got `unknown-store|…|pN` and matched every other store's same page. On Nichido prod all 12 duplicate warnings were this; no page with a real store was flagged.
+- Decision: no store means we can't tell, not "same store". The read no longer saves a duplicate key for a store-less page (`duplicateCheckKey`), and the review banner ignores the `unknown-store|` keys older reads saved (`isMatchablePageKey`), so existing false banners clear with no re-read or data change.
+- Unchanged: page 1 (store printed) re-uploads still warn with the count diff; the triage board's in-memory grouping (`formKey` / `pageKey`) is untouched. Trade-off: a re-scan of pages 2 to 5 isn't flagged until duplicates use the store inherited from page 1 (follow-up). A second commit still replaces the first's counts, so nothing double-counts.
+- No SQL.
+
+## Unreleased — Scan progress strip: every page is a link, and the strip magnifies like the Mac dock (Nov 30)
+
+Owner QA (Nov 30): the page indicators under "Page n of N" should be clickable and take you to that page, and hovering should enlarge the tile under the cursor, smoothly, with its neighbours a bit enlarged too, like the Mac dock.
+- **Each tile opens its page** (same list filter, `replace` like the ‹ › arrows; prefetched when hovered). The current page stays a non-link ink tick. Each link is the strip's full height with no gaps, so a 2px page is easy to hit and moving along never drops the hover.
+- **Dock magnification** (`.dock` in `globals.css`, pure CSS): the hovered tile grows to about 3x wide and 18px tall, its neighbours to 2x and 13px, the next ones a touch, with the bar a step brighter. 260ms strong ease-out on flex-grow and height, so it follows the pointer and retargets mid-move. Keyboard focus magnifies too. Pointer devices only; reduced motion changes sizes without the glide. The strip keeps its old footprint (no layout shift).
+- **Styled tooltip** instead of the browser's: a state dot, "Page 46 · Committed"; moving along the strip swaps it at once.
+- Logged in the `coop-design` skill (rule plus correction).
+
+## Unreleased — `coop-design` skill: the house UI rules from owner QA, shared with the team (Nov 30)
+
+Owner: turn the UI/UX and design work so far into a skill so future UI follows it, alongside the general design skills (Emil Kowalski, Impeccable), and note where the owner had to prompt so it isn't repeated.
+- `.claude/skills/coop-design/SKILL.md`: rules the owner had to ask for (explain and colour every choice, clickable things look clickable, never the browser's own controls, chrome that doesn't move across sibling views, a working state then a landing, lists, back trips, readable data, both themes and sizes, copy), a table of the shared components to reuse with paths, the motion values in use, ZoomyPOS rules, and a pre-ship checklist.
+- `references/owner-corrections.md`: nine patterns behind the misses, then a dated log (what shipped, what the owner flagged, the rule). Append to it whenever the owner corrects a UI.
+- Docs only; no app change. A copy also lives in the owner's `~/.claude/skills/coop-design/` (covers zoomy-pos); the two are kept identical.
+
+## Unreleased — PO form: a Clean view that reads like a product list (Nov 30)
+
+Owner QA (Nov 30): the PO form is an Excel sheet laid out for print, so drawn as printed it looked scattered (keywords in side columns, shades indented with spaces, lash codes printed as '86619).
+- The form panel now opens on **Clean**: the same read lines grouped into product families, a card each. The family name has its abbreviations spelled out (TWC → Two Way Cake, TCC → True Colors, TSP, E/S, L/S, w/); the printed heading shows on hover. Shades are chips, long names a list, and one-line products printed together (the eyeshadow palettes) share a card. Selling notes are left out. Each card says how much of it is on ("3 of 5 on", "1 no match").
+- Same marks and the same picking both ways: a chip picks its product in the list, and "Show on form" scrolls to its chip. **As printed** is one click away (the zoom controls live there), and the choice is remembered per viewer.
+- Grouping is a pure function (`src/goldline-po-form-families.ts`), tested on the real form: shades under their family, a bare heading ("Icy Pout Serum Lip Stain") collecting the flavours under it, every marked line shown once. The paper data now carries each line's heading and shade (cache key bumped, no schema change).
+- Fix: with a product picked, turning to the other page snapped back to the product's page. The form now only follows a pick, not a page turn.
+
+## Unreleased — PO form: rows that point at the form say so on hover (Nov 30)
+
+Owner QA (Nov 30): nothing showed that a product row could be clicked.
+- A row printed on the form lifts to a soft fill on hover, its page pin underlines, and a "← Show on form" chip slides in from the right (200ms, strong ease-out), pointing at the form beside it. A slight press on click. Keyboard focus shows the same chip.
+- Hovering the switch doesn't light the row (that's a different action). Rows not printed stay still. Touch devices keep the green pin as the cue; reduced motion: no slide.
+- The rows drop their bottom rules: with rounded hover fills, the rules curved at the ends.
+
+## Unreleased — PO form: View PO form, and a side-by-side review (Nov 30)
+
+Owner QA (Nov 30): let reviewers see the actual PO form, and review its products side by side with it (like the inventory form review), keeping the filters and search.
+- **The form as printed.** The stored workbook is drawn page by page the way it prints: its own column widths, row heights, bold headings, the two QTY / DESCRIPTION pairs, text spilling over empty cells. It stays white in dark mode (it's a document). Page tabs, zoom (fit to width, 60% to 250%) and a link to download the original file. A PDF form shows the PDF itself (no line marks: a PDF is read by the model, not by cell).
+- **Every read line is marked:** green when its product is on the form, struck through in red when it was switched off, amber when nothing in the catalog matched.
+- **Side by side:** the tile grid is replaced by the form (left, sticky) and the product list (right). Pick a highlighted line and its product opens and scrolls into view in the list, with a bar under the form showing it and its switch. Pick a product's "Page 1" pin and the form turns to that page and brings the line to the middle (it rings once). A line with two products cycles through them. Filters (now the colour-coded control with hints) and search are kept; picking a line hidden by a filter clears it.
+- **View PO form** on the Current PO form card opens the form large in a dialog.
+- **How lines point at products:** phrases now carry the column and row they were read from (`PoPhrase.column/row`, pure). On view, the stored file is re-read (cached per form, the file never changes) and each line is tied to the product stored for it (its source text), else the matcher's pick, so a line whose product was switched off still points at it. Products added by hand show "Added by hand"; ones not printed show "Not printed". No schema change.
+- Test: every line read from the real sample lands on a drawn description cell, and the paper reader returns the same cells as the upload.
+
+## Unreleased — Reconcile keeps one header; the view switcher slides (Nov 30)
+
+Owner QA (Nov 30): the By store / By product / PO form switcher sat lower on the PO form, and each switch flickered and seemed to reload the whole page.
+- **Cause:** the three views are separate routes and each drew its own header (the PO form had a taller one with an eyebrow and a paragraph), so the whole page, switcher included, was replaced on every switch. Going to the PO form even showed the Inventory skeleton, since it had no loading state of its own and fell back to /stock's.
+- **Fix:** a route group `app/stock/(reconcile)/` with one layout (`ReconFrame`) that keeps the title, its ? explainer (per view) and the switcher mounted across all three. URLs are unchanged. Only the view below changes, fading up, with its own skeleton (new By product and PO form skeletons; the By store one no longer draws a header).
+- **Switcher:** one highlight pill that slides (transform + width, 320ms strong ease-out) to the picked tab the moment you click, before the view loads. A CSS transition, so a second click mid-slide retargets from where it is; a quick By product then PO form doesn't bounce back. The month carries between By store and By product as before. Reduced motion: no slide.
+- The PO form's description moved into the ? next to the title, like the other two views.
+
+## Unreleased — Inventory filter colour-coded with explanations; Stores page refreshed (Nov 30)
+
+Owner QA (Nov 30): the Inventory status filter was plain text, users didn't know what each filter showed, and the Stores restock note was too long to read.
+- **Shared `SegmentedControl`** takes optional `dot` (status colour), `count` (tabular, separate from the label) and `hint` (a tooltip on hover or focus; after the first, moving along the row swaps them at once). Existing call sites are unchanged.
+- **Inventory status filter**: Needs action amber, Out red, Healthy green, Not enough data grey, each with a one-line hint (e.g. Needs action = "Out of stock, under 10 days of stock left, or due to ship now. Start here.").
+- **Stores**: the 3-line restock paragraph is now one line inside the leaderboard ("Coop restocks stores with a sale in the last 3 months (Jul to Sep 2026). The rest are paused. Override any store in the Restock column."; the override sentence only for admins). Its counts moved into the Stores tile as an on/paused bar.
+- **Stores tiles** match Overview: icon chip, compact headline (₱382.8M; exact value on hover and for screen readers) and a sub-line (per-store average, % of gross).
+- **Leaderboard**: restock filter is the colour-coded segmented control with hints, rounded search field (full width on phones), top-3 ranks get a badge. Skeleton updated to the new tiles.
+- Decision: the tooltip hints live in the shared control, not per page, so any filter row can explain itself the same way.
+
+## Unreleased — Light mode balanced with dark: readable secondary text, AA status inks, cards that lift (Nov 30)
+
+Owner QA (Nov 30): light mode looked off next to dark. Measured both palettes (WCAG contrast, the bar the owner's dark/light guide sets: 4.5:1 for text). Dark mode was fine; light mode was not:
+- **Secondary text** (labels, hints, sub-lines) was 3.1 to 3.7:1 in light vs 6.3 to 7.3:1 in dark: the washed-out look. `--muted-foreground` #8A857A → **#67625A**: 5.4:1 on the canvas, 6.0:1 on cards, 5.1:1 on muted fills.
+- **Status inks as text**: amber 3.4 to 3.7:1 (failed AA) → **#8F5E0B** (5.0 to 5.6:1); green → **#336C4F** (5.5 to 6.2:1); red → **#A8412B** (5.5 to 6.1:1, also `--destructive`). Same hues, darker. Amber note text `--amber-fg` → #7F6420 (5.2:1 on its tint).
+- **Elevation**: dark mode lifts surfaces with lighter fills; light mode had white cards on a near-white canvas (1.09) with a faint hairline (1.19). Canvas → **#F6F2EC** (a touch deeper), hairline `--border` → **#DAD2C5** (1.5:1 on cards), and a soft shadow (`--elev-1`) on the shared Card and every `border bg-card` surface, light mode only (dark sets it to an empty shadow). In the base layer and through `--tw-shadow`, so card rings, hover lifts and the return ring still work.
+- Dark mode is unchanged.
+
+## Unreleased — Every dropdown is Coop's own, not the browser's (Nov 30)
+
+Owner QA (Nov 30): the Stores month picker opened the browser's own menu; every dropdown should use the styled one.
+- **`NativeSelect` is now the app's styled select** (Base UI) with the same API as a `<select>` (`value`, `onChange(e)` with `e.target.value`, `<option>` children), so all its call sites switched at once: Stores month and the restock column, Restock store pickers (Run, Inputs, a product), Hit or miss filters, BAs month, the BA scorecard filters and forms, Orders month, a scan's Type / Status / Version, flag filters, user admin. The list is Coop's popover (scales in from the field, check on the chosen row, tabular numbers, scrolls when long), with keyboard and typeahead. The field keeps the width of its longest option, so it doesn't resize as the choice changes.
+- **Every raw `<select>` moved to it too** (Zoomy: cohort builder, contacts, CRM, health report unlock, inventory line, Lazada city, spin leads, POS order editing, product controls, preferences, the admin filter select).
+- No `<select>` is left in the app. Checked on Nichido Staging: Stores, Restock (Run, Inputs, Hit or miss), BAs, BA scorecard, Orders, Inventory, a scan board have no native select and no page errors; picking a month on Stores updates the page and the field keeps its width.
+
+## Unreleased — Tabs glide: one tab bar for Restock, Flags and BAs, with a sliding indicator and a soft fade (Nov 30)
+
+Owner QA (Nov 30): make the tabs more modern, and animate them so switching doesn't snap.
+- **`UnderlineTabs`** (`components/analyst/underline-tabs.tsx`): one bar for a page's views. A single green indicator glides to the tab you pick (300ms, strong ease-out), at once on click, before a linked view has loaded, and it carries on from where it was when the new view mounts (kept a few seconds per bar), so it never jumps. A soft pill marks the tab under the pointer; every tab keeps the same weight, so labels don't shift; counts sit in tabular chips, tinted on the current tab.
+- **Content fades up** a touch on each switch (`TabPanel` / `.tab-page`, 280ms; opacity only under reduced motion).
+- **Restock:** Run, Inputs and Hit or miss now share one container and header (title size, spacing, tab bar position), so switching no longer shifts the title or the tabs (measured: the title stays at the same spot on all three).
+- **Flags** (All flags, BA scorecard) and **BAs** (Scorecard, BA list) use the same bar.
+
+## Unreleased — One pagination bar everywhere: page numbers on the right, a per-page picker, tabular numbers (Nov 30)
+
+Owner QA (Nov 30): pagers sat left, centre or right depending on the page; every list should page the same way, with a 10 / 20 per page option (the Uploads tiles keep 12); numbers tabular so nothing jumps.
+- **`PagerBar`** (`components/analyst/pager-bar.tsx`): on the left what you're seeing ("1 to 20 of 148 flags") and Per page (10, 20, 50, 100; 20 by default, remembered per list in this browser via `usePageSize`); on the right the page numbers (the segmented pager), always in the same place. Replaces Reconcile's own `Pager`, two private per-page pickers, and every loose `Pagination` + "Showing x to y" pair.
+- **Nichido:** Flags, Inventory, Reconcile (By store and By product), Restock (Run, Inputs), Stores, BAs, SKU linking, a scan's pages. Reconcile's All stores view pages on the server, so it now reads `?size=` (10/20/50/100, 20 by default; was a fixed 25).
+- **Zoomy:** BoxMe, Contacts, CRM, Inventory, Lazada, spin leads, lead contacts, events, rankings. Transactions pages on the server without a size parameter, so it gets the same bar without the picker.
+- **Tiles keep their own size, no picker:** the Uploads tiles (12), the BA scorecard tiles (12), and the drop zone's page and store tiles. The Uploads list view is a table, so it takes the picker.
+- **Tabular numbers:** the bar's numbers are tabular, and so is every table (`table { font-variant-numeric: tabular-nums }`), so columns don't shift as values change.
+
+## Unreleased — Flags rows work, then slide away; the tile you came back to is marked with a rounded ring (Nov 30)
+
+Owner QA (Nov 30): picking a price (or clearing a flag) cut the row off at once and the rows below jumped up; it should show it's processing, then slide up smoothly.
+- **Process, then leave** (shared `useLeaving`): an action on a row first shows it working (`begin`): the row dims, its controls lock, a thin sweep runs along its foot (`RowProgress`), until the server answers, at least 450ms so a fast answer still reads as done. Then it leaves: it fades (180ms) and its height folds a beat later (300ms from 100ms), so the rows below glide up into the space. A failed action just stops working; nothing jumps. The refresh waits until the row has gone, so it can't cut the fold short.
+- **Where:** Flags rows (Use / Keep a price, Clear, Clear all) and SKU linking rows (any decision that takes a row away).
+- **Fix:** coming back from a tile on Flags marked it with the square row tint; the tile now carries `data-kept-tile` and its card radius, so it gets the rounded ring that settles around the card.
+
+## Unreleased — Flags confirmations float on screen, bottom right (Nov 30)
+
+Owner QA (Nov 30): picking a price or clearing a flag near the top of a long list said so at the very bottom of the page, out of sight. The Flags hub's toast was `fixed` but rendered inside the animated page wrapper, which turns fixed into "bottom of the page". It is now portalled to the body and floats bottom right on desktop (bottom centre above the phone tab bar), in the same place and look as every other toast (ToastStack): check icon, text, Undo, dismiss, 6s. Every other toast in the app already used ToastStack.
+
+## Unreleased — Skeletons match their pages, sweep instead of blink, and never flash (Nov 30)
+
+Owner QA (Nov 30): "most of our skeleton loaders don't align with the look of their actual pages"; "they flicker; give them a wipe so it feels premium".
+- **One skeleton per page**, each drawn from the page's real layout (same container, header, columns, card heights), checked side by side against screenshots of the real page: Home/Overview, Uploads, a scan's board (new), page review, Flags hub, Inventory, Reconcile (new; it borrowed Inventory's), Restock (new; same), a product, Stores, BAs, SKU linking (`components/analyst/skeletons.tsx`). The old one-size skeleton was max-w-7xl on pages that are max-w-[112rem], so even the outline jumped.
+- **A wipe, not a blink:** every bone shares one light gradient fixed to the viewport, so a single sweep crosses the whole layout every 1.8s (`.skel-bone`), soft in dark mode. Replaces `animate-pulse`.
+- **No flash on fast pages:** the skeleton waits ~180ms, then fades in (`.skel-shell`; measured 0 at 150ms, 0.86 at 250ms, 1 by 330ms), so a quick navigation goes straight to the page.
+- Reduced motion: no sweep; the delayed fade stays (opacity only). The generic skeleton (Zoomy pages) and the batch review skeleton use the same sweep and fade; the batch review one now has its page's width (max-w-[140rem]).
+## Unreleased — Reconcile: no empty band under the filters, Back from a product returns to Reconcile as you left it; Restock's run date on Coop's calendar (Nov 30)
+
+Owner QA (Nov 30).
+- **Reconcile layout.** The "179 of 33,867 pairs need a step" figure was an item in the filters' wrapping row, so on most widths it fell to a line of its own, right-aligned over a wide empty gap. Controls and figure are now two columns: the pickers and recommendation pills wrap on the left, the figure sits beside them, centred. On a phone the figure is a full-width summary bar (figure first, arrow right). Both views (By store, By product).
+- **Back from a product.** Opening a product from Reconcile now remembers the view (store, month, box, search, page) and the row; the product page's Back reads "Reconcile" and returns there with the scroll restored and the row marked (the same return trip Uploads and Flags use). From Inventory it is "Inventory" as before. By product kept its box, search, open product and page in memory only, so they now live in the URL (replaceState, never a Back step) and come back too.
+- **Restock run date.** The browser's date box opened an unstyled system popup. Run, Inputs and a product's restock page now use a `DateField` on the app's own calendar (same look as the review's Period field): a tap on a day sets it and closes, with "Today" one tap away.
+
+## Unreleased — "Month counted" and "How did this scan go?" on the Scan filed card (Nov 30)
+
+P4 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
+- **Month counted.** Owner rule (Nov 30, revised after a prod check): a month is counted when every store that had a BA assigned during it (`store_bas`) has a committed form for that month. Watsons sales cover ~300 stores (Aug 302, Sep 301 on prod) but only the ~4 BA stores send forms, so sales would have made it "4 of 302" forever. The Scan filed card shows the scan's main month: complete is a filled green band, "October is counted · Every store with a BA sent its form (4 of 4).", rising in after the tally (the rare, biggest moment); otherwise "October: 3 of 4 stores counted · Still to come: Robinsons Malolos." Checked on Nichido Staging: October 2 of 5 (473 and 5300 in; 2166, 854, 88 to come), September 4 of 4, matching SQL.
+- **How did this scan go?** Smooth · Okay · Rough, one tap, under the tally. Saved per reviewer per scan (`scan_pulse`, p12, applied to Nichido Staging; prod in the release pass); a second tap changes it. The only direct measure of how a scan felt. Upsert checked on staging with a test reviewer, then removed.
+- The card scrolls inside itself on short phones.
+## Unreleased — Sign-in screen redesigned (Nov 30)
+
+Owner: modernize Coop's login. Wide screens get two panes: the brand (wordmark, "The Brand Operating System", one line on what Coop does, and three small cards drawn in Coop's own style: units sold, stock by store, a price flag; illustrative only, no tenant's names or figures) and the sign-in (heading, the Google button as the one dark primary action, an invitation note). Phones get the sign-in column alone. Auth errors already land on /signin; they now say why ("That Google account doesn't have access to Coop yet…") instead of a silent bounce. Staggered rise on load; reduced motion skips it. Light and dark.
+
+## Unreleased — Inventory: store and product line pickers are the searchable combobox (Nov 30)
+
+Owner: the native store dropdown was a 325-row scroll. The shared `StorePicker` (Inventory, its product page, Actions) and the Inventory board's product line filter now use `SearchableSelect`: type a code or a name to narrow, same trigger height as the filters beside it.
+
+## Unreleased — Start reviewing while a scan reads; a calm card for pages that didn't read; credits errors no longer hide as blanks (Nov 30)
+
+P3 of the peak-end plan: take the worst moments out (the wait, and "couldn't read").
+- **Start reviewing mid-read** (flag `GOLDLINE_END_MOMENTS_COMPANIES`): the Uploads reading card and the floating reading card get "Start reviewing" as soon as one page is read ("4 pages are read already. Start on them; the rest keep arriving."). It opens the earliest read page in the one-page review, which commits one page at a time, so it's safe while the rest reads (the later split into store forms moves committed pages along with their form). Committing the last read page while more are still reading says so ("3 more pages are still being read; reload this page to see them as they land."). The strip shows those pages as still reading.
+- **Recovery card** (same flag): a page that didn't read shows a calm amber card instead of red: what happened in plain words, "Nothing is lost: the scan is saved, and nothing from this page was committed.", **Read it again**, and **Skip to the next page**. Out of credits reads "Coop can't read pages right now … Ask an admin to top it up; then re-read this page here."
+- **Fix (not flagged): classify swallowed account errors.** `classifyPage` turned every error into an "unknown" page, so an out-of-credits or revoked key set real forms aside as if blank, with no word of why. Account-level errors (`isKeyLevelError`) now fail the read instead, so the page says "Automatic reading is paused (the AI account is out of credits)…" and can be re-read once topped up. Ordinary bad reads still degrade to "unknown" as before.
+
+## Unreleased — Progress strip, "Halfway there", and "(Ready)" in the tab title (Nov 30)
+
+P2 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`). The peaks along the way: the finish line in view, one marked milestone, and word when a scan is ready while you're elsewhere.
+- **Progress strip** under "Page n of N" in the one-page review: one cell per page of the scan (or the store/BA scope), whatever the list filter. Committed pages are green, pages to review grey, set-aside pages faint, unreadable ones red, this page a taller ink tick; "12 of 52 done · 40 to go" beside it. Hover a cell for its page and state. No motion: it changes on every commit.
+- **Handoff card:** "Commit and go to next page" now says "13 of 52 done · opening the next page", and its title reads "Page 26 of 98 committed. Halfway there" on the one commit that crosses halfway (scans of 4+ pages). The last page still ends on "Scan filed".
+- **Scan ready in the background:** when a scan finishes reading while the tab is hidden, the tab title gets "(Ready)" until you come back. On the Uploads card while a scan reads, "Notify me when it's ready" asks the browser once (opt-in, owner decision Nov 30) and sends a notice when it's ready; the choice is kept in this browser. Hidden when the browser has notices blocked.
+
+## Unreleased — Commit all can end on "Scan filed"; Flags has a cleared state (Nov 30)
+
+P1 of the peak-end plan, continued (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
+- **Commit all:** most scans finish here, not page by page. When a run commits every form it tried and nothing in the scan is left to review, the dialog hands over to the same "Scan filed" card (new `scanFiledAction`, read-only, batch-level `scanFiledForBatch`). A run with a failed form keeps today's receipt, so the problem stays in view.
+- **Flags, nothing to do:** the grey "Nothing to do. Every flag is handled." becomes a cleared state: a ticked clipboard (same paper drawing as the drop zone and "Scan filed"), "Nothing needs you", See handled (N) and Go to uploads. Filters on, or the Handled view, keep today's text.
+- **Flags, a group emptied:** "All done here." becomes "{Group}: all clear" when you clear its last flag ("You handled every flag in this group. They are in Handled if you need them again."), or "All clear here" if you open it already empty.
+- **Only your moment moves:** the card rises and the three ticks draw (about 0.6s) only when To do, or the open group, goes from something to nothing while the page is open. Arriving at an empty list shows it still. Static under reduced motion.
+
+## Unreleased — Flags rows: colored prices, tooltips on every action, Open page jumps to the product (Nov 30)
+
+Owner: more color so the next step is obvious, a hover explanation of what each button does, and Open page should guide to the product instead of only opening the page.
+- A flag's reason has its numbers in full ink; on a band price flag the BA's price wears the green of "Use ₱X" and the printed price the outline of "Keep ₱Y", so the sentence points at the button that answers it.
+- Tooltips on Use, Keep, Clear, Remark, Reopen and the open arrow say what happens before it's pressed ("Values this band at ₱180 a piece on this form… you can still change it on the page before you commit").
+- Open page carries the product (`?item=CODE&row=N`, the mark's `row_index` now read); the review page scrolls to that row once, outlined, with the scan pointed at it, switching to All rows when the row isn't flagged. The form-batch redirect passes it on.
+
+## Unreleased — "Scan filed": the last page of a scan ends on a moment, not a line of text (Nov 30)
+
+P1 of the peak-end plan (owner decisions Nov 30: warm tone, real figures only, no "time saved" claim; Nichido only behind a flag). The end of a scan is what a reviewer remembers, and it used to be "Committed N inventory rows." under the commit button.
+- When the page just committed was the scan's last one to review, `commitReview` returns the scan's tally (`scanFiled`) and the review shows a card instead of opening another page: the sheets drop into a tray, a "Counted" stamp presses down, and the figures count up: pages, committed, rows, stores, plus "You fixed N readings on this scan" (from `review_corrections`, this reviewer only) and how many pages were set aside or couldn't be read. Buttons: Open Reconcile (on the scan's main month) and Back to uploads.
+- "The scan" is the whole drop: the batch the page came in plus batches split from it by store sorting. It's filed when no page is waiting for review or still being read (a re-read of a failed page counts as open) and at least one page was committed; an older open copy of a page that was committed since doesn't hold it up.
+- Seen about once per scan, so it can take ~1.2s: transform and opacity only, a click on the card skips to the end, Escape or the backdrop closes it, reduced motion shows it finished. The host sits in the /uploads layout next to the commit handoff, so it survives the review remounting after the commit.
+- Flag: `GOLDLINE_END_MOMENTS_COMPANIES=goldline` (on for staging, off for prod). Off = no extra reads after a commit and today's behaviour.
+- Checked on Nichido Staging, read-only: a fully committed 5-page form gives 263 rows and 1 store (matches SQL); a piece of the 98-page drop gives no card (24 pages of that drop still open). 6 new tests.
+## Unreleased — Flags: hover a tile to see what it means, with a real example (Nov 30)
+
+Owner: Justin and his dad should know what each flag means at a glance. Hovering a tile (350 ms) opens a small card: one plain sentence on what the flag means (`KIND_MEANING`), then one real flag from their own forms (product, what Coop or the reviewer saw, store · page · BA; `sampleLine` prefers one with a reason and a known product), then the count and where it is. Clicking the tile still opens its list. Replaces the bare browser tooltip.
+
+## Unreleased — Page review opens faster: next page preloaded, no whole-table rebuild after a commit (Nov 30)
+
+P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by Vercel server timings, no Speed Insights yet). Prod baseline Nov 23 to 30: `/uploads/[id]` p95 1,406ms (p75 112ms), so the problem is the tail.
+- **Cause of the tail:** the one-page review took its ‹ › neighbours and page picker from `listUploads`, the whole company's uploads table (2,266 rows on staging). Every commit expires that cache on purpose, so "Commit and go to next page" rebuilt the full list (about 3s cold, measured locally) to find two neighbours. New `listScanFiles(company, source)` reads only this scan's files with the six columns the stepper uses; always fresh, no cache. Same 25 links as before on a 30-page scan (diffed).
+- **Waterfall:** the page ran ~10 reads one after another. The upload and its read now load together, and the duplicate check, review flags, addable products, committed snapshot, catalog/stores and the stepper inputs all start at once. Local A/B against Nichido Staging (median of 9): Per file review 0.99s to 0.76s, a page opened on its own 1.61s to 1.04s.
+- **Next page preloaded:** once the review is idle it fetches the next page in full (`router.prefetch(next, {kind: 'full'})`); the arrow links alone only prefetch the loading skeleton. In a local production build › opens the next page with no server request; without it the click waits on a ~0.6s render. A commit still clears the router cache, so "Commit and go to next page" renders fresh (and now skips the table rebuild above).
+- **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
+## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
+
+Owner QA (prod): opening "View all 52" on Top categories made the shared grid row as tall as the full list, so the "Units sold, last 12 months" bars stretched down the page. Side by side (xl), the card now holds its height and the list scrolls inside it (faded last row); stacked below xl it grows as before. "Show top 5" scrolls back to the top.
+
+## Unreleased — Flags: To do and Handled, in categories named for the job (Nov 30)
+
+Owner: the Flags page mixed handled and unhandled flags. To do opens first (Hick's law); Handled is one switch away. Decision: once a page is reviewed and committed, its flags count as handled (review answers too); Coop's checks are raised on committed counts, so they live in Handled and still count on the BA scorecard (unchanged). Worked out on every read, no SQL; a reopen brings a page's flags back. Plan: `knowledge/tasks/2026-11-30-flags-todo-handled.md`.
+- Categories: Prices to pick (blocks commit, the only tinted one), Counts don't add up, Stock vs POS sales, Hard to read, Damage and other, Worth knowing (collapsed in To do). Rows of a color rail, name, count and hint beside square tiles.
+- Handled rows say how: Page committed, Price picked, Cleared, Resolved, Withdrawn by reopen.
+- Drawer Flags count is To do without notes; a `gl-flags` cache tag refreshes it when a flag changes.
+- Fix: Export CSV from the hub sent no status and left out closed flags; it now follows the view and adds a "Handled" column.
+
+## Unreleased — A period that ends before it starts uses the form's half-month (Nov 29)
+
+Owner QA (prod, Nov 20 scan page 7): the BA wrote "October-16-2026 to October-01-2026" and the review showed "Oct 16 to 1, 2026". A Nichido form covers the 1st to the 15th or the 16th to the month's end, so `fixInvertedPeriod` (inside `isoPeriod`) uses the start's cut-off: a start on the 16th or later runs to the month's end, a start on the 1st to the 15th; any other backwards pair is swapped. The review says so in amber: "Written as Oct 16 to Oct 1, which ends before it starts; using Oct 16 to 31 (a form covers the 1st to the 15th, or the 16th to the month's end)." No re-read needed: uncommitted pages get it on open. Batch and scan pages (which use `isoPeriod`) too.
+- The header's "October-16-2026" / "Oct-01-26" shape (month name with hyphens) is now read too.
+- 3 new tests. Verified on Nichido Staging on copies of the same page.
+
+## Unreleased — Drawer in sections with live counts; jump to any page from "Page n of N" (Nov 29)
+
+Owner decisions (Nov 29):
+- **Drawer (company view)** in sections that follow the daily loop: Overview, then **WORK** (Uploads, Inventory, Restock, Orders) and **CHECK** (Flags, Reconcile: the forecast and insights pages, out of More). More holds SKU linking, BAs, Stores, Actions and Health; Settings is pinned to the bottom. The expanded rail shows small section labels; the collapsed rail shows thin dividers.
+- **Live counts:** Uploads shows pages waiting for review; Flags shows open flags to act on (the hub's Needs you and Open tiers), red when any need you, with a tooltip ("12 open flags, 3 need you"). They load after the page shows (`/api/goldline/nav-badges`, cached a minute and dropped when uploads change) and refresh on navigation. The collapsed rail and phone bar show up to "9+".
+- **Phone bar:** Uploads, Inventory, Flags, Reconcile, More (Overview, Restock, Orders and the rest are in the More sheet).
+- **Page picker:** "Page 97 of 98" in the page review opens a picker: a "Go to page" box (Enter jumps; a page this list skips goes to the nearest) and a grid of every page in the same filter and store or BA scope as the arrows, colored by status (to review, committed, sales or blank), with counts. Jumps are links, so the unsaved-changes guard still asks first. `filePages` in `scan-file-nav.ts`.
+- Verified on Nichido Staging (headless): the expanded and collapsed rail with counts, and on the 30-page Nov 20 scan, typing 5 + Enter jumped from page 29 to page 5.
+
+## Unreleased — Review corrections log: every value a reviewer changed, kept for per-BA learning (Nov 29)
+
+Owner ask: are review changes (handwritten numbers, price, date, store code, BA) logged, so Coop can later learn each BA's handwriting? They weren't: only the read and the committed result, with no who or when, and a reopen overwrote the read. Plan: `knowledge/tasks/2026-11-29-review-corrections-log.md`.
+- **`review_corrections`** (Nichido, `p11`, additive, service role only): one row per change at commit (single page and batch), with the item, the field (the 5 count cells, `added_row`, `store_code`, `period_start`, `period_end`, `consultant`, `band_price`), what the reader saw, what was committed, the reader's confidence and alternative reading, the BA, store, period, page, form version, reviewer and time. A recommit replaces the page's rows; a reopen clears them; logging never fails a commit.
+- **The first read is never lost:** reopen keeps it as `read_original` on the page's read, and corrections compare against it (`baselineOf`).
+- **Header fields count only when the page read one** (pages 2 to 5 don't print the store or BA, so filling a blank isn't a misread). A blank count cell filled in counts (a missed number).
+- **Backfill** (`p11b`): pages committed before this that still hold their first read. Staging: 57 pages → 1 cell (drawer 52 → 82), 3 store codes (654 → 854, 851 → 854, 2146 → 2166) and 28 BA spellings.
+- Verified on Nichido Staging, p26: edit + commit logged HSGCC delivery (empty → 1, confidence 0.9, BA, store, period, page 2, V2); reopen kept `read_original` and cleared the rows; a recommit with no edits logged the same correction against the first read (not doubled, not lost); the page was restored afterwards. 5 tests.
+- Not in this build (the plan's next step): the learning itself (per-BA digit confusion, a per-BA hint for the reader), once enough corrections are collected.
+## Unreleased — Page review: point at the paper TOTAL, "Sept 16 to 31" is Sept 30, drafts + leave warning, floating commit bar, closest stores (Nov 29)
+
+Owner QA, prod Oct 30 scan.
+- **Point at the TOTAL:** hovering "Coop counted" or the paper TOTAL box draws the scan pointer on the form's TOTAL, estimated just under the last printed row (`totalBoxEstimate`; dashed, since it's an estimate).
+- **Period past the month end:** "Sept 16 to 31" now reads as Sep 16 to 30 with an amber "Written as Sep 31; using the 30th, the month's last day." Before, the impossible 2026-09-31 passed the format check and the year snap turned it into the 28th. `isoPeriod` clamps an END past the month's last day (`endDayRead` keeps the written day); `firstIsoDate` only takes real dates; `snapPeriodYear` clamps to the month's last day instead of the 28th. Batch and scan pages get the clamp too. 3 new tests.
+- **Drafts + leave warning:** every change (cells, resolved flags, added rows, and store, period or BA the reviewer changes) is kept as a draft in this browser (`gl-page-draft:<upload>`, the tested `review-draft` pack/unpack, tied to the reading). Coming back shows "Restored your changes from 9:29 PM, not committed yet · Discard them". With edits, leaving asks first: links and the Back arrow open "Leave without committing?" (Stay and finish / Leave page); a reload or closing the tab gets the browser's own prompt; the ← / → keys ask too. Commit drops the draft and lets the move to the next page through.
+- **Floating commit bar:** while the commit bar is below the fold, a small bar floats at the bottom ("1 flagged row to resolve · Next flag · Commit and go to next page") and slides away once the real bar is in view.
+- **Closest stores:** the store picker leads with known codes one digit off (or two digits swapped) when the code on the field isn't a known store ("87" → 88, 89, 82 · closest match), and with the store whose name matches what the form wrote; typing a code or name offers the same (`closestStoreCodes`, 3 tests).
+- Verified on Nichido Staging (local state only): the pointer box at 71.7% on p29, the Other 87 store list, a draft saved → leave modal → reload restores the 7 → discard clears it, and the floating bar hides at the bottom.
+
+## Unreleased — BA picker: every recorded BA, and no closest match across first names (Nov 29)
+
+Owner QA (prod, Oct 30 page 82): typing "Vanessa Diumampo" offered "Marilyn Dumampo · closest match" (a misread that had been saved to the roster) and not Vanessa herself.
+- **Every recorded BA is pickable:** `getCurrentBas` gains `roster` (every `bas` name, assigned to a store or not); the page review picker and the batch review list use it. `names` (BAs ever assigned to a store) still feeds the reader's hint, unchanged. Vanessa had no store assignment then, so she wasn't offered.
+- **Closest match:** a name whose first name is unrelated (under 30% alike: Vanessa against Marilyn is about 14%) is never suggested, however alike the surname; same or near-same first names rank first; a misread first name ("Cirra" for "Carmie", about 33%, same surname) is still offered after them. 2 new tests.
+- **Prod data (owner OK):** store 854's Jul 16 to 31 assignment moved from "Marilyn Dumampo" to "Vanessa Diumampo" (the forms for that period say Vanessa), and "Marilyn Dumampo" removed from the roster (no counts, flags or other assignments used it). Left as is: Aug 1 to 15 is assigned to Alexiana Balase while that period's forms (pp. 76 to 79) say Vanessa Diumampo.
+
+## Unreleased — Inventory page shows a form's picked price, flagged, beside the catalog price (Nov 29)
+
+Owner QA: a band price picked on the page review ("Use ₱150") was saved on the committed counts but the Inventory page still valued and showed the catalog price, so Justin and his dad couldn't see it.
+- **Price column** (table and phone cards): when a store's latest count was committed at a picked price that differs from the catalog, the cell flags it in amber. One store: the form's price leads ("₱150", "Form price" tag, "catalog ₱368" under it). All stores: the catalog price leads, with "Form ₱150 · 1 store" (or "Form price · 3 stores" when they differ). The tooltip names each store and its price. Items without a pick show the catalog price as before.
+- **Stock on hand / Delivered:** each store's stock is valued at its form price when it has one, else the catalog price. The summary adds an amber "N items at a form price" tag.
+- Data: the board reads `inventory.extra` (`unit_price` is stamped at commit by `stampPickedPrices`); `BoardRow.formPrices`, `stockValue`, `deliveredValue`; `BoardSummary.formPriced`. 2 new tests.
+- Prod today: 34 items at 1 store carry a picked price (e.g. USMLLC01 to 10 at ₱180, catalog ₱225).
+- Verified on Nichido Staging with one temporary ₱150 pick on store 854 (restored to its original JSON null afterwards).
+
+## Unreleased — Page review: compact top so the rows show on first open; paper TOTAL looks editable; version pill; no Flag n / N (Nov 29)
+
+Owner QA: the paper TOTAL tile didn't read as editable, the Document card was so tall a first-time reviewer never saw the rows table, the version wasn't shown, and the "Flag – / 3" stepper made no sense.
+- **Totals check** is one strip: "Totals check · Coop counted ₱6,648" (plain, read-only) and a real input for the paper TOTAL (border, pencil, "Type the paper TOTAL", dashed while empty, "✓ Saved" inside it), then one colored pill ("Not checked" / "✓ Matches" / "≠ ₱185 more"). The gap panel (cause, exact fixes, flagged note) appears only when the totals differ.
+- **Confidence card** (page and batch review): score at 4xl instead of 6xl, a thinner bar, tighter padding, and the "reader's own estimate" sentence in the info icon's tooltip ("Reader's estimate"). Card gaps 7 → 5, and a doubled gap under the card removed.
+- **Result:** at 1440×900 the first row starts at 788px (on screen); at 1280×800 the Rows heading is at 723px.
+- **Colored notes:** "Year read as 2016; using 2026…" in amber with a calendar icon (Coop corrected something), the BA "This page reads …" note in blue with an info icon.
+- **Version:** "Inventory form · V2 · page 5 of 5", with the version as a pill in its triage color ("V2?" when Coop couldn't confirm it).
+- **Removed** the Flag n / N stepper from the Rows header (page and batch review); "N of M resolved" and "Review N flagged rows" stay.
+
+## Unreleased — Totals check redesigned; a page whose paper TOTAL doesn't match is flagged (Nov 29)
+
+Owner QA: "Off by ₱556: the page reads higher than the form" next to two unlabelled numbers was confusing.
+- **Totals check** (page review): a titled section ("Does Coop's count add up to the TOTAL written on the form?") with two tiles, **Coop counted** (each count × its price) and **Paper TOTAL** (typed in place, "Saved with the page"), an = / ≠ between them, and one status pill: "Not checked yet", "✓ Matches the paper" or "₱556 more than the paper". When they differ, a panel says which way ("Coop counted ₱556 more than the BA's total"), the usual causes, and **the count changes that would close the gap exactly** (`gapFixes`: one row changed by up to 3, else two rows by up to 2; exact to the centavo; one per price, naming the other rows at that price, e.g. "TWC01151 (or TWC01152, TWC01153 +1) one fewer · ₱185"). Clicking one opens All rows and jumps to it.
+- **Flag:** a committed page whose paper TOTAL is more than ₱1 from Coop's value of its committed counts (the committed price, else the catalog price) gets one page-level review mark, **"Paper total doesn't match"** (`kind 'total'`, reason "Paper TOTAL ₱129,870, Coop counted ₱130,426 (₱556 more than the paper)."), in the Flags hub ("Find the gap", Σ icon). Coop re-syncs it when the total is saved, on commit (single and batch) and on reopen; a match, a cleared total or a page back in review removes it. A review mark never counts against the BA.
+- **SQL:** `p10_review_marks_total.sql` widens `review_marks.kind` with `'total'` (additive). Applied on Nichido Staging; prod needs it before this ships.
+- Pure helpers in `src/goldline-total-check.ts` (tested); the sync is `src/goldline-total-mark.ts`.
+- Verified on Nichido Staging, committed Oct 30 p98: an off total → pill, panel and an open mark in `review_marks`; a ₱185 gap → one fix chip that jumps to TWC01151; a matching total → "Matches the paper" and the mark removed; cleared afterwards (no `total` marks or `form_total` left).
+
+## Unreleased — The total written on the form is saved with the page (Nov 29)
+
+Owner QA (prod, Oct 30 scan page 79): the total typed into "Total written on the form" was gone after commit. It was only a live check in the browser and never saved anywhere, so every total typed before this release is lost (nothing to recover).
+- **Saved now:** `form_total` on the page's read (`extractions.rows`, no schema change). It saves when the field loses focus or on Enter ("Saved with the page"), and again just before a commit. It can be filled in on a committed page too, since it's a reference beside Coop's ending value, not a count. Clearing the field removes it. A re-read keeps it; a reopen keeps it.
+- **Unchanged:** the ending value is still counts × price; the written total only drives "✓ Reconciled" / "Off by ₱…". Counts, store, period, BA and band price picks were already saved.
+- `setFormTotalAction`, `setExtractionFormTotal`, `parseWrittenTotal` (tested).
+- Verified on Nichido Staging (in-review p29, committed p98): type, Enter, "Saved with the page", reload keeps "129,870"; cleared afterwards.
+
+## Unreleased — BA picker suggests the closest recorded name (Nov 29)
+
+Owner QA: when a reviewer doubts a BA's spelling, the picker should put the closest recorded name on top.
+- **`closestBas(written, roster)`** (`src/goldline-ba.ts`, unit-tested): ranks only the recorded roster names by likeness on `baSlug` (case, dots, middle initials and "Ma." ignored), with a bonus for a matching surname and a prefix score for a partly typed name. At least 0.6 alike, at most 3, and never the same name back.
+- **On open:** when the field's name isn't a recorded spelling (the reader's "Cirra M. Caridad"), the closest recorded names lead the list ("Carmie M. Caridad · closest · this store"), then this store's BA, then the roster.
+- **While typing:** close matches the text filter would miss come first ("Leonisa Ramis" → "Leonisa Ramos · closest match"), then plain matches, then "Use “…” · new name". With no close match, "Use “…”" is first, as before.
+- `SearchableSelect` gains an optional `suggest(query)`.
+
+## Unreleased — BA is a real picker; store list stays readable; pickers focus their search (Nov 29)
+
+Owner QA: the BA field's ▼ looked like a dropdown but was Chrome's datalist (an unstyled popup that only listed names matching what was already typed, so a filled field showed just itself). On pages like 71 (store not in the list, "Other" + code box) the store list was squeezed to the trigger's ~90px ("1 · CU…").
+- **BA on the form:** the same searchable picker as Store. It opens with this store's BA first ("this store"), then the roster; typing filters; a name that isn't listed is offered as "Use “…” · new name" (Enter uses it). Clear selection empties it.
+- **Pickers (`SearchableSelect`, used by Store, BA and the stock, supply, order and prize dialogs):** the panel is at least 20rem wide (kept on screen), the list is a little taller, and the search box now really gets focus on open. It was focused while the panel was still hidden for positioning, so typing went nowhere until you clicked into it. The store picker's "Other store code…" reads "Other" on its button.
+- The BA wrapper is a div, not a label (a label hands focus back to the trigger on click).
+- Verified on Nichido Staging (local state only): the Other-mode trigger is 90px and the panel 320px; the store search focuses and "megam" gives 3 stores; the BA list leads with "Carmie M. Caridad · this store"; typing a new name then Enter sets it.
+
+## Unreleased — A committed page shows its flags as resolved (Nov 29)
+
+Owner QA (prod, Oct 30 scan page 77): a committed page's Rows card still read "0 of 4 resolved", with "Needs review 4" and every flagged row tinted red, as if the page still needed work. Commit only goes through once every flag is answered, so a committed page now starts with all its flags resolved: the counter reads "✓ All 4 resolved", the tab reads "Flagged 4", flagged rows lose the red tint, and each shows a green "Resolved" next to its Flag button (read-only pages have no "Looks right" column). "All N resolved" also shows on a page in review once the last flag is answered. A reopened page still starts from its reviewed rows.
+
+## Unreleased — Page review: "Reopening" shows progress, the calendar jumps to a month or year, and a commit says it landed (Nov 29)
+
+Owner QA: after confirming Reopen nothing seemed to happen for a few seconds; reaching an older year in the Period calendar took a run of chevron clicks; "Commit and go to next page" flickered to a skeleton with no sign the commit had landed.
+- **Reopen:** the dialog's button reads "Reopening…" while the server works. Once it closes, the green committed banner becomes **"Reopening for review…"** (spinner, "Taking its counts out of Inventory and bringing the read back.", a thin sweep along its bottom edge) until the page reloads in review.
+- **Calendar (all five pickers that share it):** the month and the year in the header are buttons. The month opens a 3 x 4 month grid; the year opens a 12-year grid ending on this year (chevrons page by 12). Months or years wholly outside the allowed range are disabled. Picking a year keeps the month (or the nearest open one) and returns to the days.
+- **Commit:** the button turns to **"Committed"** with a check. With a next page, a card covers the screen: a check that draws itself with one soft ring, "Page 26 of 30 committed", "58 rows into Store 88", then "Opening the next page" over a sweep. It stays across the navigation (new `/uploads` layout holding `CommitHandoffHost`) until the next page's review mounts (at least 0.9s so the check finishes), then fades. It also goes if the reviewer lands anywhere else, with a 15s fallback. A 6s fallback was tried first and was too short: a page took 6 to 9s locally, which brought the flicker back.
+- Reduced motion: no draw, ring or sweep (static bar); fades only.
+- Verified on Nichido Staging: committed and reopened pages 25 and 26 of the Nov 20 scan (both back in review, 0 inventory rows; they now show the "Reopened for review" note); the year grid reads 2015 to 2026 with 2026 selected; picking 2025 then March gives "Mar 1 to 15 / Mar 16 to 31".
+
+## Unreleased — Uploads and the scan board: cards glide to their new spot (View Transitions) (Nov 27)
+
+P2 of the row-removal plan (decided: View Transitions for multi-column grids, no new dependency).
+- **Uploads:** after a scan or file is deleted (the confirm dialog stays; no Undo, decided), its tile or row fades and the tiles or rows after it glide into place right away. The refresh then confirms it from the server. It used to vanish on refresh and the 3-column grid jumped.
+- **Scan board:** filing a store (inline picker or "Edit store" for a group) moves the form card out of "Needs a store". The board now keeps its layout until the refresh lands, then swaps inside a View Transition, so the card travels to its store's section and the others close the gap. Other refreshes swap at once as before.
+- `leaving.ts` gains `viewTransition` (instant where unsupported or with reduced motion), `vtName` (a CSS-safe `view-transition-name` from any key) and `useHeldData` (hold data until an armed refresh, then swap it in a transition). Timing in `globals.css`: groups 260ms, fades 180ms, strong ease-out; none with reduced motion.
+- Checked with a local test page and a fake refresh: the move starts as the data lands (~640ms after the click with a 600ms fake refresh) and ends ~300ms later; a deleted card fades; no transition runs with reduced motion. Not exercised on real staging data (filing re-splits batches and deletes are permanent).
+
+## Unreleased — SKU links and the upload list: decided rows fade out, the rest slide up, Undo in a toast (Nov 27)
+
+P1 of the row-removal plan.
+- **SKU links:** approve, reject, link, unlink, decommission, bring back, and Undo from a row's history each move the row to another list. It used to vanish when the page reloaded. Now the "Approved" chip shows, then the row fades and folds (200ms) and the rows below slide up. The page reloads once the row is gone, and a toast repeats the confirmation with **Undo** (6s, `undoDecisionAction` on the logged decision; no dialog, since the decision was just made). Saving a remark or a note doesn't move the row, so it keeps the line above the list. "No units sold" rows stay put (they don't change list).
+- **Upload list:** "Remove from the list" on a file row fades and folds the row, and focus moves to the next row's first control. No Undo (it only drops a finished, failed or cancelled entry from the list).
+- **Batch review commit:** dropped from the plan. Committed pages stay as tabs with a check mark, so nothing jumps.
+- Rows fold with `leaveRow` from `leaving.ts`; the padded content sits one level inside the folding wrapper so the height can reach zero, and `overflow-hidden` applies only while leaving, so pickers inside a row aren't clipped.
+
+## Unreleased — Page review: removing an added row fades, slides and offers Undo (Nov 27)
+
+From a UI tip the owner shared (The Glide Studio reel: "Fade the row, slide the rest up, offer undo."). Removing a product the reviewer had added made the row vanish and the rows below jump up, with no way back.
+- **Now:** the row fades (150ms), the rows below glide up into its place (220ms, strong ease-out), focus moves to the next row, and a toast says "Removed 24HRTEEP" with **Undo** for 6 seconds. Undo puts the row back where it was, with its "Product written in" flag. Reduced motion: the row goes at once; Undo is still offered.
+- **Shared code:** `components/analyst/leaving.ts`, taken from the Flags hub, which already did this: `useLeaving` (fading / hidden keys, now used by the Flags hub with no visual change), `leaveRow` (folds a block list item's height), and `useSlideUp` (a table row's height can't fold, so it measures the rows just before the change and glides each one from where it was; only when armed, so search and cell edits never animate).
+- **Decided (row-removal plan, Nov 27):** Uploads deletes keep their confirm dialog and get no Undo (they are permanent, and the dialog lists any committed data they remove); multi-column grids (Uploads tiles, Triage cards) will use View Transitions; the Undo window is the standard 6s toast. Next: SKU link approve/reject, the upload queue, batch review commit, then the grids.
+
+## Unreleased — BA names: your typed spelling wins, Fix spelling on the BAs page, scan-wide spelling; committed pages show what was committed (Nov 29)
+
+Owner QA on the Oct 30 scan, store 854: one BA ("Vanessa Diomampo") read 17 ways over 25 pages (Diampo, Dumampo, Diamampo, Dumaog, ...). The BA is read from the same 300 dpi header crops as the store and period, plus the roster hint, so resolution is not the gap. Three causes:
+- **The first committed spelling locked in.** The roster learned "Vanessa Diampo" from one Nov 27 commit; learning never replaces a spelling (`baId`), and at commit a typed name that is the same person was swapped back to the roster's (`resolveFormBa`). A reviewer's correction could not stick. **Decided: the typed name wins.** The review sends `baTyped` when the BA field was changed; `adoptTypedBa` saves it as typed and, when exactly one roster BA is the same person under another spelling (`typedBaPlan`), renames that BA everywhere (roles that see every store; a store-scoped role's spelling is saved on its form only). The commit note says "BA list updated: Vanessa Diampo is now Vanessa Diomampo, on every saved form."
+- **No way to fix a spelling.** **Decided: Fix spelling on the BAs page** (beside Change): renames the BA on the list, every saved count and Coop's checks, one transaction (`rename_ba`, `p9_rename_ba.sql`); refuses a name another BA already has. Roles that see every store only.
+- **One form's 5 pages chose the spelling.** **Decided: the scan-wide common spelling.** `formConsultants` now votes the winner's spelling over every reading of that person across the store's pages in the scan (Diomampo 6 of 25), not just the form's.
+- **A committed page showed the read, not what was committed** (a corrected BA looked unsaved). **Decided: every committed field shows** what was saved: store, period and BA from its Inventory rows (`committedSnapshotFor` + consultant) and each row's committed counts over the read (the Reopen restore, read-only).
+- Prod data fixed by hand Nov 29 (owner OK): roster "Vanessa Diampo" renamed to "Vanessa Diomampo" with her 241 counts and 87 checks. Still to check: a July store 854 page committed under "Marilyn Dumampo", and one under store "8554" (71 counts).
+- SQL: `p9_rename_ba.sql` applied on Nichido Staging (dry run rolled back: 545 counts and 1 check renamed, a duplicate name refused). Prod with the release.
+
+## Unreleased — Page review: the year follows the scan; Period is one field with Coop's own calendar (Nov 27)
+
+Owner QA: most reviewed pages read the period year wrong ("July 16 to 31, 2026" read as 07/16/2024). Prod: 39 of 112 dated pages (Oct 30 21/67, Nov 20 Part 1 12/25, Part 2 6/20) read 2016, 2020, 2021, 2022, 2024 or 2025; month and day were right. The header is already read from 300 dpi crops (#835), so resolution was not the gap: the scan board snapped those years to the scan's main year (`reconcileYears`) but the page review prefilled the raw read.
+- **Decided: use the scan's year and say so.** `scanPeriodYear` (the year most pages of the page's drop read) + `snapPeriodYear` move a misread year in the review prefill, with "Year read as 2024; using 2026 like the rest of this scan." under Period. Applies at once to every uncommitted page; no re-read. A reopened page keeps its committed period.
+- **Decided: one Period field with the app's range calendar** instead of two browser date boxes (Chrome's popup can't be styled). The field reads "Sep 16 to 30, 2026" (`periodLabel`), opens the same calendar the Transactions filter uses, and offers the month's two cut-offs ("Sep 1 to 15", "Sep 16 to 30", `halfMonths`) one tap away; a finished pick sets both dates and closes. `Calendar` reports the month on screen (`onMonthChange`, optional).
+- Layout: Store | Period | BA in one row from ~42rem of card, two columns from ~32rem, one below.
+- Already committed with a wrong year on prod: 5 forms (366 counts, mostly store 2166; one under store code "W. Gaisano"). **Decided: the owner reopens them in Coop** (Reopen for review) and corrects them.
+
+## Unreleased — Page review: a calmer Store / period / BA block; "Looks right" keeps your place (Nov 27)
+
+Owner QA on the page review:
+- **Store, period and BA** sat in one bottom-aligned row: the BA hint pushed its label above the others, the fields kept their content widths, and a narrow card wrapped them unevenly. Now a grid sized by the card (container query), not the window: one column when narrow, **Store | BA over Period start | Period end** from about 32rem, every label top-aligned, fields full-width at 40px, the hint under its own field. The grey "Coop read Store …" line sits under the heading; the amber store warning stays under the fields and stacks text over its button when narrow. The store picker gets a `fill` mode for grid cells (other uses unchanged).
+- **"Looks right" sent you back to the top** when a band price flag was open above: the next flag was the first open one on the page, and a price flag is only answered by picking a price. Now it is the next open flag below the row you answered (`nextOpenFlag`), wrapping to the top only when none is left below.
+
+## Unreleased — Reopen a committed page for review (Nov 27)
+
+A committed page was read-only; the only way back was to delete it (losing the read, the price picks and the store/BA fixes, and paying for a new read), and Coop's checks from that commit stayed on the BA as "resolved". Now the committed banner has **Reopen for review**.
+- **Who (decided):** anyone who can commit, within their stores, **behind a confirmation dialog** that says what changes, read from the server: how many counts leave Inventory, for which store and period, how many of Coop's checks close, and any counts that now come from another page (those stay).
+- **What comes back (decided):** commit writes the reviewed counts to `inventory` only, so the reopen first restores the read from them (`restoreCommitted`): each row gets its committed cells (Legacy's own counts too), a product the reviewer added comes back as an added row, and the header takes the committed store, period and BA. Price picks and marks ride along. Committed rows are marked `reviewed` and start answered. No new read. The page shows "Reopened for review by … on …".
+- **One transaction** (`reopen_upload`, `p8_reopen.sql`): the page must still be committed (row lock); its counts leave Inventory; the read takes the restored page; both go back to review.
+- **Checks (decided):** a check from the reopened page that stops firing closes as **`withdrawn`** (new status), which the BA scorecard and the BA drill-down skip; the Flags hub lists it under Cleared with why. Other checks that stop firing still resolve and still count. Re-committing re-runs the checks, so a real problem opens again (a withdrawn check reopens like a resolved one).
+- Re-commit from the page's own review. A page from a form already committed with "Commit all" stays out of Commit all (that form's batch is closed).
+- SQL: `p8_reopen.sql` applied on **Nichido Staging** Nov 27 (dry run in a rolled-back transaction: 43 counts out, page and read back in review, a second reopen refused). Prod with the release.
+- Plan: `knowledge/tasks/2026-11-27-reopen-flare-band-wording.md` (W3).
+
+## Unreleased — Band price buttons say they price the whole band (Nov 27)
+
+QA on the prod Oct 30 scan: "Use ₱180 / Keep ₱225 · For this form only" sits on the band's first row (USMLLC01), so it read as a choice for that one cell. The pick prices every row of the band (`pickedPrices` covers `band.codes`).
+- **Decided (owner): say "whole band".** The button reads "Use ₱180 for all 10" ("for both" for two rows, plain for one) and the line beside it "Applies to the whole band, this form only." (`pickPaperPriceLabel`, `BAND_PICK_SCOPE`).
+- Also decided the same day: a band kept at the printed price **never puts a point on the BA** (it stays a review mark). The BA's sums were right at their own price (36 × ₱180 = ₱6,480; 57 × ₱199 = ₱11,343); revisit only if Nichido says such prices are not allowed.
+- Plan: `knowledge/tasks/2026-11-27-reopen-flare-band-wording.md` (W2).
+
+## Unreleased — Individual Flare is a printed row on V1 page 5 (Nov 27)
+
+On the prod Oct 30 scan, page 21 (store 5300) showed "Individual Flare 3125 Black" as "Handwritten row not on the template · Product written in", blocking commit. It is printed: some V1 page 5 prints carry an `INDIVIDUAL FLARE` band (₱238, `ELIF3125B · 3125 (black)`, O/S printed) between Elise Lashes and Feather Lite. The V1 reference copy, and so the template, did not.
+- **Decided (owner): add it to the template**, rather than a general backstop for rows printed on another version's page. Seen on stores 5300 and 296 (Oct 30 p21, p32, p40; Nov 20 Part 1 p28); not on other V1 copies (2166 and others) or any V2 copy, so it is an **optional** row: a "PRINTED ON: some copies" marker in `INV_FORM_V1_PAGE5.xlsx`, `"optional": true` in the generated template.
+- The anchored read (both prompts) marks it "(SOME COPIES ONLY)": report it only when printed. `fitOptionalRows` (in `mapAnchoredOutput`) drops an optional row the read did not report, so copies without it get no blank "kept blank for review" row, and moves an extra naming it (by code or printed name) onto the printed row, so copies with it get no "Product written in".
+- `printed-os`: `ELIF3125B` is printed O/S on V1 page 5 too, so its O/S stays a quiet note.
+- Real write-ins stay flagged: Oct 30 p50, p56, p62 ("Raspberry Float" handwritten under Pink Champagne).
+- Plan: `knowledge/tasks/2026-11-27-reopen-flare-band-wording.md` (W1 of 3; band wording and Reopen for review follow).
+
+## Unreleased — Uploads tiles count "need a store" the way the board files pages; one period per form (Nov 26)
+
+After v1.30.0 on prod the Uploads tile for "[PART 2] … Nov 20 scan" said 13 pages need a store while the scan board had filed 8 of them under the store their own form read: the tile (and Commit all's "what's missing") checked each page alone.
+- `storesFromForm` rebuilds each scan's physical forms (same `inheritFormStores`, batches kept apart so a re-upload is its own scan) and `pageNeed` treats a page that takes its form's store as having one.
+- **One period per form:** a page that read no period takes the one most of its form's pages read (a tie fills nothing). Without it, pages that gained a store moved from "need a store" to "need a date"; on the board they also land in the right form instead of a "No period read" one.
+- Staging, the two Nov 20 scans: Part 1 18 store + 1 date → 8 store + 0 date; Part 2 12 store → 0 and 0. The 8 left are forms with no code written on any page.
+
+## Unreleased — BA roster learns without duplicates, and feeds the reader (flagged, Nov 26)
+
+Coop's BA roster comes only from the forms (decided Oct 27): a reviewer's saved or committed BA name joins it (`learnFormBa`), never a raw read. Two gaps:
+- **Duplicates:** a name counted as known only on an exact match (case and dots aside), so each spelling became a new BA. Staging's roster holds 8 names for 4 people (Leonisa Ramos / RAMOR, Rhea Mae P. Bermil / RHEA MAE BERMIL / Hrea Mae Bernil, Ma. Sofia / Jofia C. Lucero). `sameBaPerson`: the same once case, dots and middle initials are ignored, or the same first name with a small slip in the rest (the board's rule). Used when matching a written name (`matchBa`), adding to the roster (`baId`) and recording a store's BA. **Decided: the first name must match exactly**, so "Maria Santos" and "Marie Santos" stay two people; first-name misreads (Jofia/Sofia, Hrea/Rhea) still need a reviewer.
+- **The roster never reached the reader.** Behind `GOLDLINE_BA_HINT_COMPANIES`, the classify call gets the roster (one spelling per person, `distinctBas`, at most 200) as a dictionary for the handwritten BA name: use the exact spelling when the handwriting clearly is that person, else transcribe what is written. Each committed form makes later reads better. Read logs record `baHint` (names sent).
+
+## Unreleased — One BA name per form (Nov 26)
+
+The header crops (#835) already read the BA from the sharp 300 dpi header: on the Nov 26 test, BA names missing fell from 9 pages to 3 and Pulilan's "Elaiza Mae V. Caleon" went from 0 to 4 of 5 exact. Handwriting still reads one person differently per page ("Cherry Mae P. Baluco / Balisco / Bacoo / Dimusco / Dalusco"), so each page's review showed its own spelling and forms split under several BA names.
+- `formConsultants`: within each physical form (the same `formRuns` as the store fill), names cluster as on the board (`reconcileBaNames`, first-name fold) and the cluster most pages read wins. Its spelling: the registry's when known, else the normalized name most pages wrote, a tie going to the reading closest to the others (`agreedSpelling`; never just the longest, which picked "Nanette Vadpacagia" over "Saladaga").
+- Pages in that cluster, pages with no BA, and pages whose "BA" is a word of the form's store registry name (a field read into the wrong slot, "Walter Plaridel") take the agreed name. A page naming someone else keeps its own; two pages must agree before anything changes.
+- **Decided: compare against the store's registry name, not the read store name** (the reader swapped the two fields on one page). Applied on the scan board, the form split and the page review, where the BA field notes what the page itself read.
+- Test run: 30 pages changed; every form's pages now read one name (Elaiza Mae V. Caleon, Flordeliza G. Tipay, Chen T. Alesna, Ortega, Connilyn, Cherry Mae P. Baluco, ...). Ties without a registry entry stay a judgment call (Saralaga vs Saladaga).
+
+## Unreleased — Pages take the store from their own form (Nov 26)
+
+"Lee Plaza Dipolog" wrote its code (1325) on page 1 only. Pages 2 to 5 read no code, and the name check, with only "Dipolog" to go on (the registry calls it LEE PLAZA CITY CENTR), suggested the wrong store, 2596 CITY MALL DIPOLOG. The registry has location data for 5 of 326 stores, so the fix uses the scan instead.
+- `inheritFormStores`: in scan position order, a run of one scan's pages whose printed page number keeps rising on the same version is one physical form. When exactly one sure code (exact, corrected, confirmed) appears in it, pages with no code, an unmatched code, or a code whose written name points at that same store take it (status `from_form`, "Store from the form", undoable on the page review).
+- **Decided: the form's code beats a guess from the name; a real code is never overwritten;** two different sure codes in one form fill nothing and flag "Stores differ in one form".
+- Applied on the scan board, the per-page review and the form split that feeds Commit all, all live, so pages already read get it.
+- On the "Header crops test Nov 26" run (65 pages): 23 pages filled, every one the right store (Lee Plaza 4, Malolos 4, Plaridel 4, San Fernando 4, Gaisano Surigao 3, Maria Cristina 2, Lanang 1, Veranza 1), no conflicts.
+
+## Unreleased — Sharp header crops for the store code (flagged, Nov 26)
+
+The classifier reads the handwritten header (store code, store name, period, BA) off a ~90 dpi page, so codes came back misread or blank (2414 as 2494/2419, 481 as 81, 1216 as 121, 317 blank). Behind `GOLDLINE_HEADER_CROP_COMPANIES`, the classify call also gets 300 dpi crops of the page's top and bottom edges (the bottom turned upright, since many scans are upside down) and is told to read the header from them.
+- **Measured before building** (55 inventory pages of the Nov 26 staging run, same prompt with and without crops): store code right on **24 vs 15** pages (Pulilan 5/5 vs 2/5, Lanang 5/5 vs 2/5, Tarlac 5/5 vs 4/5), at **~6.4k more input tokens per page** (+0.35M input, −9.5k output over 55 pages), estimated **+$1.6 per 98-page scan**. Pages with no code written (SM San Fernando) still rely on the name match.
+- **Decided (owner):** ship flagged, turn on for staging, and measure the real cost on a re-upload before any prod decision. Each read log records `headerCrops: true|false` for the comparison.
+
+## Unreleased — Upload panel keeps every scan of a multi-scan upload (Nov 26)
+
+Dropping two scans showed only the second ("Scan2026-11-20_115129.pdf, 30 pages") once it started: each scan's server batch replaced the panel's list, while the first kept reading unseen. The panel now keeps a compact row per earlier scan ("Scan 1 of 2 · 30 of 35 read · 5 set aside", Open), polled until it settles; the heading says "2 scans" and the status line names the scan the full row is for.
+
+## Unreleased — Store name matching tolerates handwriting (65-page staging run, Nov 26)
+
+The 65-page run after #831 showed the name check needs exact whole words: "Rob Malolos" got ROB PLACE SANTIAGO (wrong; 1334 ROBINSONS PLACE MALO), and code 1296 (a real store) beside "Ma. Christina Rocitas" (296 MARIA CRISTINA ROSIT) went unflagged.
+- `suggestStore` now matches a registry name cut at 20 characters by the start of the written word ("MALO" starts "Malolos"), expands abbreviations the same way on both sides ("Rob", "Ma.", "Sta."), and lets a 5+ letter word pass within one typo (two on 8+).
+- **Decided: rarity is counted on the written word** (how many stores it matches), not the registry string; a cut fragment like "SANT" is unique as text but "Santa" matches many. Branch numbers ("PABLO2") match exactly only, cut fragments need 4+ letters, only a name's true last word counts as cut, and Santa/Santo are filler.
+- Checked on every store name read on Staging (463 names, 326 stores): 35 new suggestions (Malolos, Maria Cristina, Veranza ... right), 21 dropped (mostly old guesses that were wrong or ties, e.g. "SM Sta Maria" → Maria Cristina), 27 automatic corrections of which 26 are right and 1 can't be confirmed (2146 "W. Gaisano Mall Dipolog" → 2596; the old matcher did the same). The 1296/296 case is now flagged.
+
+## Unreleased — QA Nov 26: store code by name, version check, relabelled columns flagged
+
+Plan `knowledge/tasks/2026-11-26-qa-store-version-relabel-fixes.md`. Staging only; prod on ask.
+- **Store code checked against the store name.** 2414 (SM Center Pulilan) was read as 2944, 2410, 2494 and 2140, each time beside a correctly read name, and the code-only snap left it "ambiguous" with nothing shown. `snapStoreWithName`: a code that isn't a store snaps to the store the written name points at when it is at most 2 edits away (auto-corrected, flagged, undoable); a real code is never overridden, and a nearby store the name disagrees with is `name_mismatch` (flagged). Used by the read, the board's regrouping and the page review (re-checked live, so pages read before this get it with no backfill). **Decided (user):** auto-correct and flag, not suggest only.
+- **Store doubt is visible.** The page review shows an amber note beside Store ("Coop read 2944 … so Coop used that", Undo) instead of "Coop read Store 2944", and the doubt is a page "Take a look" mark in the Flags hub.
+- **Form version check fixed (p30 V1/V2 flip).** The Delivery-column locator had `max_tokens: 500` and the model's thinking used all of it on faint pages (QA p30, 4 of 4: no answer), so the page fell back to the classifier's 0.6 guess. Cap now 4000 (billed on use); the locator also reads the printed column numbers (V1 numbers six data columns, V2 five with Delivery apart), which stay legible when the header words don't, and wins over a misread Delivery header. Validated on 8 staging pages (both p30 copies now V2, 6 known V1/V2 unchanged). One retry when empty, the locator's answer is in the read log, and a page nothing proves is flagged "Form version unsure" (note + mark).
+- **No locator retry on Legacy pages** (follow-up): the first staging re-read showed every Legacy page retrying, since Legacy never gives a V1/V2 answer.
+- **Relabelled columns flagged on Legacy (FYI).** "Columns changed" was only asked of the anchored V1/V2 read. The Legacy and free V1/V2 reads now ask for `headers_written_over`, and a Legacy page whose sums show Stockroom / Drawer / Selling use is flagged even if the handwriting isn't caught. Review shows the printed header under each Legacy column ("Printed: Beginning Inventory"). **Decided (user):** relabelled headers only, FYI tone.
 ## 2026-11-27 — Ask Coop logs which Anthropic key and workspace it sends
 
 PROD chat failed after moving to an org-scoped key, and nobody could see what reached the SDK: Vercel had
@@ -21,6 +552,44 @@ Owner 2026-11-26 ("i think dapat meron"): Event leads showed a PawSport chip but
 - **Filter PawSport: All / Has · n / None · n / Can't tell · n** beside Status on `/customers/leads`. It combines with every other filter, resets the page, and the CSV and Copy buttons follow it; Status and PawSport each count over the other's choice.
 - **Decided: Can't tell, never None, when we can't know.** Shopify unread or cut off, or a lead with no usable email or mobile (Instagram-only, most booth leads) reads Can't tell. None = has an email or mobile, Shopify read in full, no holder matches. When Shopify is unread the filter is disabled ("Unavailable") and counts as All, like the Website CRM.
 - **Reuse:** the Website CRM's helpers in `src/pawsport.ts` gain an optional `matchable` argument on `pawsportState`, `pawsportMatchable` and `countPawsportStates` (the CRM view now uses it too); the page passes the read status as the Website CRM page does.
+## 2026-11-26 — Uploads: each tile says what the file is (Inventory form, Watsons sales, Sales export, Mixed), and the Type filter uses the same words
+
+- **Owner ask:** "show here if the file is a csv, a pdf, or mix; better wordings could be Inventory Form, Watsons Sales", then "add those kind of filters too".
+- **Tile:** every Uploads tile now leads its tag row with the drop's type: the same color-coded format badge the drop zone uses (PDF violet, XLS red, CSV green) plus the name in words. A drop holding more than one kind of file reads **Mixed**, with a badge per format. Unfilled, so it never competes with the status tags.
+- **Filter:** the Type filter options are now Inventory form, Watsons sales, Sales export and **Mixed** (new). In Grouped view the type is matched per drop, so a mixed drop shows whole under Mixed and under each kind it holds. In All files, Mixed lists the files of mixed drops. The flat list's type column uses the same words.
+- **Code:** `UploadGroup.kinds`, `dropTypeOf`, `dropMatchesType`, `DROP_TYPE_LABEL` in `src/goldline-upload-groups.ts` (pure, tested); `DropTypeChip` in `components/analyst/uploads-view.tsx`.
+
+## 2026-11-26 — Flags hub: Back from a flagged page returns to Flags, named; flags colored by what to do
+
+Owner QA on staging (#826): opening a flag's page showed "Back to uploads" and went to Uploads. It should go back to the Flags view it came from, with a dynamic label, and the same for the other ways out. And color, so it is easier to see what a flag is about and what needs doing.
+
+- **Back returns to the flags view you left.** "Open page" from a flags list now goes to `/uploads/<id>?from=flags` and remembers the list's URL (tile and page), scroll, the row and the tile's name (`leaveList` takes an optional label; `ReturnEntry.label`, parsed and capped at 80, tested). The page's back link reads **"Back to Price written"** (or whichever tile), lands on the same tile, page and scroll with the row marked, and steps back through history when the list is right behind (`NamedReturnLink`, built on `ReturnLink`). The browser's own Back does the same.
+- **Other ways out keep the trip:** the page strip (pages 1 to 5) and "the whole batch" link carry `?from=flags`, and a needs-review form page that redirects to its batch review passes it on; the batch review's breadcrumb then says "Back to <tile>" instead of the scan. Opened any other way, both pages keep "Back to uploads" / the scan, as before. A new tab with `?from=flags` but no remembered list says "Back to Flags" and goes to `/flags`.
+- Verified in a browser: open "Count at 0 or below", page 3, Open page shows "Back to Count at 0 or below"; the link and the browser's Back both land on page 3 at the same scroll.
+- **One color per kind of flag, with what to do** (`kindMeta` / `lineMeta` in `src/goldline-flag-hub.ts`, tested). Checks use the BA scorecard's cause colors (Padding red, Incorrect total amber, Messy handwriting blue); Needs you is red; Damage amber; notes, written-in products and relabelled columns neutral; Cleared green. Each tile's icon takes the color and shows a "what to do" pill (Pick the price, Confirm it sold out, Fix the total, Log the damage, Read the note, ...); the list header repeats it with the scorecard cause; every row leads with its own pill. A sales gap is split by direction: POS sold more than the counts show is red "Check the ending" (padding), the other way amber "Find where it went". A dot carries the color and the words carry the meaning, so color is never the only cue. Info is a slate blue (`--flag-info`), so it never reads as the brand green.
+- Tiles no longer print stores and pages (that moved to the list header and the tile's tooltip), so the pill fits.
+
+## 2026-11-26 — Flags hub: square tiles first, a tile opens its flags in place, paged
+
+Owner QA on staging (P0, #822): the All flags list was too long, and the Needs you rows were heavy (four stacked lines each, the store and "Price written" repeated on every row). Asked for square tiles first, one per category; clicking one shows its flags on the same page, with Back working properly, pagination on long lists, and a more modern, aesthetic row.
+
+- **Tiles first.** One square tile per kind of flag within its tier (`hubTiles` in `src/goldline-flag-hub.ts`, tested): icon, one big number, the kind, and how many stores and pages. Needs you, Open, For your information and Cleared sit side by side and wrap, so the whole overview fits about one screen. Needs you tiles are the only tinted ones; For your information and Cleared are quieter (no fill, softer number). Cleared is one tile for every kind. The kind chips and collapsed sections are gone.
+- **A tile opens in place.** Same page, a real Back step: `?kind=<tier>.<kind>` is pushed with the existing `useDrillIn`, so the browser's Back (or "All flags") returns to the tiles with the tile you came from marked. Opening lands at the top.
+- **Paged, 25 a page,** with the shared segmented pager. The page sits in the URL (`?p=`, replaced, not pushed), so "Open page" then Back lands on the same page, a deep link to page 3 opens page 3, and a new filter starts at page 1. Verified: open, page 2, Back, Forward; deep link p=3, Open page, Back.
+- **One compact row per flag:** product with the reason under it (a check's own sentence, or the reader's or reviewer's note), store in title case with page and scan, BA with month, then actions in a fixed column so every row lines up. Use and Keep a band price are one segmented control; Open page is an icon button. Phones stack the same row.
+- **No Clear all on Needs you:** clearing an unanswered price would skip the decision it asks for. Other tiles keep Clear all with an inline confirm and Undo.
+
+## 2026-11-26 — Flags hub P0: every flag in one place, what needs you first (behind GOLDLINE_FLAGS_HUB)
+
+Owner (Nov 26): "This Flags page only shows flags against BAs. We want a page to see all the flags Nichido-wide (flags from review, from OCR, from BAs, etc.)", and it should feel premium: aesthetic-usability, Hick's law, Von Restorff, room to breathe. Plan with the decisions: `knowledge/tasks/2026-11-26-nichido-flags-hub.md`. This is P0 of five: checks and review flags only, no schema.
+
+- **`/flags` becomes a hub with two tabs** when `GOLDLINE_FLAGS_HUB=1`: **All flags** (opens first) and **BA scorecard** (`?view=ba`, today's tiles, unchanged, Run checks moves to the hub header). Each tab reads only what it shows, so All flags no longer pays for the scorecard's form vs. sales coverage. `/flags/review` redirects to All flags with its filters. Switch off = both pages exactly as before.
+- **Four tiers, one line each flag** (`src/goldline-flag-hub.ts`, tested): **Needs you**, the only tinted surface, holds an unanswered band price or a "can't read" mark on a page still in review; **Open**, grouped by kind (Count at 0 or below, Row doesn't add up, Damage written, ...), five lines a group until Show all; **For your information** (notes, relabelled columns, products written in) and **Cleared and resolved**, both collapsed. A check is never in Needs you and never clearable: it always counts against the BA (Oct 26).
+- **Answer in place:** Use or Keep a band's price (same two prices as the review page), Clear a review flag with a 5 s Undo, Clear all on a kind (confirm inline, Undo restores all), Reopen a cleared one, and a Remark on a check inline (it still counts). Every line keeps Open page. New actions `reopenMarkAction` and `setMarksAction` (bulk, every page scope-checked) in `app/uploads/review-marks-actions.ts`.
+- **Grouped lines lead with the reason:** a check says what Coop saw ("Drawer 10 + selling area 5 = 15, but the ending says 5"), reusing the scorecard's `explain`; a mark shows the reader's or reviewer's note. `flagLines` now also returns the mark or check id, its kind, the page's status, a check's details and, for an open price flag on a page in review, the band.
+- **Hick's law:** month, store and Raised by as pills plus search; kind chips show the top five, the rest behind "+N more" (a chosen kind always stays visible); at most one contextual action per line plus Open page. Filters sit in the URL via `replaceState` (no server round trip per keystroke), and Export CSV takes the same filters.
+- **Motion:** a cleared line fades and collapses in 200 ms (strong ease-out), the remark editor opens with `grid-template-rows`, the toast rises 8 px; tabs switch instantly. Reduced motion drops the movement.
+- Checked on Nichido Staging: 394 open (53 band prices in Needs you, 170 open, 171 for your information); Clear then Undo round-trips in the database; 1440, 390 (no sideways scroll) and dark mode.
 
 ## Unreleased — Ask Coop reads PawSport and the team's contact status (RET-18 P2)
 
@@ -33,6 +602,25 @@ Ask Coop could not answer "which PawSport holders haven't we contacted?" or "who
 - **Review fixes:** a draft after a filtered list takes the same filters, so per_lead row numbers and template recipients are that list's (the filter now lives in `selectLeads`); unread Same person links turn every would-be "not contacted" into unknown (contacted / replied stay); Ask Coop's PawSport read starts beside the CRM reads and has its own 12 s budget, then reads unknown with a note (the pages are unchanged); with `contacted_since`, "contacted" includes those who replied; `contacted_since` must be a real day and is refused with not_contacted / unknown; a no-match answer names every unread source.
 - **Drawer chips:** "Not contacted yet" and "PawSport holders not contacted yet". Skill topic `contacts.md`: PawSport = pet passport = raffle entry, status words, unknown is not never. Prompt budgets re-recorded (explore skill 7,724 tokens, cached Explore prompt 14,556).
 
+## 2026-11-26 — Reconcile: Reco pills say what they are, with a hover card
+
+Owner: the A to D pills were bare letters, so you couldn't tell what they meant.
+
+- Each pill is now a coloured dot, 1 to 3 words and the count: **Retire**, **Accounting**, **Watsons audit**, **Add to form** (was A, B, C, D). Same on the pinned bar.
+- Hover or focus a pill (250 ms wait) for a card: the Reco letter and who acts (so Syl's A to D still reads), the full name, the step, and how many lines are in it. Moving along the row swaps cards at once with no re-animation; it scales in from the pill and fades out faster. Reduced motion drops the scale.
+- To fit the row on one line at 1440: the store picker is 17rem (was 20rem) and the count reads "of 33,961 pairs need a step".
+
+## 2026-11-26 — Reconcile: the table is above the fold (Hick's Law + Von Restorff on the page top)
+
+Owner: too much stood between the pickers and the table, which is the point of the page. Kept the Recommendations grid as is; everything above it is now one control row and one quiet line.
+
+- **Header**: "Reconcile" plus a ? that holds the explainer (was eyebrow, a long title and a two-line description). Tabs unchanged.
+- **Control row**: store and month pickers (no labels above them, their icons say it), Syl's Reco A to D as small letter pills (label and owner on hover; was four big cards that repeated the grid), and the count that needs a step. That count is the only coloured figure up top (Von Restorff); pressing it scrolls to the table.
+- **Context line**: PO form and its product count with Update, "Forms from 4 of 299 stores", unlinked SKU units with Link SKUs, and a "33,194 can't tell yet" toggle. The reason chips and their fixes open under it on demand (and stay open while the table shows Can't tell yet). Was a banner plus a separate chip row. A missing PO form keeps its warning banner.
+- **Spacing**: 32px between sections (was 24px), 16px inside the top block.
+- By product gets the same top. `RecoStrip` and `CoverageNote` are gone; `RecoPills`, `NeedsStepStat`, `ReconHeader` and `ReconContext` live in `audit-shared.tsx`, and the pinned bar uses `RecoPills` too.
+- Measured at 1440 wide: the table starts at 674px from the top (was 965px), so its first rows show without scrolling.
+
 ## 2026-11-26 — PawSport on the Website CRM and Event leads (RET-18 P1)
 
 PawSports live only in Shopify (customer metafield `custom.pet_passport` + tags), so Coop could not say who holds one. Plan `knowledge/tasks/2026-11-25-pawsport-data-in-coop.md`.
@@ -42,6 +630,34 @@ PawSports live only in Shopify (customer metafield `custom.pet_passport` + tags)
 - **Event leads:** a **PawSport** chip on a lead who is the same person as a holder (RET-17 `samePerson`).
 - **Unknown is never "None":** when Shopify can't be read the column says "Unavailable", the filter is disabled (and a filter chosen earlier stops applying) and the profile says "PawSport unavailable". Only each person's passport reaches the browser, never the holders' emails or phones.
 - Not in this change: Ask Coop reading PawSport (P2).
+## 2026-11-26 — Uploads filters: themed dropdowns, one date-range pill, a Filters button that animates
+
+Ask: the Uploads filter dropdowns looked dated (the OS-drawn select menu and two mm/dd/yyyy boxes), and the Filters button just snapped the row in and out.
+
+- **`components/ui/filter-select.tsx`** (new, Base UI Select): a pill trigger that tints when it holds anything but "All …", a popup that scales in from the trigger, a check on the picked option, colored dots for status (needs review amber, committed green, failed red…). Reusable for other list filters.
+- **`components/analyst/date-range-filter.tsx`** (new): one "Any date" pill in place of From/To boxes. Opens the existing range calendar with Today, Last 7 days, Last 30 days and This month; picking the last day applies it, "Just Nov 25" applies a single day; an × clears it. Reads as "Nov 20 to Nov 25, 2026".
+- **Filters button**: pressed look while open, the icon turns and goes green, a count badge pops in when filters are on, press scales slightly. The row slides open to its real height (grid rows 0fr to 1fr) and the controls rise in one after another; it stays mounted but inert when shut. Before, any active filter kept the row stuck open; now the button always toggles it and the badge shows what's on. "Clear all" resets every filter. Reduced motion drops the movement.
+- **Phone fix** (already broken on staging): the Files toolbar didn't wrap, so the Grouped / All files switch sat off-screen at 390px; the card header's grid column also stretched to its widest row. Both wrap now.
+
+## 2026-11-25 — Overview trend: each month is its own link, Stores gets a month filter
+
+Ask: the Units sold bars should react one at a time on hover, and each bar should open Stores already filtered to that month. Before, the whole card was one link to all-time Stores, and Stores had no month filter at all (its "current period" was every month on file).
+
+- **Trend bars** (`app/overview/page.tsx`): each loaded month is a link to `/stores?month=YYYY-MM&sort=units`. Hover or focus a bar and it fills in, its figure rises in, its month label lights up, and the other months fade back (pointer devices only, so touch never sticks). Press scales the bar a touch; reduced motion drops the movement. Months not loaded stay dashed and aren't links. The card itself is no longer one link (links can't nest); its footer keeps "Units by store, all months" and a "Pick a month to see its stores." hint.
+- **Stores month filter** (`app/stores/page.tsx`, `goldline-stores-view.tsx`): a Month picker (All months + each month with sales) in the header; `?month=` drives it. The subtitle names the month; the tiles and leaderboard show that month's totals. The restock rule's 3-month window still reads from the latest loaded month, not the picked one. An unknown month falls back to all months.
+- **SQL** `supabase/nichido/f2h_sales_by_store_month.sql` (additive, two read functions): `sales_by_store(company, start, end)` sums the s5 per-store totals (~300 rows decrypted, ~0.45 s, cached per sales version) with SKU counts from plain columns; `sales_store_months(company)` lists months with sales, nothing decrypted. **Applied to Nichido Staging; not on Prod yet.** Without it the picker hides and Stores shows all months, so the app is safe to ship ahead of the SQL. Checked: June 2026 totals 236,832 units, the same as the trend bar.
+## 2026-11-25 — "O/S" printed on the form is a note, not a count; band price flags tuned; one click for every paper price on a page
+
+A full 98-page staging upload ("Oct scan · band prices + O/S") was audited against the scans after #808 and #809.
+
+- **O/S is printed by Nichido, not written by BAs.** Every "O/S" on the Oct scan is typeset on the form, on the same rows of every store's copy (Legacy p.3 24HRMESGDE, 24HRMESGM, LEL091; V1/V2 p.4 six accessories; and so on). #809 read 116 of them as 0 and flagged them, and store 5300 counted 11 under one. Now a printed O/S leaves the row as the BA filled it, is never flagged, drops the reader's O/S remark, and shows a quiet "O/S printed on the form". Printed rows come from a fixed list per form version and page (`src/printed-os.ts`), so it doesn't rely on the reader telling print from handwriting. An O/S on any other row (one a BA wrote) still reads as 0 in its cell, as decided.
+- **Band price flags tuned.**
+  - A total that is a whole number of pieces at the printed price no longer offers a new price. That's a count misread: Elise Lashes ₱4,522 = 19 x ₱238, read as 17 pieces, was offered "₱266".
+  - A band with nothing on hand is never flagged, because there's nothing to value.
+  - Prices with centavos show two places (₱158.40, ₱213.75).
+  - On V1/V2, the older "Family total on paper …" note no longer repeats on a band that reconciles at the paper's price.
+- **"Use the paper prices on all N"**: stores 473 and 5300 write about 20% off on most bands (up to 9 flags a page). When two or more bands on a page are open, a bar above the rows lists them and one click picks the paper's price for all of them, for this form only (`setBandPricesAction`, one write). Each band can still be changed on its own.
+- The condensed confidence bar now shows the same flagged count as Needs review.
 
 ## 2026-11-25 — Event leads: log a contact for any lead, status first (RET-17)
 
@@ -54,14 +670,117 @@ Syl's list: see who we have / haven't contacted or who replied, log a contact by
 - **Website CRM:** clicking **Last contacted** opens the Log dialog for that person on a chosen day (Syl: "can I edit when I last talked to them"). A wrong entry is fixed by deleting your own entry and logging again; automated emails stay read-only.
 - Not in this change: the merged timeline (lead contacts on the Website CRM profile), the "auto" label on Last contacted, Ask Coop status.
 
+## 2026-11-25 — "O/S" on the form is read as 0 in its cell, and an O/S-only row is flagged once
+
+QA (SM San Pablo, Legacy page 3): 24HRMESGDE, 24HRMESGM and LEL091 have "O/S" (out of stock) written in the Drawer column. Coop only said so in the reader's note, left the counts blank (so Reconcile said "Can't tell yet"), and the rows sat at 90%, out of Needs review. They were only flagged before by accident: the codes weren't on the reader's list for that page, so it marked them 50%.
+
+Decided Nov 25: O/S makes **that cell 0**, tagged O/S, and the row's other counts stand (Drawer O/S + Stockroom 5 ends at 5). A row with O/S and nothing else **ends at 0**. O/S and a number in one cell: the **number wins** and the row is flagged. A row whose only entry is O/S goes to **Needs review once**.
+
+- Where O/S was written comes from the reader's note on Legacy and free reads ("O/S written in Delivery", "delivery cell O/S", "O/S written, no counts"), mapped by the page's column use: on a Legacy page filled as Stockroom / Drawer / Selling, printed Delivery is Drawer. Template (V1/V2) reads get per-cell flags `os_stockroom` to `os_ending` in the reader's optional flags (with the reader-notes switch, on for staging). The Legacy prompt now asks for "O/S in <column>". Logic in `src/out-of-stock.ts`, tested on the notes the reader actually wrote.
+- The review shows **O/S** inside the cell while it holds that 0. At commit, rows still at 0 in their O/S cells keep `inventory.extra.out_of_stock = 1`.
+- O/S rows count wherever rows to check are counted. The confidence card now says the same number as Needs review (it counted low confidence only, so band, O/S and history flags were missing from "Review N flagged rows").
+- A test locks the five QA names to the printed Legacy page 3 (Double Espresso, Macchiato, TO1 - Black (Quick dry), LIQUID EYELINER SMALL (Black), EASY GLIDE LIQUID EYELINER 3ml (black)). Those were already fixed by #685, #686 and #694.
+- Older pages only get this when re-read.
+
+## 2026-11-25 — A band priced differently on the paper gets one flag, and the reviewer picks the price
+
+QA (SM San Pablo, Legacy page 2): the ULTRA STAY MATTE LIQUID LIP COLOR band prints ₱225, the BA wrote 180 beside it and totalled the band at ₱6,480 (36 pcs x 180). Coop valued it at ₱8,100 and said nothing. The reader already returned the band totals and written prices, but the band check only spoke on a mismatch, and here the numbers agree at the written price (or, when the 180 wasn't read, 6,480 isn't whole pieces at ₱225, so the band was skipped). Band totals weren't saved, and V1/V2 written prices only reached the read log.
+
+- **Every read saves its bands** (`extractions.rows.bands`): each heading band's paper total, written price, printed price and pieces. A band is flagged when a written price differs from the printed one, or when no price was read but the paper total only works at another whole price within 0.25x to 2x of the printed one (`src/band-prices.ts`, Legacy and V1/V2 anchored reads).
+- **One flag per band**, on its first row: one item in Needs review, rows untouched. It also writes a reader mark of the new kind **Price written** (`review_marks`, migration `supabase/nichido/p7_review_marks_price.sql`, applied on Nichido Staging), so it shows in Every flag and the per-store CSV. It runs on every read, not behind the reader-notes switch.
+- **The reviewer picks the price for this form**: "Use ₱180" or "Keep ₱225" on the band's first row, with the paper total against Coop's. Only those two prices are accepted (`setBandPriceAction`); the catalog never changes. The pick is saved on the page's read, clears the mark, and Change takes it back. A picked band shows "₱180 · printed ₱225" and "Paper ₱6,480" on its heading, and the page's ending value uses it.
+- **At commit** a picked price is stamped on the band's rows (`inventory.extra.unit_price`), single-page and batch commits alike. Unanswered, the form commits at the printed price and the flag stays open; Commit all lists it with the other rows nobody has checked.
+- Older pages only get this when re-read (their band totals were never saved).
+
 ## 2026-11-25 — "Review request" is now called "Leave a review email"
 
 Owner: "Leave a Review email hindi review request". It is the automatic email the website sends after an order is fulfilled, asking the customer to leave a review; nobody on the team sends it. Renamed everywhere it shows (Website CRM columns and CSV, customer profile and timeline, "Last contacted" kind, Ask Coop's column labels and tool text). Data keys (`review_request`, `reviewRequestSentAt`) are unchanged.
+
+## 2026-11-25 — Scan page list and Reconcile: a condensed header and filters follow the scroll
+
+Owner QA on staging: deep in a scan's Per file list, the scan's name and the Type / Status / Version filters scroll away. Now, once the full filters pass under the app header, a slim bar pins below it with the scan's name, the page count, the same three filters as compact selects (with counts) and Top. It is zero height in the flow (nothing shifts when it appears), out of the tab order while hidden, fades in 150ms, and uses the same URL-backed filters as the chips, so both always agree. Per store and Per BA views unchanged.
+
+Same on **Reconcile** (owner ask): once the Reco tiles and grid pass under the header, the bar shows the store and month, the Reco A to D letters with counts (they filter like the tiles), what the table shows with its count, and Top. One shared component, `components/analyst/sticky-bar.tsx` (`StickyBar`, `useStuckSentinel`, `TopButton`).
+
+## 2026-11-25 — Review: the Flag button shows only when it can be wanted
+
+Owner QA on staging: a Flag button on every row of the review grid is noise (Hick's law). A row's Flag button now shows only on hover, keyboard focus in the row, the row pointed at on the scan, or a phone row being edited, and always on a row that already has a flag (tinted). Hidden buttons keep their space, so the count columns don't shift. Flag page in the header is unchanged.
+
+## 2026-11-25 — Every flag with its page and row, and a per-store flag CSV (NICH-43 §3, §4)
+
+Syl (Nov 25): "if there's a flag, can I see the page and row where it was flagged and why, which store, which BA", and "export all SKUs that need flagging per store". Built as one list for both kinds of flag: the BA scorecard's checks and the review flags (reader and reviewer, #799/#801).
+
+- **`/flags/review` "Every flag, page and row"**, linked from the Flags header. One line per flag: the scan page ("Page 11 of 98" and the scan's name), the row (product and item code, or Whole page), why, who raised it (Coop check, Reader, Reviewer) with the reviewer's note, store, BA and month, and a link to open the page. Filters: store, month, source, open or closed, and search; kept in the URL.
+- **CSV** with the same filters (`/api/goldline/flag-lines-export`): pick a store for that store's file, or every store sorted by store.
+- Store, period and BA are joined live from the page's form and read header (a page's store is often set after it was flagged). A store-limited role sees only its stores, and never a review flag whose store isn't known yet.
+- Staging: 166 flags listed (the existing checks), CSV matches.
+
+## 2026-11-25 — Reader sets review flags: notes, Damage, relabelled columns, written-in rows (NICH-36, flagged off)
+
+Syl (Nov 25): flag BA notes and revisions, "Damage" written in a count, and relabelled columns with the file, page and row, without capturing the note's text. Decided with the user: the reader detects them and reviewers can add or clear flags by hand (#799). Behind `GOLDLINE_READ_MARKS=1`; **off by default, byte-identical read when off**.
+
+- **P1 anchored read (V1/V2) and Legacy read:** one optional per-row `flags` list (`note`, `damage`). It is left out on a clean row, so it costs no output there. A Damage cell is left blank, never a guessed number. In the anchored schema, `flags` comes after the counts (the row is read, then judged). The anchored read also returns a required page-level `headers_written_over`. A flagged row goes to review (confidence capped at 0.6, or 0.5 for Damage) with a plain note ("“Damage” written in a count, left blank").
+- **After a read is saved** (inline, batch poller, or a reused earlier read), the page's reader flags are replaced: Note or revision and Damage per row; Product written in for each off-template hand-written row the read already returns as `extras`; Columns changed for the page when headers were written over. Reviewer flags are never touched. A failure only logs; it never fails the read.
+- **Not covered:** the original non-P1 anchored read and the free V1/V2 read (unresolved version) are unchanged. Legacy pages are not auto-flagged Columns changed: about 96% of Legacy rows are filled as Stockroom/Drawer/Selling and #685 already files them by arithmetic, so the flag would be on nearly every Legacy page.
+- Tests pin the switch (off = no field, no prompt lines) and the schema budget (24 optional / 16 union params) for P1 + unsure + marks and for Legacy + marks.
+
+## 2026-11-25 — Add product row on the inventory review (NICH-42)
+
+Syl (Nov 25): BAs hand-write products onto the form between the printed rows (e.g. "P.Glow" under Creamy Glow), and the review had no way to count them. Decided with the user: build Add product row now.
+
+- **"Add product"** beside the row search on both review screens (one page and the batch stepper), while the page can still be committed. A picker lists the catalog (visible, not retired), opening on the product lines already on the page; search by code or name. The new row joins the page with blank counts under its printed heading, the view switches to All and focuses its first cell.
+- **Guards:** a product already on the page can't be added twice. One printed on another page of the same form version shows "Printed on page N" and a warning, because inventory is one count per store, product and period, so committing both replaces one.
+- Each added row is flagged **"Product written in"** (a review flag, `added_row`), so the reports list it with its page and row. Removing an added row clears that flag. Added rows commit with the page like printed rows; Commit all from the scan board commits what the reader read, so an added row needs the page's own Commit.
+- The batch review's saved draft now keeps added rows (`added` on a draft page); older drafts restore as before.
+
+## 2026-11-25 — Review flags: flag a row or a page on the inventory review (NICH-42)
+
+Syl (Nov 25): BAs write notes and revisions on the form, write "Damage" in Ending, relabel the printed columns, and some numbers can't be read. "Flag" them with the file, page and row, never capture the note text, and for an unreadable number flag instead of guessing. Decided with the user: these are **review flags, separate from the BA scorecard** (public.flags); they never add BA points.
+
+- **New `review_marks` table** (Nichido, `supabase/nichido/p6_review_marks.sql`, applied on Staging): one mark per page (upload), row (item code, or none for the whole page), kind and source. Kinds: Can't read the number, Note or revision, Damage written, Columns changed (page), Product written in (for Add row, later), Other. Source is the reviewer now, the reader later (NICH-36). Clearing keeps who and when; flagging again reopens. Keyed by page, not batch or store, because batches re-split and stores are set after reading; reports join them live.
+- **Flag button on every row and "Flag page"** on both review screens (one page and the batch stepper), with the flags as amber pills under the row. One dialog: pick what to look at, optional note (required for Other), clear existing flags. A flag never changes a count, never blocks commit, and works on a committed page.
+- The batch review keeps every page's flags in one provider, so stepping between pages keeps them without a reload.
+- No new "rows flagged" count on the header: this screen already uses "flag" for low-confidence rows (the navigator), so the review flags show only as the button and the pills.
+
+## 2026-11-25 — Commit all asks only for what Coop can't know
+
+QA: after Commit all, "Nov 24 Test Run" still had 24 pages and the tile said they "need a store". Checked on Staging: most had a store, but either a misread year or no store form to commit through. Sorting only peels off forms of two or more pages, so a lone page (including one whose store was just picked in Commit all) stayed in the upload's leftover pile and never committed.
+
+- **Strays are filed automatically.** A form whose registry store was read and that has a date (the board's year correction applied, as on the cards) but isn't in a store form gets one of its own on commit (`fileFormPages` / `fileFormAction`), then commits with the rest. The confirm lists them under "Sorted into store forms on commit", noting a corrected year.
+- **Picked stores use the same path,** so a one-page form with a picked store now commits too (before, it stayed in the leftover pile).
+- **Set aside** on each Needs a store row, for a page with nothing to file (a nearly blank sheet): it leaves the review queue (`setAsidePages`). A row with no date read offers only Set aside.
+- **Needs a date** lists forms with a store but no date, to set from the board.
+- **Tiles say what is missing:** "15 pages need a store · 2 need a date" (`pageNeed`: no registry store to snap to, or no date; a page Commit all can file needs nothing).
+
+On "Nov 24 Test Run" (Staging, 24 pages left): 6 filed automatically, 15 need a store, 2 need a date, 1 mixed with another form.
+## 2026-11-25 — Reconcile: Reco A to D tiles and a by-SKU Reco C report (NICH-43 §1, §2)
+
+Syl asked (Nov 25) to see how many lines need Reco A (retire, sell through), B (flag for accounting), C (Watsons to audit) and D (update the Nichido inventory form), and for a report of every SKU under Reco C. Decided with the user: A = Retire, sell through; B = Send to accounting; **C = both Watsons-owned boxes** (Watsons to audit + Report to Watsons, on the PO form or not); D = Add to form. Check delivery, Flag to retire and Keep stay as boxes only.
+
+- **Four Reco tiles above the notebook grid** (`RecoStrip`), each a filter like a box (`?reco=A..D`); picking C lights both Watsons boxes. A letter follows the line's own recommendation, so a sold-out line ("Restock", "Flag to retire") is in no letter (`recoLetterOf`, `summary.letters`).
+- **By SKU download** next to CSV on the every-store view: one line per product with its recommendations, store count, store codes and totals (`skuLines`, `?by=sku` on `/api/goldline/audit-export`). With Reco C picked, that is Syl's Reco C report.
+- Staging Sept 2026, every store: A 1 · B 2 · C 207 · D 0; the Reco C by-SKU file lists 114 SKUs.
+- Plan for the rest (review marks, manual flag, Add row, flag drill-down, per-store flag export): `knowledge/tasks/2026-11-25-review-marks-and-reco-reports.md`.
+
+## 2026-11-25 — Commit all means all: pick stores in the confirm, whole-upload plan, tiles say why
+
+QA: after Commit all, "Nov 24 Test Run" still read Partly committed. Expected: Commit all commits every form, reviewed or not. Checked on Staging: 39 of the 43 pages left had **no store** (none read, or a code not in the store list) and 4 were San Pablo Sep 16 to 30, whose page 9 was read as **2020**, so the board split it off its batch and Commit all never offered it. The 28 "issues" are sales sheets and blank backs, set aside on purpose.
+
+- **Needs a store, inside Commit all.** Every store-less form is listed with a store search. A store is pre-filled only when the name read off the form clearly points at one registry store (rare words only, ties suggest nothing; `src/store-suggest.ts`, tested on real registry names), tagged "Suggested". Left empty, the form stays for later. On commit the picked stores are saved first (same path as Confirm store), the upload is re-read, and the new store forms commit in the same pass.
+- **The plan covers the whole upload,** found by its batches (`batchFamily`), not by how the board grouped pages, so a misread year no longer drops a form. Already-committed batches are left out of the confirm.
+- **Unchecked rows are included by default** (the box starts ticked; untick to leave them for review).
+- **Tiles say why:** "Partly committed · 39 pages need a store". A page needs a store when it is still to review in a batch with no store (`needs_store` from `listUploads`, `needsStore` per tile).
 
 ## 2026-11-25 — Ask Coop: a list of people with a date shows as a table, not a trend chart
 
 Owner asked "Who are the latest linked match on website and event leads customers?" and got an area chart of "Links by Linked on" (5, 5, 5 over "Nov 25" ×5). The rows were one per person, and the view picker treated the linked-on time as a period to plot. Decided: when a text column has a different value on every row (a name, email or handle per row), the rows are people or records, so a time column beside it is *when*, not a trend, and the answer is the table (`isEntityListing` in `src/chat/recommend-view.ts`). Checked on staging, the same bug showed as a bar per receipt id for "latest offline sales" (the time came back as text), so the rule also counts two columns that differ on every row (an id and a time, a name and an email). A time series split by a repeating category (week × channel) still draws, and an explicit chart ask is still honoured. The table is titled by its columns ("Order id, Sold at and Total"), not "explore". A date the SQL typed as text ("2026-11-03 16:32") counts as a date, so an id plus a sale time is a list even when several sales share a minute.
 
+## 2026-11-25 — Commit all: a success screen you can see, and committed tiles
+
+QA: after Commit all on "Nov 24 Test Run" (7 forms, 27 pages went in) it "didn't feel committed". Cause: the page refresh after the last form unmounted the button (nothing left to commit) and with it the dialog, and the refresh also reset the dialog to its confirm step. So the success step never showed.
+
+- **The dialog stays mounted** (it hides only its button when nothing is left) and reads its forms when it opens, not on every refresh. Its success step lists each committed form with its rows, with **Open Reconcile** (on the month most of them count) and **Done**. Closing leaves a toast: "Committed 7 forms · N rows. Inventory and Reconcile have them now." with Open Reconcile.
+- **Uploads tiles show it.** Once any page of a drop is committed, the tile's icon becomes a ring filling with the committed share of its pages (a solid check when every page is in) and the date line says **Partly committed** or **Committed**. The count pills stay as they were.
 ## 2026-11-25 — Website CRM: "Has Instagram" filter, Log contact next to the name, Instagram on the profile
 
 Owner: "dapat meron din akong filter nung has instagram", "log contact … sa una banda", and Karla Sy's profile showed no Instagram even though she was linked.
@@ -69,9 +788,29 @@ Owner: "dapat meron din akong filter nung has instagram", "log contact … sa un
 - **Log contact** is now the column right after Name, as a labelled button, not an icon at the far right.
 - **Profile drawer** shows the clickable `@handle`, the booth sign-up (event · prize · pet) and whether it came from a Same person link or the same email or mobile.
 
+## 2026-11-25 — Commit all moves to the upload's header
+
+Feedback: Commit all should sit in the header, beside Delete scan, whatever the view. It was only on the Per store view. It now shows on Per file, Per store and Per BA, and always covers the whole upload: it reads the unfiltered board, so a BA or form-version filter never changes what it commits. The board's own summary is back to just the counts.
+
 ## 2026-11-25 — Instagram handles are clickable: open the profile to message them
 
 Owner: "walang contact in IG?" Every `@handle` in Ask Coop's tables (leads, overlap, matches) and in the Website CRM Instagram column now opens `instagram.com/<handle>` in a new tab, where the team messages them. Nothing is sent from Coop. `instagramUrl` (`src/instagram.ts`) only links a real handle (letters, digits, "." and "_", up to 30), so customer-typed text can never become another link.
+
+
+## 2026-11-25 — Grouped uploads: Commit all, with a confirmation
+
+Request: a way to commit every form of a grouped upload at once, behind a confirm. There was none (each store form committed from its own review page).
+
+- **Commit all** on a grouped upload's Per store view. The confirm lists every form it can take, by store (registry name), period, pages and rows, before anything is written:
+  - **Ready**: committed as read, with the store and period the form's own review page would open with.
+  - **Rows nobody has checked**: forms with low-confidence rows. The single-form commit makes you resolve those first, so they are left out unless you tick "Also commit these forms without checking their N low-confidence rows" (off by default).
+  - **Skipped**, with the reason: anything a single commit refuses (no store or a store not in the registry, still reading, a page uploaded twice, pages that read different stores, nothing left to commit), plus a form with edits saved in this browser, so a bulk commit never discards someone's fixes.
+  - A note counts the forms it can't take (no store yet, or pages mixed with another form): open those from the board.
+- Forms commit **one at a time** through the same `commitBatchAction` as a single form (same access, store scope, validation, BA learning and checks), so the progress bar is real and one failure doesn't stop or undo the others. The plan is re-read on the server for every form, never trusted from the browser.
+- `bulkVerdict` (src/upload-batch.ts) is the rule, unit-tested; `planCommitAllAction` / `commitAllAction` in app/uploads/actions.ts.
+## 2026-11-25 — Scan viewer: zoom controls moved off the page
+
+Feedback: the floating zoom bar (enlarge, rotate, zoom out, %, zoom in) sat on the bottom-right of the scan and covered handwriting there (totals, the page number). It is now a slim strip above the page, inside the viewer's frame, so nothing on the paper is ever covered. Same controls, same pinch/drag/click behaviour; applies to the review side pane and the enlarged view (`components/analyst/scan-page-viewer.tsx`).
 
 ## 2026-11-25 · GitLab staging deploys use a Vercel "staging" environment
 
@@ -95,6 +834,19 @@ Staging and production now deploy from a GitLab pipeline (`.gitlab-ci.yml`) inst
 - **Missed deploy:** GitLab skips push pipelines when one push moves more than 4 refs. Run the pipeline on the branch from Build > Pipelines.
 - **Rollback:** remove `git` from `vercel.json`, and GitHub auto-deploys resume on the next push.
 
+## 2026-11-25 — Per store board: the page row says what it is
+
+Owner asked what the 1 to 5 numbers on a form card mean. They are the five pages of the inventory form (green = in this scan, faded = missing, red ring = scanned twice), but only a hover said so. A small caption now sits above the row: "Pages received" with "2 of 5", plus "· 1 scanned twice" when a page came through twice. The row's screen-reader label matches.
+
+## 2026-11-25 — Reconcile: new Store and Month pickers, All stores by default
+
+Feedback: the two native dropdowns looked plain, and the month list was a long run of "(no forms)". Hick's law: fewer, clearer choices first.
+
+- **Store** is a searchable picker. All stores sits pinned on top and is now the **default** (user request; was the first store with a form). Next come the stores with a form this month, the ones that can be fully checked. Stores with sales only are folded behind "Show N stores with sales only" until you search, and search covers every store by name or code. A store-limited role still only sees its own stores; an unknown or out-of-scope code in the URL opens All stores.
+- **Month** is a year-at-a-glance grid with one dot per month: sales and forms, forms with no sales yet, or sales with no forms. Months with no data are shown but can't be picked. When no month has both, the picker says so. Arrow keys move across months.
+- Both views use the same month picker. `AuditResult.stores` now carries `counted`.
+
+On Staging today, no month has both: October has forms for 2 stores but no POS sales, and November 2025 to September 2026 have sales but no committed forms (about 1,377 scanned pages wait in Needs review).
 ## 2026-11-25 — "Same person" links: Instagram + Booth on the Website CRM table, not a merge (RET-15 Slice B)
 
 Owner: link a website customer to a booth lead from Ask Coop's matches table, and see the booth's Instagram and event beside the customer. **Decision: extra metadata, not a total merge.** The website row keeps its own name, email, orders, spend and vouchers (the CRM stays the source), so orders, spend, cohorts and repeat rate never change, and **Unlink** removes only the extra metadata. Only the person who linked can unlink (same delete-own rule as the contact log).
@@ -108,6 +860,11 @@ Owner: link a website customer to a booth lead from Ask Coop's matches table, an
 
 Owner: the matches table read "A: name … B: Instagram". It now leads with **Name** (the website or Lazada name first, then the booth's typed name, then the handle), then **Match**, **Score**, **Why**, and each side is labelled by where it came from: **Website CRM: name / email / mobile** and **Event leads: name / Instagram / email / mobile / event** (Lazada: name / mobile). The internal "Signals" and "seen in" columns are gone from the table (the model still gets the signals). Tables whose sides are not fixed (one person, one event) say "Record 1 / Record 2" with a "from" column.
 
+
+## 2026-11-25 — Per store board: one store picker at a time; confirmations stay on screen
+
+QA (Nov 25): opening "Confirm store" on a second card left the first card's picker open too, so two search boxes showed at once. The board now keeps one open picker; opening another closes the first. Also, the store-confirm confirmation landed at the very bottom of a long scan board instead of on screen: an animated (transformed) page wrapper turns `position: fixed` into "bottom of the page". `ToastStack` now renders into `<body>` through a portal, so it stays at the bottom right of the visible screen however far down the reviewer is. The Uploads page had its own copy of the same stack and now uses the shared one, so its confirmations get the same fix.
+
 ## 2026-11-25 — Event lead contacts: "Collected" is a From–To range
 
 Owner: the Collected filter picked one day only. It is now **Collected from … to …** (PH days, inclusive), with the same day list (only days that have leads); "First day" / "Last day" leave a side open, and the "to" list only offers days on or after "from". Pure `inDayRange` in `src/spin-leads-types.ts`, tested in `test/spin-leads-search.test.ts`.
@@ -116,6 +873,11 @@ Owner: the Collected filter picked one day only. It is now **Collected from … 
 ## 2026-11-25 — Voucher families: "*300" covers every ₱300-off code; Ask Coop runs matches without asking
 
 Owner asked for "the other 300 off vouchers, not just GRAND300" against booth leads and their IG. `voucher` took one exact code, so Ask Coop fell back to a general overlap and only offered name/IG matching. `voucherMatch` (one rule for the Website CRM page and Ask Coop) now takes a family with `*` ("*300" = every code ending in 300: GRAND300, ZOOMY300, WEB300, EAST300, ZMY300, STRAT300 and the one-off ones) or a comma list; regex characters stay literal. The contacts topic tells Ask Coop to run overlap AND matches in the same turn for IG questions, never ask first. Measured on PROD: 10 codes end in 300, 121 customers used one; 604 of 744 booth leads gave only an Instagram handle, so name/IG matching is the main way to link them. Tests in `test/crm-voucher-filter.test.ts`.
+
+
+## 2026-11-25 — Per store board: confirming a store says it worked
+
+Confirming a store on a "Needs a store" card moved the card away with no word, so it looked like nothing happened. A confirmation now appears ("Store 473 · SM CITY-SAN PABLO 1 set for Gaisano Mall Digos (Sep 16 to 30, 2026)") with a Show button that filters the board to where the form went (its store, or One-off stores when it is that store's only form). The Uploads page's confirmation is now a shared `ToastStack` with an optional action.
 
 ## 2026-11-25 — Ask Coop: our own hedging rules removed (owner decision)
 
@@ -126,6 +888,14 @@ Owner: Ask Coop's own caution got in the way ("exploratory, not a registered met
 - Consent / "honour unsubscribes" notes on leads, drafts, overlap tables and CRM identity results.
 - Contacts topic: code users vs booth leads (and their IG) go to `contacts` overlap + matches with `voucher`, never `run_query` or a batch of 20; "same email or mobile only" replaced by matches (name, email and IG patterns).
 **Kept on purpose** (security and accuracy, not hedging): read-only database role, secret columns hidden, GET-only CRM, contact details only for the allowlisted emails, customer-typed text treated as data, numbers from tools and never summed in prose (EXP-04, a real wrong-total bug). Prompt stays within its cached budget.
+
+
+## 2026-11-25 · Restock run: decisions on the right edge, roomier numbers
+
+Review: the run table had empty space right of the Approve / Edit / Reject buttons while the data columns felt cramped. The Decision column now hugs its content and sits flush right (actions right-aligned), and the spare width goes to the product name and the gaps between the number columns. The "Warehouse short" chip on lines still to decide moved out of the Decision cell: a warning icon now sits before the Send number it explains (tooltip: Coop's number before the cap), so every row has the same compact actions. Covered lines keep a single chip ("Covered" or "Warehouse short"), with the detail in its tooltip. "Check data first" reasons still wrap, capped at 18rem. Checked at 1440px (longest product names fit except the very longest) and 390px.
+## 2026-11-25 — Uploads: one tile per upload, even after its forms are sorted
+
+Picking a store sorts an upload into one batch per store form, and the Uploads page showed one tile per batch, so the 98-page "Nov 24 Test Run" became 10 tiles with the same name, each badged Duplicate. A batch split off now records the upload it came from (`upload_batches.parent_batch_id`, migration `supabase/nichido/batch_parent.sql`, applied to Nichido Staging; the 9 existing split groups linked to their upload). The Uploads page groups by the original upload, and its scan page, Per store view, delete and delete preview cover every group split off it. Checked on staging data: one tile, 98 pages (70 to review, 28 issues).
 
 ## 2026-11-25 — Ask Coop matches: Instagram columns, and one piece of evidence scores once
 
@@ -138,6 +908,11 @@ Owner: "match by name and IG words or letters, or in the email". `contacts` mode
 ## 2026-11-25 — Ask Coop: which code users are also booth leads, with their Instagram (RET-14)
 
 Owner asked "are the GRAND300 customers also in the event leads, and can we merge their IG?". Ask Coop answered with the overlap of ALL website customers and booth leads (10 people) and could not show any Instagram: the `contacts` overlap had no code filter and its table had no Instagram column. Now `contacts` mode overlap takes `voucher` (website side = customers who used that code on any order, the same `voucherMatch` as the Website CRM page), and the people table carries **Instagram (booth)**, the handle the lead typed (`UnifiedContact.instagram`, booth only). "Merge" stays read-only: the handle shows next to the website record; nothing is written. Also confirmed: GRAND300 orders total ₱0.00 (the ₱300 covers the whole order), so "Spent ₱0" on those buyers is right, not a gap. Tests `test/chat-contacts-voucher-overlap.test.ts`.
+
+
+## 2026-11-25 — Picking a store no longer fails on an impossible period date
+
+Picking a store on the per-store board failed with "upload_batches update failed: date/time field value out of range: 2026-09-31". Picking a store re-sorts every form in the upload and saves each one's period; a BA who wrote "Sept 16 to 31" gives an end of September 31, which the database refuses, so the whole step stopped (39 pages under review on staging carry such an end date). Batch periods are now stored safely (`storableDate`): an end day past the month's last becomes the last day (Sept 31 -> Sept 30), anything else unusable is left blank for the reviewer.
 
 ## 2026-11-25 — Ask Coop tables page 10 rows at a time
 
@@ -161,6 +936,13 @@ Owner asked for the Overview's components to be clickable and lead to the right 
 - **Top categories:** each line opens the **Inventory** board filtered to that product line (`/stock?line=`). Uncategorized and the "N SKUs aren't mapped" note ("Link SKUs") open **SKU linking**, where the fix is.
 
 Hover (`GL_CARD_LINK` / `GL_CARD_CUE` in `src/goldline-ui.ts`): kept small because it's seen many times a day. The border warms to the accent, the card tints 4% and lifts 2px with a soft shadow, and the cue turns accent with its chevron sliding 2px; press scales to 0.99. 200ms on a strong ease-out (100ms on press). Category rows tint, brighten their bar and slide their chevron. Reduced motion keeps the color changes and drops the lift, slide and scale; Tailwind v4 only applies hover on devices that can hover. Checked in dark at 1440px and 390px, and that each destination lands filtered or sorted.
+## 2026-11-25 — Reconcile: the notebook grid, what's missing, and a notice for a month without sales
+
+Built from the mock the owner picked (`MobilePOS/Reconcile_Grid_Mock.html`). On By store and By product:
+- **The eight recommendations sit in Justin's notebook layout:** a 2 × 4 grid, rows On the PO / Not on the PO, columns Sold + counted · Sold, not counted · Counted, no sale · Neither. Each box shows its count, recommendation and who acts; boxes that need a step are tinted, empty ones fade but stay clickable, hover or focus explains a box. It replaces the tiles and chips and is the page's only filter.
+- **W I P letters** (green yes, struck grey no, dashed not known) label the columns, so no legend line is needed; the legend and the YYX tip moved into a "How to read this" (?) popover.
+- **"Can't tell yet" is broken down by what's missing** ("Blank on the form 12 · Open the scan", "Page not uploaded 6 · Upload the page", "No Watsons SKU linked · Link SKUs"). A reason filters the lines (`why=` in the URL and the CSV); on By product it opens those lines across All stores. Counts come from the summary over every line, so All stores' paging doesn't change them.
+- **A month without Watsons sales** shows "Nothing to recommend for Oct 2026 yet" with Upload POS sales and the nearest month that can be judged, instead of a grid of zeros.
 
 ## 2026-11-25 · Orders and Restock: shorter copy, more room to breathe
 
@@ -176,6 +958,14 @@ Checked in dark and light at 1440px and 390px (no sideways page scroll), with re
 ## 2026-11-25 — Website CRM: Voucher filter and voucher search on the Customers tab (RET-14)
 
 Owner asked to find customers by voucher right on the table. The Customers tab gets a **Voucher** filter next to Tier and Bought: **All**, **Used a voucher**, **Bought, no voucher**, then every code with buyers and its buyer count (`GRAND300 · 63`), most buyers first. A code matches on **any** order, not just the first (the RET-12 `codesUsed` keys), so a customer who used GRAND300 on a second order shows up. The search box now also matches voucher codes ("Search name, email or code"). Rules kept: a customer whose orders were not read, or who never ordered, is never "no voucher" (unknown is never "never"); birthday codes stay folded into "birthday voucher" and never reach the browser. The CSV header names the Voucher filter. Pure logic in `src/crm-compute.ts` (`voucherMatch`, `voucherOptions`; `codesUsedList` now reuses `voucherOptions`), tests `test/crm-voucher-filter.test.ts`. Verified locally against a fake CRM.
+
+## 2026-11-25 — Uploads: search in the header, by upload name too
+
+Search was hidden inside the Filters panel and only matched the file name, while a tile shows the name given at upload ("SM SAN PABLO [QA TEST] RERUN NOV24"), so typing what you saw could miss it. The search box now sits in the Files header next to the count, always visible, and matches the upload name or the file name. The count reads "17 of 100 uploads" while narrowed; × or Escape clears it, and an empty result says what was searched with a Clear search link. Filters keeps the dates, status and type. Works in Grouped, All files and inside a group.
+
+## 2026-11-25 — PO form page: product lines as tiles, products in a side panel
+
+Review: the line list looked plain, and full-width rows left a wide empty gap between each line's name and its count. The overview is now a grid of compact tiles, one per product line: a ring with the share on the form (and its %), "45 of 53 on the form", and a chip for what needs a look ("8 not on it", "Not on the form", "All on the form", "3 changed" in a draft). Lines with something to decide still come first; the 47 fully on the form stay folded behind one row. A tile opens its products in a side panel (slides in from the right; Escape, the backdrop or × closes it, focus returns), products not on the form listed first. A search or filter still shows the open line list, so matches appear at once.
 
 ## 2026-11-25 · Nichido on prod: v1.25.0 and v1.25.1 (release notes)
 
@@ -206,6 +996,214 @@ Nichido-only release cut from `staging` at 6de4524 (through #694 and #695). v1.2
 **Left out on purpose:** customers, vouchers, Zoomy inventory header, Shopee labels, Ask Coop changes, the l7-spike test route.
 
 **Before this deploys:** `docs/nichido-prod-cutover.md` 20 to 34 on Nichido prod, sales uploads paused. The app needs `sales_units()` and `po_forms`.
+
+## 2026-11-25 — PO form page: product lines fold, and the page breathes
+
+The product list showed every product of all 66 lines in a two-column grid, so a one-product line stood as tall as Accessories (53) beside it, and the page was a long scroll. Now (Hick's law):
+- **One row per product line**: how many of its products are on the form (with a small bar) and what needs a look ("8 not on it", "3 changed" in a draft). A line opens in place; its products sit in two columns, the first 8 shown with "Show all 53".
+- **Lines with something to decide come first.** Lines fully on the form fold into one row, "47 lines are fully on the form · Show them".
+- **A search or a filter** (On the form, Not on it, Changes) lists every matching line already open.
+- "Read from …" moved into a tooltip on the product code; "Added by hand" stays visible.
+- **More whitespace**: the page is four bands 40px apart (header, current form and upload, notices, products), with roomier cards and rows.
+
+## 2026-11-24 · Page check: room for a longer answer
+
+On prod's first real scans (Nov 24), 2 of 163 pages were set aside as "doesn't look like a Nichido inventory form page" although they were normal V2 form pages; staging had read both. The page check (`classifyPage`) answers within 800 tokens, and both answers stopped at exactly 800: the cut-off reply couldn't be parsed, so the page fell back to "unknown". The limit is now 2,000. Only the rare long answer uses it, and output is billed as used. Pages set aside before this need **Re-read this page**.
+
+## 2026-11-24 — Page 4 can be committed: accessories save under their own product codes
+
+The form prints accessories under shared price codes (five "ACCS 288", three "ACCS 150", four "ACCS 125"), and inventory keeps one count per item code, so committing a page 4 read against the printed form failed ("ON CONFLICT DO UPDATE command cannot affect row a second time"; a store batch with page 4 was refused). At commit, page and batch, each printed accessory line now saves under the product code named in it ("Stippling Brush #185" -> ACCS185; Belt Bag -> ACCSBELTBAG), paired in printed order: 19 of 19 on every form version, prices agree. Everything else keeps its code. If two rows would still share a code, the commit stops with a message naming the rows. The review still shows the printed code. Verified with a throwaway copy of a V1 page 4 committed through the app to a made-up store: 68 rows saved, 19 accessories under their own codes; test data removed.
+## 2026-11-24 — Back keeps your place: a ring instead of the left rail
+
+- The row or tile you come back to is no longer marked with a 3px accent rail on its left
+  edge (read as a template tell). Tiles (Uploads groups, scan board cards, Flags BAs) now get a
+  ring that settles around the whole card: a soft halo contracts onto a 1px primary ring in
+  320ms, holds, then fades over 900ms. Table and list rows get a light tint and a hairline
+  inset ring, kept inside the row so a clipped list never cuts it.
+- Reduced motion drops the settle; the mark just appears and fades.
+- The Uploads group tile shows its focus ring only for keyboard focus, so the focus the return
+  trip puts on the tile's link no longer leaves a second ring behind.
+
+## 2026-11-24 — Uploads: the Form pages strip only shows for one store's form
+
+The Form pages (1 to 5) strip is for a single store's form. A big scan read its pages out of order, so until a page number restart turned up it showed a partial "1 ✓ … 5 ✓" strip. It is now decided by size up front: shown only when the upload is one scan of at most 10 pages (5 printed pages, or 10 scanned two-sided) with no restart (`isSingleFormUpload`). The forms board still covers multi-store scans.
+
+## 2026-11-24 · Nichido prod release prep: the missing SQL, a lock, and Production is coop-cedar
+
+Preparing v1.25.0 (Nichido only) showed four gaps between the `staging` branch and what Nichido Staging actually runs.
+
+- **`s3_sales_units_encryption.sql` (and the s2 that checks units) were only on `develop`**, while this branch's app already calls `sales_units()`. Both are here now, so Prod can be built from this branch.
+- **`p0b_upload_batch_kind_name.sql`** (new): `upload_batches.kind` and `uploads.batch_name` had no file of their own.
+- **`server_upload_lock.sql`** (new): the three pump functions were callable with the public API key (Supabase's default grants; they read the Vault and start paid reads). Only pg_cron needs them. Apply on Staging too.
+- **`server_upload_read_window.sql`** said "not applied" although Staging runs it; its header now says when to use it.
+
+Decision (2026-11-24): **Production is `coop-cedar.vercel.app`** (our Vercel Pro project). `coop-brand-os` can't build the 600 s reader. The environment switcher links follow (`src/coop-env.ts`); which environment a deployment is still comes from its database. Apply order and the local rehearsal: `docs/nichido-prod-cutover.md`.
+
+## 2026-11-24 — Review: every row shows its own product name
+
+Since #686 names were looked up by printed code. On page 4 several accessories share a code (five "ACCS 288"), so they all showed one brush's name, and older Legacy reads with codes like ACCS185 showed only the code. Names now come per row (`src/row-names.ts`): the Nth row with a code takes the Nth printed line with it, then the shared list for that page, then the other pages (for a misread page number), then the name printed on the paper. Long names wrap, so the table no longer runs wider than its pane. The Legacy band-total check had the same shared-code mistake and now counts each accessory once.
+
+Known, not changed: the commit path keys counts by item code, so a page 4 with shared codes cannot be committed as it is.
+
+## 2026-11-24 — Scan review: every row points at the scan; a line follows the mouse
+
+- **Rows without a located position get an estimated pointer**, drawn dashed. On older Legacy reads those were exactly the flagged rows (not on the list sent for positions), so Needs review showed no pointer. `estimateRowBoxes` counts printed lines, heading bars included, between located neighbours and gives up when they are too few or oddly spaced. Checked by hiding located rows one at a time on 114 stored reads (many are repeats of the same pages): 99.9% within half a row; 85 of 5,953 got no estimate. A page read with no positions at all still has no pointer.
+- **A line under the mouse on the scan**, leaning with the page's slant, as on the answer key (page pane and enlarged view, mouse only).
+- Reader notes no longer show a leftover "printed but".
+## 2026-11-24 — Follow-ups to the QA fixes: handwritten prices, no forcing of sums, history check off, reuse signature
+
+- **Band totals use the price the consultant wrote.** The Legacy reader returns each band's `written_price` when one is handwritten, and the check uses it instead of the printed price. The hand-checked key for San Pablo p.7 reconciles four bands that way (₱14,910 = 70 × 213, ₱9,353 = 47 × 199, ₱3,861 = 39 × 99, ₱7,110 = 45 × 158), so IPSLS08 read 5 (key: 15) is now caught. It can still flag right rows: the Brow Master band on that page matches the key on every row but its written total does not.
+- **The Legacy reader no longer bends digits to make sums work.** Sums only say where to look again. The old instruction had the same push, so this is not a regression fix. Measured on the 7 Legacy answer-key pages, twice each ($1.40): 30 wrong rows of 810 with either instruction, a tie. The written-price field read all five handwritten prices on San Pablo p.7.
+- **History check off by default** (`GOLDLINE_HISTORY_CHECK_COMPANIES`): offline it flagged 32 right rows for 4 wrong ones.
+- **Reuse signature is stamped at submit**, not when the batch poller ingests the read, so a newer deploy cannot claim an older deploy's read.
+
+## 2026-11-24 — Scan page: filter numbers follow the other filters
+
+On the Per file list each chip counted the whole scan, so Blank page read 14 while Status was Needs review and the list was empty. Every chip (and each All) now shows how many pages it would list with the other two filters kept as they are (`facetCounts` in `src/scan-file-nav.ts`). A chip that would list nothing is dimmed and not clickable, except the chosen one; an empty combination (reachable from a link) offers Clear filters. Which chips exist still follows the whole scan, so they don't jump around.
+
+## 2026-11-24 — Reconciliation: honest marks, a recommendation on every line, all stores
+
+Review feedback: every SKU should show its recommendation at once, and "how do we find all YYX across stores". Checking the data first found the marks were wrong, so those came first.
+
+**Marks fixed.**
+- **On hand ignored the shelf counts.** The page read only the form's Ending column. It now uses the app's one rule (`onHandOf`: ending, else stockroom + drawer + selling area), as the product page does. Store 1 in October has 133 counted products, not 7.
+- **Missing data read as a no.** October Watsons sales aren't loaded on Staging, so every product said "no sale". A third mark, **not known (?)**, covers: sales month not loaded, store not in the file, no SKU link, no count, page not uploaded, blank row, no PO form. Any ? means **Can't tell yet** with the reason, and with one mark missing the two recommendations it is between. It is never counted as a step.
+- **"Not on the form" means not printed on that store's form version** (`goldline-audit-form.ts`, from the printed templates). Shelf codes shared by accessories ("ACCS 288") and the two Stylo pens are mapped to catalog codes and pinned by a test.
+- **EXT193 was off the PO form by a matching miss** ("Extractor ( Stainless Steel )"). The matcher now takes an accessory named by a word no other product has; also switched on by hand on Staging's active form. One printed line is still unmatched ("Refresh All Day Soothes & Protect From Digital Radiation"; possibly HFMBLS, to confirm).
+- **Reconcile ignored a role's store limit.** Both views and the CSV now read only the caller's stores; a role with no stores sees nothing.
+
+**Recommendation on every line**, sortable, also in search: Keep · Add to form · Watsons to audit · Check delivery · **Retire, sell through** (YYX, was "no action"; now a step) · Send to accounting · Report to Watsons · Flag to retire. A counted zero that sold is refined: Restock (on the PO) or Flag to retire (off it). **Recommendation only: nothing is retired here**; an admin retires once stock is zero at every store (user decision).
+
+**All stores**: first choice in the Store picker, with a Store column, server-side sort and pages of 25, and a CSV of every match. Typing a pattern opens it: `YYX` is its tile, `Y?X` the lines still missing a count. The URL carries the whole view. At a store with no form only products that sold are listed. By product no longer sends every store to the browser.
+
+**Blank** rows are not known (the app's existing "a blank form row is not zero"). Months now include any with a full month of sales.
+
+Schema: `supabase/nichido/p5_audit_counts.sql` (two read-only functions), on Nichido Staging; must be applied before this ships to prod.
+
+## 2026-11-24 — Same page, same result: an identical re-upload reuses its read
+
+QA fix 9 (San Pablo reruns). Uploading one page twice gave different results: 89% vs 92% confidence on p.1, and on p.7 identical counts but confidence moving ~5 points on 46 rows and some notes rewritten. The reader model (Sonnet 5.5) takes no temperature setting, so its self-rated confidence and wording drift run to run. A read now records the page file's SHA-256 and the reader that read it (model + deployed commit; new columns `uploads.content_sha256`, `uploads.reader_sig`, migration `supabase/nichido/read_fingerprint.sql`, applied to Nichido Staging). A new upload (or the pump's read) of an identical file read by the same deploy copies that read (classification + rows) instead of reading again: same result, ~2 s, no read cost. "Re-read" and the batch fallback always read fresh, a new deploy always reads fresh (so a reader change is measured, not served from an old read), and local dev never reuses. Verified locally: two uploads of San Pablo p.7 under different names, the second copied the first in 2 s with identical rows, confidence and flags.
+## 2026-11-24 — Flag wrong counts that still add up: written band totals (Legacy) and the store's last count
+
+QA fix 8 (San Pablo reruns). Misreads that still add up within their row went unflagged (QA listed BMEPP02, MPEPH, BPDB01, IPSLS03 against an AI reference; the paper values are unconfirmed), so a reviewer checking only flagged rows could commit them. Two checks, both flags only:
+- **Written band totals on Legacy pages.** V1/V2 reads already compared each band's handwritten "Total Amount of Ending Inventory" with sum(ending) × price; Legacy had no such check (14 of the 33 wrong rows in our hand-checked sample were Legacy). The Legacy reader now lists rows under their printed [heading ₱price] and transcribes each band's written total; a band whose rows don't come to it gets its counted rows flagged ("Written total for this band is ₱16,275; these rows add up to ₱24,500"). Only a written total that is a whole number of units at the printed price is trusted: on a fresh read of San Pablo p.7 the unfiltered check flagged 21 rows in 6 bands; with the filter, the Brow Master band only (4 rows). Known gap: totals written at a handwritten price (₱14,910 = 70 × 213, ₱9,353 = 47 × 199, ₱3,861 = 39 × 99) are skipped by the filter, which can hide a real misread (IPSLS08 read 5, likely 15).
+- **History check in the page review.** A row is flagged when the same store's last committed count can't explain it: Ending above the last count plus Delivery, or (Legacy on the printed model) Beginning ≠ last Ending. Silent today for the QA pages (store 473 has no committed counts on staging); it switches on as stores' forms are committed. Page review only; the store batch review doesn't run it yet. Offline it flagged 32 right rows for 4 wrong ones, and re-filed Legacy rows carry no Delivery, so restocked items there are flagged too.
+
+## 2026-11-24 — Review shows names, headings and prices as printed on the form
+
+QA fixes 1 to 4 (San Pablo reruns, Nov 23/24). The review took product names from the shared page list and headings and prices from the catalog, so it drifted from the paper: headings lost printed text ("MINERAL KOHL - ONYX (2 in 1 Eyeliner & Under Eyeliner)", "EASY GLIDE LIQUID EYELINER 3ml (black)", "NICHIDO EYEBROW GEL (CLEAR MASCARA)"), the Make-Up Collection price lines (BESP, LSESP, CPC001) were missing so those totals came to ₱0, name tags were dropped ("#9717 Naturally Beautiful", "#G0II3-A Bare Basic Palette") and "&" showed as "and" (LCMS01). The review (page and store batch) now takes names, headings and prices from the printed list for the page's form version (`src/goldline-printed-page.ts`; Legacy, V1 and V2 each have their own), falling back to the shared list and catalog when the version is unknown. Rows under a heading with mixed prices show their own price, and each heading shows its total amount (on hand × printed price) on the right, like the bracketed totals written on the paper. The page's ending value now uses the printed prices too.
+
+## 2026-11-24 — Legacy forms filed the way consultants fill them; full column names; plain reader notes
+
+From the QA rerun of SM San Pablo (Nov 23/24). Consultants fill the Legacy form as a three-location count: they write "Stockroom / Drawer / Selling" over the printed Beginning / Delivery / Beginning + Delivery headers, and the first three columns add up to Ending. On the 104 staging pages re-filed, 3,984 of 4,137 counted rows (96.3%) add up that way; they are 32 distinct reads, nearly all store 473. Not one row with the inputs fits the printed identities. Coop read the digits mostly right but filed them by the printed headers: drawer counts landed in Delivery, selling counts only in a grey "+Delivery N" line, Stockroom/Drawer/Selling stayed empty, and QA's arithmetic check failed on every row.
+
+- **Legacy layout per page.** The reader still returns each cell by column position; the page's own arithmetic then decides (`legacyPageLayout`): at least 80% of counted rows (min 3) with col1 + col2 + col3 = Ending → filed as Stockroom / Drawer / Selling area / Ending; otherwise the printed deducted model. The 104 Legacy pages under review on staging were re-filed (backup kept; committed pages untouched). The row check after commit uses the location sum for these rows.
+- **Legacy reading instructions** no longer push digits toward the printed identities only (they state both uses) and now list the Legacy form's own printed rows, so Double Espresso, Macchiato, 24HRTEEP and LEL091 read against the list instead of being marked "not in reference list". Names and row boxes on Legacy pages use the same list.
+- **Full column names:** Stockroom, Drawer, Selling area, Delivery, Ending (was Stk, Drw, Sell, Dlv, End). A Legacy page with no deliveries drops the always-empty Delivery column, so the grid matches the paper.
+- **Plain reader notes:** the reader is told to write notes for the reviewer (column names, no "col3", no "off_manifest"); notes already stored are cleaned on display ("col3" → the column's name, field names spelled out, a stale "not in reference list" dropped when the row is on the page list) and lose the "Maybe:" prefix. The Legacy context line reads "Beginning + Delivery", not "+Delivery".
+
+Not fixed here: wrong values that still add up in their own row.
+
+## 2026-11-24 — Reconciliation: the tiles are the only filter
+
+Review on staging found the page confusing: three controls filtered the same list (the tiles, the Active/Inactive tabs, the "Only products that need a step" checkbox) and they fought, e.g. clicking a tab silently dropped the picked tile. **Decision: one filter, the tiles.** Exactly one tile or chip is always selected (no toggling off) and the table lists only that state; the page opens on the most urgent step. The Active/Inactive tabs and the checkbox are gone (Active/Inactive is on every tile and chip). The table header now says what it shows: the state, who acts and the step. Search is the one exception: it looks across every state, shows each match's state, and clears the tile highlight while it is in use; picking a tile clears the search. Same on By product. Changing store or month opens on that selection's own most urgent state.
+
+## 2026-11-24 — Reconciliation: every combo shows its marks, and each state explains itself
+
+Review on staging read the four tiles as "missing the other combos". They were there, as chips at 0 in the "Everything else" row, but only as words. Now each chip carries the same Watsons · Inventory · PO marks as the tiles, so all eight combinations read as one matrix at a glance. Every tile and chip also has a tooltip (hover after a short pause, or keyboard focus at once): the state, Active or Inactive, the three marks in words ("No Watsons sale this month", "Not on the form, or counted zero", "On the PO form, so still delivered"), then who acts and the step. The tile tooltip matches the tile's width so it never runs off screen.
+
+## 2026-11-24 — Reconciliation: cleaner tiles, every state reachable, Active/Inactive tabs and pages
+
+- **Tiles without the side stripe.** The coloured bar on the left of each tile (and each table row) read as template filler. A tile now leads with its count, the state under it with a small tone dot, and "Active · Nichido" (status and who acts) top right. When picked it gets a soft ring and tint in its tone.
+- **Hick's law, without hiding anything.** The primary tiles stay limited to states that need a step and have products, most urgent first. Every other state (the no-action ones and anything at 0) is a small chip in one "Everything else" row, Active then Inactive, still clickable, so the full eight-state matrix is always one click away at little attention cost. Picking an empty state says so ("No products are at Phasing out at this store.").
+- **Active / Inactive are tabs** with their counts on the By store table, so Inactive is one click instead of a long scroll; picking a state opens its tab.
+- **Pages.** Each state group on By store shows 10 rows with a pager (`‹ 1 2 … 24 › · 1 to 10 of 236`) instead of "Show all"; By product pages 25 products at a time with the same pager.
+- **Row link fix.** The whole-row link drew its click area over the table, so hovering one row could open another (the 84711 tooltip over Pink Lemonade). Rows now handle the click themselves; the product name stays the real link for keyboard and new tab.
+
+## 2026-11-24 — Review: period boxes no longer come up empty
+
+The period date boxes on the page review (and the store batch review) were blank whenever they fell back to the reader's own text. The reader stores the period as written on the form ("10/16/2026", "09/15", "SEPTEMBER 16, 2026"; 1,210 of 1,311 stored reads on staging), but a date box accepts only YYYY-MM-DD and blanks anything else. That fallback ran for a page opened on its own (a direct or "earlier copy" link) and for the ~109 pages whose page sort found no date. Each end now takes the page sort's year-checked date first, else converts the written date (`src/period-date.ts`: numeric month-first, written months, two-digit years; impossible days like Sep 31 rejected), borrowing the year from the other end when one is missing. A period with no year on either end stays empty rather than guessed. Example: page 1 of Scan2026-11-20_114605 opened directly now shows Oct 16 to Oct 31, 2024 (the reader's text said 2026).
+
+## 2026-11-24 — Reconcile: Store and Month pickers get the inset chevron
+
+The Store and Month pickers on Reconcile (matrix and By product) were plain `<select>`s, so the browser drew its own arrow pressed against the right edge, unlike every other Coop picker. They now use `NativeSelect` (drawn, inset, muted chevron), kept at Reconcile's taller, rounder field size. Changing the store or month now replaces history instead of pushing (same rule as the Back work: a filter is not a Back step), so Back leaves Reconcile in one press.
+
+## 2026-11-24 — Reconciliation: fewer, ranked choices (Hick's law) and rows open the product page
+
+The eight equal state tiles made every visit start with eight choices, most of them empty or "no action". Now only the states that **need a step and have products** get a tile, ranked most urgent first (critical, then warning, then retire candidates; ties by count), each with its Watsons · Inventory · PO dots, an Active/Inactive tag and who acts (Nichido, Watsons, Accounting, You). "No action" states with products ("All good", "Phasing out") sit in one quiet clickable line, and empty states are listed as "At 0". The By store table orders its state groups the same way. With nothing to do the row reads "Nothing needs a step."
+
+**Each product row on By store opens that product's inventory page for the store** (`/stock/<item>?store=<store>`, the whole row is the link, chevron on the right). On By product, an expanded product has "Open the product page (all stores)".
+
+## 2026-11-24 — Scan review: the breadcrumb back to the scan keeps your place too
+
+Follow-up to "Back keeps your place": on the scan page's Per file list, opening a page from list page 2 (say, Needs review at 10 per page) and returning by the review's breadcrumb (the scan name) landed on page 1 with nothing marked. Only the small ← arrow used the new return trip; the breadcrumb was a fixed link without the list page. The nearest breadcrumb now returns to the list exactly as it was left (stepping back through history when the list is right behind, else replacing as before), and the ← fallback after a reload does the same. The return also waits a few frames for the row: the per-viewer page size is read from storage after the list first renders, so the row could be missing on the first frame. Verified locally on the Oct 16 to 31 part 2 scan: breadcrumb, ←, and reload then breadcrumb all land on page 2 with the page marked (the same replay on the old code lands on page 1).
+
+## 2026-11-24 — Nichido: Back keeps your place (lists, drill-ins, dialogs)
+
+Based on a "Back goes back" UX reel (Glide): Back should keep your place, leave the way it came, and take one step. On the Nichido side, Back used to be a fixed breadcrumb link (because every filter click was a history entry, so a history Back only walked back through filters). That stopped the filter loop but dropped your place: opening a product from page 3 of a filtered Inventory and pressing Back landed on page 1, All, top of the page.
+
+- **Filters live in the URL, written with `replaceState`** (new `useListParams`): a filter, sort, search or page click is never a Back step, and a reload or shared link keeps it. Moved for Inventory (status, summary tile, product line, search, hidden, sort, page), Restock run (filter, page), Orders (day's status + search), Uploads (search, status, type, dates, view, page). The month, store and preview-date pickers (Orders, Restock, shared `StorePicker`) now **replace instead of push**; the store picker keeps the page's other params.
+- **The list remembers where you were** (per browser tab, `sessionStorage`): opening a row saves the list's URL, scroll and row. Coming back (our "‹ List" link or the browser's own Back) restores the scroll and marks the row with a brief accent rail + tint that fades in about 2 s (color only, so it stays under reduced motion); keyboard focus lands on it. Inventory → product, Restock → item, Orders → day → PO, Uploads → scan → page review. Page review keeps the mark on the page you were last on as the ‹ › stepper moves.
+- **One press, one step:** the "‹ List" link steps back through history when the list is exactly the previous entry (Navigation API), so the browser's Back afterwards leaves the list instead of returning to the detail. From a deep link it is the old fixed link. Page review's ← now checks the previous entry is in Uploads (it used `history.length > 1`, which left Coop on a deep link in a tab with other history).
+- **Flags:** opening a BA's form is now a Back step (`?open=`, new `useDrillIn`): the browser's Back returns to the tiles with the tile marked; "All BAs" does the same.
+- **Dialogs:** the shared `Modal` (Inventory ship / warehouse / price / settings, Restock decision and settings) owns one history entry while open (`useBackToClose`), so the browser's Back, a mouse back button or a trackpad swipe closes the dialog instead of leaving the page. Not applied to dialogs that navigate as they close (the scan delete confirmations), where a step back could race the navigation.
+- Not built: "the page leaves the way it came" (a shared-element transition from row to page). Rule 1 does most of the work; a View Transitions spike would come first.
+
+Verified in a local browser (Playwright, staging data): same URL, exact scroll and marked + focused row on return for Inventory, Restock, Orders, Uploads, scan board (incl. stepping pages), Flags; the next Back leaves the page each time; dialogs close on Back; phone-width cards. Code: `src/back-nav.ts` (pure, unit-tested in `test/back-nav.test.ts`), `components/analyst/back-nav.tsx`, `[data-kept]` styles in `app/globals.css`.
+## 2026-11-24 — Scan review: the page no longer drops to the upside-down browser viewer
+
+The scan pane gave up on its own page view after a fixed 10 seconds and fell back to the browser's PDF viewer, which shows the stored file as scanned (often upside down) with no row box. A split scan page is about 2.7 MB, plus a 1.3 MB page renderer on first open, so ordinary connections crossed 10 s (reproduced at ~2 Mbps: fallback at 38 s). It now falls back only if the download stops making progress for 20 s, shows "Loading the scan · N%" while it comes in, cancels a half-drawn page when the reviewer steps to the next one (so two pages never draw on one canvas), and if it does fall back says so with a Try again button. Also: the 3px bar on the hovered row no longer sits on the first letters of the item code (the item column gets a fixed left padding).
+
+## 2026-11-24 — Scan page: cards in a row are the same size
+
+Per BA and Per store cards no longer size to their own content. The grids had `items-start`, so a card with fewer pills or no Change BA footer (e.g. "No BA on the form") came out shorter than its neighbours. Cards now stretch to the tallest in their row, with the bottom action (Change BA, Confirm store, Review) pinned to the bottom so it lines up across the row.
+
+## 2026-11-24 — Scan page: Per store and Per BA cards match the Per file list
+
+The store and BA cards now speak the same visual language as the refreshed Per file list. Card titles use the sans face (the serif stays on the page title only), and period and BA sit on one quiet line with small icons instead of a mono date. Page coverage (pages 1 to 5) sits in the same tray as the view tabs and pager, and the form version uses the coloured Legacy / V1 / V2 pill. Store section headings drop the rule and serif for a sans title with a count pill. "Confirm store" is a calmer 36px button with press feedback, and the hover-only "Review →" becomes an always-visible "Review ›". BA cards get the rounded initials tile from the Per file rows, a chevron to show they open, "no store yet" instead of "0 stores", and Change BA in a footer only when it applies (no empty strip on "No BA on the form").
+
+## 2026-11-23 — Scan page: refreshed Per file list and pager
+
+The Per file list on the scan page now leads with the page number: each row has a numbered tile, "Page 7 of 30" with the total quieter, and the page's type ("Inventory form", "Sales report", "Blank page") instead of the generic "Inventory scan". The scan-name pill on every row is gone unless the list mixes scans (the header already names the scan). Delete shows on hover on mouse devices (always on touch), and a chevron marks each row as opening its review. The range, per-page switch and pager now sit in a footer inside the list card, styled as the same segmented trays as the view tabs: the current page is raised in the tray instead of a filled green square. The shared `Pagination` component gains this as an opt-in `variant="segmented"`; its other 19 uses keep the boxed look.
+
+## 2026-11-23 — Scan page: refreshed header; Per file is the default view
+
+The scan page header is redesigned: the scan's name is a proper title (file name in mono beneath) with Delete scan beside it; the form-version cards become one panel of segments with a thin bar showing the scan's version mix; the view switch is a segmented control whose highlight slides to the chosen tab on click. Per file is now the first tab and the default view (plain scan links land on it); Per store and Per BA are a tab away, and links that name a view keep it.
+
+## 2026-11-23 — Scan review: no tag over the handwriting; the page fills wide screens
+
+The code tag drawn beside the pointed row on the scan is removed. On pages with almost no left margin it moved past the row's right end and covered the handwritten numbers, and on narrow margins it was truncated to "EDNH..."; the tinted row in the list already names the item, so the scan shows only the tilted box. The review screens also stopped shrinking to their content: the centred wrapper had no `w-full`, so with the left drawer collapsed the page sat in a ~1,400px column with empty bands either side. It now fills the main column up to 140rem, and the scan pane widens to 45% on 2xl screens (at a 2,000px window the scan goes from about 600px to 820px wide).
+
+## 2026-11-23 — Scan review: the hovered row is highlighted in the list too; "Show in scan" retired
+
+The row the reviewer points at is now tinted in the rows list as well (the same primary tint as its box on the scan, plus a left bar), so the pair reads at a glance. The per-row "Show in scan" crosshair is removed: hovering or focusing a row now boxes it on the always-visible scan, which does the same job without opening the enlarged view. Existing uploads from today (the Oct 16 to 31 scans) were backfilled with row boxes and page slant on Nichido Staging (53 pages, 2,558 rows, $0.87 at normal price) so they get the box too.
+
+## 2026-11-23 — Scan review: the row box tilts with slanted pages, follows the flag navigator, and carries the reader's note
+
+Step 4 of the scan-review plan (polish). Scans are often slightly slanted (up to about 1.4° on the October scan), so a straight box drifts off its row toward the far edge. The page's slant is now measured on the server from the same 1000 px image the row-box request uses (`src/goldline-slant.ts`: neighbouring narrow strips across the ruled table, each shift refined to a fraction of a pixel; within about 0.2° of the hand measurements on six answer-key pages), carried in the box request's batch id, and stored on the page (`slant` on the extraction document, no schema change) when its boxes are set. Review tilts the box around the ITEM# column. The box also follows the flag navigator (jumping to the next flagged row points the scan at it), turns with the page when the reviewer used Rotate 180°, and carries a tag with the item code and the reader's "could be" note, placed in the page's left margin so it never covers the neighbouring rows. Pages read before this keep a straight box.
+
+## 2026-11-23 — Scan review: hover a row to box it on the scan (row boxes from the read batch, flagged)
+
+Step 3 of the scan-review plan, modelled on the answer-key checking page. With `GOLDLINE_READ_BOXES_COMPANIES` listing a company (needs batch mode and the sharper page images), each page's batch carries a second, small request beside the read: the upright page at 1000 px plus the printed product rows in order (template item rows, or for Legacy the manifest the reader is given), asking where each row sits. The poller turns that into page fractions on the extracted rows' existing `box` field (no schema change), matching rows by code and occurrence; a box outside the page, taller than 6% of it, or an answer with more than a tenth of its rows out of order is dropped, so review falls back to the template band. The read itself is untouched and a failed box request never holds up a page; its tokens are added to the page's read-log usage. In review, hovering or focusing a row draws a light box on the scan beside the rows and scrolls the scan only when the row is out of view. Checked on two real Legacy pages: every manifest row boxed, median 0.05 of a row from the hand-checked positions, about $0.0085 a page at batch price (about $0.60 per 98-page scan).
+
+## 2026-11-23 — Reconciliation: the PO leg (NICH-17), the PO form, and a per-product view
+
+Justin's notebook matrix is now the reconciliation: **Watsons · Inventory · PO**, a check or an x each, eight rows in two groups. Active (on the PO form): all good · not on the form (Nichido updates the form) · no Watsons sales (Watsons to audit) · **check delivery** (on the PO, not counted, not selling; new row, user's pick). Inactive (not on the PO form): phasing out (no action, track until it runs out) · for accounting · Watsons audit · retire candidate (flag only, never auto-retire). The Audit tab is now **Reconcile** with three views: **By store** (rows grouped under one header per state that carries who acts and the step), **By product** (every counted store in a month, one stacked bar per product, expand for the stores), and **PO form**.
+
+**Decisions (Nov 23).**
+- **The PO leg is Nichido's paper PURCHASE ORDER FORM, not Coop's F12 orders.** F12 purchase orders come out of the restock run, which already skips non-PO products, so using them would be circular. The form is catalog-wide: a product printed on it is active.
+- **The latest activated PO form wins, in full.** No lookback window. An upload (xlsx, or pdf read by the Goldline Claude reader) becomes a **draft**; the admin sees what was read, what changes against the current form (added / dropped), printed lines that matched no product, and can switch any product on or off by hand before **Make this the PO form**. Older forms are kept as "Replaced".
+- **Reading the form is deterministic.** The form is free text (family headings, shades under them, selling notes and Tagalog keywords in the same cells), so `src/goldline-po-form.ts` splits it into heading/shade phrases, drops notes, and matches each phrase to one catalog product (family + shade, the form's abbreviations like "I. Glow", "TWC", "TCC E/S", numbered shades, lash codes). A PDF is only transcribed by the model; it never picks products. On the real sample: 242 of 286 products on the form, 2 printed lines unmatched (pinned in `test/goldline-po-form.test.ts`).
+- **Inventory is a yes only with stock on hand**: a counted zero (or a blank) is a no.
+- **Which rows show:** every product on the PO, plus any product on this month's form or sold this month. An inactive product with nothing anywhere only shows while it is still printed on the store's form (the "stock hit zero" signal).
+- **Restock holds products not on the PO form** (new hold reason "Not on the PO form"), only once a PO form is active. Before that, every product that isn't retired counts as active and the pages say so.
+- Audit only (the MVP): nothing is written to flags, nothing is retired.
+
+Schema: `supabase/nichido/p4_po_form.sql` (`po_forms`, `po_form_items`, `activate_po_form`), applied to Nichido Staging; prod after review.
+
+## 2026-11-23 — Uploads: "Keep this page open" leads the upload status until every scan is up
+
+Follow-up to the several-PDFs fix. The card header still said "you can leave this page or refresh" while the status below said to keep it open; and even a single scan is not safe to leave while its PDF is uploading (the file goes up from the browser; only the reading is on the server). Now the upload status opens with a banner in the warning colour, "Keep this page open", for as long as any PDF is still uploading, then turns to a calm "All scans uploaded" (or "Scan uploaded") once leaving is safe. Several PDFs get a numbered list (uploaded ✓ / N% / waiting) above the current progress bar, the header reads "Uploading 2 scans" with "Scan 1 of 2 is N% uploaded", and the browser asks before leaving while an upload is in flight (it never did on the server path).
 
 ## 2026-11-23 — Event lead contacts: spin voucher winners with no website order (RET-13B, Stage 9D)
 
@@ -242,6 +1240,92 @@ At the same time the **Tier**, **To Platinum** and **Spend (year)** columns come
 ## 2026-11-23 — Event lead contacts: search box
 
 The contact list on `/customers/leads` (and each event page's lead block, same component) gains a search box: name, email, Instagram handle (with or without "@"), pet, or mobile (spaces and dashes ignored). It narrows the list, the "n of N" count and the Copy emails button together, alongside the Prize and Collected filters. **Decision:** client-side, over the leads the page already holds (no new read), with the matcher as one pure function, `matchesLeadSearch` (`src/spin-leads-types.ts`, `test/spin-leads-search.test.ts`).
+## 2026-11-23 — Uploads: several scan PDFs in one drop each go to the server as their own scan
+
+Reported on staging: dropping two whole-scan PDFs together (the Oct 16 to 31 forms) silently fell back to the client-driven path. It still read through the same server pipeline, but the browser had to split and send all 65 pages (the tab had to stay open), the typed upload name was dropped, and all pages were grouped as one store's form. Now, when server-driven reading is on and every file in the drop is a PDF, each PDF is uploaded as its own server-read scan, one after another; a typed name is kept on each with " · part 1", " · part 2". The upload status shows "Scan 1 of 2" and asks to keep the page open until the last scan has uploaded (reading continues on the server after that). The confirm dialog says so before starting. Drops that include a CSV/XLSX keep the client path. The rule lives in `components/analyst/server-scan-plan.ts` with tests.
+## 2026-11-23 — Scan review: the scan sits beside the numbers, with pinch zoom and click to enlarge
+
+Step 2 of the scan-review plan (modelled on the answer-key checking page). The small, non-interactive PDF preview is replaced by the page renderer itself, always on screen: a pane about 40% wide beside the rows on desktop (sticky, viewport height), stacked above the rows on phones (45% of the screen) instead of the "View the scan" link. Zoom by the buttons, a trackpad pinch (ctrl+wheel; Safari gesture events) or a two-finger pinch on touch screens, always around the point under the pointer; drag to pan with a mouse; a click or tap that doesn't move opens the enlarged view, which now fits the whole page to the screen and is rendered at the top of the document (it used to sit inside a container that broke `position: fixed`, so it was sized to the content and offset by the sidebar). The page re-fits when the pane is resized. Rotate 180° moved into the scan toolbar next to Enlarge and zoom. Both review screens. Step 3 (exact row box on hover) can reuse the existing per-row `box` field the review already draws; no reader today fills it.
+
+## 2026-11-23 — Scan review: upside-down pages show upright, with a Rotate 180° button
+
+Step 1 of the scan-review plan (side by side with a row pointer, like the answer-key checking page). The reader turns an upside-down page only in memory while it reads; the stored file keeps the scanner's orientation, so review showed those pages upside down (28 of 98 on the October scan). Review now turns each page by the orientation the classifier saved (`uploads.orientation`, now selected with the upload row): the page renderer in the enlarged view rotates the page itself (pdf.js viewport rotation, so the approximate row band, which is in upright coordinates, still lands right), and the small preview is turned with CSS with the browser PDF toolbar hidden while turned. A Rotate 180° button (next to Open, and in the enlarged view's toolbar) flips any page the detection got wrong; the flip is remembered per upload in that browser only. "Open in new tab" still serves the raw file. Both review screens (one page at a time, and a single upload). Note for prod promotion: Nichido prod's `uploads` has no `orientation` column yet.
+
+## 2026-11-23 — Upload form: the "ready to upload" list comes into view when files are added
+
+Reported on staging: after typing a name in "Name this upload" and then dropping a scan, nothing seemed to happen, so it looked like the file could not be uploaded. The staged list always rendered, but below the tall drop zone; the name field pushes it further down, off the first screen. Now, whenever files are added the list scrolls into view (`block: 'nearest'`, instant under reduced motion), its count is announced politely to screen readers, and while files are staged the drop zone shrinks to a one-line "Drop more files here or browse" (no illustration or file-type legend) so the list sits right under it. Upload flow, confirm dialog and naming are unchanged.
+
+## 2026-11-20 — Goldline OCR: the reader names the numbers it is unsure of (flagged)
+
+Measured on the hand-checked answer key, the read's confidence did not point at its mistakes: with sharper images on, rows at confidence <= 0.6 held only 26% of the wrong rows on the V1/V2 key pages (the model's single per-row score, the paper family-total check and row math together). With `GOLDLINE_READ_UNSURE=1` (needs `GOLDLINE_READ_P1=1`), each row may also list the cells the reader is genuinely unsure of and its second reading (`unsure: [{col, alt}]`, alt -1 = blank). The mapper drops those rows to confidence <= 0.45 and writes the second reading into the existing `alt` note ("ending on hand could be 39"); values are never changed. A/B on 7 V1/V2 key pages, 2 reads each, with bands: wrong rows caught at <= 0.6 went 11/42 (26%) to 30/42 (71%), rows flagged 89 to 131 of 714, accuracy unchanged (96.9%), output tokens unchanged. Several of the remaining misses are answer-key rows whose numbers do not add up, now sent back for re-check.
+
+## 2026-11-20 — Goldline OCR: ship the page renderer's files with the read routes (bands actually render on Vercel)
+
+The first staging run with `GOLDLINE_READ_BANDS_COMPANIES` on (#651) read every page from the PDF: on Vercel each render failed with `Cannot find module 'pdfjs-dist/package.json'` and fell back silently. `pdf-to-img` finds its own nested `pdfjs-dist` with `require.resolve('pdfjs-dist/package.json')` and loads fonts, cmaps and wasm by path, and the crop code loads `@napi-rs/canvas`'s native binary; the file trace follows none of that. `outputFileTracingIncludes` now ships `pdf-to-img/**` and `@napi-rs/**` with `/api/goldline/*` (verified in the `read-page`, `upload` and `batch-poll` `.nft.json` traces). This also means the earlier L6 downscale lever, which renders through the same library, could never have run on Vercel.
+
+## 2026-11-20 — Goldline OCR: sharper page images (300 dpi bands) and batched Legacy reads (both flagged, staging)
+
+Measured against the hand-checked answer key (plan `knowledge/tasks/2026-11-19-handwriting-read-accuracy.md`).
+
+- **Sharper page images (`GOLDLINE_READ_BANDS_COMPANIES`, off by default; off = the PDF as today).** Sent as a PDF, a scan page reaches the model at roughly 90 dpi (~1,600 tokens), so dense handwriting blurs. A whole page sent as one 300 dpi image is shrunk by the API to ~180 dpi, but horizontal bands of the page are kept at full 300 dpi. The read now gets a 1600 px page image (layout, row alignment) plus ~5 overlapping full-width 300 dpi bands (digits), rendered server-side with `pdf-to-img` + `@napi-rs/canvas` (`src/goldline-page-bands.ts`, ~5 s per page). Render failure falls back to the PDF. On the four hardest answer-key pages: filled cells read right 82.6% (PDF) to 94.1%, rows with an error 21.5% to 9.6%; ~+18k input tokens and slightly fewer output tokens per page (~+$1 to $1.50 per 98-page scan in batch mode).
+- **Batched Legacy reads (`GOLDLINE_BATCH_LEGACY_COMPANIES`, needs `GOLDLINE_BATCH_READ_COMPANIES`).** L7 batched only the template read, so ~10 Legacy pages per scan still read inline at full price. They can now go through the Message Batches API too; the poller maps them with the shared `mapInventoryRead`. Saves roughly $0.30 to $0.40 per scan.
+- `extractInventoryPage` split into `buildInventoryReadParams` + `mapInventoryRead` (same behaviour) so the Legacy body can be batched.
+
+## 2026-11-20 — Goldline OCR: V2 pages stop losing their count columns; flagged P1 read places numbers on the right row
+
+Measured against a hand-checked answer key (11 scan pages of the Oct 30 98-page scan; plan `knowledge/tasks/2026-11-19-handwriting-read-accuracy.md`).
+
+- **V2 fix (always on).** The template read's structured output listed each row's fields in V1's printed order (stockroom, drawer, selling, delivery, ending). Structured outputs emit properties in schema order, and on V2 the paper prints Delivery first, so the model wrote `delivery` first and was then locked out of Stockroom / Drawer / Selling: V2 pages came back with only Delivery + Ending (48 to 116 numbers lost per page on staging). `anchoredSchemaFor` now orders the fields by each version's printed columns. V2 filled cells read right: 45% to 92% on the answer key. V1 is unchanged (same order as before).
+- **P1 read (flag `GOLDLINE_READ_P1=1`, off by default; off = today's read).** Rows are keyed by the printed ITEM# read on the same line as the handwriting instead of a counted index; the writer's consistent per-family offset decides numbers that straddle a ruled line; the reader re-checks row math and the handwritten per-family peso total before answering (still reports only what is written), and the mapper lowers `confidence` where those checks still fail. V1: 78% to 87% of filled cells right, rows with an error 27% to 16%, numbers on the wrong row 10.2 to 5.4 per page. V2 (with the fix): 92% to 94%, wrong-row numbers 1.8 to 0. Cost: about 65% more output tokens on the anchored read (it checks its work).
+- Same `ExtractedPage` output and fields; no review-UI or schema changes. The batch poller maps either output shape (`mapAnchoredOutput`), so a batch submitted before a flag flip still ingests.
+
+## 2026-11-19 — Uploads: Per BA drill-down keeps the scan scoped to its upload drop
+
+Following #639/#643's `?batch=` scope: on the scan detail, the version cards, view toggle, and per-file Back all preserved the batch, but the **BA cards** (Per BA view) did not. Clicking a BA linked to `/uploads/scan/[source]?view=store&ba=...` with no `batch`, so the store view re-merged every re-upload of the filename (the "337 forms" inflation). `BaCards` now takes `batchId` and appends `&batch=${batchId}` to the drill-down link, so Per BA → a BA stays on the one drop. Navigation only; no data change.
+
+## 2026-11-19 — Uploads: drop the "Set aside" page-number list from the scan detail
+
+The scan detail (Per store view) ended with a **Set aside** card listing every sales-report, blank and needs-placing page as a page-number chip. On a 98-page scan re-uploaded several times that became hundreds of repeated chips (377 on the Oct 30 scan) and the owner found no value in it: the chips weren't clickable and the counts already show on the Uploads card. Removed the section (and its `PARKED_GROUPS` / `parkedPageNo` helpers) from `components/analyst/triage-board.tsx`. `data.parked` is still loaded, so the empty-state copy and anything else reading it are unaffected. UI only; no data change.
+
+## 2026-11-19 — Goldline review: "Paper reads" hint ignores a dropped family prefix
+
+The review grid shows `Paper reads: "..."` when a row's transcribed name differs from the catalog name, to catch a misread code or a stale label. But catalog names carry a family/type prefix the paper omits (catalog "Lip Stain Caramel Swirl" vs paper "Caramel Swirl"), so the hint fired on nearly every row as noise. `printedNameConflict` now treats a pure whole-word prefix/suffix difference (and a `(Bestseller)` tag) as the same product, so the hint stays quiet for those and still flags a genuine mismatch like "BB 03 Beige" vs "BB 04 Beige". Display heuristic only; tests added.
+
+## 2026-11-19 — Goldline: load form_version with the upload so the per-version column order actually applies
+
+The review grid's version-aware column order (the two entries below) was a no-op in practice: neither query that feeds a review surface selected `form_version`. `getUpload` (per-file review) and `getBatchPages` (batch review) both left it off their `select(...)`, so `upload.form_version` was `undefined` and `colsForVersion(undefined)` always returned the default order, a V2 page still showed `Stk · Drw · Sell · Dlv · End`. Both selects now include `form_version`, so the grid orders columns by the page's real version (V2 leads with Delivery). Data/query change only; no schema change.
+
+## 2026-11-19 — Uploads: per-file review Back keeps the scan scoped to its upload drop
+
+Going into a page's per-file review and hitting **Back** (or the breadcrumb) landed on the scan detail **without** the `?batch=` scope, so it re-merged every re-upload of the same filename (e.g. "337 forms" across all drops instead of this drop's pages). `app/uploads/[id]` built its `scanHref` / `backHref` / `scopeHref` from `/uploads/scan/[source]` with no batch param, even though `upload.batch_id` is on hand. Now those links carry `batch=${upload.batch_id}`, so Back returns to the same single-drop scan view the reviewer came from (PR #639's scope, preserved through the round trip). Navigation only; no data change.
+
+## 2026-11-19 — Goldline review grid: apply the version column order to the per-file review too
+
+Follow-up: the column reorder was wired into the batch review but not the **per-file one-page review** (`UploadReview`, `app/uploads/[id]`), the surface a reviewer lands on from a scan tile. So a V2 page still showed `Stk · Drw · Sell · Dlv · End` there. `UploadReview` now passes `version={upload.form_version}` to `ReviewRows` as well, so both review surfaces order columns by the form version (V2 leads with Delivery). Display only; no data change.
+
+## 2026-11-19 — Goldline review grid: count columns follow the form version's printed order
+
+The scan review grid (`ReviewRows`, the "form grid") always painted its five count columns in one fixed order, `Stk · Drw · Sell · Dlv · End` (V1's layout), for every version. On a **V2** form that doesn't match the paper, which prints **Delivery first** (`Dlv · Stk · Drw · Sell · End`). This was **display only**: the reads were correct (each count is stored by field, not by column position), so totals, commit, and the saved data were never affected, the columns were just drawn in the wrong left-to-right order for V2.
+
+Now the grid orders its columns by the page's detected `form_version`: V2 leads with Delivery, V1 and Legacy keep the default (V1 already matches; Legacy's deducted model doesn't map to these three-location columns). Column order logic moved to a pure, tested `components/analyst/review-grid-cols.ts` (`colsForVersion`); `review-rows.tsx` re-exports `COLS`/`ColKey` unchanged and takes a new optional `version` prop, passed from `batch-review` as `cur.upload.form_version`. No value moves; cells stay keyed by field. Tests cover the V2 reorder, the V1/Legacy default, and that the column set is only reordered (never added to or dropped from).
+
+## 2026-11-19 — Goldline OCR: version-faithful form templates (the reader anchors per version, not per page)
+
+The template-anchored read pinned each page to a **page-only** manifest (`MANIFESTS[page]`), shared across every form version. But the three form layouts (Legacy, V1, V2) carry the same catalog **paginated differently** (e.g. Trulashes De Luxe is on V1 page 4 but V2 page 5; Tinted Brow Gel / Clear Mascara / Length & Curl are on V1 page 3 but V2 page 4; V2 trimmed the eyeshadow shade list V1/Legacy keep full), so a page-only template made the reader flag real printed rows (De Luxe) as "handwritten".
+
+- **Source of truth:** `docs/form-templates/{Legacy,V1,V2}/INV_FORM_*.xlsx` — one workbook per (version, page), transcribed cell-for-cell from the `public/form-versions` reference scans (real `ITEM # / PRODUCT / PRICE` + the version's count columns, section bands, merged per-family totals, `PAGE #/TOTAL` footer). 808 rows across 15 pages.
+- **Generated module:** `scripts/gen-form-templates.py` emits `src/goldline-form-templates.generated.ts` (each version's printed row list with its family band + printed price). Regenerate with `python3 scripts/gen-form-templates.py`.
+- **Wiring:** `getFormTemplate(companyId, version, page)` now builds from the generated per-version rows when `templateReadEnabled(companyId)` is on, reusing `buildFormTemplate` (grouping + price come straight from the form, so a code the catalog is missing still carries its printed band + price, no catalog join). **Flag-off, or any version/page with no generated data, falls through to the original `MANIFESTS` + catalog path byte-identically.** Legacy still reads via its own path; the generated V1/V2 rows are what the anchored reader now anchors to.
+
+Staging only (gated by `GOLDLINE_TEMPLATE_READ_COMPANIES`). Typecheck clean on the changed files; new tests cover the De Luxe placement, the trimmed-vs-full eyeshadow list, Legacy-only SKUs, and the page-1 row count.
+
+## 2026-11-19 — Uploads: scan detail is one upload drop, not every re-upload of the filename
+
+The scan detail page (`/uploads/scan/[source]`) grouped by the file's **name**, so re-uploading the same scan (e.g. the OCR A/B runs) piled every upload into one view — the version summary cards showed, say, "315 forms" across 13 uploads while the page below showed the single upload's 98 pages. Now the Uploads list tiles link with the drop's `batch_id` (`?batch=`), and the scan page scopes its board, version cards, file list, name, and delete to that one upload when the param is present. `triageBoard` takes an optional `batchId`; `loadTriageBoard` filters to it (and the DB read narrows by `batch_id`). **Back-compatible:** without `?batch` (old links/bookmarks), the page keeps its legacy by-filename behavior. Known follow-up: the per-file review ‹ › stepper (`scanScopeIds`) still steps by source, not batch. Typecheck clean; full suite green.
+
+## 2026-11-19 — Goldline OCR L7: fix the upload progress freezing on the batched tail
+
+With L7 batch mode on, the live upload progress ("N of 98 read") froze near the end (e.g. "85 of 98 · 13 waiting") even though the server finished every page, because the new `queued_batch` status fell through the three status helpers that drive progress: `isSettledStatus` treated it as settled (so the uploader stopped polling), `summarizeScanRows` counted it as neither done nor in-flight (so it showed as "waiting" via total − done), and `latestActiveScan` looked only for `queued`/`processing` (so the refresh-surviving indicator stopped). Now `queued_batch` is handled everywhere as **in flight** (shown as "Processing"): the uploader keeps polling until the batch poller ingests each page and it reaches a terminal state. Cosmetic only, no data was ever lost (the DB always completed); a refresh already showed the true state. Tests added for the `queued_batch` path.
 
 ## 2026-11-20 — Ask Coop drafts, suggests and reads customer cohorts (RET-10, Stage 9B)
 
@@ -274,32 +1358,40 @@ Adds `.github/workflows/mirror-gitlab.yml`, which pushes every branch and tag to
 
 **Decisions.** GitLab Free has no pull mirroring, so GitHub pushes. The mirror is strict and one-way: GitHub is the source of truth, `--force` overwrites GitLab and `--prune` deletes refs removed here, so nobody should commit on GitLab. Only `refs/heads/*` and `refs/tags/*` are pushed (`refs/pull/*` is skipped). The credential is a GitLab project access token (Maintainer, `write_repository`) in the repo secret `GITLAB_MIRROR_TOKEN`, with the target URL in the repo variable `GITLAB_MIRROR_URL`. The token expires, so rotate it before then. GitLab's protected branches must let Maintainers push and allow force push. Before the first sync, a preflight confirmed the earlier GitLab import had no refs or commits missing from GitHub (it was only behind).
 
-## 2026-11-19 — Environments: recognise the Pro Supabase projects (migration in progress)
+## 2026-11-18 — Uploads: one tile per drop, re-uploads badged "Duplicate"
 
-The Coop archive Supabase is moving to new Pro-plan projects: Staging `syxw…wdvw` to `aufe…vsps`, Production `qkxb…wipi` to `sdws…trow`. `src/coop-env.ts` now names the Pro refs as each environment's `dbRef`. The old refs move to a new `legacyDbRefs` list, so a deployment not yet repointed (or rolled back) keeps its env pill and the fail-closed production guard still classifies it correctly. Without this, Staging pointed at the new project would read as an unknown database and be treated as Production.
+- The Uploads list grouped files by scan-name + upload day, so re-uploading the same scan on
+  the same day (e.g. the OCR cost A/B runs) collapsed into one tile. Now each upload **batch**
+  is its own tile — `groupUploads` keys on `batch_id` when present, falling back to `source|day`
+  for legacy / un-batched rows.
+- A re-upload of a scan already uploaded is badged **"Duplicate"** and names the first /
+  canonical drop (`UploadGroup.duplicateOf`, resolved per source by earliest `firstAt`).
+- Delete is batch-scoped for a duplicate tile: new `deleteBatch` / `scanBatchSummary`, and
+  `deleteScanGroupAction` / `scanGroupSummaryAction` take an optional `batchId`, so removing a
+  re-upload leaves the original drop (and any other re-uploads) intact. `listUploads` now
+  selects `batch_id`.
+- The scan review subsystem (`/uploads/scan/[source]`, triage, batch-review) is unchanged, still
+  file-keyed, so clicking a duplicate opens the shared scan board as before.
+- Decision context: the merge surfaced while A/B-testing OCR read cost; plan in
+  `knowledge/tasks/2026-11-18-uploads-card-per-batch.md`.
 
-**Decisions.** Env var names stay the same (`SUPABASE_URL_ARCHIVE`, `SUPABASE_SERVICE_ROLE_KEY_ARCHIVE`, `EXPLORE_DATABASE_URL`, `CHAT_RO_JWT_SECRET`); only their values change, per Vercel environment. Legacy `gl_*` tables and the `goldline-uploads` bucket are not copied, because Goldline data lives in Nichido. Staging is cut over first, with the old project left running as the rollback. Production follows only after an explicit go-ahead. The POS side is in `../zoomy-pos/CHANGELOG.md`.
+## 2026-11-19 — Goldline OCR L7: batch mode in the upload pipeline (flag-gated, default off)
 
-## 2026-11-12 — Goldline template-anchored extraction: set-aside retry safety net
+Makes the real upload flow cost-cut: when `GOLDLINE_BATCH_READ_COMPANIES` lists a company, the pump's read-page call runs the fast classify + locate inline (so the page classifies and the triage board populates right away), then submits the expensive anchored number-read to the Anthropic **Message Batches API** (50% off) instead of reading it inline, leaving the page in a new **`queued_batch`** status. A short-interval `pg_cron` poller (`goldline_poll_batches` → `/api/goldline/batch-poll`) ingests each batch when it ends, mapping the numbers-only output back through the same template and advancing the page to `needs_review` exactly like the sync path; a slot that errors/expires, or a batch past the 24h SLA, **falls back to a synchronous read** so no page strands. The anchored read's (now 50%-off) tokens are still logged for cost tracking. The tradeoff is latency: reads come back minutes to ~24h later, shown as "Processing" in the review UI, instead of near-instantly.
 
-A real inventory page misread as "sales"/"blank" is today rejected (set aside) with no retry, so it is silently lost. Adds a second-chance read: `shouldRetrySetAside(kind, confidence)` + `SET_ASIDE_MIN_CONFIDENCE` (0.75) in goldline-anchored-extract.ts; `runInventoryRead` now re-classifies ONCE (a blind second read) when a sales/blank classification is low-confidence, and keeps the retry when it reads as a form or more confidently, before falling through to the set-aside branches. A confident sales/blank (the common blanks and sales pages) never retries, so cost and the correctly-set-aside pages are unaffected. Flag-gated behind `GOLDLINE_TEMPLATE_READ_COMPANIES` (templateReadEnabled), so flag-off is byte-identical; the retry note is stashed in `read_logs.detail.setAsideRetry`. Tests cover the retry gate; full suite no new failures.
+Additive and fail-safe: `queued_batch` is a new `UploadStatus` (no DB constraint to change), `uploads.anthropic_batch_id` is a new nullable column, and the stall reaper ignores `queued_batch` (the poller owns its lifecycle). **Flag-off is byte-identical to the synchronous read** — only the template (anchored) path ever batches. New: `goldline-batch-read.ts` (ingest), `app/api/goldline/batch-poll/route.ts` (poller, pump-secret guarded), `batchReadEnabled` flag, `submitAnchoredBatch`/`fetchAnchoredBatch`/`buildAnchoredParams` (promoted from the L7 spike), and `supabase/nichido/server_upload_l7_batch_poll.sql`. Plan: `knowledge/tasks/2026-11-18-l7-batch-mode-scope.md`.
 
-## 2026-11-12 — Goldline template-anchored extraction: version-accuracy safety net
+## 2026-11-18 — Goldline OCR L7: batch-mode cost spike (temporary, staging only, removable)
 
-Addresses the QA finding that some V2 pages are tagged V1 (which would make a template-anchored read fill every count from the wrong column map). (1) **Harder classifier cue** (`buildPageClassifyPrompt`): decide V1 vs V2 by ONE thing, the printed Delivery-column position (FIRST = V2; 4th, after the three counts = V1), and lower confidence when it is unclear. (2) **Confidence gate**: `anchorVersion(version, confidence)` + `ANCHOR_MIN_CONFIDENCE` (0.75) in goldline-anchored-extract.ts; `runInventoryRead` now anchors ONLY to a confidently classified V1/V2, otherwise falls back to the free read (which maps cells by printed meaning and is safe when the version is in doubt). So a shaky version tag cannot steer the read to the wrong column map, and flag-off stays byte-identical. Tests cover the prompt cue + the gate; full suite has no new failures.
+A one-off measurement to confirm on our data that the Anthropic **Message Batches API** (50% off, async) halves the anchored-read cost with output inside the reader's noise floor, before deciding whether to build the full batch pipeline. NOT wired into the pump. New `app/api/goldline/l7-spike/route.ts` takes an explicit list of a known scan's anchored inventory pages, submits their anchored reads (the same request body the live read sends, factored out as `buildAnchoredParams`) as one Message Batch, and reads results back. Guarded by `GOLDLINE_L7_SPIKE_SECRET`: with that env unset the route is a 404, so it is inert on deploy until the secret is set. Added `submitAnchoredBatch` / `fetchAnchoredBatch` to `goldline-extract-run.ts`. **To be removed once the number is recorded** (the real feature, if adopted, is a queued status + pg_cron poller + per-request fallback, scoped in `knowledge/tasks/2026-11-18-l7-batch-mode-scope.md`).
 
-## 2026-11-12 — Goldline template-anchored extraction, Phase 1 wiring: flagged anchored read in the pipeline
+## 2026-11-18 — Goldline OCR L6: downscale the cheap vision calls (flag-gated, default off)
 
-Wires the fill-the-template read into the live read behind a **per-company flag** (`GOLDLINE_TEMPLATE_READ_COMPANIES`, fail-closed); flag-off is byte-identical to today. `extractInventoryPageAnchored` (goldline-extract-run.ts) calls Vision with the anchored prompt + numbers-only schema (max_tokens 8000) and runs `mapAnchoredToExtractedPage`, returning the standard `ExtractedPage`. `runInventoryRead` (goldline-read-pipeline.ts) now branches after classify: when the flag is on for the company AND the page is V1/V2 AND a template loads, it fills the template; otherwise it falls back to the current free read (Legacy, unknown, no-template, or flag-off all keep today's path). The anchored read's signals (rows kept blank, write-ins, price overrides) are stashed in `read_logs.detail.anchored`. `templateReadEnabled` (goldline-anchored-flag.ts) is the allow-list. Unit tests cover the flag and the anchored system prompt; full suite has no new failures (the 1 failure is the pre-existing `goldline-triage-data.ts:154`).
+Cost lever on the Goldline read. The classifier and the Delivery-column locator only need to *see* the page, not read handwriting, so they can run on a smaller image. New `GOLDLINE_CHEAP_READ_DOWNSCALE` env (a render scale, e.g. `1.4`; unset or `<=0`/`>4` disables): when set, `classifyPage` and `locateDeliveryColumn` render the page to a downscaled PNG with `pdf-to-img` and send that instead of the full PDF, trimming their input tokens. The anchored number-read is untouched (still the full PDF), so no accuracy change there. Fail-safe: any render error falls back to the full PDF, so flag-off and flag-on-with-a-render-failure are both byte-identical to today's read. Added `pdf-to-img` (+ `pdfjs-dist`, `@napi-rs/canvas`) to `serverExternalPackages`. A/B against the frozen baseline before deciding to keep it; results go in the §07 matrix.
 
-## 2026-11-12 — Goldline template-anchored extraction, Phase 1 (core): fill-the-template read
+## 2026-11-12 — Goldline template-anchored extraction (promoted from develop, flag-gated)
 
-Builds on the Phase 0 template model; still pure and additive, nothing wired into the live pipeline yet. `src/goldline-anchored-extract.ts`: `buildAnchoredPrompt(template)` hands the model the template's ordered item rows (index, code, name, with family bands for context) + the version's column positions, and asks it to return ONLY the handwritten numbers by index (never the codes or names, never a different row set). `ANCHORED_EXTRACTION_SCHEMA` is the numbers-only structured-output schema. `mapAnchoredToExtractedPage(template, output)` rebuilds the full `ExtractedPage` from the template, so **every template row is present by construction**: a row the model skipped is kept blank and flagged (never dropped), an out-of-range index is ignored (an invented body row is impossible), a handwritten write-in is appended as a flagged `off_manifest` extra, and handwritten price overrides are surfaced without touching counts. Scope V1/V2 (Legacy already reads this way). Unit-tested (`test/goldline-anchored-extract.test.ts`, 7 cases).
-
-## 2026-11-12 — Goldline template-anchored extraction, Phase 0: the form template model
-
-Plan: `knowledge/tasks/2026-11-12-template-anchored-extraction.md`. First step toward reading inventory forms by filling a fixed template instead of re-transcribing every row (to kill the dropped and invented rows the QA found, and cut cost). Adds the structural template model, **derived from real data, not fabricated**: `src/goldline-form-template.ts` (pure) defines `FormTemplate` (per-version column layout, plus rows typed as family-header bands or item rows, in printed order) and `buildFormTemplate`, which joins `MANIFESTS` (per-page printed order) with the catalog (`product_line` becomes a family band, `unit_price` the printed price), emitting a band wherever `product_line` changes, the same way the review grid already groups. `columnsForVersion` encodes V1 (Delivery col 4), V2 (Delivery col 1) and the Legacy 7-column deducted layout. `src/goldline-form-template-data.ts` adds the server loader `getFormTemplate(company, version, page)` (null for the page-6 sales report). Pure and additive, nothing wired into the live read yet; unit-tested (`test/goldline-form-template.test.ts`, 8 cases).
-
+Reads V1/V2 inventory forms by FILLING A FIXED TEMPLATE instead of re-transcribing every row, which kills the dropped and invented rows the QA found and cuts cost (numbers-only output). Promoted from develop as one change; behind `GOLDLINE_TEMPLATE_READ_COMPANIES` (fail-closed), so flag-off is byte-identical to today. New modules: `goldline-form-template.ts` (+ `-data`) build the per-page structural template (per-version column layout, family-header bands + printed prices derived from `MANIFESTS` + the products catalog); `goldline-anchored-extract.ts` (anchored prompt, numbers-only schema, map back to `ExtractedPage` with every template row present by construction, write-ins + price overrides surfaced, version-confidence gate, set-aside-retry gate); `goldline-anchored-flag.ts`. `extractInventoryPageAnchored` (goldline-extract-run.ts) runs the Vision call; `runInventoryRead` branches to it only for a confidently classified V1/V2 with a loaded template, and re-reads a low-confidence sales/blank once before setting it aside. Classifier prompt hardened to decide V1 vs V2 by the Delivery-column position only. Plan: `knowledge/tasks/2026-11-12-template-anchored-extraction.md`.
 ## 2026-11-12 — Website CRM: everything the storefront admin's CRM page does (RET-09, slice 8A)
 
 The owner wants the team to use one place, so Coop's Website CRM page now does everything Vince's `zoomyforpets.com/admin/crm` does (read from its `origin/main`), with Coop's rules where they differ. Plan: `knowledge/tasks/2026-11-12-customer-profile-stage8.md` (8A); story RET-09.
@@ -336,7 +1428,6 @@ The owner wanted to pick one customer and see their details, orders and every co
 - **Limits shown, never hidden:** cart reminders are one event "Cart reminder ×N" with the last date only, because the CRM keeps only that date. A test order is listed with a "test" tag and counted nowhere, its review request included.
 - **Copy recovery link** comes to Coop on the page only, and only while a checkout is open (never in Ask Coop or a CSV). Log contact reuses the existing dialog; the new contact appears at the top of the timeline after the refresh. Nothing sends.
 - **Not yet:** the checkout list carries no line items, so abandoned checkouts show value and progress but no item list; reminders read "n sent" until 8A brings the reminder step count ("n of N"). Pet birthdays tab, sortable headers and Member since / To Platinum on the list stay in 8A.
-
 ## 2026-11-12 — Customers: Instagram, Facebook and Viber are their own contact channels (RET-07, slice 7B)
 
 Instagram, Facebook and Viber messages were all logged as "DM", so "last contacted" could not say which app the team used. Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (section 7B, rule R6).
@@ -367,6 +1458,29 @@ Syl asked (2026-11-10) to see when each customer was last contacted, and the sta
 - **Trade-off:** membership emails are not counted yet (slice 7C needs a CRM route). Instagram, Facebook and Viber are still logged as "DM" until slice 7B.
 - Tests: `test/crm-last-contacted.test.ts` (tally, never vs unknown, the two sorts, the chat columns). The pinned expectations in `crm-outreach-lists`, `chat-crm-tools`, `chat-crm-tools-attack` and `customer-contacts` were updated on purpose (plain lists now read the tally).
 
+## 2026-11-12 — Inventory: Hick's-law header + filter bar (cosmetic)
+
+The Offline Inventory page showed ~25 simultaneous choices above the table (4 equal-weight header buttons, channel switch, boxed tabs, venue select, then 13 filter pills across Line / Status / Location rows). Cosmetic distill, no behaviour or data change:
+
+- **Shared `InventoryHeader`** for both channels (Stratpoint offline and BoxMe online), so flipping the channel no longer jumps the layout. Dropped the "OFFLINE INVENTORY" eyebrow (the channel switch already says it). The switch is now a soft segmented control (card on muted) so the only filled-primary element is **Add stock**. Office / Event totals read as quiet text ("274 in Office · 311 at Events"); the demo-data flag became a small amber pill. BoxMe's sync status / SKU count / warehouse moved into the same meta line.
+- **One primary action.** Add stock (primary) + Move stock (secondary) stay visible; **Log a free taste** and **New product** moved into a `⋯` More menu (Base UI Menu). Decision: these are the rarer back-office actions; if Free taste turns out to be daily, promote it back next to Move stock.
+- **Underline tabs** (All products / Bundles / Summary) instead of a second boxed segmented control, so tabs no longer compete with the channel switch.
+- **Filter bar** reuses the Transactions pattern: search + Venue / Line / (Type, only when Line = Freeze Dried) / Status / Location dropdown triggers in one row, with the "Show out of stock" switch on the right, and applied filters read back as removable pills + Clear all. Line and Status menus show per-option counts so they double as a readout. Venue moved from its own row into the bar (still a URL param, still refetches server-side).
+- Extracted the filter primitives (`POPUP`, `triggerClass`, `TriggerContent`) from `transaction-filters.tsx` into a new `filter-menu.tsx` (plus callback-driven `FilterMenu` / `AppliedFilters`) so Transactions and Inventory share one source. Transactions renders unchanged.
+- Copy: "Showing 1–12 of N" now reads "Showing 1 to 12 of N" (no en dashes in UI).
+
+## 2026-11-11 — Goldline reader: raise extract max_tokens to 64000 for the very densest pages
+
+The full 98-page re-read on the new pilot left exactly one failure: page 23, whose token log showed output = 32105, i.e. it hit the `max_tokens: 32000` cap dead-on and truncated ("Vision output was truncated"). Raised the cap to **64000** (still half the model's 128K output ceiling). This is purely a ceiling: every other page generates far fewer tokens and is byte-for-byte unchanged (same output, same cost); only a page that would otherwise truncate is affected, and it only pays for the extra tokens it actually generates. Streaming (from the earlier fix) is what makes a cap this high usable at all.
+
+## 2026-11-11 — Goldline reader: record Claude token usage per page (so a run's API cost is in the DB)
+
+There was no per-read record of Claude token usage anywhere: `read_logs.detail` carried only the classifier output, and the Anthropic console only aggregates a whole workspace by day, so comparing the API cost of two scan runs meant eyeballing a noisy console delta. Now every page read records its tokens. `createMessageWithFallback` (the single Anthropic call site) folds each call's `usage` (input / output / cache-read / cache-create / call count) into a per-page tally held in an `AsyncLocalStorage` (not a module global, because Fluid Compute reuses one instance across concurrent reads, which would otherwise mix two pages' tokens). The read pipeline opens the tally with `withReadUsage` and snapshots it onto every `read_logs` row (success, set-aside, and failure alike) under `detail.usage`. Purely additive, no migration, no behavior change to the read itself. A run's Claude cost is now `sum` over `detail->'usage'` with current Sonnet pricing.
+
+## 2026-11-11 — Goldline reader: stream the extract call (removes the 10-minute non-streaming limit)
+
+Raising `max_tokens` to 32000 was enough that Anthropic now rejects the extract request up front with "Streaming is required for operations that may take longer than 10 minutes": a non-streaming `messages.create` is not allowed once `max_tokens` is high enough to potentially exceed ten minutes, and the densest pages were failing instantly with that, read_attempts 0. Switched `createMessageWithFallback` from `client.messages.create(...)` to `client.messages.stream(...).finalMessage()`. The final message is identical in shape (content + stop_reason), so the truncation detection and the fallback-key path are unchanged; the route's 600s maxDuration still bounds the whole read. This is what actually lets pages 33 and 57 finish.
+
 ## 2026-11-11 — Ask Coop: the customer answer line is written by code, and outreach lists come whole
 
 A real-data test (staging code against the PROD CRM, read-only) asked Ask Coop the five customer questions like a user. The numbers were right, but two answers were hard to use:
@@ -379,6 +1493,10 @@ A real-data test (staging code against the PROD CRM, read-only) asked Ask Coop t
 - **An outreach audience (repeat_promo / win_back) is listed whole** up to 100 rows, whatever page size the model asked for.
 - Tests: headline cases in `test/crm-customer-reads.test.ts` and `test/crm-code-cohorts.test.ts`; block carry in `test/chat-bind.test.ts`; a 30-person audience at limit 10 in `test/crm-outreach-lists.test.ts`.
 - Checked in the browser on PROD data, light and dark: the rate line shows on the chart and the table, the repeat promo list has all 30, and the cohort line reads "no code 8 of 14 (57.1%), ZOOMY300 5 of 21 (23.8%), …".
+
+## 2026-11-11 — Goldline reader: more token headroom for the densest pages, explicit truncation error
+
+Once the 600s window let the densest V1 pages (e.g. 33, 57) read to completion, they failed not on time but on content: the extractor emits one JSON object per row, and these pages ran past the `max_tokens: 16000` cap, so the JSON came back truncated and `JSON.parse` failed with a generic "did not return valid JSON" that the retry loop then repeated pointlessly. Raised the extract `max_tokens` to **32000** (well under the model's output cap) to give those outputs real headroom, and `parseJsonContent` now checks `stop_reason`: a parse failure with `stop_reason === 'max_tokens'` is reported as a distinct, non-transient **"output was truncated (page too dense)"** error instead of being retried. (The separate "no text content" empties stay transient/retried as before.)
 
 ## 2026-11-11 — Website customers: test orders are named, so "No buyers yet" next to 58 orders is explained
 
@@ -403,8 +1521,43 @@ The owner asked (2026-11-11) that the report stop re-fetching Shopify gross sale
 
 - **Decision (owner, 2026-11-11):** on the GMV key cards the vertical bars already show each month's actual, so the solid actual line on top of them was double ink. The chart now shows **bars + the dashed target line** only. The dots on the bar tops stay (status colour, and red dots still open "Why?"); the current month keeps its dashed bar outline and hollow dot, without the dotted connector.
 - Charts without bars (Cash, Rough runway) keep their actual line. Change: `Spark` in `components/analyst/health-report-view.tsx` draws the actual line only when `bars` is off.
+## 2026-11-11 — Batch review: modernised the Form pages chips
 
-## 2026-11-10 — Ask Coop reads website customers right, answers the repeat target, and lists who to contact; the Customers tab shows the same and logs manual contacts; cohorts by first-order code (RET-00 Stage 1, RET-02 Stage 2, RET-03 Stage 3, RET-04 Stage 4, RET-05 Stage 5, RET-06 Stage 6)
+Now that batch-review is only for a genuine single store's form, gave its "Form pages" section a visual pass. Each of the five form pages is a numbered marker + label row; a page with no sheet reads as a quiet dashed "Not in this batch" slot so the five pages line up as one consistent column instead of a sparse list. The sheet chips (P.90, P.89…) are larger and calmer: the scan-page number leads in mono, an amber count pill shows how many rows still need a glance (a green check when there is nothing to check or it is committed), and the selected sheet gets an ochre tint + ring. Press feedback (scale on active) and subtle hover kept. Behaviour unchanged; visual only.
+
+## 2026-11-11 — Fix: batch-review's "← Scan" back link goes to the scan, not back through filters
+
+Same fix as the scan board's breadcrumb, applied to the batch-review page: its "← Scan…" control used `window.history.back()`, so on the filter-heavy scan board it retraced the view tabs / version cards / store chips you had clicked. It is a breadcrumb to the scan, so it now links straight to the scan board.
+
+## 2026-11-11 — Fix: "‹ Uploads" goes to the uploads list, not back through filters
+
+The scan board (and the "All forms" inbox) "‹ Uploads" breadcrumb stepped back through history (`router.back()`), so on these filter-heavy boards it just walked back through every view tab / version card / store chip / BA filter you had clicked instead of leaving for the uploads list. It is a breadcrumb to a fixed place now: a direct link to `/uploads`. (Trade-off: it no longer restores a filter/scroll on the uploads list you came from; reaching Uploads reliably matters more.)
+
+## 2026-11-11 — Fix: breadcrumb no longer loops with the scan board's Back
+
+The new per-file breadcrumb pushed a history entry when you clicked an ancestor (e.g. the store name), so the scan board's own "‹ Uploads" Back (which steps through history) then returned to the review page instead of the uploads list, a loop you could only escape via the side nav. The breadcrumb crumbs now navigate with **replace** (a breadcrumb goes up the hierarchy, it doesn't stack), so going up removes the review from the back path and "‹ Uploads" reaches the uploads list again.
+
+## 2026-11-11 — Uploads: the per-file review keeps the store / BA you filtered to
+
+Opening a page from a chosen store (or BA) on the scan triage board used to drop the context: the ‹ › navigator stepped page-by-page across the whole scan, Back landed on the default (unfiltered) board, and nothing on the page named the store. Now the per-file review **stays inside the filter you chose**:
+
+- **Breadcrumb up top.** A clickable trail replaces the bare back line: `Scan2026-10-30_171554 › SM CITY-SAN PABLO 1 › (page)`. The scan and store (or BA) segments link back to the board; the ← button does a browser-style Back. Per BA shows the BA; the plain Per file list shows just the scan.
+- **Scoped ‹ › navigator.** The arrows step through only that store's pages (all its forms) or that BA's pages, in scan order, instead of all 98. The scope travels in the page URL so the next page stays scoped too.
+- **Back restores the filter.** The triage board's store filter now lives in the URL (`?store=`), so Back (or a shared link) returns to the same filtered view instead of the default.
+
+A page opened from a card carries its store (or, when drilled into a BA, that BA) as the scope. New `scanScopeIds` reuses the cached triage grouping so the stepper matches exactly what the board showed. Touches `triage-board` (URL-driven store filter + scoped card links), `scan-file-nav` (scope in the review query), the per-file page (`app/uploads/[id]`), and `upload-review` (breadcrumb).
+
+## 2026-11-11 — Uploads: scans no longer open the whole-batch review
+
+A server-ingested scan is **one open batch** of many pages across many stores, so opening any of its pages used to funnel into `batch-review` (`/uploads/batch/[id]`), which then declared "this batch is not one store's form" and showed an overwhelming `P.X` sheet grid. That whole-batch screen was built for the old model (one batch = one store's form) and is superseded for scans by the triage board + the per-file review.
+
+Now batches carry a **kind**: `scan` (server-ingested whole scan) or `form` (one store's multi-page form). New additive `upload_batches.kind` column (Nichido Staging; existing scans backfilled by page count). Routing:
+
+- `/uploads/[id]` only redirects into `batch-review` when the page's batch is a **`form`** batch. A **`scan`** page stays in the **per-file review** (one page at a time, store suggestion, prev/next stepper, back to the scan board).
+- Triage **per-store** cards link a `form` batch to `batch-review` and a `scan` form to the per-file review.
+- Direct hits on `/uploads/batch/[scanId]` (old links) **bounce to the scan's triage board** instead of rendering the batch screen or trying to split it.
+
+`batch-review` (and its `P.X` grid) is unchanged and still used for genuine single-store `form` batches, where it is only a handful of pages. Touches `upload_batches.kind` (+ `createBatch` / `ingestScanPdf` / `getBatch`), the two uploads routes, and `triageBoard` (new `batchKind` on each form).## 2026-11-10 — Ask Coop reads website customers right, answers the repeat target, and lists who to contact; the Customers tab shows the same and logs manual contacts; cohorts by first-order code (RET-00 Stage 1, RET-02 Stage 2, RET-03 Stage 3, RET-04 Stage 4, RET-05 Stage 5, RET-06 Stage 6)
 
 The live read check (`knowledge/tasks/2026-11-09-customer-foundation-audit.md`) found that `list_crm_customers` counted Shopify test orders (repeat came out as 21 where the true figure is 20). It also had no first or last order date and no way to group by first-order month. The `crm_query` "2+ orders" identity drill-down returned 0 people, because the CRM's `customers.ordersCount` is null on every row.
 
@@ -461,6 +1614,64 @@ The live read check (`knowledge/tasks/2026-11-09-customer-foundation-audit.md`) 
 - Routing lives in the tool description (cohort / which promo brings repeat buyers / event promo → `first_order_code`; ask the owner which code was which event) and in `crm_query`'s pointer back to `list_crm_customers`. The crm-tools topic was left unchanged: it is at its 500-token budget. Chat only this stage; the Customers tab does not show cohorts yet. Data catalog: `GET /api/orders` row now names what is kept from `raw`.
 - Tests: `test/crm-code-cohorts.test.ts` (14: projection and BDAY cut, the key, first order not a later one, test-order first order skipped, rates and the small-group flag, chat parity with the shared compute, no `BDAY` anywhere in the result, default bar chart through the real loop, closed grammar). Plan: `knowledge/tasks/2026-11-10-customer-code-cohorts-stage6.md`.
 
+## 2026-11-10 — Uploads: name a group upload
+
+A group (whole-PDF) upload can now carry an **optional name** the user types before uploading ("Name this upload", e.g. "October Watsons batch"). It's stored on **every split page** (new additive `uploads.batch_name` column on Nichido Staging), so it survives the server-side split and the source-grouped views read it directly. Where it shows: the **scan tile** on Uploads and the **scan-detail header** both lead with the name, with the file name kept as a quiet mono subtitle. Blank name falls back to the file name exactly as before. The field only appears on the **server-driven path** (the only path that persists it) and is capped at 120 chars. Touches `createUpload` / `ingestScanPdf` / the ingest route / `signAndIngestScan` / the upload-queue provider / `batch-uploader`, and `groupUploads` + the two views.
+
+## 2026-11-10 — Uploads: the re-reading bar is a real progress bar, synced to the read
+
+The re-reading bar was a fixed, always-full animation. It's now a **determinate bar that fills 0 → 100**, driven by the read's **actual stages** streamed back from the upload route (detect → read → save) plus the **12s heartbeat** that ticks while the long read runs. So it creeps forward as the read progresses, fills to 100% on success, and **freezes where it stalled** on a failed read (then the row flips to its status). Per-page progress, so several re-reads track independently.
+
+## 2026-11-10 — Uploads: preview what each form version looks like
+
+On the scan-detail page, each version summary card (Legacy / V1 / V2) now has a small **Preview** (eye) button that opens a full-screen modal showing that version's **reference form, all five pages labeled** with their product sections, each clickable to enlarge (arrow-key paging). The images are the clean reference examples from the form-audit artifact (`docs/form-audit-hq.html`), extracted to `public/form-versions/` and served locally, so there's no remote image and the CSP stays tight (rendered via `background-image` to keep the no-`<img>` security tripwire green). New `src/goldline-form-versions.ts` manifest + `components/analyst/version-preview.tsx`.
+
+## 2026-11-10 — Uploads: the "re-reading" bar is now a full bar
+
+Follow-up: the first re-reading bar used a semi-transparent gradient sweep, so only its bright middle showed and it read as a partial sliver. `.gl-reading-bar` is now a **full ochre track** with a soft highlight gliding across it (transform-only sheen, like the determinate progress bars), so an in-progress read shows a filled, working bar end to end. Reduced motion keeps the full fill and drops the sheen.
+
+## 2026-11-10 — Uploads: a calmer, modern "re-reading" bar in the Per-file list
+
+The in-place re-read loading bar (Per-file list) used a hard 40% chunk sliding across an empty rail, which read as jumpy. Replaced it with a soft ochre gradient that glides smoothly across the whole track (new `.gl-reading-bar`, a background-position sweep, so no layout work; reduced-motion parks it as a steady tint), a touch taller, and gave the "Re-reading the page…" label a little more weight.
+
+## 2026-11-10 — Review page: a "Re-read this page" button on the couldn't-read state
+
+A page that failed to read ("Coop couldn't read this page. The read stalled...") told the reviewer to "re-read this page" but gave no way to do it from this screen. Added a **Re-read this page** button in the failed state (`upload-review.tsx`, editors only): it re-reads the stored file in place via `sendReread` (synchronous, heartbeat-kept-alive), shows a spinner while it runs, then refreshes to pick up the new status, so if it reads, the review workbench appears right there without leaving the page.
+
+## 2026-11-10 — Review page: the "locate on scan" crosshair now works on the single-page review
+
+The per-row Crosshair ("show this item on the scan") existed only in the batch "commit all pages" review. The single-page review (`upload-review.tsx`) now wires it too: each row's crosshair opens the scan in the lightbox, rendered to a **canvas** (`ScanPageViewer`) with the item's approximate row band drawn in the page's own coordinate space, exact box when the reader captured one, else the page template's band via `rowBandFor`, labelled with the item and "approximate". The plain-iframe lightbox was swapped for the canvas viewer so the band stays locked on while zooming/panning (same mechanism the batch review uses).
+
+## 2026-11-10 — Review page: full-width layout, breathable Document block, sticky confidence bar
+
+Per-page review (`upload-review.tsx`) polish, on feedback:
+- **Uses the whole screen.** The page cap went from `max-w-6xl` (1152px) to `max-w-[108rem]` (with a wider xl gutter), so the scan preview + review columns use the available width, the rows table especially.
+- **Breathable, modern Document block.** More padding and whitespace in the confidence summary (`p-4`→`p-5`, `rounded-xl`→`rounded-2xl`, bigger score, roomier gaps), the store/period/BA fieldset, and the Document card content gap.
+- **Sticky condensed confidence bar.** Once the full confidence summary scrolls up under the header, a compact echo (score % · verdict · guidance · page · "N flagged") pins at the top so the headline stays in view down a long rows table (new `ConfidenceSticky`, IntersectionObserver-driven, hidden until it would pin, reduced-motion safe).
+
+Not changed here: the row "locate on scan" crosshair (`onLocate`) is wired only in the batch "commit all pages" review; the single-page review's scan is a non-annotatable PDF iframe, so a true locator here is a separate feature (noted for follow-up).
+
+## 2026-11-10 — Uploads: form cards show the full store name; modern store picker
+
+Triage forms board polish, on feedback:
+- **Store name no longer truncates.** The card title (and its period) wrapped/cut off at the old 4-up width (`SM STA ROSA D…`). The grid is now **max 3 cards across** (`sm:2`, `xl:3`) with more gap, the title wraps instead of truncating, and cards get more padding (`p-4` → `p-5`, `rounded-xl` → `rounded-2xl`, `gap-4`). The full read store name is always visible.
+- **Store picker modernized.** The inline "Confirm store" search dropdown gets a larger search field with a focus ring, roomier rounded rows each led by a `MapPin`, the store name in medium weight with the code right-aligned in mono, a clear hover highlight, a taller list, and a tidier Cancel.
+
+No logic change; presentational only.
+
+## 2026-11-10 — SKU linking: 24 Watsons SKUs linked from the September form scan (Nichido Staging)
+
+The 98-page Sept 2026 inventory scan (`Scan2026-10-30_171554`) showed the legacy form still prints items that were never in our catalog (mostly O/S or crossed out), yet Watsons sold most of them all year. Matched by item code in the Watsons name, printed name and price (Watsons' average price equals the form price for most), and confirmed by eye on the scan pages.
+- **Added 23 items to the catalog and linked each to its Watsons SKU** (`sku_linked_by = admin`), e.g. 24 Hr Tattoo Effect Eyeliner Pen (39003347), Eyelash Defining Mascara Blue (38006187), Glam Face & Eye Palette 317-A (38006221 "PROMO PACK #317-A"), Liquid Eyeliner Small, Hydration Facial Mist, Final Powder So Natural, Matte Lipstick Sugar Rush / Georgia, Juicy Lips, Body Glimmer, Elise Futuristic Lashes. The three Futuristic SKUs had wrong suggestions (ELI8089, ELF8058, ELN4455); linking cleared them.
+- **ELDF03 (Brown) linked to 38006188** by elimination: Black is 38006186, Blue is ELDF02.
+- **Rejected EDNH4312 on 38006001** (Diva "NATURAL HAIR X"): it prints as N4312, and only X4289 and XL5127 start with X. The matcher's next pick, EDNH4526 (an L code), is also wrong and is left for Justin.
+- Linked units on the page: **89.3% → 90.0%** (+19,115 units). Done with `scripts/nichido/apply-scan-sku-links.ts`, which goes through the page's own `linkSku` / `saveReview` / `recordDecision`, so all 25 decisions show in the activity panel with Undo (actor "Sept 2026 form scan"), the top cards and "How the numbers fit" follow from the data, and the checks re-ran. Prod was checked first and was identical to Staging (no SKU decisions since Oct 29), so nothing needed syncing; Prod is untouched.
+- Not linked (no Watsons SKU): Juicy Lips Apple Cider and Hawaiian Punch, Liquid Foundation Honey Beige, Futuristic P1904, Individual Flare 3125. The new items have no "Page · row" since they aren't on the current form template.
+
+## 2026-11-10 — Uploads: dense-page 600s read window DEFERRED to the Vercel Pro migration
+
+Some dense V1 pages read for ~250-300s and a few tip over the read-page function's 300s limit and stall. The fix is a longer read window (300s → 600s), but the pilot's Vercel project (`coop-brand-os`) caps functions at 300s on its current plan, so a 600s build fails there (`coop-observability-dashboard`, a different plan, builds it fine). Holding the change until that project moves to **Vercel Pro + Fluid Compute** (functions up to 800s), expected soon. The full recipe is captured in `supabase/nichido/server_upload_read_window.sql` (apply the two functions) plus app `maxDuration` 300 → 600 and `STALE_READ_MIN` 10 → 15, keeping the invariant `maxDuration (600s) < reaper (12m) < backstop (15m)`. Staging stays on the 300s config (`server_upload_resilience.sql`) for now. Separate follow-up worth doing regardless: a single ~250-300s vision read is abnormal, so fixing the slowness itself may remove the need for 600s.
+
 ## 2026-11-10 — Business Health Report: GMV cards lead with this month so far (BHR-08)
 
 Syl's feedback, backed by the owner: the report should also work as a tracking tool. Every key card led with the last finished month (October on 10 Nov), so the month in progress only showed as the MTD column deep in the grid.
@@ -471,6 +1682,82 @@ Syl's feedback, backed by the owner: the report should also work as a tracking t
 - **Chart:** a vertical bar per month for the actual, from 0 so lengths are honest, tinted by status (green/red at low opacity, grey when not judged), under the dashed target line and the solid actual line. The current month is a dashed outline bar and a hollow grey point joined by a dotted segment; its tooltip says "so far". Red dots (keyboard) and red bars (pointer) still open Why?. The Cash and Rough runway cards keep their old line-only chart (`bars={false}`).
 - Pure `monthProgress()` in `src/plan-compute.ts` (PH day; today counts as done, so Nov 10 leaves 20 days), tested for day 1, last day, 28/30/31-day months, over target, no target, no actual. Copy in `src/plan-help.ts`. Plan: `knowledge/tasks/2026-11-10-bhr-current-month-progress.md`.
 
+## 2026-11-10 — Uploads: hide the single-form "Form pages 1-5" coverage on multi-store scans
+
+The uploader's "Form pages" coverage (and its "Page X uploaded twice. Remove one." warning) tallied pages 1 to 5 across the whole batch, which assumes a batch is one store's 5-page form (the old per-store upload model). A whole multi-store scan on the server-driven path holds ~50 forms, so the tally counted ~50 of each page and false-flagged "Page 1, 2, 3, 4, 5 uploaded twice." The widget now shows only when the batch is a single form (`groupForms` yields one group); a multi-store scan hides it, and per-form coverage on the scan's forms board is the right place for those. Single-store duplicate detection is unchanged.
+
+## 2026-11-10 — Uploads: server-read reliability (pump burst down + auto-retry stalls)
+
+After the first real 98-page server run, 5 reads stalled. `pg_net`'s HTTP log showed the full 300s budget spent on DNS resolution (DNS time == timeout) under the 36-wide burst, so those requests never reached the read-page function and the pages sat in `processing` until the reaper failed them, stranding real inventory until a manual re-read. Two Nichido-Staging DB changes (`supabase/nichido/server_upload_resilience.sql`, applied via MCP):
+- **Pump burst turned down:** `max_inflight 36 → 12`, `k 6 → 4`. Far fewer simultaneous DNS lookups (throughput still ~5-6 min for 98 pages). The per-call timeout stays 300s (== read-page `maxDuration`): a shorter timeout made `pg_net` disconnect before a slow dense-page read finished, and Vercel Fluid Compute can cancel a function on client disconnect, so the read was lost.
+- **Auto-retry stalls:** a new `pg_cron` reaper (`goldline_reap_stalls`, every minute) re-queues a read stuck past the 5-minute function window up to 2 times (counted in a new additive `uploads.read_attempts`) before failing, so a transient DNS timeout self-heals instead of silently dropping a page. The 7-minute stall threshold stays above the function's max duration, so a still-running read is never re-queued (no double-read).
+
+The app's on-page-load reaper (`reconcileStaleReads`) is unchanged: it clocks from `claimed_at` (which each retry resets), so it never prematurely fails a retrying page, it is now a 10-minute backstop behind the DB reaper. Manual re-read is synchronous and unaffected. No app code change.
+
+## 2026-11-10 — Uploads: tidy the scan-detail "Set aside" list, loosen the form-card grid
+
+Two small triage-board polish items on the scan-detail page (`/uploads/scan/[source]`):
+- **Set aside** no longer prints one near-identical filename per page. It groups the parked pages by reason (Sales reports · out of scope, Blank pages, Needs placing) and shows each as a row of compact page-number chips, so a 98-page scan's tail reads as "14 sales reports, 14 blanks" at a glance instead of a wall of `Scan… (page N of 98).pdf` rows (Hick's Law: fewer things to scan). Page numbers parsed from the filename; each chip is labelled "Page N" for screen readers.
+- **Form cards** get a little more room: the grid gap went from `gap-3` to `gap-x-4 gap-y-5` (a touch more between columns, a bit more between rows).
+
+## 2026-11-10 — Uploads: a refresh-proof "still reading" indicator for server-driven scans (flagged off)
+
+While the server reads a scan (P0–P2), the browser now shows a live, refresh-surviving "still reading" status, so a store manager never loses track after a refresh or acts on a scan-detail page before its pages are all read. A new `ScanReadingProvider` (in the shell) polls DB state (`activeScanProgressAction` → `latestActiveScan`) for the company's most recent in-flight scan, so the indicator reappears on any page and after a refresh, unlike the in-memory upload queue it complements. One source, three surfaces:
+- the floating pill off the Uploads page (stands aside for the in-session uploader so only one ever shows);
+- a card on the Uploads inbox;
+- a scan-scoped banner on the scan-detail page (`/uploads/scan/[source]`), shown only for the scan actually being read (matched by `uploadSource`), so an old scan never shows a false "reading" state.
+
+Labor-illusion UI (same principles as P2): a live "Reading N of M" count, the ochre `gl-progress-fill` sheen bar, and honest rotating stage labels (Reading handwriting · Checking the store · Matching SKUs · Saving counts). Idle-polls slowly (15s), speeds to 3s only while a scan is in flight, parks on a hidden tab, and is inert for tenants off the flag (the action returns null). Pure core unit-tested (`src/scan-reading.ts`). Flagged off with the rest of the server-driven path.
+
+Also fixed here: `getBatchPages` capped at 50 rows (built for ≤20-file batches), which undercounted a ~98-page whole-scan batch and could make the in-session P2 poll (`serverBatchProgressAction`, which reuses it) report "settled" after only the first 50 pages. Raised the page cap to 300 and chunked the extractions lookup (100 ids per request) so a 250-page batch reads completely; `latestActiveScan` stays a lighter status-only read.
+
+## 2026-11-09 — Uploads: server-driven ingest, P2 — client upload + live polling (flagged off)
+
+Third slice (plan: `knowledge/tasks/2026-11-09-server-driven-upload.md`): the client side, so a flagged company uploads a whole scan once and watches the pages read in place without the in-memory queue that today dies on refresh. Behind the same per-company flag, so nothing changes for anyone off it. The existing client-driven path is untouched (byte-identical when the flag is off): server mode is a gated parallel path in the same provider.
+
+- **`signAndIngestScan` (`src/upload-transport.ts`)** asks for a signed upload URL, PUTs the whole scan PDF to the bucket (real byte progress), then POSTs one ingest request. No in-browser split.
+- **`serverBatchProgressAction` (`app/uploads/actions.ts`)** returns a batch's live per-page progress (status, page, version, flagged). Flag-gated, reads straight from the DB so each poll is fresh.
+- **`src/server-upload-progress.ts`** — pure status to item-state mapping (`rejected` = set aside, a calm done), unit-tested.
+- **Upload queue provider server mode.** A lone scan PDF on a flagged company uploads once and is read server-side; the per-page rows are **synthesized from polling** so the existing uploader list renders them exactly like client-driven ones (progress bands, pills, review link). The client scheduler / form-split / `beforeunload` warning stand down in server mode (leaving is safe now). Retry = a server re-read; cancel / remove are no-ops (the server owns the lifecycle).
+- **Uploader UI.** `ServerUploadStatus` shows the upload then split progress with the "you can leave or refresh" reassurance; server rows hide cancel/remove; the multi-store split UI is suppressed (the batch page handles splitting). The flag is threaded `layout → DashboardShell → UploadQueueProvider` via `serverUploadEnabled`.
+- Not yet browser-verified end to end (needs the flag + the pump's vault secrets wired on staging). Next: **P3** (cutover / widen the flag).
+
+## 2026-11-09 — Uploads: server-driven ingest, P1 — the pump + read-page (flagged off)
+
+Second slice of the server-driven upload (plan: `knowledge/tasks/2026-11-09-server-driven-upload.md`): the part that actually reads the queued pages server-side, so a refresh / navigation / slow page can't interrupt the work. Still inert until the P0 flag and the pump's two vault secrets are set, so nothing changes yet.
+
+- **`POST /api/goldline/read-page`** reads one already-claimed page through the same `runInventoryRead` pipeline a fresh upload and a re-read use (so the three can't drift). No user session: the pump is the sole caller, so a shared secret (`GOLDLINE_PUMP_SECRET`, constant-time `pumpSecretOk`) guards it. Idempotent: it only reads a row still in the claimed `processing` state, so a duplicate dispatch can't double-count stock. `maxDuration=300`.
+- **The pump (`supabase/nichido/server_upload_p1_pump.sql`, applied to Staging).** A `pg_cron` job (every 30s) calls `goldline_pump_reads()`: it CLAIMS up to 6 queued inventory pages (flip `queued` → `processing` + stamp a new `claimed_at`, atomically with `for update skip locked`) and fires one async `pg_net` POST per page to read-page. The status flip *is* the claim, so no page is ever dispatched twice; a `max_inflight` ceiling caps concurrent Vision calls. Idles (returns 0) until the two vault secrets (`goldline_read_page_url`, `goldline_pump_secret`) are set.
+- **Reaper now clocks from `claimed_at`.** `reconcileStaleReads` measures staleness from when a read *started* (`claimed_at` for a pumped page, else `created_at`), and never touches a `queued` page, so a page waiting in the queue isn't mistaken for a stuck one.
+- **Wiring (once read-page is deployed on staging):** set `GOLDLINE_PUMP_SECRET` on Vercel, the two matching vault secrets on Nichido Staging, and `GOLDLINE_SERVER_UPLOAD_COMPANIES` to Nichido's id. Client signed-URL upload + progress polling are P2.
+
+## 2026-11-09 — Uploads: server-driven ingest, P0 (flagged off, no behavior change)
+
+First slice of the server-driven upload (plan: `knowledge/tasks/2026-11-09-server-driven-upload.md`) — the foundation so a scan is read server-side and a browser refresh can't cut it. Entirely behind a per-company flag that is off for everyone, so nothing changes yet.
+
+- **Per-company flag (`src/goldline-server-upload.ts`, tested).** `serverUploadEnabled(companyId)` reads an allow-list from `GOLDLINE_SERVER_UPLOAD_COMPANIES` (comma-separated company ids). Fail-closed: unset = no one. Lets us pilot Nichido before widening.
+- **New `queued` upload status.** The server-driven path's pre-read state; the pump (P1) claims it to `processing` before reading, so a `queued` row is never mid-read and the stale-processing reaper is unaffected. Plain text column, no migration.
+- **`POST /api/goldline/upload/sign`** returns a Supabase signed upload URL so the browser can PUT the whole PDF straight to the private bucket (bypassing the Next.js body limit). Company-scoped + flag-gated.
+- **`POST /api/goldline/ingest`** downloads that PDF, splits it into one PDF per page on the server (`pdf-lib`, same `(page N of M)` naming), and opens a `queued` row per page under one batch (`ingestScanPdf`). Tenant-isolated: refuses a storage path outside the caller's company prefix. `maxDuration=300`.
+- Reuses `createUpload` (new optional `status`) and `createBatch`; the pump + client polling land in P1/P2. CSV / single-file uploads are untouched.
+
+The uploader's per-scan file filter still used the old single "Show" row that mixed page kind with lifecycle (Read, Couldn't read, Waiting, Processing, Sales report, Blank page all in one line), while the scan-detail view had already moved to three clean facets. Made them consistent.
+
+- **`components/analyst/batch-uploader.tsx` + `upload-queue-format.ts`.** The filter is now three orthogonal rows: **Type** (Inventory form / Sales report / Blank page), **Status** (Waiting / Processing / Needs review / Couldn't read / Set aside / Cancelled, with status-colored dots; the live Waiting/Processing appear only while a scan is still reading), and **Version** (Legacy / V1 / V2). Each row shows only when it has two or more values, and the three combine with AND.
+- New pure mappers `uploadType` / `uploadStatus` carry the split; "Set aside" is the one home for a parked sales/blank/non-inventory page, distinct from a real "Couldn't read". Same `FilterChip` and palette as the scan-detail filter.
+
+Opening a blank or sales page in the Per file review showed a broken layout: the full-height review scaffold with a tall, narrow scan column and a stray one-line message, since there were no rows to review. Gave the no-review case its own layout.
+
+- **`components/analyst/upload-review.tsx`.** A scanned page with no extraction (a blank back, a sales sheet, or one Coop couldn't read) now shows a modest scan preview beside a plain explainer: a status pill (Set aside / Couldn't read), a heading, and a line saying what it is and that it won't be committed (which is expected), plus a nudge to use the ‹ › arrows. The tall sticky preview is only used when there are rows to review.
+- Sales CSV / POS exports keep their own "commits straight to sales" summary. The preview still enlarges on click.
+
+A page read can't outlive the upload route's 300s `maxDuration`, but if its function is hard-killed (a deploy mid-read, or a platform timeout) before the in-code catch runs, the upload is frozen at `processing` with no one to mark it — a dead function can't. We found pages stuck on the spinner for 14 to 100+ hours, which also blocked their form from committing. Added a reaper so this self-heals.
+
+- **`reconcileStaleReads(companyId, {batchId} | {source})` (`src/goldline-data.ts`).** Flips any inventory page still `processing` past a 10-minute window (comfortably beyond `maxDuration`, so it never catches a live read) to `failed` with a re-read reason. A cheap, bounded write, scoped to one batch or one scan.
+- **Runs when the page is opened** (`app/uploads/batch/[id]/page.tsx`, `app/uploads/scan/[source]/page.tsx`), for editors, before the pages render. No background job. So a stalled page shows up as "Couldn't read" with its re-read button, retryable, rather than a spinner that never resolves, and it no longer blocks its batch from splitting or committing.
+- Does not change why a read stalls (a slow vision call, a deploy mid-upload); it guarantees the page never stays stuck. A genuinely unreadable page (no text) still ends `failed` for manual review, as before.
+
+## 2026-11-09 — Uploads: surface when the paper's product name disagrees with the catalog
 ## 2026-11-09 — Nav: reorder the company rail by workflow and collapse the tail under "More"
 
 The Goldline/company left rail listed 12 tabs flat, so the daily scan→inventory tabs were buried (Uploads sat second from the bottom). Reordered it by the actual workflow and applied Hick's Law so the default rail is a short, scannable list: Overview, Uploads, Inventory, Restock, Orders, SKU linking, BAs, then a single "More" disclosure for the less-used Stores, Audit, Flags, Actions, Health, with Settings pinned at the bottom. "More" mirrors Zoomy's existing Overview group (an accordion in the expanded rail, a flyout in the collapsed rail) and defaults closed, auto-opening when the current page lives inside it. Nav is high-frequency, so there's no entrance motion, only the chevron rotates and colors transition. The mobile model was realigned to match: bottom bar is Overview/Uploads/Inventory/Restock, and the "More" sheet carries the rest (now including Audit, which was previously missing on mobile). Zoomy and the Coop Admin console are unchanged.
@@ -487,6 +1774,69 @@ Owner ask: the Website row was not Shopify's gross sales. It summed each order's
 - Labels: the sheet's row 49 source tip and the page help now say Shopify gross sales (price × quantity, before discounts, shipping and tax).
 - Not verified: the line keys (`price`, `quantity`) on a stored order (zoomy-crm marks them UNCONFIRMED), and a live month against Shopify Analytics → Sales over time → Gross sales (owner check after staging). Plan: `knowledge/tasks/2026-11-09-bhr-website-gmv-gross-sales.md`.
 
+## 2026-11-09 — Uploads: Per file reviews one page at a time (Coop suggests the store, ‹ › arrows)
+
+The batch review's "Form pages" chip grid (every sheet of a shuffled pile, grouped by form page) was too much for reviewers stepping through a scan, and on a mixed pile it couldn't commit at all. Decided with the user: **opening a file from a scan's Per file list now reviews that one page on its own**; Per store keeps the whole-form batch review for clean forms.
+
+- **One-page view (`app/uploads/[id]/page.tsx`, `components/analyst/upload-review.tsx`).** `?from=file` skips the redirect into the batch. Store, period and BA are prefilled from what Coop read on *that page* (`getPageSuggestion` reads the Phase 0 classification: snapped store, period, consultant), then the page's own header. The batch's store is used only when the page's period is unread or matches the batch's, because in a shuffled pile the batch carries one form's store and a page dated another period is another form; a wrong store is worse than an honest blank. A line under the fields says where the store came from ("Coop read Store 2166 on this page…", "Suggested from this scan's batch…", or "Coop couldn't read a store…").
+- **Commit per page, then move on.** "Commit and go to next page" commits this page alone (`commitReview`; the inventory upsert is keyed per store/period/item, so pages of one form committed separately add up to the same Inventory count) and opens the next page. The committed header is carried (sessionStorage, per scan) into the next page *only* for fields that page didn't read itself, since pages 2 to 5 rarely print a store; a one-line "Page 50 of 98 committed…" note shows on arrival.
+- **Page stepper, upper right.** "Page N of M" pill (label back to **Page**, from "Sheet"; `scanPageLabel`) with ‹ › arrows, shown only when there is a page that way (the empty slot keeps the other arrow from jumping). ← / → keys step too, except while typing in a field. Arrows follow the **same filtered order as the Per file list** (`src/scan-file-nav.ts`, shared with the list, tested): filtered to Inventory form + Needs review + V1, they skip blanks, sales, committed pages and other layouts. Page switches are instant, no slide, since they repeat many times a session.
+- **Back is browser-style and lands where you left.** Arrows navigate with `replace`, so one Back returns to the screen that opened the review. The Per file list's Type / Status / Version filters (#548) and list page now live in the URL (`type`, `status`, `fv`, `lp`, via `history.replaceState`), so that Back restores the exact filter and page instead of resetting to All / page 1 (the reported bug). A fresh tab with nothing to go back to opens the list.
+- **Not changed:** Per store / Per BA still open the batch review; a batch whose pages were all committed one by one stays `open` with nothing left to commit (harmless; a follow-up could close it automatically).
+## 2026-11-09 — Uploads: scan-detail filters become three clean facets (Type · Status · Version)
+
+The scan-detail page (`components/analyst/scan-views.tsx`) filtered by a "Show" row that mixed page kind with workflow status, so "Set aside" and "Couldn't read" each appeared as both a kind and a status. Reworked into three orthogonal facets, each chip meaning exactly one thing, no overlap:
+
+- **Type** (what the page is): Inventory form · Sales report · Blank page. A page Coop couldn't read has no settled type, so it has no Type chip (found under Status), never duplicated.
+- **Status** (where it sits in review): Needs review · Processing · Failed · Set aside · Committed, each with a status-colored dot. "Set aside" is now the single home for every parked page (a rejected form, or any sales/blank sheet), which also matches the "N set aside" summary line.
+- **Version** (inventory layout): Legacy · V1 · V2, a sub-filter of inventory forms.
+
+Each row shows only when it has two or more values, and the three combine with AND (e.g. Type: Inventory + Status: Needs review = forms still awaiting review). Same `FilterChip`, same warm ochre + semantic-status palette. The outcome summary ("67 of 98 read · 31 set aside") now reads straight from review status.
+
+## 2026-11-09 — Uploads: lone/unreadable pages go to a "needs sorting" lane, not a batch each
+
+Defect #2 from the batch-segmentation trace, paired with #1 below so a scan with a stuck page splits *and* splits usefully. The splitter gave every grouped "form" its own batch, so a shuffled pile produced dozens of one-page batches. Now it peels off only real forms and keeps the rest together to sort.
+
+- **`isRealForm` (`src/goldline-segment.ts`, tested on real data).** A grouped form is real, and worth its own review batch, when at least two of its template pages are present. A lone page is almost always a stray in a shuffled scan, so lone pages (and sales / blanks / unplaceable) stay together. Store confidence is deliberately not required: a multi-page form whose printed store couldn't be read is still a real form (the reviewer picks the store).
+- **`splitBatchIntoForms` (`src/goldline-data.ts`) peels real forms only.** Each real form gets its own pre-filled batch; everything else stays in the origin batch as the "needs sorting" lane (the origin is never re-stamped, so a reviewer's own store/period edit is never overwritten). On the real `e896d60b` pile, that is 1 real form (the two-page 854 group) peeled off and ~30 lone pages left to sort, instead of ~32 tiny batches.
+- **Uploader shows it honestly (`components/analyst/batch-uploader.tsx`).** The forms panel lists real forms only; the leftover is surfaced as "N pages could not be placed into a form (lone or unreadable pages). They stay in the batch to sort by hand." The "N forms in this scan" count excludes the sorting lane.
+
+## 2026-11-09 — Uploads: a stuck "processing" page no longer freezes a whole batch from splitting
+
+Defect #1 from the batch-segmentation trace. The auto-split on opening a batch (`app/uploads/batch/[id]/page.tsx`) was gated on *no* page being `processing`, to avoid splitting mid-read. But an orphaned `processing` page (a reader that died without writing its status back) would then freeze the entire scan from ever separating into per-store forms. That is why batch `e896d60b` stayed a 61-sheet pile: one page (scan sheet 57) is stuck `processing`.
+
+- **`isLiveProcessing` (`src/upload-batch.ts`, tested).** A page counts as actively reading only while it is `processing` *and* created within the last 30 minutes (the closest "processing since" signal the row carries; an unparseable timestamp is treated as live, so the gate is never relaxed by mistake). The split gate now waits only on live reads, so one stale/orphaned page no longer blocks the split.
+- **Consequence to expect:** once this is live, opening a pile like `e896d60b` will finally split, but into *many* small batches, because the grouping still manufactures one-sheet "forms" from unreadable data (defect #2, not fixed here). The "needs sorting" lane for unreadable/lone pages is the right next step so the split produces something useful rather than 30 tiny batches.
+
+## 2026-11-09 — Uploads: a mixed batch stops calling itself "this store's form"
+
+Traced why one batch of `Scan2026-10-30_171554` opened as a confusing 61-sheet "store's form". It is a shuffled pile: 36 store names, 4 form versions, many periods, only a handful of real registry stores (854 Gaisano Davao, 473 SM San Pablo). Root cause, pinned by a real-data characterization test (`test/goldline-split-regression.test.ts`, fixture `test/fixtures/batch-e896d60b.json`): fed through the splitter's own grouping, these 61 sheets become 14 sales + 14 blanks + 33 inventory that shatter into ~32 one-sheet "forms" (printed stores mostly unreadable, versions and periods disagree), none a complete 1-to-5 form. Two backend reasons it never separated in the first place are noted below as follow-ups, not fixed here.
+
+- **Review screen reframes a non-single-form batch (`components/analyst/batch-review.tsx`).** When several stores were read (store-change guard) or most form pages carry more than one sheet, the heading now reads "This batch is not one store's form" with a line pointing at sorting in Uploads, instead of "Review this store's form" and a confident read count. Commit was already blocked in this state; the screen now says so honestly instead of implying it's one commitable form. A clean single-store batch is unchanged.
+- **Not fixed here (needs the segmentation owner):** (1) the auto-split is gated on no page being `processing`, so one stuck/orphaned `processing` sheet freezes a whole batch from ever splitting; (2) even when it runs, the grouping manufactures dozens of one-sheet "forms" from unreadable data rather than routing them to a "needs sorting" lane; (3) `reconcileYears` collapsed these periods to 2020, though the data starts in 2025. Each is a segmentation-policy change with real blast radius, left for a scoped follow-up.
+
+## 2026-11-09 — Uploads: review sheets are not copies; label each by its scan page (P.52)
+
+Corrects the "pick the good copy / drop the others" model added earlier the same day. That model was wrong: when a form page shows several sheets, they are **not interchangeable copies** to thin down to one. They are distinct, valuable inventory pages (often different stores' page 1, which the store-change guard already flags), and "Drop the others" risked discarding real data. Reverted the keeper/collapse/drop UI and the `setSheetDroppedAction` server action.
+
+- **Each chip names its real scan page.** A chip now leads with "P.52" (its position in the source scan, via new `scanPageNumber`) instead of a meaningless local 1/2/3 ordinal, so every sheet stays identifiable back to the physical page. The "Form pages" rows show every sheet again, no collapsing.
+- **Removed:** auto-nomination (`nominateKeeper`), the keep/override radios, "Drop the N others", the reversible "Dropped" strip, and `setSheetDroppedAction`. No sheet can be set aside from this screen anymore.
+- **Duplicate note reworded:** when a form page has more than one sheet, the warning now says to split the batch by store or remove extras from Uploads, rather than "pick the good copy". Commit still requires one sheet per page (unchanged gating).
+- Kept from the earlier change: "Sheet N of 98" vs form "Page 1 to 5" wording, the "Form pages" heading, "No page number (N)", and the commit confirmation dialog.
+- Tests updated (`scanPageNumber`); typecheck green; design detector clean.
+
+## 2026-11-09 — Uploads: review screen says "Sheet" vs "Page", and you pick the good copy in place
+
+A design critique of the batch-review screen (one store's inventory form, assembled from a shuffled 98-page scan) found three real frictions: the word "Page" named two different things, a duplicate pile of 50-ish scanned sheets was overwhelming, and the core job (keep one good copy per form page, drop the rest) had no affordance on the screen. Fixed all three, plus a commit confirmation. Additive only; no schema change (the drop reuses the existing `rejected` status).
+
+- **"Page" disambiguated (`src/upload-batch.ts`, `components/analyst/batch-review.tsx`).** `scanPageLabel` now reads "Sheet 50 of 98" for a scanned sheet's position in the raw bundle; "Page" is reserved for the form's template pages 1 to 5. The tab strip gained a "Form pages" heading, the sheet-count fallbacks read "sheets", and the "Unknown" bucket is now "No page number (N)".
+- **Pick the good copy, in place, with auto-nominate (`src/upload-batch.ts` `nominateKeeper`, `app/uploads/actions.ts` `setSheetDroppedAction`, `batch-review.tsx`).** A duplicated form page collapses to its auto-picked best copy (highest document confidence, then fewest flagged rows, then most rows read) plus a "N copies" opener and a one-click "Drop the others". Opening it reveals every copy and lets you override which to keep. Dropped sheets move to a reversible "Dropped (N)" strip with Restore. A "Pick the good copy: X of Y duplicated pages done" counter names the job. Dropping sets a sheet to `rejected` (reversible), which removes it from the commit set, so commit unblocks on this screen instead of sending you to Uploads. `coverage` now reads live sheets only, so the duplicate warning clears as you resolve.
+- **Commit confirmation (`batch-review.tsx`).** "Commit all" opens an AlertDialog summarizing the write (counts, pages, store, period) before the irreversible commit.
+- **Tests:** `nominateKeeper` and `scanPageLabel` covered in `test/upload-batch-forms.test.ts`. Design detector clean on the component; typecheck green. Unverified: on-device visual QA of the new controls (do this on staging). Pre-existing and unrelated: `src/goldline-triage-data.ts:154` still fails the pagination guard on develop (see below).
+
+## 2026-11-09 — Uploads: Per store gets a store filter / jump pill bar
+
+The Per store view of a scan stacks a "Needs a store" section, one section per grouped store, and "One-off stores" vertically, so a scan with many stores made you scroll a long way with no sense of what was below. Added a wrapping pill bar above the board (shown when there is more than one section): "All" plus one pill per section in the order they appear, each with its form count, and the "Needs a store" pill tinted red. Tapping a pill shows only that store's forms right under the bar; tapping it again, or "All", clears. The filter is ephemeral client state (no URL change, so it does not touch Back), self-clears if the underlying data changes, and the "Set aside" list is unaffected. Verified on the staging DB against Scan2026-10-30_171554 (51 forms across 6 stores).
 ## 2026-11-09 — Uploads: batch review Back returns to the scan again
 
 The Back chevron on a store's batch review ("‹ Scan... · Page N of M") stopped returning to the scan once you clicked between the form's pages. The page switcher updates the address with `window.history.replaceState` (so a shared link or refresh reopens the same page), and Next's `router.back()` misbehaves after that: instead of popping to the scan it stayed on the batch and grew the history stack. Switched the Back button to `window.history.back()`, which pops correctly to the scan; the deep-link fallback (push the scan URL when there is no history to pop) is unchanged. Reproduced and confirmed against Scan2026-10-30_171554 on the staging DB. Also added `replace` to the single-page review's "Pages in this count" strip, so paging through a form there no longer stacks a browser-history entry per page.
@@ -502,10 +1852,6 @@ This follows the 2026-11-05 sales totals work. The plan and its measurements are
 - **Chat Markdown loads with the first answer.** `react-markdown` + `remark-gfm` (a 141 KB chunk, uncompressed) were in every page's bundle through the always-mounted chat drawer. They're now a `next/dynamic` import.
 
 Still to do (see the artifact): `s5` on Nichido prod (needs a go-ahead), then removing the `sales_rollup` workarounds; the waterfall and streaming items; and the "grows with history" reads before inventory scans scale up. Not changed here: `src/goldline-triage-data.ts:154` already fails the pagination guard on develop.
-
-## 2026-11-09 — Uploads: Per store gets a store filter / jump pill bar
-
-The Per store view of a scan stacks a "Needs a store" section, one section per grouped store, and "One-off stores" vertically, so a scan with many stores made you scroll a long way with no sense of what was below. Added a wrapping pill bar above the board (shown when there is more than one section): "All" plus one pill per section in the order they appear, each with its form count, and the "Needs a store" pill tinted red. Tapping a pill shows only that store's forms right under the bar; tapping it again, or "All", clears. The filter is ephemeral client state (no URL change, so it does not touch Back), self-clears if the underlying data changes, and the "Set aside" list is unaffected. Verified on the staging DB against Scan2026-10-30_171554 (51 forms across 6 stores).
 
 ## 2026-11-09 — Uploads: scan-detail Back returns to Uploads, not through the filters
 
@@ -588,25 +1934,6 @@ The Per-BA view already folds near-identical spellings of one name into a single
 
 A 98-page scan listed all its pages at once in the Per-file view, so the page scrolled a long way. It now paginates: a footer shows "1 to 20 of 98 pages", a **Per page** selector (5, 10, 20, 50; default 20, remembered per browser), and the shared numbered pager. Same one-row-per-page dedupe as before; the "earlier attempts" toggles and delete flow are unchanged.
 
-## 2026-11-06 — Health report: every actual line says where it comes from; empty typed cells highlighted; denser grid
-
-The owner read the empty row 71 ("less: Total ad spend") as a cell to fill. It is the sum of rows 66-70, which are typed. **Decision: every actual line names its source, and a computed line that is waiting points at the rows to fill.**
-
-- **Source chip on each actual line** (`actualSource` in `src/plan-sheet.ts`, one explicit table): ✎ **Type** (rows in `TYPED_ROW` + opening cash; "once" / "optional" kept), ⚡ **Auto** (48 Shopee + Lazada, 49 Website (CRM), 50 POS events, 51 sum of rows 48-50: Coop's readers, never typed), ƒ **Calc** with the formula in the sheet's own row numbers (39 "= rows 33-38", 56 "= 51 − 55", 71 "= rows 66-70", and so on) plus the typed rows it needs. Lucide icons (the app's set), tooltip with the full text, icon only below md with the words kept for screen readers. A legend line sits above the grid.
-- **A waiting calc cell says what to fill** that month ("fill 66-70" in the cell; "fill rows 66-70" in the tooltip and screen-reader text), listing only the rows still empty.
-- **Every empty typed cell in an open month is highlighted** (past or current, not closed, not ahead), not only the required lines of the oldest unclosed month. The now-unused `Edit.fill` is removed; Fill in / Enter-to-next flow is unchanged.
-- **Denser grid** (owner: "ang laki and ang wide nung cells"): at 1440 the label column is capped at 260px (was 340), month columns ~81-89px (were 84-109; a long hint never widens a column now), rows ~26-27px on desktop (were 30-31), so 12 months show fully instead of 10. Phone keeps the 3-month window and 44px inputs. Trade-off: about half the long sheet labels now wrap to two lines.
-- Tests: `test/plan-sheet-source.test.ts` (one source per actual row, cited rows exist, type rows = `TYPED_ROW`), render tests in `test/plan-sheet-render.test.tsx`, and a `PLAN_WORKBOOK`-gated check that every row a Calc label cites is in the real sheet formula. Data catalog not affected (no data change). Story: BHR-07.
-
-- **Typed-once lines on a phone** (owner: "cant fill ?"): opening cash, opening inventory and opening customers take the first month only, so a 3-month window that starts later showed an empty row. The window's first visible cell now says "Type in <first month>" and jumps back to it.
-
-- **Decluttered on owner feedback** ("too cluttered and messy"): the worded chips, the legend and the "fill 33-38 +6" text in waiting cells are gone. Each ACTUAL label has ONE small icon (pencil = you type, bolt = from Coop, function = worked out) that opens the source or formula on hover, tap or focus; a waiting cell keeps that only as its hover title and screen-reader text. Lesson: `knowledge/lessons/grid-cells-hold-numbers-only.md`.
-
-- **Tips name the lines, never row numbers** (owner: a user cannot tell what "row 66" is): "Worked out: Marketplace ad spend + ... + Other spend costs. It fills in once the ad spend lines are typed." The CALC table keeps the sheet's row numbers (checked against the workbook); `rowName`, `namedFormula` and `feedNames` in `src/plan-sheet.ts` turn them into words.
-
-- **Chart y-axis fixed** (owner: "sure ka tama to?"): the cash chart read 0k, 0k, 1k, 1k, 2k because its gridlines sat on padded, un-round values and each label was rounded to the nearest thousand. Both hand-drawn charts (cash, target stock orders) now use round steps from `src/plan-axis.ts` and labels keep the decimals their step needs (0, 500, 1k, 1.5k, 2k).
-
-- **Equal is met, also against a rounded target** (owner check: Aug'26 filled with the workbook's own values): CM3 %, EBITDA % and break-even ROAS were red. The loader stores targets rounded to 6 decimals while the page works actuals out at full precision, so equal missed by under 0.000001. The judge now allows that stored rounding (`STORED` in `src/plan-sheet.ts`); a real miss is still a miss.
 ## 2026-11-06 — Forms board: confirm a store for a whole group at once
 
 A store group is built from the store code the scan read, so its heading showed whatever name one form happened to read ("SM Sta Rosa DS") rather than the registry's real name, and there was no way to fix a code for several forms together. The group heading now shows the **registry's canonical name** for the code (e.g. "DS STA ROSA 2") when the code is a known store, with the code beside it. A new **Confirm store / Change store** control on the heading opens a dialog that **suggests the registry store for the code**; you keep it or pick another, then it points the forms in the group to that store in one go (reusing the per-form assign, applied in bulk).
@@ -635,10 +1962,6 @@ A migration review of the five hand-applied plan files (run on throwaway local d
 - **`plan_actuals_drop_derived.sql`** now follows the prefill cleanup's pattern: per-month lock, each removed cash / CAC / customers / coverage row logged in `plan_actuals_log` (`clear`, actor `cleanup`, old value), a closed month kept with a NOTICE. Idempotent.
 - The file is now in the documented apply order (plan_report.sql header, `scripts/local-supabase/up.sh`, the apply note below, `test/plan-sql-apply-order.test.ts`). Tests: `test/plan-sql-safety-local.integration.test.ts`.
 
-## 2026-11-06 — Retry: show "Retrying…" in place instead of the row vanishing
-
-Hitting the retry icon on a failed page used to make the row pop out of the "Couldn't read" filter the instant it was clicked (it was no longer a failure, so the filter dropped it), with no sign anything happened. Now a just-retried page stays in view while it re-reads: the row shows a spinner and "Retrying… reading the page" with a soft tint and the live progress bar, so the click lands as clear feedback. It leaves only once it's genuinely read, and if it fails again it stays put as a failure. Spinner respects reduced motion.
-
 ## 2026-11-06 — Health report: the All months grid IS the Business Plan sheet (targets only, itemised rows typed in place)
 
 The grid used to show a subset of rows in Coop's own order, three workbook values (opening stock, opening customers, the Sep'26 bridge funding) had been loaded as actuals, and overhead, COGS and content and other were one typed cell each behind a breakdown modal. The owner and a business-accountant review (2026-11-06) corrected all three. Decisions:
@@ -666,6 +1989,138 @@ Apply on staging by hand: `supabase/plan_report.sql` only (one file, the final s
 ## 2026-11-06 — Health report: Website GMV covers every plan month (paged CRM read)
 
 The Website row of the Business Health Report read the Worker's unfiltered `/api/orders`, which only returns the newest 1,000 orders, so months older than that window stayed a gap. Decision: page the Worker's filtered mode instead (`from`, `limit=500`, `fields`, `cursor`, which returns `{orders, next_cursor, total_matching}`). No CRM change is needed. The read is a pure `collectOrderPages` (`src/plan-gmv.ts`): it follows `next_cursor` until null, stops at 40 pages and then reports truncated, and a failed page makes the whole read a gap, never a partial (understated) sum. An old Worker that ignores the filter (no `next_cursor` field) behaves as before: newest 1,000 and the existing cap rule with the `/api/metrics` order count. The status rules and `websiteCells` are unchanged. Not verified: a live call to the staging Worker; the Checklist's live check is still open.
+## 2026-11-06 - Business Health Report: no plan figure in the public repo, a private loader instead
+
+- **Decision (owner): the repo is public, so business and plan figures never reach the remote, not even in history.** Removed `src/plan-seed.ts`, `supabase/plan_report_seed.sql`, `supabase/plan_actuals_prefill.sql`, `test/fixtures/business-plan-audit.json` and the generator `scripts/seed-plan-targets.mjs`; the branch history was rebuilt so no commit holds them.
+- **Replaced by code only:** `scripts/seed-plan-from-workbook.mjs "<workbook.xlsx>"` reads the workbook file (parser `scripts/plan-workbook.mjs`), is a dry run unless `--apply`, refuses a non-local URL unless `--allow-hosted-staging` and `PLAN_LOADER_ALLOW_HOSTED=staging`, prints counts and never a figure. It loads the version `vSept26`, the targets, the per-part targets (new table `plan_part_targets`, `supabase/plan_part_targets.sql`), the customer roll's scalar inputs (plan targets `repeat_rate` and `aov`) and the three known prefills through `plan_seed_actual` (opening stock, opening customers, Sep'26 funding tagged owner). Re-runs change nothing and never overwrite an admin edit.
+- **Behaviour change:** the page no longer falls back to built-in numbers. Mock mode and an empty database show the 17 plan months with empty targets and a banner; stock on hand and active customers wait until the opening values are loaded or typed (as cash already did).
+- **Tests need no figures:** unit tests use made-up numbers; the workbook equality and reader tests run only when `PLAN_WORKBOOK` points at the file (python3 with openpyxl for the audit dump). The local integration tests run on a synthetic plan (`scripts/local-supabase/seed-plan-synthetic.sql`, applied by `up.sh`).
+- Data catalog updated (`plan_part_targets`, `repeat_rate`, `aov`, loader as the writer).
+
+## 2026-11-05 - Business Health Report: click a consolidated cell to enter its breakdown
+
+- Fixed overhead, COGS and Content and other are now buttons in the All months grid (parts icon, dotted underline, tooltip). Click or Enter opens a modal with one input per workbook sub-row (overhead 6, COGS 3, content and other 2), typed in PHP '000 like the grid, the workbook plan value in grey beside each, a live total against the line's plan, Save / Cancel, Escape, focus trap (base-ui Dialog), focus back on the cell, Enter moves to the next part, full-screen at phone width. Closed months and non-admins open it read-only (closed months offer Unlock).
+- **Decision: the cell stores the SUM, the parts are an extra.** New table `plan_actual_parts` + RPC `plan_set_actual_parts` (`supabase/plan_actual_parts.sql`, idempotent, apply after `plan_report.sql`): one transaction validates the parts, upserts the parent total in `plan_actuals`, replaces the parts and logs it. Every derived number, the close gate, the cash chain and the workbook-equality test read the total unchanged. Same compare-and-set, admin-only, closed-month lock and no-negative rules as `plan_set_actual`.
+- **Decision: stale parts are ignored, not deleted.** A total typed directly (or "Total only", for an unknown split) leaves old parts in place, but they only count while they still sum to the total (`consistentParts`), so the modal never shows parts that do not add up. Clearing the cell deletes its parts (FK cascade).
+- **Decision: every part needs a value.** A blank part is an inline error ("Type 0 if there is none."), never a silent 0.
+- Per-part plan values live in `plan_part_targets` (`supabase/plan_part_targets.sql`, loaded privately from the workbook), shown only while they add up to the line's current target. Platform fees, fulfilment, event costs and the ad lines stay single cells.
+- Tests: pure compute, actions, and a local-DB integration file; data catalog updated.
+
+## 2026-11-05 - Business Health Report: channel cards hidden by default, target + result on every month tile, close banner says what to act on
+
+- Channel GMV cards collapsed by default again (Show/Hide channels toggle kept).
+- Past-month tiles show actual, "target X" and a signed % vs target (partial and waiting show no red).
+- Close banner: months with 0 lines left read "ready to close" (button to jump to the close), months that need data read "N lines left"; headline summarises both; "N days ago" is tied to the month it refers to.
+
+## 2026-11-05 - Business Health Report: every missed close listed, closes go oldest first, past-3-months on every card
+
+- The "close is waiting" banner lists EVERY ended-but-unclosed month with its own lines-left count, oldest first (`closeQueue`). It no longer names only the latest month.
+- Decision: cash chains month to month, so months close oldest first. The header Close button starts at the oldest unclosed month; Fill in and the amber ring start at the oldest unclosed month that still has empty lines (a complete month needs closing, not filling). Closing out of order is blocked in the grid (tooltip: "Close Aug'26 first...") and in `plan_close_month` (`earlier_month_open`, one idempotent `exists` check in `supabase/plan_report.sql`; re-run the file by hand on staging, nothing else changes).
+- Every key card (Total GMV, Cash, Runway, and the three channel cards) shows the last three ended months, each with its label, value and status chip (met / missed / partial / waiting, never 0 for no data) (`lastPastMonths`). The sparkline stays.
+- Decision: the three channel GMV cards are open by default; "Hide channels / Show channels" still toggles them.
+
+## 2026-11-05 - Business Health Report: known opening values prefilled from the workbook (tagged, editable)
+
+- **Decision: actual data only.** Only what is known is prefilled, by the private loader: opening stock (workbook row 44), opening active customers (row 120), and the bridge funding in **Sep'26** (row 87), which the owner confirmed was received. Opening cash, liability settlement, freight and Aug/Oct funding stay empty (unknown); cash keeps waiting for the typed opening cash (now labelled "bank balance at Aug 1").
+- **Smallest design:** no new table. `plan_actuals` gets a nullable `source` column (`workbook` | `owner`; null = typed by an admin) and two new first-month-only typed measures, `opening_inventory` and `opening_customers`, stored beside `opening_cash`. Stock on hand and the customer roll use the typed opening, else the workbook constant (so `plan-workbook-equality` is unchanged). They never gate Close month; Sep funding counts as a typed line for Sep only.
+- **Idempotent seed RPC:** `plan_seed_actual` (in `supabase/plan_report.sql`, service-role only) never overwrites a value, never revives a cell an admin cleared (any log row blocks it) and skips closed months; logs action `seed`. Any admin save through `plan_set_actual` clears the tag. Called by `scripts/seed-plan-from-workbook.mjs`.
+- **UI:** prefilled cells carry a small tag in the grid (`workbook`, or `owner` with tooltip "per owner, from workbook"), stay editable by admins and read-only for others; a new "Opening balances" group holds the three opening rows. An untouched opening stock/customers cell shows the workbook default grey.
+- Tests: `test/plan-prefill.test.ts` (pure), `test/plan-prefill-local.integration.test.ts` (seed idempotence, no overwrite, closed month, non-admin cannot call it); `plan-report-local` now expects exactly the three prefilled rows.
+
+## 2026-11-05 - Business Health Report: info tooltips, one contextual close button, Edit targets removed
+
+- Explanatory text is now an info (i) tooltip (`components/analyst/info-tip.tsx`: hover, focus, tap, Escape, portalled and fixed so the grid never clips it); copy in one map, `src/plan-help.ts`. State and safety text (close banner and Fill in, blockers, errors, lock notes, status words) stays visible.
+- Decision: removed the Edit targets button (header and All months) and `plan-drawer.tsx`: every target is derived and locked, so it edited nothing. Left in place: `editTargetsAction`, the `plan_edit_targets` RPC, `plan_versions`/`plan_targets`, `targetEditable`/`targetLock` and their tests (the server rules and a future plan engine still use them). The Target badge tooltip shows the current version.
+- The standalone "Show all GMV details" pill is now a quiet "Show channels" text toggle with a chevron inside the Total GMV card (same `gmv-toggle` / `gmv-cards` test ids). The page uses `help-tip.tsx` (tap, Escape, aria-describedby); the older `info-tip.tsx` is untouched.
+- Decision: "Monthly close" replaced by one button named for the waiting month ("Close Oct'26", `closeAction`): primary when ready, quiet with the reason in a tooltip when blocked, hidden when nothing waits or for read-only users.
+
+
+## 2026-11-05 — Health Report layout and UX aligned to the approved artifact (v24)
+Owner complaint: the workbook layout did not match the approved artifact. Presentation only, no calculation or data-model change. Decisions: (1) the key cards lead with the last CLOSED month (figure, target, status chip with the % gap, then the actual-against-target line), the in-progress month stays in the chart and the grid MTD column; the legend row is gone (colour is always paired with text); the info toggle is an accent text link under the close banner; cards are 3-up, 2-up under 1000px, a snap carousel under 560px. (2) The All months grid now follows the artifact's typed-line order and group names (overhead, feeds CM1/CM2/CM3, cash flow items with opening cash first; ROAS stays an optional group), wording ("Event costs", "Stock bought (inventory purchases paid)"), lowercase `target` sub-rows with the % variance inline (the peso gap is in its tooltip), a `Close` group with centred pill buttons and the blocker kept visible under them, 84px month columns, 30px rows, no wrapper border, bold label + sub-label on metric rows, sticky winbar and header under the app bar on phones (page scroll, 3-month window). `LINE_GROUPS` order changed in `src/plan-compute.ts` so Enter and "Next:" follow what is on screen (tests updated). (3) Charts highlight the last closed month, serif titles, axes in k/M. (4) Edit targets drawer: 780px sheet, 500ms ease, borderless cells that show their border on hover/focus, pill actions. (5) New `--bhr-warn` token so amber banner and blocker text clears 4.5:1. Left as is: Coop's Overhead/EBITDA-margin rows, typed ROAS and opening-cash behaviour, unlock log, "Close month" button also in the grid only (artifact has it in the grid too, plus a banner button), no Reminders note (not built), no "Example figures" pill (real data).
+
+## 2026-11-05 — Health Report scoped down: fixed targets, typed opening cash, close gate, cost-line plans
+Owner decision: the page stays a plan-vs-actual page against FIXED targets (the workbook's values as seeded). No plan engine, driver recompute, scenario toggles, break-even ROAS or market-size block. Five small fixes, each its own commit:
+- **Opening cash.** The workbook has no opening-cash cell (cash row 90 starts from 0), so derived cash could never match the bank. One typed `opening_cash` value in the first plan month (same `plan_set_actual` RPC, lock, log and compare-and-set; the only value that may be negative; editor-only; first month only). Derived cash starts from it and every month waits until it is typed. 'Check against your bank' hint on the cash row and card. The equality test seeds opening cash 0 explicitly.
+- **Runway.** Cash divided by the average net cash burn of the last 3 months (the fall in derived cash); 'not burning' when it did not fall; needs 3 months; information only, no target, no red or green.
+- **Customers and CAC are 'modelled'** (they come from AOV and repeat-rate assumptions): 'modelled from plan assumptions' note, never red or green. **Derived targets are locked** in the Targets tab (CM, EBITDA, cash, coverage, customers, CAC, Total GMV). An input target (channel GMV, overhead, ROAS) is locked while changing it would leave derived targets silently stale, because Coop does not recalculate the plan; the reason is shown on the row, `editTargetsAction` refuses it and `plan_edit_targets` rejects derived targets (`derived_target`). Net effect today: no target is editable until a plan engine exists (decision for the owner).
+- **Close gate.** A month closes only after it ended in Manila time (the last day still counts as the month) and Events, Website and Marketplace GMV are all complete (no gap, no partial). The button says what blocks it ('Marketplace data for Oct'26 is still partial.'). Enforced in the server action and in `plan_close_month` (`month_not_over`, `gmv_incomplete`), with negative tests. The 'close is waiting' banner now starts the day after month end.
+- **Cost-line plan targets.** The loader also reads workbook rows 55, 59, 60, 61, 66, 67, 68, 69+70, 87, 88, 89 (overhead 39 and stock bought 41 existed); the grid shows a Plan row under each typed line with a variance: costs lower-is-better, funding, settlement, freight and stock bought never judged. The workbook equality test (PLAN_WORKBOOK) covers all 13 line targets, 17 months.
+- Public repo: no plan figure is stored in it (see the 2026-11-06 entry above); the loader reads the workbook file privately.
+
+## 2026-11-05 — Health Report: only workbook inputs are typed, everything else is derived (cash included)
+- Owner: "check every value against the workbook; cash balance must be derived, it is not a manual input." `scripts/extract-workbook-audit.py` dumps every row (formula and Excel's cached value) from the workbook at test time. `test/plan-workbook-equality.test.ts` (runs when PLAN_WORKBOOK is set) re-evaluates all workbook formulas from the input cells (the workbook is internally consistent) and asserts Coop's CM1 to EBITDA and margins, cash, stock on hand, coverage, active customers and CAC equal the workbook in every month to 1e-6 relative. Map with a "verified by test" column: `knowledge/architecture/business-health-report-workbook-map.md`.
+- **Cash is derived**, never typed: last cash + EBITDA + COGS − stock bought + funding − settlement − freight (rows 86 and 90). The workbook has no opening-cash cell (C90 is `=C87+C86-C88-C89`), so the plan starts from 0: a constant (`WORKBOOK_START.cash`), not an input. A month waits (never a guess) until every input behind it, this month and every earlier month, is typed; a partial GMV gives a partial, grey cash. The typed `cash` line, its RPC id, validation, close gating, the "Cash per workbook formula" reconciliation row and its tests are removed.
+- **Also derived now:** inventory coverage (stock on hand ÷ next month's planned COGS, rows 83/84), active customers (the row 121-124 roll) and CAC (row 96). Typed `cac`, `customers`, `coverage` removed. ROAS stays typed (row 9 is an input). The customer roll's constants (opening stock and customers, repeat rate, AOV) are read from the workbook by the private loader and pinned to its cells by the PLAN_WORKBOOK test.
+- **Decision, close gate:** Close month needs the 13 typed INPUT lines (the 9 cost lines plus bridge funding, liability settlement, freight and stock bought), because cash cannot derive without the four. Banner, chips and Close text now read "N of 13". Runway kept (derivable from cash and EBITDA), flagged: it is not a workbook row.
+- **SQL:** re-apply `supabase/plan_report.sql` (the RPC refuses the derived ids and `plan_close_month` counts 13), then run `supabase/plan_actuals_drop_derived.sql` (idempotent delete of the old typed cash/cac/customers/coverage rows; nothing had shipped). Data catalog updated and rebuilt.
+
+## 2026-11-05 — Health Report: fill-in follows the artifact, laptop density, dev admin
+- **Fill-in port.** The close banner names the next empty line ("Oct'26 close is waiting. Next: <line> · N of 10 left · X days since month end") and the green button reads "Fill in <line>". It scrolls to that cell (moves the phone window), rings and pulses it with a "Type <line> for <Month>" tag, and focuses it; ring and tag clear on blur. Missing required cells of the closing month get an amber outline. Enter saves and jumps to the next EMPTY required cell of that month (wrapping). Pure helpers `nextEmptyLine` and `daysSinceMonthEnd` in `src/plan-compute.ts` (tested). The four optional measures never count toward the ten. Motion respects reduced-motion.
+- **Read-only viewers** see the banner plus "Ask a Coop Admin to fill in the Oct'26 lines." so the page never looks like a missing button.
+- **Laptop density (sm and up only).** Smaller headline numbers (19px), tighter rows and card padding, a shorter sparkline (about 65px), and the legend, view-only line and info toggle on one line. Card row at 1280 and 1440: 355 px to 274 px; the cards now start at 178 px instead of 248 px, and "Show all GMV details" ends at 498 px instead of 653 px.
+- **Local dev.** `scripts/local-supabase/seed-dev-admin.sql` (idempotent, run by `up.sh`) makes `dev@localhost` a Coop Admin and a Zoomy company admin, so the dev bypass can always edit. The edit gate reads `company_users`, not the session.
+
+
+## 2026-11-05 — Business Health Report: aligned to the workbook (dated entries out, cash-flow rows in)
+- Owner: "focus on the things that are in the workbook only, since it has formulas that are connected." Read every row's formula (`knowledge/architecture/business-health-report-workbook-map.md`) and removed what the workbook does not have.
+- **Removed:** the Dated entries tab and its actions, `getDatedEntries`, `entryTotals`, and the table `plan_dated_entries` (idempotent `drop table if exists` in `supabase/plan_report.sql`; no real data). The drawer is now **Edit targets** only.
+- **Added:** four optional typed lines under cash in the grid, in thousands of pesos like the workbook: **Bridge funding in** (row 87), **Liability settlement** (88), **Large shipping / freight** (89) and **Inventory purchases paid** (the stock bought, rows 41 / 82). Same `plan_set_actual` RPC (allowed ids widened, never negative, compare-and-set, lock, log).
+- **Decision, Close month:** still needs only the ten lines. Typed cash is what a close needs; the new rows only feed the check below, so requiring them would block a close for no reason. A close locks them.
+- **Decision, inventory purchases is typed:** workbook row 41 is typed in 8 months and a plug formula in 9, and row 86 deducts it from cash, so the cash formula cannot close without the stock actually bought.
+- **Added:** read-only row **Cash per workbook formula** = last typed cash + EBITDA + COGS − stock bought + funding − settlement − freight (workbook rows 86 and 90; the first month has no opening cash), with the gap to typed cash. It never overrides typed cash and is never coloured; empty when any input is missing or EBITDA is partial. Unit-tested against the workbook's cached Aug and Sep 2026 cash.
+- Flagged, not changed: the Runway card and editing targets of formula rows are not workbook rows.
+- Re-apply `supabase/plan_report.sql` by hand per environment (drops the ledger table, widens the RPC). Data catalog updated and rebuilt.
+
+## 2026-11-05 — Business Health Report: ROAS, CAC, active customers and inventory coverage can be typed
+- The four plan rows with no data source in Coop now have a manual actual, in a new `Actuals · customers and efficiency` grid group, saved through the same `plan_set_actual` RPC (compare-and-set, log, closed-month lock, Coop Admin / Zoomy admin only). Stored exactly in their own unit (ROAS multiple, CAC pesos, customers count, coverage months); the ten original lines stay thousands in the grid. Negatives and non-numbers are rejected in the action and the RPC.
+- **Decision:** Close month still needs only the original ten; the four are optional but a close locks them and an unlock logs them. ROAS and customers are higher-is-better, CAC lower-is-better; coverage is informational (its workbook row is one 1.8-month constant, more is not better), so never red or green. The "no source yet" tag is replaced by "type it in the open cell" until a value exists.
+- Apply the updated `supabase/plan_report.sql` by hand per environment (create or replace, idempotent). `npm run test:plan-local` now loads `scripts/local-supabase/.local-env` itself (it silently skipped 41 integration tests before).
+
+## 2026-11-05 — Business Health Report: the All months grid now follows the approved prototype
+- The owner liked the six cards but the workbook grid did not match `knowledge/design/mockups/business-health-report-prototype.html`. Rebuilt it: corner `₱'000 / MONTH`, `MTD` / `PLAN` under the month headers, then the **ten typed lines first**, one row each, grouped `Actuals · cash and overhead / feeds CM1 / feeds CM2 / feeds CM3` (grey and locked for closed months, amber where a past month is still missing, blank for future months), then **Key metrics** and the other metric groups as a bold plan row plus one indented small-caps `ACTUAL` row (green or red against plan, italic while the month is in progress). Lock note `Aug, Sep closed and locked.` with `Unlock to edit` (a month picker in the unlock panel when several are closed). Enter saves and moves down to the next line of the same month. The 390px 3-month window, sticky header and first column are kept, and the table now fits the phone with no inner scroll.
+- Page header gets **Monthly close** and **Edit targets** (admins only; the old Targets and entries button is gone, the Dated entries tab is still in the drawer). Monthly close and the green **Fill in now** open the grid and put the cursor in the open month's first empty cell.
+- Two charts above the grid: **Cash: plan vs actual** (dashed plan, solid actual, a point only for a month with typed cash) and **Stock purchases needed to hold 1.8 months of cover** (bars from the workbook's inventory purchases row 41; the 1.8 is read from the plan's coverage row, not typed). Neither invents a number.
+- **Decision, new plan row `inv_purchases`:** added to `scripts/plan-workbook.mjs` and the loader. It is a plan target that feeds a chart only, so it is not in METRICS (no grid row) but `assemblePlan` keeps it. Plan versions saved later copy the row forward.
+- Kept as is: compare-and-set saves, read-only mode (no inputs, no buttons), waiting is empty (screen readers get "waiting") never 0, closed-month GMV snapshot, version-aware targets. Pure helpers in `src/plan-compute.ts` (`LINE_GROUPS`, `GRID_LINE_LABEL`, `GRID_METRIC_GROUPS`, `stockOrderSeries`), tests in `test/plan-grid.test.ts`.
+
+## 2026-11-05 — Business Health Report, slice BHR-05: targets as plan versions, and the dated-entries drawer
+- A **Targets and entries** button (Coop Admin and Zoomy company admin only) opens a drawer with two tabs, like the approved prototype. **Targets**: type over the current or a future month, give a reason, **Save as new plan version**. One RPC, `plan_edit_targets`, copies the newest version's targets into a new `plan_versions` row (who, when, reason), applies the changes and re-sums Total GMV from its three channels. Old versions and their targets are never touched, so the history list in the drawer is real.
+- **Decision, closed months:** a closed month is judged against the plan version it closed under (`plan_month_closes.plan_version`). The page now reads that version's targets for closed months (`getClosedTargets` + pure `overlayClosedTargets`) instead of the newest. Editing a closed month's target, a month before the current one, Total GMV (calculated), an unknown cell, or anything without a reason is rejected by the RPC and again by the server action. A save must name the version the editor saw (`p_expected_version`), so two editors cannot overwrite each other (`stale_version`); a global advisory lock serialises them.
+- **Decision, why a new version per save and not per cell:** a closed month needs one stable thing to point at; a snapshot per save is that, and it keeps the 17 months by 18 metrics read to one query. Cached plan read is expired with `updateTag` after a save so the next load shows the new version.
+- **Dated entries** tab: funding, one-time payments and stock paid, each with a date, note and amount (thousands of pesos), add and remove, a total per month and kind. New table `plan_dated_entries` (RLS on, no policies, anon and authenticated revoked). It is a ledger only: it never changes typed month-end cash. Entries are allowed in closed months on purpose (nothing judged reads them).
+- Drawer is portalled to `<body>` (the shell header would otherwise paint over it), full screen at 390px, the target grid scrolls inside its own box. Read-only users see no button and no inputs.
+- Data catalog (tables, pages) updated and rebuilt. Apply `supabase/plan_report.sql` to each hosted project by hand (idempotent), then check Staging.
+
+## 2026-11-05 — Business Health Report, slice BHR-04: close month, lock, unlock with a reason, change log
+- A **Close month** button per month in the grid (from the month's last day, and only when all ten lines hold a value; a typed 0 counts). One RPC, `plan_close_month`, writes `plan_month_closes` (closed_by, closed_at, the plan version current at that moment) with a **snapshot of that month's GMV actuals** (events, website, marketplace, total; taken on the server at close) and the month's lines lock (`plan_set_actual` rejects a closed month). A closed month reads its GMV from the snapshot, never live (`applySnapshots`), so a late void, refund or digest rerun cannot change its colour.
+- **Unlock needs a reason** (`plan_unlock_month`): the reason and the unlock are logged in `plan_actuals_log` in the same transaction, so a failed log write leaves the month closed. Closing again takes a fresh snapshot and the then-current plan version. A banner "[Month] close is waiting" with Fill in now shows from the last day of a month until it is closed.
+- Decision: edits to a closed month are not allowed with a reason; the path is unlock (reason, logged) then edit then close again. Close, unlock and edit take one per-month advisory lock, so two admins cannot produce a log row with a stale old value. The FK from closes to plan versions stays ON DELETE RESTRICT (tested through the RPC).
+- Re-apply `supabase/plan_report.sql` on Staging by hand. Tests: `test/plan-close-rpc-local.integration.test.ts`, additions in `test/plan-lines.test.ts` and `test/plan-actions.test.ts`.
+
+## 2026-11-05 — Business Health Report, slice BHR-03: typed monthly lines and the CM ladder
+- The workbook grid on `/health-report` now has editable cells for the ten monthly lines (cash, fixed overhead, COGS, platform fees, fulfilment, event costs, marketplace ad spend, website ad spend, event marketing, content/socials/other), in thousands of pesos like the workbook; past and current months only. Empty = not entered ("waiting"), a typed 0 = a real 0. CM1, CM2, CM3 and EBITDA (and their % of GMV) calculate from Total GMV plus the lines (`marginCells`, one shared `cmLadder`, workbook rows 56/62/72/75); a missing line leaves that level and the ones below empty, never a guess; a partial Total GMV gives partial (grey) margins.
+- Decision: saves go through ONE SECURITY DEFINER RPC, `plan_set_actual` (service role only). It compares the value the person last saw (`p_expected`, null = was empty) under a per-month advisory lock, so a stale write is rejected and a log row can never carry a stale old value; it writes the `plan_actuals_log` row in the same transaction. Costs cannot be negative, cash can.
+- Decision: who may edit is one pure `canEditPlan(memberships)` in `src/company.ts` = Coop Admin or Zoomy company admin (NOT store_manager, which `canEditData` admits), next to `isActiveCoopAdmin`, which `requireCoopAdmin` now reuses. The action (`savePlanLineAction`, `src/plan-actions.ts`) re-reads memberships from the database through `src/plan-auth.ts`, never the session token; read-only users see the numbers with no inputs.
+- Apply `supabase/plan_report.sql` again on Staging by hand (it now also creates the function). Tests: `test/plan-lines.test.ts`, `test/plan-actions.test.ts` (store manager, viewer, signed out, suspended write nothing), `test/plan-actuals-rpc-local.integration.test.ts`.
+
+## 2026-11-05 — Business Health Report, slice BHR-02: real GMV actuals
+- `/health-report` now shows real GMV actuals by Manila month (UTC+8; 31 Aug 23:59 is August, 1 Sep 00:00 is September), computed at read time by `src/plan-gmv.ts` and read through `getGmvActuals` in `src/plan-data.ts`. Events = non-voided `pos_orders` with a stored or `effectiveEventId` event (non-event orders, free tastes and prizes add nothing). Website = CRM orders whose `financialStatus` is paid or partially_refunded (explicit status table `WEBSITE_STATUS_RULES`; refunded, voided, pending, authorized, partially_paid and unknown are out). Marketplace = Shopee + Lazada per PH day through the same `rollupChannels` + `marketplace_daily_sales` merge the Sales page uses. Total = sum only when no channel is a gap or partial, else partial and grey.
+- Decision: a month with no data is a gap (empty cell, "waiting"), never PHP 0 and never red. PHP 0 is a real zero only after the source's first record. A partial month shows its value in grey and is never judged. Mock mode shows no actuals at all.
+- Decision: the CRM Worker returns only its newest 1000 orders and ignores `limit`/`offset`, so `getCrmOrdersForPlan` (new; failure returns null, not `[]`) flags truncation (1000 rows, or `/api/metrics` `orders` above the rows returned) and months up to the oldest returned order become gaps.
+- Restored the prototype's sparklines (actual solid, plan dashed, status dots) and the red-month "Why?" drilldown (Total by channel, a channel by itself).
+- Tests: `plan-gmv` (boundary, status table, gap, truncation, Total rules) and `plan-gmv-local.integration` (real local `pos_*` tables); browser check at 1280 and 390 against the local stack (`scripts/local-supabase/plan-gmv-fixture.sql`). Catalog (pages, apis) updated.
+
+## 2026-11-05 — Business Health Report, slice BHR-01: read-only plan page (`/health-report`)
+- New page beside Business Health: the Cedar Tree workbook plan (version `vSept26`, Aug 2026 to Dec 2027, loaded privately) month by month. Six key cards (Total, Events, Website, Marketplace GMV, Cash, Rough runway) show the last two calendar months and the month to date; "View all months" opens a workbook-style grid (mobile: a 3-month window with prev/next and swipe). Every actual is grey "waiting" (no actual source is connected yet, nothing is invented); ROAS, CAC, active customers and inventory coverage carry "no source yet".
+- Decision: access is its own guard, `requireHealthReportAccess` (Zoomy data viewer or Coop Admin). `requireZoomyData` bounces the data-blind Coop Admin and stays as is for every other Zoomy page; the read seam uses the service role directly and does not depend on `getDataContext`. A Goldline view is redirected home.
+- Decision: plan targets live in `plan_versions` / `plan_targets` (append-only versions, RLS on, no policies; `supabase/plan_report.sql`, listed in `scripts/local-supabase/up.sh`), plus empty `plan_actuals`, `plan_month_closes`, `plan_actuals_log` for BHR-03/04. The targets are loaded from the workbook file by the private loader `scripts/seed-plan-from-workbook.mjs`; mock mode (and an unapplied or empty database) renders the page with empty targets and a banner. Money in pesos, overhead stored positive, coverage is the workbook's single constant.
+- Fix: the sidebar highlighted Business Health on `/health-report` (plain `startsWith`). `leafActive` moved to `src/nav-active.ts` and matches on path boundaries; the period-bar rule and Ask Coop `APP_PATHS` know the new route; the item is in the desktop rail, the mobile More sheet and the Coop Admin nav.
+- Tests: `plan-compute`, `plan-seed` (loader pure parts, plus the workbook reader cell for cell when PLAN_WORKBOOK is set), `nav-active`, `healthReportAccess`, and local-Supabase integration tests (anon blocked by RLS, FK restrict) run against a synthetic plan (`scripts/local-supabase/seed-plan-synthetic.sql`). The catalog json was regenerated, which also caught up pre-existing drift (38 to 43 pages), so `chat-catalog*` expectations and the Explore prompt snapshot were updated.
+
+## 2026-11-06 — Retry: show "Retrying…" in place instead of the row vanishing
+
+Hitting the retry icon on a failed page used to make the row pop out of the "Couldn't read" filter the instant it was clicked (it was no longer a failure, so the filter dropped it), with no sign anything happened. Now a just-retried page stays in view while it re-reads: the row shows a spinner and "Retrying… reading the page" with a soft tint and the live progress bar, so the click lands as clear feedback. It leaves only once it's genuinely read, and if it fails again it stays put as a failure. Spinner respects reduced motion.
+
 ## 2026-11-06 — Reader: more time for dense pages; clearer scan filter pills
 
 Two things from the first clean run (read_logs made the first one obvious):
@@ -821,137 +2276,6 @@ Because it's a route, Back returns to the scan (and the view is shareable). The 
 
 First step of a design-led Uploads rework (after a dual-agent critique that scored the surface 21/40, the headline problem being that it speaks in files and filenames while the user thinks in stores and pages). A page split from a multi-page scan now shows as **"Page 10 of 98"** in the file list, with the raw `Scan2026-10-30_171554 (page 10 of 98).pdf` kept only as a quiet mono sub-line and tooltip. A whole form or a sales export keeps its own already-human name. Small change, directly addresses the "technical filenames, I don't know which is my store's page" complaint; the larger restructure (scan drill-in as a real route with Per store / Per BA / Per file, review always one clean store-form, accurate pointer) follows.
 
-## 2026-11-06 - Business Health Report: no plan figure in the public repo, a private loader instead
-
-- **Decision (owner): the repo is public, so business and plan figures never reach the remote, not even in history.** Removed `src/plan-seed.ts`, `supabase/plan_report_seed.sql`, `supabase/plan_actuals_prefill.sql`, `test/fixtures/business-plan-audit.json` and the generator `scripts/seed-plan-targets.mjs`; the branch history was rebuilt so no commit holds them.
-- **Replaced by code only:** `scripts/seed-plan-from-workbook.mjs "<workbook.xlsx>"` reads the workbook file (parser `scripts/plan-workbook.mjs`), is a dry run unless `--apply`, refuses a non-local URL unless `--allow-hosted-staging` and `PLAN_LOADER_ALLOW_HOSTED=staging`, prints counts and never a figure. It loads the version `vSept26`, the targets, the per-part targets (new table `plan_part_targets`, `supabase/plan_part_targets.sql`), the customer roll's scalar inputs (plan targets `repeat_rate` and `aov`) and the three known prefills through `plan_seed_actual` (opening stock, opening customers, Sep'26 funding tagged owner). Re-runs change nothing and never overwrite an admin edit.
-- **Behaviour change:** the page no longer falls back to built-in numbers. Mock mode and an empty database show the 17 plan months with empty targets and a banner; stock on hand and active customers wait until the opening values are loaded or typed (as cash already did).
-- **Tests need no figures:** unit tests use made-up numbers; the workbook equality and reader tests run only when `PLAN_WORKBOOK` points at the file (python3 with openpyxl for the audit dump). The local integration tests run on a synthetic plan (`scripts/local-supabase/seed-plan-synthetic.sql`, applied by `up.sh`).
-- Data catalog updated (`plan_part_targets`, `repeat_rate`, `aov`, loader as the writer).
-
-## 2026-11-05 - Business Health Report: click a consolidated cell to enter its breakdown
-
-- Fixed overhead, COGS and Content and other are now buttons in the All months grid (parts icon, dotted underline, tooltip). Click or Enter opens a modal with one input per workbook sub-row (overhead 6, COGS 3, content and other 2), typed in PHP '000 like the grid, the workbook plan value in grey beside each, a live total against the line's plan, Save / Cancel, Escape, focus trap (base-ui Dialog), focus back on the cell, Enter moves to the next part, full-screen at phone width. Closed months and non-admins open it read-only (closed months offer Unlock).
-- **Decision: the cell stores the SUM, the parts are an extra.** New table `plan_actual_parts` + RPC `plan_set_actual_parts` (`supabase/plan_actual_parts.sql`, idempotent, apply after `plan_report.sql`): one transaction validates the parts, upserts the parent total in `plan_actuals`, replaces the parts and logs it. Every derived number, the close gate, the cash chain and the workbook-equality test read the total unchanged. Same compare-and-set, admin-only, closed-month lock and no-negative rules as `plan_set_actual`.
-- **Decision: stale parts are ignored, not deleted.** A total typed directly (or "Total only", for an unknown split) leaves old parts in place, but they only count while they still sum to the total (`consistentParts`), so the modal never shows parts that do not add up. Clearing the cell deletes its parts (FK cascade).
-- **Decision: every part needs a value.** A blank part is an inline error ("Type 0 if there is none."), never a silent 0.
-- Per-part plan values live in `plan_part_targets` (`supabase/plan_part_targets.sql`, loaded privately from the workbook), shown only while they add up to the line's current target. Platform fees, fulfilment, event costs and the ad lines stay single cells.
-- Tests: pure compute, actions, and a local-DB integration file; data catalog updated.
-
-## 2026-11-05 - Business Health Report: channel cards hidden by default, target + result on every month tile, close banner says what to act on
-
-- Channel GMV cards collapsed by default again (Show/Hide channels toggle kept).
-- Past-month tiles show actual, "target X" and a signed % vs target (partial and waiting show no red).
-- Close banner: months with 0 lines left read "ready to close" (button to jump to the close), months that need data read "N lines left"; headline summarises both; "N days ago" is tied to the month it refers to.
-
-## 2026-11-05 - Business Health Report: every missed close listed, closes go oldest first, past-3-months on every card
-
-- The "close is waiting" banner lists EVERY ended-but-unclosed month with its own lines-left count, oldest first (`closeQueue`). It no longer names only the latest month.
-- Decision: cash chains month to month, so months close oldest first. The header Close button starts at the oldest unclosed month; Fill in and the amber ring start at the oldest unclosed month that still has empty lines (a complete month needs closing, not filling). Closing out of order is blocked in the grid (tooltip: "Close Aug'26 first...") and in `plan_close_month` (`earlier_month_open`, one idempotent `exists` check in `supabase/plan_report.sql`; re-run the file by hand on staging, nothing else changes).
-- Every key card (Total GMV, Cash, Runway, and the three channel cards) shows the last three ended months, each with its label, value and status chip (met / missed / partial / waiting, never 0 for no data) (`lastPastMonths`). The sparkline stays.
-- Decision: the three channel GMV cards are open by default; "Hide channels / Show channels" still toggles them.
-
-## 2026-11-05 - Business Health Report: known opening values prefilled from the workbook (tagged, editable)
-
-- **Decision: actual data only.** Only what is known is prefilled, by the private loader: opening stock (workbook row 44), opening active customers (row 120), and the bridge funding in **Sep'26** (row 87), which the owner confirmed was received. Opening cash, liability settlement, freight and Aug/Oct funding stay empty (unknown); cash keeps waiting for the typed opening cash (now labelled "bank balance at Aug 1").
-- **Smallest design:** no new table. `plan_actuals` gets a nullable `source` column (`workbook` | `owner`; null = typed by an admin) and two new first-month-only typed measures, `opening_inventory` and `opening_customers`, stored beside `opening_cash`. Stock on hand and the customer roll use the typed opening, else the workbook constant (so `plan-workbook-equality` is unchanged). They never gate Close month; Sep funding counts as a typed line for Sep only.
-- **Idempotent seed RPC:** `plan_seed_actual` (in `supabase/plan_report.sql`, service-role only) never overwrites a value, never revives a cell an admin cleared (any log row blocks it) and skips closed months; logs action `seed`. Any admin save through `plan_set_actual` clears the tag. Called by `scripts/seed-plan-from-workbook.mjs`.
-- **UI:** prefilled cells carry a small tag in the grid (`workbook`, or `owner` with tooltip "per owner, from workbook"), stay editable by admins and read-only for others; a new "Opening balances" group holds the three opening rows. An untouched opening stock/customers cell shows the workbook default grey.
-- Tests: `test/plan-prefill.test.ts` (pure), `test/plan-prefill-local.integration.test.ts` (seed idempotence, no overwrite, closed month, non-admin cannot call it); `plan-report-local` now expects exactly the three prefilled rows.
-
-## 2026-11-05 - Business Health Report: info tooltips, one contextual close button, Edit targets removed
-
-- Explanatory text is now an info (i) tooltip (`components/analyst/info-tip.tsx`: hover, focus, tap, Escape, portalled and fixed so the grid never clips it); copy in one map, `src/plan-help.ts`. State and safety text (close banner and Fill in, blockers, errors, lock notes, status words) stays visible.
-- Decision: removed the Edit targets button (header and All months) and `plan-drawer.tsx`: every target is derived and locked, so it edited nothing. Left in place: `editTargetsAction`, the `plan_edit_targets` RPC, `plan_versions`/`plan_targets`, `targetEditable`/`targetLock` and their tests (the server rules and a future plan engine still use them). The Target badge tooltip shows the current version.
-- The standalone "Show all GMV details" pill is now a quiet "Show channels" text toggle with a chevron inside the Total GMV card (same `gmv-toggle` / `gmv-cards` test ids). The page uses `help-tip.tsx` (tap, Escape, aria-describedby); the older `info-tip.tsx` is untouched.
-- Decision: "Monthly close" replaced by one button named for the waiting month ("Close Oct'26", `closeAction`): primary when ready, quiet with the reason in a tooltip when blocked, hidden when nothing waits or for read-only users.
-
-
-## 2026-11-05 — Health Report layout and UX aligned to the approved artifact (v24)
-Owner complaint: the workbook layout did not match the approved artifact. Presentation only, no calculation or data-model change. Decisions: (1) the key cards lead with the last CLOSED month (figure, target, status chip with the % gap, then the actual-against-target line), the in-progress month stays in the chart and the grid MTD column; the legend row is gone (colour is always paired with text); the info toggle is an accent text link under the close banner; cards are 3-up, 2-up under 1000px, a snap carousel under 560px. (2) The All months grid now follows the artifact's typed-line order and group names (overhead, feeds CM1/CM2/CM3, cash flow items with opening cash first; ROAS stays an optional group), wording ("Event costs", "Stock bought (inventory purchases paid)"), lowercase `target` sub-rows with the % variance inline (the peso gap is in its tooltip), a `Close` group with centred pill buttons and the blocker kept visible under them, 84px month columns, 30px rows, no wrapper border, bold label + sub-label on metric rows, sticky winbar and header under the app bar on phones (page scroll, 3-month window). `LINE_GROUPS` order changed in `src/plan-compute.ts` so Enter and "Next:" follow what is on screen (tests updated). (3) Charts highlight the last closed month, serif titles, axes in k/M. (4) Edit targets drawer: 780px sheet, 500ms ease, borderless cells that show their border on hover/focus, pill actions. (5) New `--bhr-warn` token so amber banner and blocker text clears 4.5:1. Left as is: Coop's Overhead/EBITDA-margin rows, typed ROAS and opening-cash behaviour, unlock log, "Close month" button also in the grid only (artifact has it in the grid too, plus a banner button), no Reminders note (not built), no "Example figures" pill (real data).
-
-## 2026-11-05 — Health Report scoped down: fixed targets, typed opening cash, close gate, cost-line plans
-Owner decision: the page stays a plan-vs-actual page against FIXED targets (the workbook's values as seeded). No plan engine, driver recompute, scenario toggles, break-even ROAS or market-size block. Five small fixes, each its own commit:
-- **Opening cash.** The workbook has no opening-cash cell (cash row 90 starts from 0), so derived cash could never match the bank. One typed `opening_cash` value in the first plan month (same `plan_set_actual` RPC, lock, log and compare-and-set; the only value that may be negative; editor-only; first month only). Derived cash starts from it and every month waits until it is typed. 'Check against your bank' hint on the cash row and card. The equality test seeds opening cash 0 explicitly.
-- **Runway.** Cash divided by the average net cash burn of the last 3 months (the fall in derived cash); 'not burning' when it did not fall; needs 3 months; information only, no target, no red or green.
-- **Customers and CAC are 'modelled'** (they come from AOV and repeat-rate assumptions): 'modelled from plan assumptions' note, never red or green. **Derived targets are locked** in the Targets tab (CM, EBITDA, cash, coverage, customers, CAC, Total GMV). An input target (channel GMV, overhead, ROAS) is locked while changing it would leave derived targets silently stale, because Coop does not recalculate the plan; the reason is shown on the row, `editTargetsAction` refuses it and `plan_edit_targets` rejects derived targets (`derived_target`). Net effect today: no target is editable until a plan engine exists (decision for the owner).
-- **Close gate.** A month closes only after it ended in Manila time (the last day still counts as the month) and Events, Website and Marketplace GMV are all complete (no gap, no partial). The button says what blocks it ('Marketplace data for Oct'26 is still partial.'). Enforced in the server action and in `plan_close_month` (`month_not_over`, `gmv_incomplete`), with negative tests. The 'close is waiting' banner now starts the day after month end.
-- **Cost-line plan targets.** The loader also reads workbook rows 55, 59, 60, 61, 66, 67, 68, 69+70, 87, 88, 89 (overhead 39 and stock bought 41 existed); the grid shows a Plan row under each typed line with a variance: costs lower-is-better, funding, settlement, freight and stock bought never judged. The workbook equality test (PLAN_WORKBOOK) covers all 13 line targets, 17 months.
-- Public repo: no plan figure is stored in it (see the 2026-11-06 entry above); the loader reads the workbook file privately.
-
-## 2026-11-05 — Health Report: only workbook inputs are typed, everything else is derived (cash included)
-- Owner: "check every value against the workbook; cash balance must be derived, it is not a manual input." `scripts/extract-workbook-audit.py` dumps every row (formula and Excel's cached value) from the workbook at test time. `test/plan-workbook-equality.test.ts` (runs when PLAN_WORKBOOK is set) re-evaluates all workbook formulas from the input cells (the workbook is internally consistent) and asserts Coop's CM1 to EBITDA and margins, cash, stock on hand, coverage, active customers and CAC equal the workbook in every month to 1e-6 relative. Map with a "verified by test" column: `knowledge/architecture/business-health-report-workbook-map.md`.
-- **Cash is derived**, never typed: last cash + EBITDA + COGS − stock bought + funding − settlement − freight (rows 86 and 90). The workbook has no opening-cash cell (C90 is `=C87+C86-C88-C89`), so the plan starts from 0: a constant (`WORKBOOK_START.cash`), not an input. A month waits (never a guess) until every input behind it, this month and every earlier month, is typed; a partial GMV gives a partial, grey cash. The typed `cash` line, its RPC id, validation, close gating, the "Cash per workbook formula" reconciliation row and its tests are removed.
-- **Also derived now:** inventory coverage (stock on hand ÷ next month's planned COGS, rows 83/84), active customers (the row 121-124 roll) and CAC (row 96). Typed `cac`, `customers`, `coverage` removed. ROAS stays typed (row 9 is an input). The customer roll's constants (opening stock and customers, repeat rate, AOV) are read from the workbook by the private loader and pinned to its cells by the PLAN_WORKBOOK test.
-- **Decision, close gate:** Close month needs the 13 typed INPUT lines (the 9 cost lines plus bridge funding, liability settlement, freight and stock bought), because cash cannot derive without the four. Banner, chips and Close text now read "N of 13". Runway kept (derivable from cash and EBITDA), flagged: it is not a workbook row.
-- **SQL:** re-apply `supabase/plan_report.sql` (the RPC refuses the derived ids and `plan_close_month` counts 13), then run `supabase/plan_actuals_drop_derived.sql` (idempotent delete of the old typed cash/cac/customers/coverage rows; nothing had shipped). Data catalog updated and rebuilt.
-
-## 2026-11-05 — Health Report: fill-in follows the artifact, laptop density, dev admin
-- **Fill-in port.** The close banner names the next empty line ("Oct'26 close is waiting. Next: <line> · N of 10 left · X days since month end") and the green button reads "Fill in <line>". It scrolls to that cell (moves the phone window), rings and pulses it with a "Type <line> for <Month>" tag, and focuses it; ring and tag clear on blur. Missing required cells of the closing month get an amber outline. Enter saves and jumps to the next EMPTY required cell of that month (wrapping). Pure helpers `nextEmptyLine` and `daysSinceMonthEnd` in `src/plan-compute.ts` (tested). The four optional measures never count toward the ten. Motion respects reduced-motion.
-- **Read-only viewers** see the banner plus "Ask a Coop Admin to fill in the Oct'26 lines." so the page never looks like a missing button.
-- **Laptop density (sm and up only).** Smaller headline numbers (19px), tighter rows and card padding, a shorter sparkline (about 65px), and the legend, view-only line and info toggle on one line. Card row at 1280 and 1440: 355 px to 274 px; the cards now start at 178 px instead of 248 px, and "Show all GMV details" ends at 498 px instead of 653 px.
-- **Local dev.** `scripts/local-supabase/seed-dev-admin.sql` (idempotent, run by `up.sh`) makes `dev@localhost` a Coop Admin and a Zoomy company admin, so the dev bypass can always edit. The edit gate reads `company_users`, not the session.
-
-
-## 2026-11-05 — Business Health Report: aligned to the workbook (dated entries out, cash-flow rows in)
-- Owner: "focus on the things that are in the workbook only, since it has formulas that are connected." Read every row's formula (`knowledge/architecture/business-health-report-workbook-map.md`) and removed what the workbook does not have.
-- **Removed:** the Dated entries tab and its actions, `getDatedEntries`, `entryTotals`, and the table `plan_dated_entries` (idempotent `drop table if exists` in `supabase/plan_report.sql`; no real data). The drawer is now **Edit targets** only.
-- **Added:** four optional typed lines under cash in the grid, in thousands of pesos like the workbook: **Bridge funding in** (row 87), **Liability settlement** (88), **Large shipping / freight** (89) and **Inventory purchases paid** (the stock bought, rows 41 / 82). Same `plan_set_actual` RPC (allowed ids widened, never negative, compare-and-set, lock, log).
-- **Decision, Close month:** still needs only the ten lines. Typed cash is what a close needs; the new rows only feed the check below, so requiring them would block a close for no reason. A close locks them.
-- **Decision, inventory purchases is typed:** workbook row 41 is typed in 8 months and a plug formula in 9, and row 86 deducts it from cash, so the cash formula cannot close without the stock actually bought.
-- **Added:** read-only row **Cash per workbook formula** = last typed cash + EBITDA + COGS − stock bought + funding − settlement − freight (workbook rows 86 and 90; the first month has no opening cash), with the gap to typed cash. It never overrides typed cash and is never coloured; empty when any input is missing or EBITDA is partial. Unit-tested against the workbook's cached Aug and Sep 2026 cash.
-- Flagged, not changed: the Runway card and editing targets of formula rows are not workbook rows.
-- Re-apply `supabase/plan_report.sql` by hand per environment (drops the ledger table, widens the RPC). Data catalog updated and rebuilt.
-
-## 2026-11-05 — Business Health Report: ROAS, CAC, active customers and inventory coverage can be typed
-- The four plan rows with no data source in Coop now have a manual actual, in a new `Actuals · customers and efficiency` grid group, saved through the same `plan_set_actual` RPC (compare-and-set, log, closed-month lock, Coop Admin / Zoomy admin only). Stored exactly in their own unit (ROAS multiple, CAC pesos, customers count, coverage months); the ten original lines stay thousands in the grid. Negatives and non-numbers are rejected in the action and the RPC.
-- **Decision:** Close month still needs only the original ten; the four are optional but a close locks them and an unlock logs them. ROAS and customers are higher-is-better, CAC lower-is-better; coverage is informational (its workbook row is one 1.8-month constant, more is not better), so never red or green. The "no source yet" tag is replaced by "type it in the open cell" until a value exists.
-- Apply the updated `supabase/plan_report.sql` by hand per environment (create or replace, idempotent). `npm run test:plan-local` now loads `scripts/local-supabase/.local-env` itself (it silently skipped 41 integration tests before).
-
-## 2026-11-05 — Business Health Report: the All months grid now follows the approved prototype
-- The owner liked the six cards but the workbook grid did not match `knowledge/design/mockups/business-health-report-prototype.html`. Rebuilt it: corner `₱'000 / MONTH`, `MTD` / `PLAN` under the month headers, then the **ten typed lines first**, one row each, grouped `Actuals · cash and overhead / feeds CM1 / feeds CM2 / feeds CM3` (grey and locked for closed months, amber where a past month is still missing, blank for future months), then **Key metrics** and the other metric groups as a bold plan row plus one indented small-caps `ACTUAL` row (green or red against plan, italic while the month is in progress). Lock note `Aug, Sep closed and locked.` with `Unlock to edit` (a month picker in the unlock panel when several are closed). Enter saves and moves down to the next line of the same month. The 390px 3-month window, sticky header and first column are kept, and the table now fits the phone with no inner scroll.
-- Page header gets **Monthly close** and **Edit targets** (admins only; the old Targets and entries button is gone, the Dated entries tab is still in the drawer). Monthly close and the green **Fill in now** open the grid and put the cursor in the open month's first empty cell.
-- Two charts above the grid: **Cash: plan vs actual** (dashed plan, solid actual, a point only for a month with typed cash) and **Stock purchases needed to hold 1.8 months of cover** (bars from the workbook's inventory purchases row 41; the 1.8 is read from the plan's coverage row, not typed). Neither invents a number.
-- **Decision, new plan row `inv_purchases`:** added to `scripts/plan-workbook.mjs` and the loader. It is a plan target that feeds a chart only, so it is not in METRICS (no grid row) but `assemblePlan` keeps it. Plan versions saved later copy the row forward.
-- Kept as is: compare-and-set saves, read-only mode (no inputs, no buttons), waiting is empty (screen readers get "waiting") never 0, closed-month GMV snapshot, version-aware targets. Pure helpers in `src/plan-compute.ts` (`LINE_GROUPS`, `GRID_LINE_LABEL`, `GRID_METRIC_GROUPS`, `stockOrderSeries`), tests in `test/plan-grid.test.ts`.
-
-## 2026-11-05 — Business Health Report, slice BHR-05: targets as plan versions, and the dated-entries drawer
-- A **Targets and entries** button (Coop Admin and Zoomy company admin only) opens a drawer with two tabs, like the approved prototype. **Targets**: type over the current or a future month, give a reason, **Save as new plan version**. One RPC, `plan_edit_targets`, copies the newest version's targets into a new `plan_versions` row (who, when, reason), applies the changes and re-sums Total GMV from its three channels. Old versions and their targets are never touched, so the history list in the drawer is real.
-- **Decision, closed months:** a closed month is judged against the plan version it closed under (`plan_month_closes.plan_version`). The page now reads that version's targets for closed months (`getClosedTargets` + pure `overlayClosedTargets`) instead of the newest. Editing a closed month's target, a month before the current one, Total GMV (calculated), an unknown cell, or anything without a reason is rejected by the RPC and again by the server action. A save must name the version the editor saw (`p_expected_version`), so two editors cannot overwrite each other (`stale_version`); a global advisory lock serialises them.
-- **Decision, why a new version per save and not per cell:** a closed month needs one stable thing to point at; a snapshot per save is that, and it keeps the 17 months by 18 metrics read to one query. Cached plan read is expired with `updateTag` after a save so the next load shows the new version.
-- **Dated entries** tab: funding, one-time payments and stock paid, each with a date, note and amount (thousands of pesos), add and remove, a total per month and kind. New table `plan_dated_entries` (RLS on, no policies, anon and authenticated revoked). It is a ledger only: it never changes typed month-end cash. Entries are allowed in closed months on purpose (nothing judged reads them).
-- Drawer is portalled to `<body>` (the shell header would otherwise paint over it), full screen at 390px, the target grid scrolls inside its own box. Read-only users see no button and no inputs.
-- Data catalog (tables, pages) updated and rebuilt. Apply `supabase/plan_report.sql` to each hosted project by hand (idempotent), then check Staging.
-
-## 2026-11-05 — Business Health Report, slice BHR-04: close month, lock, unlock with a reason, change log
-- A **Close month** button per month in the grid (from the month's last day, and only when all ten lines hold a value; a typed 0 counts). One RPC, `plan_close_month`, writes `plan_month_closes` (closed_by, closed_at, the plan version current at that moment) with a **snapshot of that month's GMV actuals** (events, website, marketplace, total; taken on the server at close) and the month's lines lock (`plan_set_actual` rejects a closed month). A closed month reads its GMV from the snapshot, never live (`applySnapshots`), so a late void, refund or digest rerun cannot change its colour.
-- **Unlock needs a reason** (`plan_unlock_month`): the reason and the unlock are logged in `plan_actuals_log` in the same transaction, so a failed log write leaves the month closed. Closing again takes a fresh snapshot and the then-current plan version. A banner "[Month] close is waiting" with Fill in now shows from the last day of a month until it is closed.
-- Decision: edits to a closed month are not allowed with a reason; the path is unlock (reason, logged) then edit then close again. Close, unlock and edit take one per-month advisory lock, so two admins cannot produce a log row with a stale old value. The FK from closes to plan versions stays ON DELETE RESTRICT (tested through the RPC).
-- Re-apply `supabase/plan_report.sql` on Staging by hand. Tests: `test/plan-close-rpc-local.integration.test.ts`, additions in `test/plan-lines.test.ts` and `test/plan-actions.test.ts`.
-
-## 2026-11-05 — Business Health Report, slice BHR-03: typed monthly lines and the CM ladder
-- The workbook grid on `/health-report` now has editable cells for the ten monthly lines (cash, fixed overhead, COGS, platform fees, fulfilment, event costs, marketplace ad spend, website ad spend, event marketing, content/socials/other), in thousands of pesos like the workbook; past and current months only. Empty = not entered ("waiting"), a typed 0 = a real 0. CM1, CM2, CM3 and EBITDA (and their % of GMV) calculate from Total GMV plus the lines (`marginCells`, one shared `cmLadder`, workbook rows 56/62/72/75); a missing line leaves that level and the ones below empty, never a guess; a partial Total GMV gives partial (grey) margins.
-- Decision: saves go through ONE SECURITY DEFINER RPC, `plan_set_actual` (service role only). It compares the value the person last saw (`p_expected`, null = was empty) under a per-month advisory lock, so a stale write is rejected and a log row can never carry a stale old value; it writes the `plan_actuals_log` row in the same transaction. Costs cannot be negative, cash can.
-- Decision: who may edit is one pure `canEditPlan(memberships)` in `src/company.ts` = Coop Admin or Zoomy company admin (NOT store_manager, which `canEditData` admits), next to `isActiveCoopAdmin`, which `requireCoopAdmin` now reuses. The action (`savePlanLineAction`, `src/plan-actions.ts`) re-reads memberships from the database through `src/plan-auth.ts`, never the session token; read-only users see the numbers with no inputs.
-- Apply `supabase/plan_report.sql` again on Staging by hand (it now also creates the function). Tests: `test/plan-lines.test.ts`, `test/plan-actions.test.ts` (store manager, viewer, signed out, suspended write nothing), `test/plan-actuals-rpc-local.integration.test.ts`.
-
-## 2026-11-05 — Website GMV rule: only cancelled, voided and refunded are out
-- Owner decision: Website GMV on `/health-report` now counts `pending` (cash on delivery), `authorized`, `partially_paid` and `paid`; `refunded` and `voided` stay excluded (and `expired`, a checkout that never completed; the CRM projection has no separate cancel flag, a cancelled order arrives as voided or refunded). `partially_refunded` still counts at its full total (the Worker does not expose the refunded amount), and its month now carries a visible "may overstate" note (grid tooltip and label, drilldown line). Supersedes BHR-02's "pending is excluded". Code: `WEBSITE_STATUS_RULES`, `PARTIAL_REFUND_NOTE` in `src/plan-gmv.ts`.
-
-## 2026-11-05 — Business Health Report, slice BHR-02: real GMV actuals
-- `/health-report` now shows real GMV actuals by Manila month (UTC+8; 31 Aug 23:59 is August, 1 Sep 00:00 is September), computed at read time by `src/plan-gmv.ts` and read through `getGmvActuals` in `src/plan-data.ts`. Events = non-voided `pos_orders` with a stored or `effectiveEventId` event (non-event orders, free tastes and prizes add nothing). Website = CRM orders whose `financialStatus` is paid or partially_refunded (explicit status table `WEBSITE_STATUS_RULES`; refunded, voided, pending, authorized, partially_paid and unknown are out). Marketplace = Shopee + Lazada per PH day through the same `rollupChannels` + `marketplace_daily_sales` merge the Sales page uses. Total = sum only when no channel is a gap or partial, else partial and grey.
-- Decision: a month with no data is a gap (empty cell, "waiting"), never PHP 0 and never red. PHP 0 is a real zero only after the source's first record. A partial month shows its value in grey and is never judged. Mock mode shows no actuals at all.
-- Decision: the CRM Worker returns only its newest 1000 orders and ignores `limit`/`offset`, so `getCrmOrdersForPlan` (new; failure returns null, not `[]`) flags truncation (1000 rows, or `/api/metrics` `orders` above the rows returned) and months up to the oldest returned order become gaps.
-- Restored the prototype's sparklines (actual solid, plan dashed, status dots) and the red-month "Why?" drilldown (Total by channel, a channel by itself).
-- Tests: `plan-gmv` (boundary, status table, gap, truncation, Total rules) and `plan-gmv-local.integration` (real local `pos_*` tables); browser check at 1280 and 390 against the local stack (`scripts/local-supabase/plan-gmv-fixture.sql`). Catalog (pages, apis) updated.
-
-## 2026-11-05 — Business Health Report, slice BHR-01: read-only plan page (`/health-report`)
-- New page beside Business Health: the Cedar Tree workbook plan (version `vSept26`, Aug 2026 to Dec 2027, loaded privately) month by month. Six key cards (Total, Events, Website, Marketplace GMV, Cash, Rough runway) show the last two calendar months and the month to date; "View all months" opens a workbook-style grid (mobile: a 3-month window with prev/next and swipe). Every actual is grey "waiting" (no actual source is connected yet, nothing is invented); ROAS, CAC, active customers and inventory coverage carry "no source yet".
-- Decision: access is its own guard, `requireHealthReportAccess` (Zoomy data viewer or Coop Admin). `requireZoomyData` bounces the data-blind Coop Admin and stays as is for every other Zoomy page; the read seam uses the service role directly and does not depend on `getDataContext`. A Goldline view is redirected home.
-- Decision: plan targets live in `plan_versions` / `plan_targets` (append-only versions, RLS on, no policies; `supabase/plan_report.sql`, listed in `scripts/local-supabase/up.sh`), plus empty `plan_actuals`, `plan_month_closes`, `plan_actuals_log` for BHR-03/04. The targets are loaded from the workbook file by the private loader `scripts/seed-plan-from-workbook.mjs`; mock mode (and an unapplied or empty database) renders the page with empty targets and a banner. Money in pesos, overhead stored positive, coverage is the workbook's single constant.
-- Fix: the sidebar highlighted Business Health on `/health-report` (plain `startsWith`). `leafActive` moved to `src/nav-active.ts` and matches on path boundaries; the period-bar rule and Ask Coop `APP_PATHS` know the new route; the item is in the desktop rail, the mobile More sheet and the Coop Admin nav.
-- Tests: `plan-compute`, `plan-seed` (loader pure parts, plus the workbook reader cell for cell when PLAN_WORKBOOK is set), `nav-active`, `healthReportAccess`, and local-Supabase integration tests (anon blocked by RLS, FK restrict) run against a synthetic plan (`scripts/local-supabase/seed-plan-synthetic.sql`). The catalog json was regenerated, which also caught up pre-existing drift (38 to 43 pages), so `chat-catalog*` expectations and the Explore prompt snapshot were updated.
-
 ## 2026-11-05 — Guided "which store?": file an unreadable form in one tap
 
 The last big piece of the review redesign. A "needs a store" card (a form whose store the scan couldn't read) now carries a **Confirm store** button instead of just linking away. It opens an inline picker, search the store registry, tap one, and the whole form is filed: the chosen store is stamped onto its pages (`setUploadsStore`, merged into each page's classification, committed inventory untouched) so the card leaves "needs a store", and the form's batch is made commit-ready under that store (`assignFormStoreAction` re-splits a multi-store batch or sets the store on a single-form batch). Safe because the earlier scan-run grouping means each "needs a store" card is one physical form, so a tap can't mislabel several stores at once. The forms view (inbox and per-scan) now passes the store list and edit permission; readable forms still just open to review. This completes mockup sections 02 to 05.
@@ -1011,6 +2335,10 @@ The uploads and batch-review pages felt slow because they re-read the same big /
 
 Net: the batch page drops ~2 Supabase round-trips per load and `/uploads` drops a full-table scan. tsc clean; Nichido env guard + goldline suites green (the orient-test timeout is the known pdf-lib flake, passes isolated).
 
+## 2026-11-04 — Uploads: paginate the grouped tiles and let rows size (12/24/36, 10/20/50)
+
+The grouped Uploads view showed every tile at once; with 41 uploads that is a long scroll. Added pagination to both views: **tiles paginate 12 / 24 / 36 per page**, **rows (All files, and a group's files) paginate 10 / 20 / 50**, with a per-page selector that switches label and options by view. Changing the page size or leaving a group's drill-in resets to page 1.
+
 ## 2026-11-04 — Review UX: grouped page tabs, calmer review rows, and a "show in scan" locator
 
 Three Hick's-Law / eyestrain fixes to the batch review screen.
@@ -1019,10 +2347,6 @@ Three Hick's-Law / eyestrain fixes to the batch review screen.
 - **Calmer review row** (`review-rows.tsx`): the ITEM cell stacked code, name, product line, "Maybe…", marks and the Legacy deducted line all at once. Now it's a clear hierarchy with real whitespace: code + name primary, a single combined reason line (marks + alt), then the Legacy context as a quiet tertiary line.
 - **"Show in scan" locator** (new): a crosshair button per row opens the enlarged scan with an **approximate highlight band** over the item's row, animated in. The band is computed from the fixed template + the item's printed order (`rowBandFor` in `goldline-extract.ts`) — no pixel coordinates are captured, so it points at the right row-area, not a pixel-exact box (the lightbox labels it "approximate"). Pure `rowBandFor` is unit-tested.
 - tsc + design detector clean; grouped tabs + modernized rows screenshot-verified (50-page pile → 5 rows + collapsed Unknown).
-
-## 2026-11-04 — Uploads: paginate the grouped tiles and let rows size (12/24/36, 10/20/50)
-
-The grouped Uploads view showed every tile at once; with 41 uploads that is a long scroll. Added pagination to both views: **tiles paginate 12 / 24 / 36 per page**, **rows (All files, and a group's files) paginate 10 / 20 / 50**, with a per-page selector that switches label and options by view. Changing the page size or leaving a group's drill-in resets to page 1.
 
 ## 2026-11-04 — Uploads: a grouped view + date filter, so a 98-page drop is one tile not 98 rows
 
@@ -1050,14 +2374,6 @@ The reconciliation engine (`runChecks` → `rowFindings` + `monthlyChecks`) alre
 - **`rowMathOff` is now version-aware** (`src/goldline-checks.ts`): a `legacy` row is checked against its deducted identity (`ending = begin_plus_delivery − deducted`, falling back to `beginning + delivery − deducted`); V1/V2 keep the three-location sum. Not enough deducted inputs → skipped (never mis-applies the three-location sum to a Legacy row). `CountRow` gains optional `form_version` / `extra`.
 - **`loadInputs` reads `form_version` + `extra`** (`goldline-checks-data.ts`) so the check sees them. Backward-compatible: older rows with no `form_version` are treated as three-location.
 - Tests for the Legacy row-math path (`goldline-checks.test.ts`). 156 goldline tests green, tsc clean. (The broader F-series reconciliation — flags, BA scorecards, monthly gap — predates this; Phase 3's scan-work contribution is making it version-aware and confirming the committed scan data flows in.)
-
-## 2026-11-04 — Nichido: split a scan into forms by classification, so review opens one store at a time
-
-Structural fix for the "Review this store's form" screen opening a 50-page multi-store batch. A shuffled, multi-store scan was split by a page-number-restart heuristic (`groupForms`) that couldn't separate it, so everything landed in one batch. Review now groups the same way the triage board does.
-
-- **`splitBatchIntoForms` groups by the Phase 0 classification** (`src/goldline-data.ts`): it builds the pages from `uploads.classification` and runs `reconcileYears` + `segmentBundle` (store · period · version, store-snapped + year-reconciled) instead of `groupForms`. Each form becomes its own batch; the original keeps the first. When a scan really held several forms, each form's batch is **pre-filled with its detected store + period**, so review opens ready (the reviewer can still edit; an unmatched store stays blank to pick). A single-form drop is left as the uploader set it.
-- **The split now always runs once** after a scan finishes reading (`upload-queue.tsx`) and on an open batch's review page (`app/uploads/batch/[id]/page.tsx`), letting the classification grouping decide — the old flows only split when page numbers happened to restart, which a shuffled scan defeats. Backward-compatible: a batch whose pages have no classification is a no-op.
-- Shared the `uploads` classification select + mapper (`UPLOAD_CLS_COLS`, `toClassifiedPage`, `consultantOf`) from `goldline-triage-data.ts` so the triage board and the split read the exact same shape. 155 goldline tests green, tsc + design detector clean.
 
 ## 2026-11-04 — Nichido: reconcile OCR year misreads so the triage board stops fragmenting
 

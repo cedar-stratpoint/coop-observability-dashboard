@@ -125,6 +125,13 @@ export const EXPLORE_EXAMPLES: ExploreExample[] = [
     teaches: ['count by contact kind, in totals, without listing contacts', 'consent filter, named'],
     needsFixture: true,
   },
+  {
+    id: 'E19',
+    question: 'How many leads had their Instagram fixed, how many were added by hand, and how many handles are there?',
+    sql: 'select count(*) filter (where l.instagram_fixed is not null) as fixed_count, count(*) filter (where l.added_by is not null) as added_by_hand_count, count(distinct coalesce(l.instagram_fixed, l.instagram)) as handles_count from spin_wheel_leads l',
+    teaches: ['the handle in use is coalesce(l.instagram_fixed, l.instagram); the original stays in instagram', 'added_by is not null = a lead added by hand (no voucher)', 'needs the RET-19 columns and the Explore rebuild'],
+    needsFixture: true,
+  },
 ];
 
 /** The cached prompt block: every example as `E01 question` then its SQL. */

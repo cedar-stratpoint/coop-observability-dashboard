@@ -215,3 +215,35 @@ describe('shipmentOf (F12 received shipments)', () => {
     expect(inTransitFor([s], '1', 'BPDB01', '2026-10-31')).toBeNull();
   });
 });
+
+describe('form prices (Nov 29)', () => {
+  // Store 1's form picked ₱150 for TWC (catalog ₱185); store 4 kept the catalog price.
+  const at = (code: string, onHand: number, delivery: number, unitPrice?: number) => ({
+    ...item(code, {onHand}),
+    row: {item_code: code, stockroom: onHand, drawer: 0, selling_area: 0, delivery, ending_on_hand: null, extra: unitPrice == null ? null : {unit_price: unitPrice}},
+  });
+  const build = (store: string | null) =>
+    buildBoard({
+      stores: [block('1', [at('TWC', 10, 4, 150)]), block('4', [at('TWC', 5, 1)])],
+      catalog,
+      warehouse: {},
+      config: cfg,
+      shipments: [],
+      currentMonth: '2026-10',
+      today: TODAY,
+      store,
+    });
+  it('names the stores whose form priced it differently and values them at that price', () => {
+    const [twc] = build(null);
+    expect(twc.price).toBe(185);
+    expect(twc.formPrices).toEqual([{storeCode: '1', storeName: 'S1', price: 150}]);
+    expect(twc.stockValue).toBe(10 * 150 + 5 * 185);
+    expect(twc.deliveredValue).toBe(4 * 150 + 1 * 185);
+    expect(boardSummary(build(null), TODAY)).toMatchObject({stockValue: 10 * 150 + 5 * 185, formPriced: 1});
+  });
+  it('a store without a pick, or one that kept the catalog price, is not flagged', () => {
+    expect(build('4')[0].formPrices).toEqual([]);
+    const kept = buildBoard({stores: [block('1', [at('TWC', 10, 0, 185)])], catalog, warehouse: {}, config: cfg, shipments: [], currentMonth: '2026-10', today: TODAY, store: null});
+    expect(kept[0].formPrices).toEqual([]);
+  });
+});

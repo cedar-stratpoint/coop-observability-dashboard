@@ -8,6 +8,9 @@ import {posClient, usingPosMock} from './pos-data';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {SPIN_LEADS_TAG} from './spin-leads';
 import {nameFills, newSpinLeadRows} from './spin-leads-sync';
+import {fixLeadWith, type FixResult} from './spin-leads-fix';
+import {addLeadWith, type AddLeadInput, type AddLeadResult} from './spin-leads-add';
+import {reportsViewerEmail} from './reports-session';
 
 export type UpdateLeadsResult = {ok: true; added: number; named: number; total: number} | {ok: false; error: string};
 
@@ -37,10 +40,15 @@ export async function updateSpinLeads(): Promise<UpdateLeadsResult> {
   }
 
   const supabase = posClient();
+  const readExisting = (cols: string) =>
+    fetchAllRows('spin_wheel_leads contacts', (from, to) => supabase.from('spin_wheel_leads').select(cols).order('lead_id').range(from, to));
   let existing;
   try {
-    existing = await fetchAllRows('spin_wheel_leads contacts', (from, to) =>
-      supabase.from('spin_wheel_leads').select('email,instagram,name').order('lead_id').range(from, to));
+    // added_by (spin_wheel_leads_fixes.sql) marks hand-added leads; before that SQL runs there are none, so read without it.
+    existing = await readExisting('email,instagram,name,added_by').catch((e) => {
+      if (!/added_by/.test(e instanceof Error ? e.message : String(e))) throw e;
+      return readExisting('email,instagram,name');
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.warn(`spin-leads update: reading existing leads failed: ${message}`);
@@ -52,6 +60,7 @@ export async function updateSpinLeads(): Promise<UpdateLeadsResult> {
     email: (r.email as string | null) ?? null,
     instagram: (r.instagram as string | null) ?? null,
     name: (r.name as string | null) ?? null,
+    addedBy: (r.added_by as string | null | undefined) ?? null,
   }));
   const rows = newSpinLeadRows(remote, stored);
   const fills = nameFills(remote, stored);
@@ -85,4 +94,66 @@ export async function updateSpinLeads(): Promise<UpdateLeadsResult> {
   revalidatePath('/customers/leads');
   revalidatePath('/offline-sales/events', 'layout'); // the list and each event's own page
   return {ok: true, added: rows.length, named, total: existing.length + rows.length};
+}
+
+/**
+ * RET-19: fix a lead's Instagram handle. The corrected handle goes in `instagram_fixed` beside the original (never over it);
+ * an empty handle, or the original again, clears the fix. The actor is the signed-in email read here, never client-sent.
+ */
+export async function fixLeadInstagram(leadId: string, handle: string): Promise<FixResult> {
+  if (usingPosMock()) return {ok: false, error: 'Leads are not connected in this environment.'};
+  if (typeof leadId !== 'string' || !leadId) return {ok: false, error: 'That lead was not found. Refresh the page.'};
+  const supabase = posClient();
+  const res = await fixLeadWith(
+    {
+      actor: reportsViewerEmail,
+      original: async (id) => {
+        const {data, error} = await supabase.from('spin_wheel_leads').select('instagram').eq('lead_id', id).maybeSingle();
+        if (error) throw new Error(error.message);
+        return data ? {found: true, instagram: (data.instagram as string | null) ?? null} : {found: false};
+      },
+      update: async (id, patch) => {
+        const {error} = await supabase.from('spin_wheel_leads').update(patch).eq('lead_id', id);
+        return error ? {message: error.message, code: error.code} : null;
+      },
+      now: () => new Date().toISOString(),
+    },
+    leadId,
+    String(handle ?? ''),
+  ).catch((e): FixResult => {
+    console.warn(`spin-leads fix: read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return {ok: false, error: 'Could not read the lead. Nothing was saved.'};
+  });
+  if (res.ok) {
+    revalidateTag(SPIN_LEADS_TAG, 'max');
+    revalidatePath('/customers/leads');
+    revalidatePath('/offline-sales/events', 'layout');
+  }
+  return res;
+}
+
+/**
+ * RET-19: add a lead by hand (prize 'None', added_by = the signed-in email read here, never client-sent). The caller logs a contact
+ * afterwards with logContact when the owner ticked "also log a contact now".
+ */
+export async function addLead(input: AddLeadInput): Promise<AddLeadResult> {
+  if (usingPosMock()) return {ok: false, error: 'Leads are not connected in this environment.'};
+  const supabase = posClient();
+  const res = await addLeadWith(
+    {
+      actor: reportsViewerEmail,
+      insert: async (row) => {
+        const {error} = await supabase.from('spin_wheel_leads').insert(row);
+        return error ? {message: error.message, code: error.code} : null;
+      },
+      now: () => new Date(),
+    },
+    input && typeof input === 'object' ? input : {},
+  );
+  if (res.ok) {
+    revalidateTag(SPIN_LEADS_TAG, 'max');
+    revalidatePath('/customers/leads');
+    revalidatePath('/offline-sales/events', 'layout');
+  }
+  return res;
 }

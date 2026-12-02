@@ -3,14 +3,16 @@
 // RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useMemo, useState} from 'react';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Reply} from 'lucide-react';
+import {useEffect, useMemo, useState, useTransition} from 'react';
+import {useRouter} from 'next/navigation';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil, Plus, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
   contactStatusLabel,
   countStates,
   inDayRange,
+  leadHandle,
   leadPerson,
   leadsCsv,
   matchesLeadSearch,
@@ -22,18 +24,26 @@ import {
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
-import {hasLoggableKey} from '@/src/customer-contacts';
+import {BULK_MAX, hasLoggableKey, loggableKeys} from '@/src/customer-contacts';
+import {logContacts} from '@/src/customer-contacts-actions';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
 import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
-import {Pagination} from './pagination';
+import {OUTCOME_UI} from './contact-outcome-ui';
+import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
+import {ContactLogDialog} from './contact-log-dialog';
+import {FixHandleDialog} from './fix-handle-dialog';
+import {AddLeadDialog} from './add-lead-dialog';
+import {addedByHand} from '@/src/spin-leads-add';
+import {useToasts, ToastStack} from './toast-stack';
+import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 
-const PAGE_SIZE = 20;
 
 /** What the leads page computes on the server per lead (leadKey): the website order since the spin and the contact status. */
 export type LeadsContactsData = {
@@ -44,6 +54,16 @@ export type LeadsContactsData = {
   /** RET-18 P1b: whether Shopify was read (and in full); not 'ok' = every lead's PawSport is Can't tell. */
   pawsportRead: Pick<PawsportRead, 'status' | 'incomplete'>;
 };
+
+/** RET-19: marks a lead the team added by hand (not collected at a booth). */
+function HandChip({lead}: {lead: SpinLead}) {
+  if (!addedByHand(lead)) return null;
+  return (
+    <span className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 align-middle text-[10.5px] font-medium leading-5 text-muted-foreground" title={`Added by hand by ${lead.addedBy}`}>
+      Added by hand
+    </span>
+  );
+}
 
 /** RET-18 P1: a small chip on a lead who holds a PawSport (same email or mobile as the Shopify holder). */
 function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
@@ -68,13 +88,15 @@ export const hasContactKey = (l: SpinLead): boolean => hasLoggableKey(l);
 const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
-  replied: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
+  replied: OUTCOME_UI.replied.chip,
+  liked: OUTCOME_UI.liked.chip,
+  invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: Reply, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
- * The status chip: "Not contacted", "Contacted · Nov 20", "Replied · Nov 21" or "Unknown". With `onLog` it is the Last
+ * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
  * contacted control: a click opens the Log dialog for this person (a chosen day sets the last contacted date).
  */
 export function StatusChip({status, onLog, name}: {status: ContactStatus; onLog?: () => void; name?: string}) {
@@ -127,16 +149,82 @@ export function LogButton({onClick, name, compact = false}: {onClick: () => void
 const iconLink =
   'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-[color,border-color,transform] duration-150 hover:border-primary hover:text-foreground active:scale-[0.97]';
 
+/** The handle the lead originally gave when the team corrected it (shown as "was @old"); null when not fixed. */
+const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
+
+/** The Instagram cell: the handle in use (a link); struck through when logged as wrong; a fixed lead shows "was @old". */
+function HandleCell({lead, wrong, onFix}: {lead: SpinLead; wrong: boolean; onFix: () => void}) {
+  const handle = leadHandle(lead);
+  const ig = instagramUrl(handle);
+  if (!handle || !ig) return <span className="text-muted-foreground">—</span>;
+  const was = wasOf(lead);
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="flex min-w-0 items-center gap-1">
+        <a
+          href={ig}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={wrong ? 'Logged as wrong handle' : undefined}
+          className={cn('truncate underline-offset-2 hover:underline', wrong ? 'text-muted-foreground line-through' : 'text-primary')}
+        >
+          @{handle}
+        </a>
+        <FixPencil lead={lead} onFix={onFix} />
+      </span>
+      {was && <span className="truncate text-[11px] text-muted-foreground">was @{was}</span>}
+      {wrong && lead.leadId && (
+        <button type="button" onClick={onFix} className="mt-0.5 w-fit text-[11px] font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+          Fix handle
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** The pencil beside a handle: opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
+function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
+  if (!lead.leadId) return null;
+  return (
+    <button
+      type="button"
+      onClick={onFix}
+      aria-label={`Fix Instagram handle for ${leadName(lead)}`}
+      title="Fix handle"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]"
+    >
+      <Pencil className="size-3" aria-hidden />
+    </button>
+  );
+}
+
 /** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog}: {lead: SpinLead; onLog: () => void}) {
-  const ig = instagramUrl(lead.instagram);
+function Actions({lead, onLog, onWrong, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; wrongBusy?: boolean}) {
+  const handle = leadHandle(lead);
+  const ig = instagramUrl(handle);
   const who = leadName(lead);
   return (
     <span className="inline-flex items-center gap-1">
       {/* Log first, so it lines up row to row whatever else the lead gave. */}
       {hasContactKey(lead) && <LogButton onClick={onLog} name={who} compact />}
+      {onWrong && (
+        <button
+          type="button"
+          onClick={onWrong}
+          disabled={wrongBusy}
+          aria-label={`Mark @${handle} as wrong IG`}
+          title="Mark this handle as wrong / can't find IG"
+          className={cn(
+            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
+            OUTCOME_UI.invalid_handle.chip,
+          )}
+        >
+          <TriangleAlert className="size-3" aria-hidden />
+          Wrong IG
+        </button>
+      )}
       {ig && (
-        <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${lead.instagram} on Instagram`} title="Open on Instagram">
+        <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${handle} on Instagram`} title="Open on Instagram">
           <AtSign className="size-3.5" aria-hidden />
         </a>
       )}
@@ -150,7 +238,7 @@ function Actions({lead, onLog}: {lead: SpinLead; onLog: () => void}) {
   );
 }
 
-const leadName = (l: SpinLead): string => l.name ?? (l.instagram ? `@${l.instagram}` : (l.email ?? l.mobile ?? 'this lead'));
+const leadName = (l: SpinLead): string => l.name ?? (leadHandle(l) ? `@${leadHandle(l)}` : (l.email ?? l.mobile ?? 'this lead'));
 
 /** "2026-09-18" → "Sep 18" for the date filter. */
 const dayShort = (key: string): string => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'});
@@ -166,13 +254,32 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', unknown: 'Unknown'};
+const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', invalid_handle: 'Wrong IG', unknown: 'Unknown'};
+
+/** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
+function StatusToggle({on, onToggle, icon: Icon, label, count}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onToggle}
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none',
+        on ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {label} <span className="tabular-nums opacity-80">({count.toLocaleString()})</span>
+    </button>
+  );
+}
 
 export function LeadsContacts({
   leads,
   matches,
   data,
   logRead,
+  legacy = false,
   onLog,
 }: {
   leads: SpinLead[];
@@ -180,10 +287,13 @@ export function LeadsContacts({
   data: LeadsContactsData;
   /** False = the contact log could not be read: every status is Unknown. */
   logRead: boolean;
+  /** The log was read without the Instagram / mobile columns: bulk logging keeps the email only, like the single log. */
+  legacy?: boolean;
   onLog: (l: SpinLead) => void;
 }) {
   const {vouchers, statuses, passports, pawsportRead} = data;
   const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('zoomy-leads-contacts');
   const [q, setQ] = useState('');
   const [event, setEvent] = useState('all');
   const [prize, setPrize] = useState('all');
@@ -191,13 +301,25 @@ export function LeadsContacts({
   const [collectedTo, setCollectedTo] = useState('all');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [unused, setUnused] = useState(false);
+  // RET-19: Source All / Booth / Added by hand; the add dialog; the row to flash after "Open lead".
+  const [source, setSource] = useState<'all' | 'booth' | 'hand'>('all');
+  const [adding, setAdding] = useState(false);
+  const [highlight, setHighlight] = useState<string | null>(null);
   // RET-18 P1b: PawSport All / Has / None / Can't tell. Unread Shopify = All, so a stale choice can't empty the list.
   const [psFilter, setPsFilter] = useState<PawsportFilter>('all');
   const psEffective: PawsportFilter = pawsportRead.status === 'ok' ? psFilter : 'all';
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
+  const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
+  // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [fixing, setFixing] = useState<SpinLead | null>(null);
+  const router = useRouter();
+  const {toasts, push, dismiss} = useToasts(10000);
+  const [marking, startMarking] = useTransition();
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
     setPage(1);
+    clear();
   };
 
   const prizes = useMemo(() => prizeTally(leads), [leads]);
@@ -228,6 +350,7 @@ export function LeadsContacts({
         .filter(
           (l) =>
             (!unused || vouchers[leadKey(l)]?.state === 'not_used') &&
+            (source === 'all' || (source === 'hand') === addedByHand(l)) &&
             (event === 'all' || l.campaign === event) &&
             (prize === 'all' || l.prize === prize) &&
             inDayRange(manilaDayKey(l.collectedAt), collectedFrom, collectedTo) &&
@@ -235,7 +358,7 @@ export function LeadsContacts({
         )
         // Newest first, so "Not contacted yet" starts with the freshest leads.
         .sort((a, b) => Date.parse(b.collectedAt) - Date.parse(a.collectedAt)),
-    [leads, unused, vouchers, event, prize, collectedFrom, collectedTo, q],
+    [leads, unused, vouchers, source, event, prize, collectedFrom, collectedTo, q],
   );
   // Status and PawSport each count over the other's choice, so every count says what picking it would show.
   const psScoped = useMemo(
@@ -250,12 +373,65 @@ export function LeadsContacts({
   const filtered = useMemo(() => withState(psScoped, status, statuses), [psScoped, status, statuses]);
   const filtering = filtered.length !== leads.length;
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / size));
   const current = Math.min(page, pageCount);
-  const start = (current - 1) * PAGE_SIZE;
-  const rows = filtered.slice(start, start + PAGE_SIZE);
+  const start = (current - 1) * size;
+  const rows = filtered.slice(start, start + size);
 
-  const handles = filtered.flatMap((l) => (l.instagram ? [`@${l.instagram}`] : []));
+  const {selected, clear, toggle, togglePage, allOnPage, pageBox} = useBulkSelection(rows, leadKey);
+  // Only leads still shown count, so a stale key can never be logged.
+  const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
+  const canSelect = logRead;
+  const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
+  // Task 9: one click logs "Wrong / can't find IG" on Instagram, no dialog (the row's button, and the bulk bar for the selection).
+  // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
+  // "not set up yet ... Nothing was saved." message, shown as a toast.
+  const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle';
+  function markWrong(people: SpinLead[], clearAfter = false) {
+    startMarking(async () => {
+      const res = await logContacts(people.map((l) => {
+        const p = leadPerson(l);
+        return {email: p.email, instagram: p.instagram, mobile: p.mobile};
+      }), {channel: 'instagram', outcome: 'invalid_handle'}, legacy);
+      if (!res.ok) return push({kind: 'error', text: res.error});
+      if (clearAfter) clear();
+      bulkLoggedToast(res, push, () => router.refresh());
+      router.refresh();
+    });
+  }
+  function onBulkLogged(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}) {
+    setBulkOpen(false);
+    clear();
+    bulkLoggedToast(res, push, () => router.refresh());
+  }
+
+  // "Open lead" from the duplicate warning: clear every filter, go to the page that holds it, then scroll to it and flash it.
+  function openLead(lead: SpinLead) {
+    setAdding(false);
+    setQ('');
+    setEvent('all');
+    setPrize('all');
+    setCollectedFrom('all');
+    setCollectedTo('all');
+    setStatus('all');
+    setPsFilter('all');
+    setUnused(false);
+    setSource('all');
+    clear();
+    const order = [...leads].sort((a, b) => Date.parse(b.collectedAt) - Date.parse(a.collectedAt));
+    setPage(Math.floor(order.findIndex((l) => leadKey(l) === leadKey(lead)) / size) + 1);
+    setHighlight(leadKey(lead));
+  }
+  useEffect(() => {
+    if (!highlight) return;
+    const els = [...document.querySelectorAll<HTMLElement>('[data-lead-key]')].filter((el) => el.dataset.leadKey === highlight && el.offsetParent !== null);
+    els[0]?.scrollIntoView({block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    const t = setTimeout(() => setHighlight(null), 3000);
+    return () => clearTimeout(t);
+  }, [highlight]);
+
+  const handles = filtered.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
   const emails = filtered.flatMap((l) => (l.email ? [l.email] : []));
   const mobiles = filtered.flatMap((l) => (l.mobile ? [l.mobile] : []));
   const exportCsv = () => {
@@ -268,6 +444,7 @@ export function LeadsContacts({
   };
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const notYetOn = status === 'not_contacted';
+  const wrongOn = status === 'invalid_handle';
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
@@ -281,18 +458,10 @@ export function LeadsContacts({
           </h2>
           {!logRead && <p className="mt-0.5 text-xs text-muted-foreground">The contact log could not be read, so every status shows as Unknown.</p>}
         </div>
-        <button
-          type="button"
-          aria-pressed={notYetOn}
-          onClick={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')}
-          className={cn(
-            'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none',
-            notYetOn ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
-          )}
-        >
-          <CircleDashed className="size-3.5" aria-hidden />
-          Not contacted yet <span className="tabular-nums opacity-80">({counts.not_contacted.toLocaleString()})</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
+          <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-3 py-2.5">
@@ -326,12 +495,18 @@ export function LeadsContacts({
             />
           </>
         )}
+        <FilterSelect
+          label="Source"
+          value={source}
+          onChange={(v) => reset(setSource)(v as 'all' | 'booth' | 'hand')}
+          options={[['all', 'All'], ['booth', 'Booth'], ['hand', 'Added by hand']]}
+        />
         <FilterSelect label="Prize" value={prize} onChange={reset(setPrize)} options={[['all', 'All prizes'], ...prizes.map((p): [string, string] => [p.prize, `${p.prize} (${p.count})`])]} />
         <FilterSelect
           label="Status"
           value={status}
           onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'replied', 'unknown'] as const).map((s): [string, string] => [
+          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'unknown'] as const).map((s): [string, string] => [
             s,
             `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
           ])}
@@ -357,6 +532,14 @@ export function LeadsContacts({
               : [['all', 'Unavailable']]
           }
         />
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/5 px-2.5 text-xs font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] motion-reduce:transition-none"
+        >
+          <Plus className="size-3.5" aria-hidden />
+          Add lead
+        </button>
         <button
           type="button"
           aria-pressed={unused}
@@ -398,6 +581,11 @@ export function LeadsContacts({
         <table className="w-max min-w-full text-xs">
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
+              {canSelect && (
+                <th className="w-8 px-3 py-2">
+                  <input ref={pageBox} type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Select all shown" className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                </th>
+              )}
               <th className="px-3 py-2 font-semibold">Status</th>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Actions</th>
@@ -417,28 +605,29 @@ export function LeadsContacts({
           </thead>
           <tbody>
             {rows.map((l) => {
-              const ig = instagramUrl(l.instagram);
               const w = websiteText(vouchers[leadKey(l)]);
               return (
-                <tr key={leadKey(l)} className="border-b last:border-0">
+                <tr key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
+                  {canSelect && (
+                    <td className="px-3 py-2">
+                      <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                    </td>
+                  )}
                   <td className="px-3 py-2">
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                   </td>
                   <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
                     <span className="flex min-w-0 items-center">
                       <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
+                      <HandChip lead={l} />
                       <PawsportChip badge={passports[leadKey(l)]} />
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} />
+                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
                   </td>
-                  <td className="max-w-[160px] truncate px-3 py-2">
-                    {ig ? (
-                      <a href={ig} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline">@{l.instagram}</a>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
+                  <td className="max-w-[160px] px-3 py-2">
+                    <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
                   </td>
                   <td className="max-w-[200px] truncate px-3 py-2" title={l.email ?? undefined}>{l.email ?? <span className="text-muted-foreground">—</span>}</td>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{l.mobile ?? '—'}</td>
@@ -455,19 +644,38 @@ export function LeadsContacts({
         {rows.length === 0 && <div className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</div>}
       </div>
 
+      {canSelect && rows.length > 0 && (
+        <label className="flex items-center gap-2 px-1 text-xs text-muted-foreground md:hidden">
+          <input type="checkbox" checked={allOnPage} onChange={togglePage} className="size-4 cursor-pointer accent-[var(--primary)]" />
+          Select all shown
+        </label>
+      )}
       <ul className="flex flex-col divide-y rounded-xl border md:hidden">
         {rows.map((l) => {
           const w = websiteText(vouchers[leadKey(l)]);
           return (
-            <li key={leadKey(l)} className="flex flex-col gap-2 px-3.5 py-3">
+            <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                {canSelect && (
+                  <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
+                )}
+                <div className="min-w-0 flex-1">
+                  {/* A lead with no name is titled by its handle: that title carries the strike-through. */}
                   <div className="flex min-w-0 items-center text-sm font-medium">
-                    <span className="truncate">{leadName(l)}</span>
+                    <span className={cn('truncate', !l.name && wrongOf(l) && 'text-muted-foreground line-through')} title={!l.name && wrongOf(l) ? 'Logged as wrong handle' : undefined}>{leadName(l)}</span>
+                    <HandChip lead={l} />
                     <PawsportChip badge={passports[leadKey(l)]} />
                   </div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {[l.name && l.instagram ? `@${l.instagram}` : null, l.email, l.mobile].filter(Boolean).join(' · ') || 'No contact details'}
+                    {l.name && leadHandle(l) && (
+                      <>
+                        <span className={cn(wrongOf(l) && 'line-through')} title={wrongOf(l) ? 'Logged as wrong handle' : undefined}>@{leadHandle(l)}</span>
+                        {wasOf(l) && ` (was @${wasOf(l)})`}
+                        {(l.email || l.mobile) && ' · '}
+                      </>
+                    )}
+                    {!l.name && wasOf(l) && <>was @{wasOf(l)}{(l.email || l.mobile) && ' · '}</>}
+                    {[l.email, l.mobile].filter(Boolean).join(' · ') || (leadHandle(l) ? '' : 'No contact details')}
                   </div>
                 </div>
                 <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
@@ -476,7 +684,20 @@ export function LeadsContacts({
                 {[l.pet, l.prize, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
-              <Actions lead={l} onLog={() => onLog(l)} />
+              <div className="flex flex-wrap items-center gap-1">
+                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
+                {leadHandle(l) && l.leadId && (
+                  <button
+                    type="button"
+                    onClick={() => setFixing(l)}
+                    aria-label={`Fix Instagram handle for ${leadName(l)}`}
+                    className={cn(iconLink, wrongOf(l) ? 'h-7 w-auto gap-1 border-primary/40 px-2 text-[11px] font-semibold text-primary' : '')}
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                    {wrongOf(l) && 'Fix handle'}
+                  </button>
+                )}
+              </div>
             </li>
           );
         })}
@@ -484,13 +705,55 @@ export function LeadsContacts({
       </ul>
 
       {filtered.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {start + 1}&ndash;{start + rows.length} of {filtered.length.toLocaleString()}
-          </span>
-          <Pagination page={current} pageCount={pageCount} onPage={setPage} label="Contacts pagination" />
-        </div>
+        <PagerBar
+          page={current}
+          pageCount={pageCount}
+          total={filtered.length}
+          size={size}
+          onPage={setPage}
+          onSize={(n) => {
+            setSize(n);
+            setPage(1);
+          }}
+          noun="leads"
+          label="Contacts pagination"
+        />
       )}
+      {canSelect && (
+        <BulkLogBar count={chosen.length} scope="from the current filter" noun="leads" onClear={() => clear()} onLog={() => setBulkOpen(true)}>
+          <CopyButton text={chosenHandles.join('\n')} disabled={!chosenHandles.length} className={BULK_BAR_BTN}>
+            Copy IG handles
+          </CopyButton>
+          {!legacy && (
+            <button type="button" onClick={() => markWrong(chosen, true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+              <TriangleAlert className="size-3.5" aria-hidden />
+              Mark wrong IG
+            </button>
+          )}
+        </BulkLogBar>
+      )}
+      {bulkOpen && chosen.length > 0 && (
+        <ContactLogDialog name="" legacy={legacy} bulk={{people: chosen.map(leadPerson), onLogged: onBulkLogged}} onClose={() => setBulkOpen(false)} />
+      )}
+      {adding && (
+        <AddLeadDialog
+          leads={leads}
+          events={events.map(([e]) => e)}
+          legacy={legacy}
+          onClose={() => setAdding(false)}
+          onOpenLead={openLead}
+          onAdded={(text) => push({kind: 'ok', text})}
+        />
+      )}
+      {fixing && (
+        <FixHandleDialog
+          lead={fixing}
+          name={leadName(fixing)}
+          onClose={() => setFixing(null)}
+          onSaved={(h) => push({kind: 'ok', text: h ? `Handle fixed: @${h}. The original is kept.` : 'Fix removed. The original handle is back in use.'})}
+        />
+      )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
       <p className="text-xs text-muted-foreground">
         Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and Log records a contact you already made.
         Public codes like GRAND300 have no recipient list: Coop can only show who used them (Website CRM &rarr; Used code (any order)).

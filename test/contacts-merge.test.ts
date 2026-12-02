@@ -176,3 +176,12 @@ describe('every identity of a merged person (additive, so a person can be found 
     expect(p.names).toEqual(['Ana Cruz', 'Ana C']);
   });
 });
+
+describe('mergeContacts: fixed Instagram handle (RET-19)', () => {
+  it('shows the handle in use (the fix), not the original', () => {
+    const out = mergeContacts([], [lead({email: null, mobile: null, instagram: 'bea_santo', instagramFixed: 'bea.santos'})], []);
+    expect(out).toHaveLength(1);
+    expect(out[0].instagram).toBe('bea.santos');
+    expect(out[0].name).toBe('@bea.santos');
+  });
+});

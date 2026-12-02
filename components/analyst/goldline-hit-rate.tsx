@@ -9,6 +9,7 @@
 // two charts), two validated colors (--hit, --miss; rejected is the miss color hatched and
 // always labelled), thin marks, hover tooltips, and a table view for both charts.
 
+import {RESTOCK_PAGE} from '@/components/analyst/goldline-restock-run';
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
@@ -92,10 +93,10 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
   };
 
   return (
-    <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-6 px-4 py-6 *:min-w-0">
-      <header className="flex flex-col gap-3">
+    <div className={RESTOCK_PAGE}>
+      <header className="flex flex-col gap-6">
         <div className="flex items-baseline gap-3">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">Restock</h1>
           <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
             Inventory
           </Link>

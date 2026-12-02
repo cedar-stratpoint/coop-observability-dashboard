@@ -1,14 +1,39 @@
 'use server';
+import {endMomentsEnabled, type ScanFiledSummary} from '@/src/goldline-scan-filed';
+import {saveScanPulse, scanFiledForBatch, scanFiledSummary} from '@/src/goldline-scan-filed-data';
+import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
+import {syncTotalMark} from '@/src/goldline-total-mark';
+import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
+import {clearCorrections, logCorrections} from '@/src/goldline-review-corrections-data';
+import {stampOutOfStock} from '@/src/out-of-stock';
+import {isPulledOut, reapplyLinks, writtenInRows, type WrittenInRow} from '@/src/goldline-written-in';
+import {saveWrittenIn, type WrittenInEntry} from '@/src/goldline-written-in-data';
 
 import {revalidatePath, revalidateTag} from 'next/cache';
 import {expireSalesTotals, glTags} from '@/src/goldline-ref-data';
 import {runChecks} from '@/src/goldline-checks-data';
-import {learnFormBa, resolveFormBa} from '@/src/goldline-ba-data';
+import {adoptTypedBa, learnFormBa, resolveFormBa} from '@/src/goldline-ba-data';
 import {getDataContext} from '@/src/active-context';
 import {canEditData, outOfScopeStores} from '@/src/company';
+import {isSettledStatus, type ServerBatchProgress, type ServerPageProgress} from '@/src/server-upload-progress';
+import {summarizeScanRows, type ScanReadingSummary} from '@/src/scan-reading';
+import {uploadSource} from '@/src/goldline-upload-groups';
+import {serverUploadEnabled} from '@/src/goldline-server-upload';
 import {logReadEvent} from '@/src/goldline-read-log';
+import {setBandMarkStatus} from '@/src/goldline-review-marks-data';
+import {reopenImpact, reopenUpload, ReopenStateError, type ReopenImpact} from '@/src/goldline-reopen-data';
 import {auth} from '@/auth';
+import {bulkVerdict, type BulkVerdict} from '@/src/upload-batch';
+import {LOW_BELOW, rowConfidence} from '@/src/review-confidence';
+import {isoPeriod} from '@/src/period-date';
+import {knownStoreCodes} from '@/src/goldline-store-registry';
+import {duplicateCodeMessage, withProductCodes} from '@/src/accessory-codes';
 import {
+  fileFormPages,
+  setAsidePages,
+  setExtractionBandPrices,
+  setExtractionFormTotal,
+  batchFamily,
   BatchConflictError,
   BatchStateError,
   commitBatch,
@@ -17,11 +42,15 @@ import {
   deleteImpact,
   deleteUpload,
   deleteScanGroup,
+  deleteBatch,
   getBatch,
   getBatchPages,
+  getExtraction,
   getUpload,
+  latestActiveScan,
   listStores,
   scanGroupSummary,
+  scanBatchSummary,
   setUploadsBa,
   setUploadsStore,
   splitBatchIntoForms,
@@ -39,7 +68,7 @@ import {
 // writes inventory and closes the upload. All the authorization that the upload
 // route enforces is enforced again here — the two are independent entry points.
 
-export type CommitResult = {ok: true; committed: number} | {ok: false; error: string};
+export type CommitResult = {ok: true; committed: number; note?: string; scanFiled?: ScanFiledSummary | null} | {ok: false; error: string};
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ROWS = 2000; // a Nichido cycle is ~500 SKUs/page; well under this.
@@ -63,6 +92,8 @@ function coerceRow(r: unknown): ReviewedInventoryRow | null {
   if (!r || typeof r !== 'object') return null;
   const o = r as Record<string, unknown>;
   const code = typeof o.item_code === 'string' ? o.item_code.trim() : '';
+  // No code: a product written in that isn't in the catalog. Not an inventory row; it's kept by
+  // saveWrittenIn (owner QA, Nov 30: these used to be dropped here, counts and all).
   if (!code) return null;
   return {
     item_code: code,
@@ -71,7 +102,17 @@ function coerceRow(r: unknown): ReviewedInventoryRow | null {
     selling_area: toIntOrNull(o.selling_area),
     delivery: toIntOrNull(o.delivery),
     ending_on_hand: toIntOrNull(o.ending_on_hand),
+    // The BA marked it for pull out: still counted and valued, badged, and restock treats it as leaving.
+    ...(isPulledOut(r) ? {extra: {pulled_out: 1}} : {}),
   };
+}
+
+const blankRow = (code: string): ReviewedInventoryRow => ({item_code: code, stockroom: null, drawer: null, selling_area: null, delivery: null, ending_on_hand: null});
+
+/** A page's earlier link decisions going back into its commit (a reopened page committed again). */
+function withLinked(rows: ReviewedInventoryRow[], entries: WrittenInEntry[]): ReviewedInventoryRow[] {
+  const linked = entries.filter((e) => e.status === 'linked' && e.itemCode && e.linkMode).map((e) => ({...e, itemCode: e.itemCode as string, mode: e.linkMode as 'new' | 'add' | 'keep'}));
+  return linked.length ? reapplyLinks(rows, linked, blankRow) : rows;
 }
 
 /** What a delete would remove (committed inventory counts / sales rows), for the
@@ -134,6 +175,87 @@ export async function deleteUploadAction(input: {company: string | null; uploadI
   }
 }
 
+// ── Reopen for review (Nov 27) ─────────────────────────────────────────────────────────
+// Plan: knowledge/tasks/2026-11-27-reopen-flare-band-wording.md (W3). Same roles and store scope
+// as commit and delete; the review screen asks for confirmation first.
+
+/** What reopening a committed page would change, for the confirmation. Read-only. */
+export async function reopenImpactAction(input: {company: string | null; uploadId: string}): Promise<{ok: true; impact: ReopenImpact} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot reopen pages.'};
+  try {
+    const out = await outOfScopeFor(ctx, input.uploadId);
+    if (out) return {ok: false, error: out};
+    const impact = await reopenImpact(ctx.companyId, input.uploadId);
+    if (!impact) return {ok: false, error: 'This page isn’t committed, so there is nothing to reopen.'};
+    return {ok: true, impact};
+  } catch (e) {
+    console.error('reopenImpactAction', e);
+    return {ok: false, error: 'Couldn’t check what this page feeds. Please try again.'};
+  }
+}
+
+/** Put a committed page back in review: its counts leave Inventory, its read gets the committed
+ *  counts back, and the checks it raised are withdrawn (they stop counting against the BA). */
+export async function reopenUploadAction(input: {company: string | null; uploadId: string}): Promise<{ok: true; removed: number} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot reopen pages.'};
+  try {
+    const out = await outOfScopeFor(ctx, input.uploadId);
+    if (out) return {ok: false, error: out};
+    const by = (await auth())?.user?.email ?? null;
+    const {store, removed} = await reopenUpload(ctx.companyId, input.uploadId, by);
+    // The page's own checks close as withdrawn; a failing check run never fails the reopen.
+    if (store) await runChecks(ctx.companyId, [store], {withdrawFor: input.uploadId, by}).catch((e) => console.error('runChecks after reopen', e));
+    await syncTotalMark(ctx.companyId, input.uploadId, by); // back in review: its paper-total flag goes
+    await clearCorrections(ctx.companyId, input.uploadId); // back in review: the next commit logs them afresh
+    revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
+    revalidatePath('/uploads');
+    revalidatePath(`/uploads/${input.uploadId}`);
+    revalidatePath('/stock');
+    revalidatePath('/flags');
+    revalidatePath('/bas');
+    return {ok: true, removed};
+  } catch (e) {
+    if (e instanceof ReopenStateError) {
+      return {ok: false, error: e.reason === 'not_committed' ? 'This page is already back in review.' : 'This page can’t be reopened (no reading found).'};
+    }
+    console.error('reopenUploadAction', e);
+    return {ok: false, error: 'Could not reopen the page. Please try again.'};
+  }
+}
+
+/**
+ * "Scan filed" after Commit all (peak-end plan P1): the drop's tally once nothing in it is left
+ * to review, else null. Read-only; null while the end-moments flag is off for this company.
+ */
+export async function scanFiledAction(input: {company: string | null; batchId: string}): Promise<ScanFiledSummary | null> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return null;
+  return scanFiledForBatch(ctx.companyId, input.batchId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledAction', e), null));
+}
+
+/** P4: the one-tap "How did this scan go?" from the Scan filed card. Flag-gated, never blocks. */
+export async function scanPulseAction(input: {company: string | null; dropId: string; answer: string; pages?: number | null}): Promise<{ok: boolean}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !endMomentsEnabled(ctx.companyId)) return {ok: false};
+  const answer = input.answer === 'smooth' || input.answer === 'okay' || input.answer === 'rough' ? input.answer : null;
+  const reviewer = (await auth())?.user?.email ?? null;
+  if (!answer || !reviewer || !/^[0-9a-f-]{36}$/i.test(input.dropId ?? '')) return {ok: false};
+  // Only a drop of this company: the pulse is keyed by it.
+  const own = await getBatch(ctx.companyId, input.dropId).catch(() => null);
+  if (!own) return {ok: false};
+  try {
+    await saveScanPulse(ctx.companyId, input.dropId, reviewer, answer, typeof input.pages === 'number' ? Math.round(input.pages) : null);
+    return {ok: true};
+  } catch (e) {
+    console.error('scanPulseAction', e);
+    return {ok: false};
+  }
+}
+
 export async function commitReview(input: {
   company: string | null;
   uploadId: string;
@@ -141,6 +263,8 @@ export async function commitReview(input: {
   periodStart: string;
   periodEnd: string;
   consultant?: string | null;
+  /** The reviewer typed or changed the BA name (QA Nov 29): their spelling is saved as typed. */
+  baTyped?: boolean;
   rows: unknown[];
 }): Promise<CommitResult> {
   const ctx = await getDataContext(input.company);
@@ -166,11 +290,19 @@ export async function commitReview(input: {
     return {ok: false, error: `Store ${store} is outside your access.`};
   }
 
-  const rows = (Array.isArray(input.rows) ? input.rows : [])
+  const coerced = (Array.isArray(input.rows) ? input.rows : [])
     .map(coerceRow)
     .filter((r): r is ReviewedInventoryRow => r !== null)
     .slice(0, MAX_ROWS);
-  if (!rows.length) return {ok: false, error: 'No valid rows to commit.'};
+  const written: WrittenInRow[] = writtenInRows(Array.isArray(input.rows) ? input.rows : []);
+  if (!coerced.length && !written.length) return {ok: false, error: 'No valid rows to commit.'};
+  // Accessories are printed under shared price codes; save each under its own product code.
+  const extraction = await getExtraction(ctx.companyId, input.uploadId);
+  // A band whose written price the reviewer picked keeps that price on its committed rows.
+  // Rows the read found "O/S" on keep that tag while their O/S cells are still 0.
+  const rows = withProductCodes(stampOutOfStock(stampPickedPrices(coerced, cleanBands(extraction?.data?.bands)), extraction?.data?.rows), upload.form_version, extraction?.page);
+  const dup = duplicateCodeMessage(rows);
+  if (dup) return {ok: false, error: dup};
 
   // Counts are non-negative and bounded — reject loudly rather than store garbage.
   for (const r of rows) {
@@ -183,24 +315,55 @@ export async function commitReview(input: {
   }
 
   try {
-    const consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
+    // A typed BA name is saved as typed, and a roster misspelling of the same person takes it
+    // (QA Nov 29); an untouched prefill is matched to the roster as before.
+    let renamedFrom: string | null = null;
+    let consultant: string | null;
+    const typed = (input.consultant ?? '').trim();
+    if (input.baTyped && typed) {
+      const adopted = await adoptTypedBa(ctx.companyId, typed, ctx.storeScope ?? null);
+      consultant = adopted.name;
+      renamedFrom = adopted.renamedFrom;
+    } else {
+      consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
+    }
+    // Products written in that aren't in the catalog: kept for the SKU Linking page (before the
+    // commit, so a failed commit can't lose them); ones already linked go back into the counts.
+    const entries = await saveWrittenIn(ctx.companyId, input.uploadId, {storeCode: store, periodStart: input.periodStart, periodEnd: input.periodEnd, consultant, by: (await auth())?.user?.email ?? null}, written);
     const committed = await commitInventory({
       companyId: ctx.companyId,
       uploadId: input.uploadId,
       storeCode: store,
       period: {start: input.periodStart, end: input.periodEnd},
       consultant,
-      rows,
+      rows: withLinked(rows, entries),
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
+    // Every value the reviewer changed from the first read, for per-BA learning (never fails the commit).
+    await logCorrections(ctx.companyId, input.uploadId, {
+      page: extraction?.page ?? null,
+      formVersion: upload.form_version ?? null,
+      store,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      consultant,
+      reviewer: (await auth())?.user?.email ?? null,
+      corrections: correctionsFor({baseline: baselineOf(extraction?.data), committed: rows, header: {store_code: store, period_start: input.periodStart, period_end: input.periodEnd, consultant}, bands: extraction?.data?.bands}),
+    });
     // The P2 checks follow every change to counts; a failing check never fails the commit.
+    await syncTotalMark(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null);
     await runChecks(ctx.companyId, [store]).catch((e) => console.error('runChecks after commit', e));
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
     revalidatePath('/uploads');
     revalidatePath(`/uploads/${input.uploadId}`);
     revalidatePath('/flags');
     revalidatePath('/bas');
-    return {ok: true, committed};
+    // Peak-end plan P1: when this was the scan's last page to review, say so with the scan's
+    // real tally (the review shows the "Scan filed" card). Never fails the commit.
+    const scanFiled = endMomentsEnabled(ctx.companyId)
+      ? await scanFiledSummary(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null).catch((e) => (console.error('scanFiledSummary', e), null))
+      : null;
+    return {ok: true, committed, scanFiled, ...(renamedFrom && consultant ? {note: `BA list updated: ${renamedFrom} is now ${consultant}, on every saved form.`} : {})};
   } catch (e) {
     // Don't leak Postgres/schema detail to the browser; log it server-side.
     console.error('commitReview failed', e);
@@ -208,6 +371,91 @@ export async function commitReview(input: {
   }
 }
 
+
+// ── Band prices (QA San Pablo, Nov 25) ────────────────────────────────────────────────
+
+export type BandPriceResult = {ok: true; bands: PaperBand[]} | {ok: false; error: string};
+
+/**
+ * Pick the price a flagged band is valued at for THIS form: the printed price or the one the
+ * paper points at (written beside the band, or implied by its total). `price: null` takes the
+ * pick back. Only those two prices are accepted; the catalog never changes. The band's
+ * "Price written" flag is cleared by a pick and reopened when it is taken back.
+ */
+export async function setBandPriceAction(input: {company: string | null; uploadId: string; group: string; price: number | null}): Promise<BandPriceResult> {
+  return setBandPricesAction({company: input.company, uploadId: input.uploadId, picks: [{group: input.group, price: input.price}]});
+}
+
+/** Save the total written on the form's TOTAL box (Nov 29: it was only a live check, so every total
+ *  typed was lost on reload). Any status: it's a reference beside Coop's ending value, not a count,
+ *  so it can be filled in on a committed page too. null clears it. */
+export async function setFormTotalAction(input: {company: string | null; uploadId: string; total: number | null}): Promise<{ok: true} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot edit reviews.'};
+  if (typeof input.uploadId !== 'string' || !UUID.test(input.uploadId)) return {ok: false, error: 'That page could not be found.'};
+  const total = input.total;
+  if (total != null && (typeof total !== 'number' || !Number.isFinite(total) || total < 0 || total > 1e9)) return {ok: false, error: 'Type the total as a number.'};
+  try {
+    const out = await outOfScopeFor(ctx, input.uploadId);
+    if (out) return {ok: false, error: out};
+    const upload = await getUpload(ctx.companyId, input.uploadId);
+    if (!upload || upload.kind !== 'inventory_pdf') return {ok: false, error: 'That page could not be found.'};
+    if (!(await setExtractionFormTotal(ctx.companyId, input.uploadId, total == null ? null : Math.round(total * 100) / 100))) return {ok: false, error: 'This page has no read to save it on.'};
+    // A committed page that's off by more than ₱1 is flagged (Flags hub); a match clears it.
+    await syncTotalMark(ctx.companyId, input.uploadId, (await auth())?.user?.email ?? null);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
+    revalidatePath(`/uploads/${input.uploadId}`);
+    revalidatePath('/flags');
+    return {ok: true};
+  } catch (e) {
+    console.error('setFormTotalAction', e);
+    return {ok: false, error: 'Could not save the total. Please try again.'};
+  }
+}
+
+/** Several band picks on one page at once ("Use the paper prices on this page"). Same rules as
+ *  one pick, for every band in the list; nothing is saved when any pick is refused. */
+export async function setBandPricesAction(input: {company: string | null; uploadId: string; picks: Array<{group: string; price: number | null}>}): Promise<BandPriceResult> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot edit reviews.'};
+  if (typeof input.uploadId !== 'string' || !UUID.test(input.uploadId)) return {ok: false, error: 'That page could not be found.'};
+  const picks = Array.isArray(input.picks) ? input.picks.slice(0, 60) : [];
+  if (!picks.length || picks.some((p) => !p || typeof p.group !== 'string' || !p.group.trim() || p.group.length > 200 || (p.price != null && typeof p.price !== 'number'))) {
+    return {ok: false, error: 'That band could not be found.'};
+  }
+  try {
+    const out = await outOfScopeFor(ctx, input.uploadId);
+    if (out) return {ok: false, error: out};
+    const upload = await getUpload(ctx.companyId, input.uploadId);
+    if (!upload) return {ok: false, error: 'That page could not be found.'};
+    if (upload.status !== 'needs_review') return {ok: false, error: 'This page is already committed.'};
+    const ex = await getExtraction(ctx.companyId, input.uploadId);
+    const onPage = cleanBands(ex?.data?.bands);
+    const touched: PaperBand[] = [];
+    for (const p of picks) {
+      const band = onPage.find((b) => b.group === p.group);
+      if (!band || band.kind == null) return {ok: false, error: 'That band could not be found. Reload the page.'};
+      if (p.price != null && !allowedPrices(band).includes(p.price)) return {ok: false, error: 'Pick the printed price or the one on the paper.'};
+      touched.push(band);
+    }
+    const bands = await setExtractionBandPrices(ctx.companyId, input.uploadId, picks);
+    if (!bands) return {ok: false, error: 'That band could not be found. Reload the page.'};
+    const by = (await auth())?.user?.email ?? null;
+    for (const [k, band] of touched.entries()) {
+      const code = ex?.data?.rows?.[band.first_index ?? -1]?.item_code;
+      if (code) await setBandMarkStatus(ctx.companyId, input.uploadId, code, picks[k].price == null, by).catch((e) => console.error('band mark', e));
+    }
+    revalidatePath(`/uploads/${input.uploadId}`);
+    if (upload.batch_id) revalidatePath(`/uploads/batch/${upload.batch_id}`);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
+    return {ok: true, bands};
+  } catch (e) {
+    console.error('setBandPricesAction', e);
+    return {ok: false, error: 'Could not save the prices. Please try again.'};
+  }
+}
 
 // ── Upload batches ──────────────────────────────────────────────────────────────
 
@@ -307,6 +555,7 @@ export async function commitBatchAction(input: {
   }
   const awaiting = batchPages.filter((p) => p.upload.kind === 'inventory_pdf' && p.upload.status === 'needs_review');
   const pages: Array<{uploadId: string; rows: ReviewedInventoryRow[]}> = [];
+  const writtenBy = new Map<string, WrittenInRow[]>();
   const sent = new Set<string>();
   for (const p of (Array.isArray(input.pages) ? input.pages : []).slice(0, 50)) {
     const mine = owned.get(p?.uploadId);
@@ -317,16 +566,23 @@ export async function commitBatchAction(input: {
     sent.add(p.uploadId);
     const clean = cleanRows(p.rows);
     if (!clean.ok) return clean;
-    pages.push({uploadId: p.uploadId, rows: clean.rows});
+    writtenBy.set(p.uploadId, writtenInRows(Array.isArray(p.rows) ? p.rows : []));
+    pages.push({uploadId: p.uploadId, rows: withProductCodes(stampOutOfStock(stampPickedPrices(clean.rows, cleanBands(mine.extraction?.data?.bands)), mine.extraction?.data?.rows), mine.upload.form_version, mine.extraction?.page)});
   }
   // Every page awaiting review commits together — none left behind in an emptied batch.
   if (awaiting.length !== sent.size || awaiting.some((p) => !sent.has(p.upload.id))) {
     return {ok: false, error: 'The pages in this batch changed. Reload the page to see them all, then commit.'};
   }
-  if (!pages.some((p) => p.rows.length)) return {ok: false, error: 'No valid rows to commit.'};
+  if (!pages.some((p) => p.rows.length || writtenBy.get(p.uploadId)?.length)) return {ok: false, error: 'No valid rows to commit.'};
 
   try {
     const consultant = await resolveFormBa(ctx.companyId, store, input.periodEnd, input.consultant);
+    // Written-in products kept per page (see commitReview); linked ones go back into the counts.
+    const by = (await auth())?.user?.email ?? null;
+    for (const p of pages) {
+      const entries = await saveWrittenIn(ctx.companyId, p.uploadId, {storeCode: store, periodStart: input.periodStart, periodEnd: input.periodEnd, consultant, by}, writtenBy.get(p.uploadId) ?? []);
+      p.rows = withLinked(p.rows, entries);
+    }
     const {committed} = await commitBatch({
       companyId: ctx.companyId,
       batchId: input.batchId,
@@ -336,6 +592,21 @@ export async function commitBatchAction(input: {
       pages,
     });
     await learnFormBa(ctx.companyId, {store, periodStart: input.periodStart, name: consultant, written: input.consultant, by: (await auth())?.user?.email ?? null});
+    const reviewer = (await auth())?.user?.email ?? null;
+    for (const p of pages) {
+      await syncTotalMark(ctx.companyId, p.uploadId, reviewer);
+      const mine = owned.get(p.uploadId);
+      await logCorrections(ctx.companyId, p.uploadId, {
+        page: mine?.extraction?.page ?? null,
+        formVersion: mine?.upload.form_version ?? null,
+        store,
+        periodStart: input.periodStart,
+        periodEnd: input.periodEnd,
+        consultant,
+        reviewer,
+        corrections: correctionsFor({baseline: baselineOf(mine?.extraction?.data), committed: p.rows, header: {store_code: store, period_start: input.periodStart, period_end: input.periodEnd, consultant}, bands: mine?.extraction?.data?.bands}),
+      });
+    }
     // The P2 checks follow every change to counts; a failing check never fails the commit.
     await runChecks(ctx.companyId, [store]).catch((e) => console.error('runChecks after commit', e));
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
@@ -360,6 +631,215 @@ export async function commitBatchAction(input: {
   }
 }
 
+// ── Commit all forms of a grouped upload (Nov 25) ─────────────────────────────────────
+
+/** One form as the "Commit all" confirm shows it. Store and period are the ones the form's
+ *  own review page would open with (the batch's, else the first page's reading). */
+export type BulkCommitForm = {
+  batchId: string;
+  storeCode: string;
+  periodStart: string;
+  periodEnd: string;
+  pages: number;
+  rows: number;
+  verdict: BulkVerdict;
+};
+type BulkPlan = BulkCommitForm & {consultant: string | null; send: Array<{uploadId: string; rows: unknown[]}>};
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/**
+ * With `dropId`, every batch of that upload counts too (Nov 25), found by the batches
+ * themselves, not by how the board grouped pages: one page read with the wrong year split
+ * San Pablo's Sep 16 to 30 off its batch on the board, so Commit all never offered it.
+ * Those extra batches are only planned when they are open store forms with pages to commit.
+ */
+async function planBulk(companyId: string, batchIds: string[], dropId?: string | null): Promise<BulkPlan[]> {
+  const asked = new Set(batchIds.filter((id) => typeof id === 'string' && UUID.test(id)));
+  const family = dropId && UUID.test(dropId) ? await batchFamily(companyId, dropId) : [];
+  const ids = [...new Set([...asked, ...family])].slice(0, 200);
+  const out: BulkPlan[] = [];
+  const known = new Set(await knownStoreCodes(companyId));
+  for (const batchId of ids) {
+    const batch = await getBatch(companyId, batchId);
+    if (!batch) continue; // not this company's
+    // Already committed: nothing to do, and not worth a line in the confirm.
+    if (batch.status !== 'open') continue;
+    // A batch found through the upload (not asked for): only a store form counts.
+    if (!asked.has(batchId) && batch.kind !== 'form') continue;
+    const base = {batchId, storeCode: batch.store_code ?? '', periodStart: '', periodEnd: '', pages: 0, rows: 0, consultant: null, send: []};
+    if (batch.kind !== 'form') {
+      out.push({...base, verdict: {state: 'blocked', reason: 'Part of a server scan. Commit its pages one by one.'}});
+      continue;
+    }
+    const pdf = (await getBatchPages(companyId, batchId)).filter((p) => p.upload.kind === 'inventory_pdf');
+    const header = pdf.find((p) => p.extraction?.page === 1)?.extraction?.data;
+    const period = isoPeriod([batch.period_start, header?.period_start], [batch.period_end, header?.period_end]);
+    const storeCode = (batch.store_code ?? header?.store_code ?? '').trim();
+    const info = pdf.map((p) => ({
+      uploadId: p.upload.id,
+      page: p.extraction?.page ?? null,
+      flagged: flaggedRowIndexes(p.extraction?.data, LOW_BELOW).length,
+      resolved: 0,
+      status: p.upload.status,
+      detectedStore: p.detectedStore,
+    }));
+    const reviewable = pdf.filter((p) => p.upload.status === 'needs_review');
+    if (!asked.has(batchId) && !reviewable.length) continue;
+    // The rows exactly as read: what the form's own review page starts from.
+    const send = reviewable.map((p) => ({
+      uploadId: p.upload.id,
+      rows: (p.extraction?.data?.rows ?? []).map((r) => ({
+        item_code: r.item_code,
+        stockroom: r.stockroom,
+        drawer: r.drawer,
+        selling_area: r.selling_area,
+        delivery: r.delivery,
+        ending_on_hand: r.ending_on_hand,
+        // A write-in with no code is kept by name for SKU Linking (owner QA, Nov 30).
+        ...(r.item_code ? {} : {printed_name: r.printed_name ?? null, unit_price: r.unit_price ?? null}),
+      })),
+    }));
+    out.push({
+      batchId,
+      storeCode,
+      periodStart: period.start ?? '',
+      periodEnd: period.end ?? '',
+      pages: reviewable.length,
+      rows: send.reduce((n, p) => n + p.rows.length, 0),
+      consultant: header?.consultant ?? null,
+      send,
+      // A code the registry doesn't know is a misread: the board shows it as "Needs a store".
+      verdict:
+        storeCode && !known.has(storeCode)
+          ? {state: 'blocked', reason: `Store ${storeCode} isn't in the store list. Confirm the store first.`}
+          : bulkVerdict({storeCode, periodStart: period.start ?? '', periodEnd: period.end ?? '', pages: info}),
+    });
+  }
+  return out;
+}
+
+const FILE_ERROR: Record<string, string> = {
+  page_not_found: 'A page of this form is gone. Reload and try again.',
+  page_not_to_review: 'A page of this form was already committed or set aside.',
+  pages_in_several_batches: 'This form’s pages are mixed with another form. Sort it on the board.',
+  batch_not_open: 'This form was already committed.',
+};
+
+/**
+ * Commit all (Nov 25): file one form under a store and period so it can commit: a store
+ * picked in the confirm, or a stray form whose store was read but whose pages never became a
+ * store form (a lone page, or a misread year the board corrects). See fileFormPages.
+ */
+export async function fileFormAction(input: {
+  company: string | null;
+  uploadIds: string[];
+  storeCode: string;
+  periodStart: string;
+  periodEnd: string;
+  /** The person picked this store (the pages' read store is replaced), vs. a store read off the form. */
+  picked: boolean;
+}): Promise<{ok: true; batchId: string} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot commit reviews.'};
+  const store = (input.storeCode ?? '').trim();
+  const ids = (Array.isArray(input.uploadIds) ? input.uploadIds : []).filter((x) => typeof x === 'string' && UUID.test(x));
+  if (!store || !ids.length) return {ok: false, error: 'Pick a store first.'};
+  if (!validIsoDate(input.periodStart) || !validIsoDate(input.periodEnd) || input.periodStart > input.periodEnd) {
+    return {ok: false, error: 'No usable date on this form. Open it to set the period.'};
+  }
+  if (outOfScopeStores(ctx.storeScope, [store]).length) return {ok: false, error: `Store ${store} is outside your access.`};
+  try {
+    const stores = await listStores(ctx.companyId);
+    const known = stores.find((s) => s.code === store);
+    if (!known) return {ok: false, error: `Store ${store} isn’t in the store list.`};
+    const batchId = await fileFormPages(
+      ctx.companyId,
+      ids,
+      {storeCode: store, storeName: known.name, periodStart: input.periodStart, periodEnd: input.periodEnd, picked: input.picked},
+      (await auth())?.user?.email ?? null,
+    );
+    revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
+    await logReadEvent({companyId: ctx.companyId, event: 'assign_store', status: 'ok', storeCode: store, detail: {uploadIds: ids, batchId, via: 'commit_all'}});
+    return {ok: true, batchId};
+  } catch (e) {
+    const code = e instanceof Error ? e.message : '';
+    if (!FILE_ERROR[code]) console.error('fileFormAction', e);
+    return {ok: false, error: FILE_ERROR[code] ?? 'Couldn’t file this form. Try again, or open it from the board.'};
+  }
+}
+
+/** Commit all (Nov 25): set pages aside that have no store to file them under. */
+export async function setAsideAction(input: {company: string | null; uploadIds: string[]}): Promise<{ok: true; count: number} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot change uploads.'};
+  const ids = (Array.isArray(input.uploadIds) ? input.uploadIds : []).filter((x) => typeof x === 'string' && UUID.test(x));
+  if (!ids.length) return {ok: false, error: 'No pages to set aside.'};
+  try {
+    const count = await setAsidePages(ctx.companyId, ids, 'Set aside in Commit all: no store to file it under.');
+    revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
+    revalidatePath('/uploads');
+    return {ok: true, count};
+  } catch (e) {
+    console.error('setAsideAction', e);
+    return {ok: false, error: 'Couldn’t set these pages aside. Try again.'};
+  }
+}
+
+/** What "Commit all" would do, for its confirm. Read-only. */
+export async function planCommitAllAction(input: {company: string | null; batchIds: string[]; dropId?: string | null}): Promise<{ok: true; forms: BulkCommitForm[]} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot commit reviews.'};
+  try {
+    const plan = await planBulk(ctx.companyId, input.batchIds, input.dropId);
+    return {ok: true, forms: plan.map(({consultant: _c, send: _s, ...f}) => f)};
+  } catch (e) {
+    console.error('planCommitAllAction', e);
+    return {ok: false, error: 'Could not read these forms. Please try again.'};
+  }
+}
+
+/**
+ * Commit every ready form of a grouped upload, one form at a time, each through the same
+ * commitBatchAction a single form uses (same access, scope and validation; one form
+ * failing doesn't undo the others). The plan is re-read here, never trusted from the browser.
+ */
+export async function commitAllAction(input: {
+  company: string | null;
+  batchIds: string[];
+  includeFlagged: boolean;
+}): Promise<{ok: true; results: Array<{batchId: string; ok: boolean; committed: number; error?: string}>} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot commit reviews.'};
+  let plan: BulkPlan[];
+  try {
+    plan = await planBulk(ctx.companyId, input.batchIds);
+  } catch (e) {
+    console.error('commitAllAction plan', e);
+    return {ok: false, error: 'Could not read these forms. Please try again.'};
+  }
+  const go = plan.filter((f) => f.verdict.state === 'ready' || (f.verdict.state === 'flagged' && input.includeFlagged));
+  if (!go.length) return {ok: false, error: 'No form is ready to commit.'};
+  const results: Array<{batchId: string; ok: boolean; committed: number; error?: string}> = [];
+  for (const f of go) {
+    const res = await commitBatchAction({
+      company: input.company,
+      batchId: f.batchId,
+      storeCode: f.storeCode,
+      periodStart: f.periodStart,
+      periodEnd: f.periodEnd,
+      consultant: f.consultant,
+      pages: f.send,
+    });
+    results.push(res.ok ? {batchId: f.batchId, ok: true, committed: res.committed} : {batchId: f.batchId, ok: false, committed: 0, error: res.error});
+  }
+  return {ok: true, results};
+}
+
 /**
  * Many stores in one scan: once every page of the drop is read, split the batch into
  * one batch per form (a new form wherever the page number drops back, e.g. 5 to 1).
@@ -381,12 +861,81 @@ export async function splitFormsAction(input: {company: string | null; batchId: 
   }
 }
 
+/**
+ * Server-driven upload (P2): the browser polls this for a batch's live page progress while
+ * the pump reads it, so the uploader shows each page land in place without the in-memory
+ * queue. Company-scoped + flag-gated (off = no server batches exist, so it returns empty).
+ * Reads straight from the DB (not cached) so each poll is fresh. Inventory pages only.
+ */
+export async function serverBatchProgressAction(input: {
+  company: string | null;
+  batchId: string;
+}): Promise<{ok: true; progress: ServerBatchProgress} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
+  if (!serverUploadEnabled(ctx.companyId)) return {ok: false, error: 'Server-driven upload is not enabled for this company.'};
+  if (!/^[0-9a-f-]{36}$/i.test(input.batchId ?? '')) return {ok: false, error: 'Upload batch not found.'};
+  try {
+    const rows = await getBatchPages(ctx.companyId, input.batchId);
+    const pages: ServerPageProgress[] = rows
+      .filter((p) => p.upload.kind === 'inventory_pdf')
+      .map((p) => {
+        const rows = p.extraction?.data?.rows ?? null;
+        return {
+          uploadId: p.upload.id,
+          filename: p.upload.filename,
+          status: p.upload.status,
+          page: p.extraction?.page ?? null,
+          formVersion: p.upload.form_version ?? null,
+          pageKind: p.upload.page_kind ?? null,
+          flagged: rows ? flaggedRowIndexes(p.extraction?.data, LOW_BELOW).length : null,
+          rows: rows ? rows.length : null,
+        };
+      });
+    return {ok: true, progress: {batchId: input.batchId, pages, settled: pages.every((p) => isSettledStatus(p.status))}};
+  } catch (e) {
+    console.error('serverBatchProgressAction', e);
+    return {ok: false, error: 'Couldn’t read the scan’s progress.'};
+  }
+}
+
+/**
+ * Server-driven upload: the company's most recent scan still being read, for the refresh-
+ * surviving "reading" indicator (floating dock off Uploads, card on Uploads). Unlike
+ * serverBatchProgressAction it needs no batchId from the client — it discovers the active
+ * batch from DB state, so it works on any page and after a refresh. Company-scoped and
+ * flag-gated (off ⇒ always null, so no polling cost for other tenants). Returns null when
+ * nothing is in flight.
+ */
+export async function activeScanProgressAction(input: {
+  company: string | null;
+}): Promise<{ok: true; scan: ScanReadingSummary | null} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
+  if (!serverUploadEnabled(ctx.companyId)) return {ok: true, scan: null};
+  try {
+    const found = await latestActiveScan(ctx.companyId);
+    if (!found) return {ok: true, scan: null};
+    // uploadSource keys the scan the same way the /uploads/scan/[source] page does, so its
+    // banner can match its own scan exactly.
+    const source = uploadSource(found.filename ?? found.batchId);
+    return {ok: true, scan: {...summarizeScanRows(found.statuses.map((status) => ({status})), found.batchId, source), firstToReview: found.firstToReview}};
+  } catch (e) {
+    console.error('activeScanProgressAction', e);
+    return {ok: false, error: 'Couldn’t check scan progress.'};
+  }
+}
+
 /** What deleting a whole scan drop would remove — for the confirmation before the user commits. */
-export async function scanGroupSummaryAction(input: {company: string | null; source: string}): Promise<{ok: true; summary: ScanGroupSummary} | {ok: false; error: string}> {
+export async function scanGroupSummaryAction(input: {company: string | null; source: string; batchId?: string | null}): Promise<{ok: true; summary: ScanGroupSummary} | {ok: false; error: string}> {
   const ctx = await getDataContext(input.company);
   if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
   try {
-    return {ok: true, summary: await scanGroupSummary(ctx.companyId, (input.source ?? '').trim())};
+    const batchId = (input.batchId ?? '').trim();
+    const summary = batchId
+      ? await scanBatchSummary(ctx.companyId, batchId)
+      : await scanGroupSummary(ctx.companyId, (input.source ?? '').trim());
+    return {ok: true, summary};
   } catch (e) {
     console.error('scanGroupSummaryAction', e);
     return {ok: false, error: 'Couldn’t read this scan.'};
@@ -394,14 +943,17 @@ export async function scanGroupSummaryAction(input: {company: string | null; sou
 }
 
 /** Delete a whole scan drop and everything it produced. Irreversible — the UI confirms first. */
-export async function deleteScanGroupAction(input: {company: string | null; source: string}): Promise<{ok: true; deleted: number} | {ok: false; error: string}> {
+export async function deleteScanGroupAction(input: {company: string | null; source: string; batchId?: string | null}): Promise<{ok: true; deleted: number} | {ok: false; error: string}> {
   const ctx = await getDataContext(input.company);
   if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized for this company.'};
   if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot delete uploads.'};
+  const batchId = (input.batchId ?? '').trim();
   const source = (input.source ?? '').trim();
-  if (!source) return {ok: false, error: 'No scan to delete.'};
+  if (!batchId && !source) return {ok: false, error: 'No scan to delete.'};
   try {
-    const deleted = await deleteScanGroup(ctx.companyId, source);
+    const deleted = batchId
+      ? await deleteBatch(ctx.companyId, batchId)
+      : await deleteScanGroup(ctx.companyId, source);
     revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
     revalidatePath('/uploads');
     revalidatePath('/uploads/forms');

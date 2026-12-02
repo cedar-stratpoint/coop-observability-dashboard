@@ -5,17 +5,18 @@
 // so it arrives in time, and when to produce more. One store, or all stores added up.
 // Row → product page; ⋯ → ship / warehouse stock / price / hide.
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useRef, useState, useTransition} from 'react';
+import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
-import {useRouter, useSearchParams} from 'next/navigation';
+import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Truck, Upload, Warehouse, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {Pagination} from '@/components/analyst/pagination';
-import {NativeSelect} from '@/components/ui/native-select';
+import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
@@ -50,7 +51,11 @@ export type BoardViewData = {
 
 type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'warehouse' | 'shipBy';
 type Filter = 'all' | 'action' | 'out' | 'healthy' | 'not_counted';
-const PAGE_SIZE = 25;
+const FILTERS: readonly Filter[] = ['all', 'action', 'out', 'healthy', 'not_counted'];
+const SORT_KEYS: readonly SortKey[] = ['urgency', 'product', 'price', 'onHand', 'thisMonth', 'lastMonth', 'threeMonths', 'lasts', 'need', 'warehouse', 'shipBy'];
+// The board's filters live in the URL (replaceState, so not Back steps): opening a product and
+// coming back returns to the same filter, sort, search and page. Values at default stay out.
+const BOARD_LIST = {filter: 'all', focus: '', line: '', q: '', hidden: '0', sort: 'urgency', dir: '1', page: '1'};
 
 const STATUS_LABEL: Record<BoardRow['status'], {label: string; tone: string | null}> = {
   ...MOVEMENT_STATUS,
@@ -110,18 +115,20 @@ function sortRows(rows: BoardRow[], key: SortKey, dir: 1 | -1): BoardRow[] {
 export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const router = useRouter();
   const {rows, summary, store, config, today} = data;
-  const [filter, setFilter] = useState<Filter>('all');
+  const [lp, setLp] = useListParams(BOARD_LIST);
+  const {leave} = useReturnTrip('stock');
+  const filter: Filter = FILTERS.find((f) => f === lp.filter) ?? 'all';
   // A summary tile picked as the table's filter (click it again to clear). Picking one resets
   // the status segments to All so the two never stack into an empty table.
-  const [focus, setFocus] = useState<BoardFocus | null>(null);
+  const focus: BoardFocus | null = Object.hasOwn(FOCUS_META, lp.focus) ? (lp.focus as BoardFocus) : null;
   const tableRef = useRef<HTMLDivElement>(null);
-  // ?line= (the Overview's top categories link here) starts the board on that product line.
-  const searchParams = useSearchParams();
-  const [line, setLine] = useState(() => searchParams.get('line') ?? '');
-  const [query, setQuery] = useState('');
-  const [showHidden, setShowHidden] = useState(false);
-  const [sort, setSort] = useState<{key: SortKey; dir: 1 | -1}>({key: 'urgency', dir: 1});
-  const [page, setPage] = useState(1);
+  const line = lp.line;
+  const query = lp.q;
+  const showHidden = lp.hidden === '1';
+  const sort: {key: SortKey; dir: 1 | -1} = {key: SORT_KEYS.find((k) => k === lp.sort) ?? 'urgency', dir: lp.dir === '-1' ? -1 : 1};
+  const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
+  const setPage = (n: number) => setLp({page: String(n)});
+  const [pageSize, setPageSize] = usePageSize('inventory-board');
   const [ship, setShip] = useState<ShipTarget | null>(null);
   const [whEdit, setWhEdit] = useState<BoardRow | null>(null);
   const [priceEdit, setPriceEdit] = useState<BoardRow | null>(null);
@@ -161,22 +168,20 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
       sort.dir,
     );
   }, [visible, filter, focus, line, query, sort, showWarehouse, today]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   function pickFocus(f: BoardFocus) {
     const next = focus === f ? null : f;
-    setFocus(next);
-    setFilter('all');
-    setPage(1);
+    setLp({focus: next ?? '', filter: 'all', page: '1'});
     if (next) tableRef.current?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
   }
   const tile = (f: BoardFocus) => ({active: focus === f, onClick: () => pickFocus(f)});
 
   const setSortKey = (key: SortKey) => {
-    setPage(1);
-    setSort((s) => (s.key === key ? {key, dir: (s.dir * -1) as 1 | -1} : {key, dir: key === 'product' || key === 'shipBy' || key === 'lasts' || key === 'urgency' ? 1 : -1}));
+    const dir = sort.key === key ? sort.dir * -1 : key === 'product' || key === 'shipBy' || key === 'lasts' || key === 'urgency' ? 1 : -1;
+    setLp({sort: key, dir: String(dir), page: '1'});
   };
   const productHref = (r: BoardRow) => `/stock/${encodeURIComponent(r.itemCode)}${store ? `?store=${encodeURIComponent(store)}` : ''}`;
   const itemOptions = useMemo(
@@ -326,9 +331,21 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                 <span className="font-sans text-sm font-normal text-muted-foreground">{summary.deliveredUnits.toLocaleString('en-US')} units</span>
               </dd>
             </div>
-            <p className="self-end text-xs text-muted-foreground sm:ml-auto">
-              At selling price
-              {summary.unpriced ? ` · ${summary.unpriced} counted item${summary.unpriced === 1 ? '' : 's'} without a price left out` : ''}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 self-end text-xs text-muted-foreground sm:ml-auto">
+              <span>
+                At selling price
+                {summary.unpriced ? ` · ${summary.unpriced} counted item${summary.unpriced === 1 ? '' : 's'} without a price left out` : ''}
+              </span>
+              {summary.formPriced > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
+                  style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
+                  title="A form picked a different price for these items (“Use ₱150” on the page review). Those stores' stock is valued at the form's price."
+                >
+                  <Tag className="size-3" aria-hidden />
+                  {summary.formPriced} {summary.formPriced === 1 ? 'item' : 'items'} at a form price
+                </span>
+              )}
             </p>
           </dl>
 
@@ -360,7 +377,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   <span className="text-muted-foreground">Showing only</span>
                   <button
                     type="button"
-                    onClick={() => setFocus(null)}
+                    onClick={() => setLp({focus: ''})}
                     aria-label={`Clear the ${FOCUS_META[focus].label} filter`}
                     className="inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-medium outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
                     style={{borderColor: tint(FOCUS_META[focus].tone, 45), background: tint(FOCUS_META[focus].tone, 10)}}
@@ -377,37 +394,47 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   ariaLabel="Filter by status"
                   value={filter}
                   onChange={(v) => {
-                    setFilter(v);
-                    setFocus(null);
-                    setPage(1);
+                    setLp({filter: v, focus: '', page: '1'});
                   }}
                   options={[
-                    {value: 'all', label: `All ${counts.all}`},
-                    {value: 'action', label: `Needs action ${counts.action}`},
-                    {value: 'out', label: `Out ${counts.out}`},
-                    {value: 'healthy', label: `Healthy ${counts.healthy}`},
-                    {value: 'not_counted', label: `Not enough data ${counts.not_counted}`},
+                    {value: 'all', label: 'All', count: counts.all, hint: 'Every product on the board, whatever its stock.'},
+                    {
+                      value: 'action',
+                      label: 'Needs action',
+                      count: counts.action,
+                      dot: 'var(--status-warn)',
+                      hint: 'Out of stock, under 10 days of stock left, or due to ship now. Start here.',
+                    },
+                    {value: 'out', label: 'Out', count: counts.out, dot: 'var(--status-crit)', hint: 'Counted at zero in the latest count. Deliver these first.'},
+                    {
+                      value: 'healthy',
+                      label: 'Healthy',
+                      count: counts.healthy,
+                      dot: 'var(--status-good)',
+                      hint: 'Enough stock to last past the next count. Nothing to do.',
+                    },
+                    {
+                      value: 'not_counted',
+                      label: 'Not enough data',
+                      count: counts.not_counted,
+                      dot: 'var(--muted-foreground)',
+                      hint: 'Not counted yet, or too few counts to tell how fast it sells.',
+                    },
                   ]}
                 />
                 </div>
-                <NativeSelect
-                  aria-label="Product line"
+                <SearchableSelect
+                  ariaLabel="Product line"
                   value={line}
-                  onChange={(e) => {
-                    setLine(e.target.value);
-                    setPage(1);
-                  }}
-                >
-                  <option value="">All product lines</option>
-                  {data.productLines.map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={[{value: '', label: 'All product lines'}, ...data.productLines.map((l) => ({value: l, label: l}))]}
+                  placeholder="All product lines"
+                  searchPlaceholder="Product line"
+                  className="h-8 w-56 py-0 max-sm:w-full"
+                  onChange={(v) => setLp({line: v, page: '1'})}
+                />
                 {hiddenCount > 0 && (
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                    <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="size-3.5 accent-[var(--primary)]" />
+                    <input type="checkbox" checked={showHidden} onChange={(e) => setLp({hidden: e.target.checked ? '1' : '0'})} className="size-3.5 accent-[var(--primary)]" />
                     Show hidden ({hiddenCount})
                   </label>
                 )}
@@ -416,15 +443,14 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   <input
                     value={query}
                     onChange={(e) => {
-                      setQuery(e.target.value);
-                      setPage(1);
+                      setLp({q: e.target.value, page: '1'});
                     }}
                     placeholder="Search product or code…"
                     aria-label="Search products"
                     className="h-8 w-full rounded-md border border-border bg-background pr-7 pl-8 text-sm outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
                   />
                   {query && (
-                    <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground">
+                    <button type="button" aria-label="Clear search" onClick={() => setLp({q: '', page: '1'})} className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground">
                       <X className="size-3.5" />
                     </button>
                   )}
@@ -471,6 +497,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                         {pageRows.map((r) => (
                           <tr
                             key={r.itemCode}
+                            data-kept-id={r.itemCode}
                             className={cn(
                               'relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40',
                               r.hidden && 'opacity-55',
@@ -481,11 +508,21 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                 <Link
                                   data-row
                                   href={productHref(r)}
+                                  onClick={() => leave(r.itemCode, productHref(r))}
                                   className="truncate font-medium outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
                                 >
                                   {r.name}
                                 </Link>
                                 {r.bestseller && <Star aria-label="Bestseller" className="size-3.5 shrink-0 fill-current" style={{color: 'var(--status-warn)'}} />}
+                                {r.pulledOut.length > 0 && (
+                                  <span
+                                    className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-medium"
+                                    style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 12%, transparent)'}}
+                                    title={`Marked for pull out on the latest form: ${r.pulledOut.map((p) => `${p.storeName ?? `Store ${p.storeCode}`}${p.qty != null ? ` (${p.qty})` : ''}`).join('; ')}. Still counted and valued; restock treats it as leaving.`}
+                                  >
+                                    <PackageMinus aria-hidden className="size-3" /> Pull out
+                                  </span>
+                                )}
                               </span>
                               <span className="block truncate font-mono text-[11px] text-muted-foreground">
                                 {r.itemCode}
@@ -497,7 +534,9 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             <td className="py-2 pr-3">
                               <StatusCell r={r} all={!store} />
                             </td>
-                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{r.price == null ? '—' : peso(r.price)}</td>
+                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">
+                              <PriceCell r={r} single={Boolean(store)} />
+                            </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
                               <span className="block font-mono text-xs font-semibold tabular-nums">{num(r.onHand)}</span>
                               {r.onHand != null && (
@@ -553,10 +592,10 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   {/* Mobile cards */}
                   <ul className="flex flex-col divide-y divide-border border-y border-border md:hidden">
                     {pageRows.map((r) => (
-                      <li key={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3', r.hidden && 'opacity-55')}>
+                      <li key={r.itemCode} data-kept-id={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3', r.hidden && 'opacity-55')}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <Link data-row href={productHref(r)} className="font-medium outline-none after:absolute after:inset-0 after:content-['']">
+                            <Link data-row href={productHref(r)} onClick={() => leave(r.itemCode, productHref(r))} className="font-medium outline-none after:absolute after:inset-0 after:content-['']">
                               {r.name}
                             </Link>
                             <span className="block truncate font-mono text-[11px] text-muted-foreground">
@@ -587,19 +626,32 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <Stat k="Need" v={r.need ? String(r.need) : '—'} />
                           {showWarehouse ? <Stat k="Warehouse" v={num(r.warehouse)} warn={r.warehouseShort} /> : <Stat k="Last mo" v={num(r.lastMonth)} />}
                           <Stat k="Ship by" v={r.shipBy == null ? '—' : r.shipBy.kind === 'now' ? 'Now' : fmtDay(r.shipBy.date)} warn={r.shipBy?.kind === 'now'} />
-                          <Stat k="Price" v={r.price == null ? '—' : peso(r.price)} />
+                          <div className="flex flex-col">
+                            <dt className="text-[10.5px] text-muted-foreground">Price</dt>
+                            <dd className="font-mono tabular-nums">
+                              <PriceCell r={r} single={Boolean(store)} align="start" />
+                            </dd>
+                          </div>
                         </dl>
                       </li>
                     ))}
                   </ul>
                 </>
               )}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4">
-                <span className="text-xs text-muted-foreground">
-                  {filtered.length ? `Showing ${(safePage - 1) * PAGE_SIZE + 1} to ${Math.min(safePage * PAGE_SIZE, filtered.length)} of ${filtered.length}` : ''}
-                </span>
-                <Pagination page={safePage} pageCount={pageCount} onPage={setPage} />
-              </div>
+              <PagerBar
+                page={safePage}
+                pageCount={pageCount}
+                total={filtered.length}
+                size={pageSize}
+                onPage={setPage}
+                onSize={(n) => {
+                  setPageSize(n);
+                  setPage(1);
+                }}
+                noun={filtered.length === 1 ? 'product' : 'products'}
+                label="Product pages"
+                className="px-4"
+              />
             </CardContent>
           </Card>
           </div>
@@ -803,6 +855,50 @@ function ShipByCell({r}: {r: BoardRow}) {
       ) : (
         <span className="font-mono text-xs tabular-nums">{fmtDay(r.shipBy.date)}</span>
       )}
+    </span>
+  );
+}
+
+/**
+ * The price cell (Nov 29). Normally the catalog price. When a store's latest form was committed at a
+ * band price picked on the page review ("Use ₱150"), the cell flags it in amber so it's seen at once,
+ * and still shows the catalog price. One store: the form's price leads ("₱150 · Form price", catalog
+ * below). All stores: the catalog price leads, with "Form ₱150 · 1 store" (or "Form price · 3 stores"
+ * when they differ); the tooltip names each store and its price.
+ */
+function PriceCell({r, single, align = 'end'}: {r: BoardRow; single: boolean; align?: 'start' | 'end'}) {
+  const catalog = r.price == null ? '—' : peso(r.price);
+  if (!r.formPrices.length) return <>{catalog}</>;
+  const prices = [...new Set(r.formPrices.map((f) => f.price))];
+  const one = prices.length === 1 ? prices[0] : null;
+  const who = r.formPrices.map((f) => `${f.storeName ?? `Store ${f.storeCode}`} ${peso(f.price)}`).join('; ');
+  const title = `Priced on the form: ${who}. Catalog price ${catalog}. ${single ? 'This store’s' : 'Those stores’'} stock is valued at the form’s price.`;
+  const chip = (text: string) => (
+    <span
+      className="inline-flex items-center gap-1 rounded-full px-1.5 py-px font-sans text-[10.5px] font-medium whitespace-nowrap"
+      style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
+    >
+      <Tag className="size-2.5" aria-hidden />
+      {text}
+    </span>
+  );
+  return (
+    <span className={cn('inline-flex flex-col gap-0.5', align === 'end' ? 'items-end' : 'items-start')} title={title}>
+      {single && one != null ? (
+        <>
+          <span className="font-semibold" style={{color: 'var(--status-warn)'}}>
+            {peso(one)}
+          </span>
+          {chip('Form price')}
+          <span className="font-sans text-[10.5px] text-muted-foreground">catalog {catalog}</span>
+        </>
+      ) : (
+        <>
+          <span>{catalog}</span>
+          {chip(one != null ? `Form ${peso(one)} · ${r.formPrices.length} ${r.formPrices.length === 1 ? 'store' : 'stores'}` : `Form price · ${r.formPrices.length} stores`)}
+        </>
+      )}
+      <span className="sr-only">{title}</span>
     </span>
   );
 }
