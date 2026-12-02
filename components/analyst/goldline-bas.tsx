@@ -430,7 +430,7 @@ const TAG_RULE: Record<BaTag, string> = {
   at_risk: '1 to 2 flags',
   clear: 'No flags this month',
 };
-const SCORE_COLS = 'lg:grid-cols-[minmax(0,1fr)_8rem_4rem_minmax(0,1.2fr)_6rem_minmax(0,1fr)]';
+const SCORE_COLS = 'lg:grid-cols-[minmax(0,1.1fr)_4rem_minmax(0,1.2fr)_6rem_minmax(0,1fr)]';
 
 function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
   const [month, setMonth] = useState(data.months[0] ?? '');
@@ -517,43 +517,51 @@ function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
           text={inMonth.length ? 'Pick another tag, or show every tag.' : `No BA is named on ${fmtMonth(month)}’s forms yet. BAs are read from the forms as they’re uploaded.`}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border">
-          <div className={cn('hidden gap-6 border-b px-6 py-3 text-xs font-medium text-muted-foreground lg:grid', SCORE_COLS)}>
-            <span>BA</span>
-            <span>Tag</span>
-            <span className="text-right">Points</span>
-            <span>Remarks</span>
-            <span>{window.length > 1 ? `Last ${window.length} months` : 'This month'}</span>
-            <span>Stores</span>
+        <div role="table" aria-label={`BA scorecard, ${fmtMonth(month)}`} className="overflow-hidden rounded-xl border">
+          <div role="rowgroup" className="max-lg:sr-only">
+            <div role="row" className={cn('grid gap-6 border-b px-6 py-3 text-xs font-medium text-muted-foreground', SCORE_COLS)}>
+              <span role="columnheader">BA</span>
+              <span role="columnheader" className="text-right">Points</span>
+              <span role="columnheader">Remarks</span>
+              <span role="columnheader">{window.length > 1 ? `Last ${window.length} months` : 'This month'}</span>
+              <span role="columnheader">Stores</span>
+            </div>
           </div>
-          <ul className="divide-y">
+          <ul role="rowgroup" className="divide-y">
             {rows.map((r) => {
               const t = TAG[r.tag];
               return (
-                <li key={`${r.ba}|${r.month}`} className={cn('grid gap-x-6 gap-y-3 px-6 py-4 transition-colors duration-150 hover:bg-muted/30 lg:items-center', SCORE_COLS)}>
-                  <div className="flex min-w-0 items-center gap-3">
+                <li role="row" key={`${r.ba}|${r.month}`} className={cn('grid gap-x-6 gap-y-3 px-6 py-4 transition-colors duration-150 hover:bg-muted/30 lg:items-center', SCORE_COLS)}>
+                  {/* The tag shows only when it says something (At risk, Delinquent); a clear BA gets no
+                      tag and no "No flags" line. The name reads in name case. Dec 3 table audit. */}
+                  <div role="rowheader" className="flex min-w-0 items-center gap-3">
                     <Avatar name={r.ba} />
-                    <p className="truncate text-sm font-medium">{r.ba}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap" style={{color: toneVar(t.tone), background: tint(t.tone, 14)}}>
-                      <t.Icon aria-hidden className="size-3.5" />
-                      {t.label}
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm font-medium" title={r.ba}>
+                        {titleName(r.ba)}
+                      </span>
+                      {r.tag !== 'clear' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium" style={{color: toneVar(t.tone)}}>
+                          <t.Icon aria-hidden className="size-3.5" />
+                          {t.label}
+                        </span>
+                      )}
+                      <span className="text-xs text-muted-foreground tabular-nums lg:hidden">{plural(r.points, 'point')}</span>
                     </span>
-                    <span className="text-xs text-muted-foreground tabular-nums lg:hidden">{plural(r.points, 'point')}</span>
                   </div>
-                  <p className="text-right text-sm tabular-nums max-lg:hidden">{r.points}</p>
-                  <div className="min-w-0 text-xs leading-relaxed">
+                  <p role="cell" className="text-right text-sm tabular-nums max-lg:hidden">
+                    <span className={cn(!r.points && 'text-muted-foreground')}>{r.points}</span>
+                  </p>
+                  <div role="cell" className="min-w-0 text-xs leading-relaxed">
                     {r.points ? (
                       <>
                         {r.category && r.points > 1 && <span className="block font-medium">Mostly {CAUSE[r.category].label.toLowerCase()}</span>}
                         <span className="text-muted-foreground">{remarkOf(r)}</span>
                       </>
-                    ) : (
-                      <span className="text-muted-foreground">No flags</span>
-                    )}
+                    ) : null}
                   </div>
-                  <span className="flex h-7 items-end gap-1 max-lg:hidden" role="img" aria-label={window.map((m) => `${fmtMonth(m)}: ${pointsOf.get(`${r.ba}|${m}`)?.points ?? 'no form'}`).join(', ')}>
+                  <span role="cell" className="max-lg:hidden">
+                  <span className="flex h-7 items-end gap-1" role="img" aria-label={window.map((m) => `${fmtMonth(m)}: ${pointsOf.get(`${r.ba}|${m}`)?.points ?? 'no form'}`).join(', ')}>
                     {window.map((m) => {
                       const s = pointsOf.get(`${r.ba}|${m}`);
                       return (
@@ -569,7 +577,8 @@ function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
                       );
                     })}
                   </span>
-                  <div className="flex flex-wrap gap-1.5">
+                  </span>
+                  <div role="cell" className="flex flex-wrap gap-1.5">
                     {r.stores.map((code, i) => (
                       <Link
                         key={code}

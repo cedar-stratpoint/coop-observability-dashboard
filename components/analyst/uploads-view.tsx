@@ -21,6 +21,7 @@ import {cn} from '@/lib/utils';
 import {ToastStack} from '@/components/analyst/toast-stack';
 import {viewTransition, vtName} from '@/components/analyst/leaving';
 import {GL_PAGE} from '@/src/goldline-ui';
+import {RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 import {DROP_TYPE_LABEL, dropMatchesType, dropTypeOf, groupUploads, uploadGroupKey, type DropType, type UploadGroup} from '@/src/goldline-upload-groups';
 
 // The Uploads inbox for one company: add a POS .csv, a Watsons POS Sales Data .xlsx
@@ -100,6 +101,22 @@ export function StatusPill({status}: {status: UploadStatus}) {
       {m.label}
     </span>
   );
+}
+
+/**
+ * The list's To do cell (table audit, Dec 3): a page waiting for review is a job ("Review"),
+ * a committed file is a quiet word, and only unusual states (reading, failed, rejected) keep a pill.
+ */
+function UploadTodo({u}: {u: UploadRow}) {
+  if (u.status === 'needs_review')
+    return <TodoChip label="Review" tone="var(--status-warn)" href={`/uploads/${u.id}`} hint="Open this page, check the rows against the scan, then commit." srSuffix={u.filename} />;
+  if (u.status === 'committed')
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <Check aria-hidden className="size-3" /> Committed
+      </span>
+    );
+  return <StatusPill status={u.status} />;
 }
 
 export function fmtWhen(iso: string): string {
@@ -664,96 +681,67 @@ export function UploadsView({
                     <span className="truncate text-xs text-muted-foreground">
                       {KIND_LABEL[u.kind] ?? DROP_TYPE_LABEL.inventory_pdf} · {fmtWhen(u.created_at)}
                     </span>
-                    <StatusPill status={u.status} />
+                    <span><UploadTodo u={u} /></span>
                     {/* Touch screens never show a tooltip: say why it was rejected / failed. */}
                     {u.reject_reason && <span className="text-xs text-muted-foreground">{u.reject_reason}</span>}
                   </div>
-                  {canEdit && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete ${u.filename}`}
-                      className="relative z-10 text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeleteTarget(u)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  )}
+                  {canEdit && <RowMenu name={pageLabel(u.filename).title} items={[{label: 'Delete file…', icon: Trash2, danger: true, onClick: () => setDeleteTarget(u)}]} />}
                 </li>
               ))}
             </ul>
-            <div className="overflow-x-auto max-md:hidden">
+            <TableScroll label="Uploaded files" className="max-md:hidden">
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                    <th className="py-2 pr-3 font-medium">File</th>
-                    <th className="py-2 pr-3 font-medium">Type</th>
-                    <th className="py-2 pr-3 font-medium">Status</th>
-                    <th className="py-2 pr-3 font-medium">Uploaded</th>
-                    <th className="py-2 pr-3 font-medium">By</th>
-                    {canEdit && <th className="py-2 font-medium sr-only">Actions</th>}
+                    <th scope="col" className="py-2 pr-3 font-medium">File</th>
+                    <th scope="col" className="py-2 pr-3 font-medium">Uploaded</th>
+                    <th scope="col" className="py-2 pr-3 font-medium">To do</th>
+                    {canEdit && <th scope="col" className="w-10 py-2"><span className="sr-only">More actions</span></th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {pageRows.map((u) => (
-                    <tr
-                      key={u.id}
-                      data-kept-id={u.id}
-                      style={{viewTransitionName: vtName('file', u.id)}}
-                      data-row
-                      tabIndex={0}
-                      role="button"
-                      onClick={() => {
-                        leave(u.id, `/uploads/${u.id}`);
-                        router.push(`/uploads/${u.id}`);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          leave(u.id, `/uploads/${u.id}`);
-                          router.push(`/uploads/${u.id}`);
-                        }
-                      }}
-                      className="cursor-pointer border-b border-border/60 outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50"
-                    >
-                      <td className="max-w-[22rem] py-2.5 pr-3">
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <FileTypeBadge filename={u.filename} />
-                          <span className="flex min-w-0 flex-col" title={u.filename}>
-                            <span className="truncate font-medium">{pageLabel(u.filename).title}</span>
-                            {pageLabel(u.filename).sub && (
-                              <span className="truncate font-mono text-[11px] text-muted-foreground">{pageLabel(u.filename).sub}</span>
-                            )}
-                          </span>
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-muted-foreground">
-                        {KIND_LABEL[u.kind] ?? DROP_TYPE_LABEL.inventory_pdf}
-                      </td>
-                      {/* The pill carries the state; the reason is a hover detail, not a red line per row. */}
-                      <td className="py-2.5 pr-3" title={u.reject_reason ?? undefined}>
-                        <StatusPill status={u.status} />
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-muted-foreground tabular-nums">{fmtWhen(u.created_at)}</td>
-                      <td className="max-w-[12rem] truncate py-2.5 pr-3 text-xs text-muted-foreground">{u.uploaded_by ?? '—'}</td>
-                      {canEdit && (
-                        <td className="py-2.5 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Delete ${u.filename}`}
-                            className="text-muted-foreground hover:text-destructive"
-                            onClick={() => setDeleteTarget(u)}
+                  {pageRows.map((u) => {
+                    const label = pageLabel(u.filename);
+                    const kind = KIND_LABEL[u.kind] ?? DROP_TYPE_LABEL.inventory_pdf;
+                    return (
+                      <tr
+                        key={u.id}
+                        data-kept-id={u.id}
+                        style={{viewTransitionName: vtName('file', u.id)}}
+                        className="relative border-b border-border/60 transition-colors hover:bg-muted/50 has-[a[data-row]:focus-visible]:bg-muted/50"
+                      >
+                        <th scope="row" className="max-w-[26rem] py-2.5 pr-3 text-left font-normal" title={u.filename}>
+                          <Link
+                            data-row
+                            href={`/uploads/${u.id}`}
+                            onClick={() => leave(u.id, `/uploads/${u.id}`)}
+                            className="block truncate font-medium outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
                           >
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                            {label.title}
+                          </Link>
+                          <span className="block truncate text-[11.5px] text-muted-foreground">
+                            {kind}
+                            {label.sub ? <> · <span className="font-mono text-[11px]">{label.sub}</span></> : null}
+                          </span>
+                        </th>
+                        <td className="py-2.5 pr-3 text-xs whitespace-nowrap tabular-nums">
+                          {fmtWhen(u.created_at)}
+                          {u.uploaded_by && <span className="block max-w-[14rem] truncate text-[11.5px] text-muted-foreground">{u.uploaded_by}</span>}
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td className="py-2.5 pr-3" title={u.reject_reason ?? undefined}>
+                          <UploadTodo u={u} />
+                        </td>
+                        {canEdit && (
+                          <td className="relative z-10 py-2.5 text-right">
+                            <RowMenu name={label.title} items={[{label: 'Delete file…', icon: Trash2, danger: true, onClick: () => setDeleteTarget(u)}]} />
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
             </>
           )}
           <PagerBar

@@ -24,6 +24,7 @@ import {NumberDialog, priceSubmit, ShipmentDialog, SupplySettingsDialog, warehou
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
 import {cn} from '@/lib/utils';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE} from '@/src/goldline-ui';
+import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 export type BoardViewData = {
   company: string | null;
@@ -470,27 +471,23 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
               ) : (
                 <>
                   {/* Desktop table */}
-                  <div className="overflow-x-auto max-md:hidden">
+                  <TableScroll label="Products" className="max-md:hidden">
                     <table className="w-full border-collapse text-sm">
                       <thead>
-                        <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+                        <tr className="border-y border-border bg-muted/40 text-left text-xs font-medium whitespace-nowrap text-muted-foreground">
                           <Th k="product" sort={sort} onSort={setSortKey} className="pl-4">Product</Th>
-                          <Th k="urgency" sort={sort} onSort={setSortKey}>Status</Th>
                           <Th k="price" sort={sort} onSort={setSortKey} right>Price</Th>
                           <Th k="onHand" sort={sort} onSort={setSortKey} right title="Back room (stockroom + drawer) · on display">On hand</Th>
-                          <th className="py-2 pr-3 font-medium">Trend</th>
-                          <Th k="thisMonth" sort={sort} onSort={setSortKey} right>{monthName(data.currentMonth)}</Th>
-                          <Th k="lastMonth" sort={sort} onSort={setSortKey} right>{monthName(data.currentMonth, -1)}</Th>
-                          <Th k="threeMonths" sort={sort} onSort={setSortKey} right>3 mo</Th>
-                          <Th k="lasts" sort={sort} onSort={setSortKey}>Lasts</Th>
-                          <Th k="need" sort={sort} onSort={setSortKey} right title={store ? "Top-up to two cycles of cover, less what's on the way" : "Every store's top-up, added up"}>Need</Th>
+                          <Th k="threeMonths" sort={sort} onSort={setSortKey} right title={`Sold in ${monthName(data.currentMonth)}, in ${monthName(data.currentMonth, -1)}, and over the last 3 months`}>
+                            Sold {monthName(data.currentMonth)} · {monthName(data.currentMonth, -1)} · 3 mo
+                          </Th>
                           {showWarehouse && (
                             <Th k="warehouse" sort={sort} onSort={setSortKey} right title="Units in the warehouse · when to start producing">
                               Warehouse
                             </Th>
                           )}
-                          <Th k="shipBy" sort={sort} onSort={setSortKey} title="Latest day to send so it arrives before running out">Ship by</Th>
-                          <th className="w-10 py-2 pr-3" aria-label="Actions" />
+                          <Th k="urgency" sort={sort} onSort={setSortKey} title="What to do next, most urgent first">To do</Th>
+                          <th scope="col" className="w-10 py-2 pr-3"><span className="sr-only">More actions</span></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -503,7 +500,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               r.hidden && 'opacity-55',
                             )}
                           >
-                            <td className="max-w-[18rem] py-2 pr-3 pl-4">
+                            <th scope="row" className="max-w-[20rem] py-2 pr-3 pl-4 text-left font-normal">
                               <span className="flex items-center gap-1.5">
                                 <Link
                                   data-row
@@ -530,10 +527,8 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                 {r.hidden ? ' · hidden' : ''}
                                 {r.retired ? ' · retired' : ''}
                               </span>
-                            </td>
-                            <td className="py-2 pr-3">
-                              <StatusCell r={r} all={!store} />
-                            </td>
+                              <StockLine r={r} all={!store} />
+                            </th>
                             <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">
                               <PriceCell r={r} single={Boolean(store)} />
                             </td>
@@ -545,22 +540,14 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                 </span>
                               )}
                             </td>
-                            <td className="py-2 pr-3">
-                              <Trend values={r.trend} />
-                            </td>
-                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{num(r.thisMonth)}</td>
-                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums text-muted-foreground">{num(r.lastMonth)}</td>
-                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{num(r.threeMonths)}</td>
-                            <td className="py-2 pr-3">
-                              <Lasts r={r} />
-                            </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                              <span className={cn('block font-mono text-xs font-semibold tabular-nums', !r.need && 'font-normal text-muted-foreground')}>{r.need || '—'}</span>
-                              {r.inTransit && (
-                                <span className="block text-[10.5px] text-muted-foreground" title={`${r.inTransit.qty} on the way, arriving ${fmtDay(r.inTransit.arrivesOn)}`}>
-                                  +{r.inTransit.qty} by {fmtDay(r.inTransit.arrivesOn)}
+                              <span className="inline-flex items-center gap-2">
+                                <span className="font-mono text-xs tabular-nums">
+                                  {num(r.thisMonth)} <span className="text-muted-foreground">·</span> <span className="text-muted-foreground">{num(r.lastMonth)}</span>{' '}
+                                  <span className="text-muted-foreground">·</span> <span className="font-semibold">{num(r.threeMonths)}</span>
                                 </span>
-                              )}
+                                <Trend values={r.trend} />
+                              </span>
                             </td>
                             {showWarehouse && (
                               <td className="py-2 pr-3 text-right whitespace-nowrap">
@@ -568,7 +555,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               </td>
                             )}
                             <td className="py-2 pr-3 whitespace-nowrap">
-                              <ShipByCell r={r} />
+                              <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} />
                             </td>
                             <td className="relative z-10 py-2 pr-3">
                               <RowMenu
@@ -587,7 +574,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </TableScroll>
 
                   {/* Mobile cards */}
                   <ul className="flex flex-col divide-y divide-border border-y border-border md:hidden">
@@ -602,9 +589,10 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               {r.itemCode}
                               {r.productLine ? ` · ${r.productLine}` : ''}
                             </span>
+                            <StockLine r={r} all={!store} />
                           </div>
                           <div className="relative z-10 flex items-center gap-1">
-                            <StatusCell r={r} all={!store} />
+                            <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} />
                             <RowMenu
                               r={r}
                               href={productHref(r)}
@@ -622,10 +610,9 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <Stat k="On hand" v={num(r.onHand)} />
                           <Stat k={monthName(data.currentMonth)} v={num(r.thisMonth)} />
                           <Stat k="3 mo" v={num(r.threeMonths)} />
-                          <Stat k="Lasts" v={lastsLabel(r.coverDays) ?? '—'} />
                           <Stat k="Need" v={r.need ? String(r.need) : '—'} />
                           {showWarehouse ? <Stat k="Warehouse" v={num(r.warehouse)} warn={r.warehouseShort} /> : <Stat k="Last mo" v={num(r.lastMonth)} />}
-                          <Stat k="Ship by" v={r.shipBy == null ? '—' : r.shipBy.kind === 'now' ? 'Now' : fmtDay(r.shipBy.date)} warn={r.shipBy?.kind === 'now'} />
+                          <Stat k="Last mo" v={num(r.lastMonth)} />
                           <div className="flex flex-col">
                             <dt className="text-[10.5px] text-muted-foreground">Price</dt>
                             <dd className="font-mono tabular-nums">
@@ -727,8 +714,8 @@ function Th({k, sort, onSort, children, right, className, title}: {k: SortKey; s
   const active = sort.key === k;
   const Icon = !active ? ChevronsUpDown : sort.dir === 1 ? ArrowUp : ArrowDown;
   return (
-    <th className={cn('py-2 pr-3 font-medium', right && 'text-right', className)} aria-sort={active ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined} title={title}>
-      <button type="button" onClick={() => onSort(k)} className={cn('inline-flex items-center gap-1 uppercase transition-colors hover:text-foreground', active && 'text-foreground')}>
+    <th scope="col" className={cn('py-2 pr-3 font-medium', right && 'text-right', className)} aria-sort={active ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined} title={title}>
+      <button type="button" onClick={() => onSort(k)} className={cn('inline-flex items-center gap-1 transition-colors hover:text-foreground', active && 'text-foreground')}>
         {children}
         <Icon className={cn('size-3', !active && 'opacity-50')} aria-hidden />
       </button>
@@ -791,18 +778,48 @@ function SummaryTile({Icon, tone, value, label, sub, active = false, onClick}: {
   );
 }
 
-function StatusCell({r, all}: {r: BoardRow; all: boolean}) {
-  const s = STATUS_LABEL[r.status];
-  return (
-    <span className="flex flex-col items-start gap-0.5">
-      <ToneChip tone={s.tone}>{s.label}</ToneChip>
-      {all && r.storesNeeding > 0 && (
-        <span className="text-[10.5px] text-muted-foreground">
-          {r.storesNeeding} of {r.storesCounted} {r.storesCounted === 1 ? 'store' : 'stores'}
-        </span>
-      )}
-    </span>
-  );
+/**
+ * The row's stock, said once under its name and only when it's unusual (table audit, Dec 3):
+ * out, reorder or within a cycle in status ink, "Needs 2 counts" / "Not counted" quietly.
+ * Healthy rows get no line. Replaces the Status and Lasts columns, which said "Out" twice.
+ */
+function StockLine({r, all}: {r: BoardRow; all: boolean}) {
+  const lasts = lastsLabel(r.coverDays);
+  const stores = all && r.storesNeeding > 0 ? ` · ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store' : 'stores'}` : '';
+  const transit = r.inTransit ? <span className="font-normal text-muted-foreground" title={`${r.inTransit.qty} on the way, arriving ${fmtDay(r.inTransit.arrivesOn)}`}> · +{r.inTransit.qty} by {fmtDay(r.inTransit.arrivesOn)}</span> : null;
+  switch (r.status) {
+    case 'out':
+      return <Exception tone="var(--status-crit)">Out of stock{stores}{transit}</Exception>;
+    case 'reorder':
+      return <Exception tone="var(--status-warn)">Reorder{lasts && lasts !== 'not selling' ? `, lasts ${lasts}` : ''}{stores}{transit}</Exception>;
+    case 'watch':
+      return <Exception tone="var(--status-warn)">Within a cycle{lasts ? `, lasts ${lasts}` : ''}{transit}</Exception>;
+    case 'not_moving':
+      return <Exception tone="var(--status-warn)">Not selling{transit}</Exception>;
+    case 'no_history':
+      return <Exception>Needs 2 counts{transit}</Exception>;
+    case 'not_counted':
+      return <Exception>Not counted{transit}</Exception>;
+    default:
+      return transit ? <Exception>{transit}</Exception> : null;
+  }
+}
+
+/**
+ * The job, at the end of the row (Ship by used to say "Now" in orange on every out row). Ship now
+ * when it should leave today and there is a need; a later deadline reads quietly as "Ship by Dec 4".
+ */
+function TodoCell({r, canEdit, onShip}: {r: BoardRow; canEdit: boolean; onShip: () => void}) {
+  // Same rule the old Ship by column used: "now" shows when there's a need, or when it's already out.
+  if (r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out'))) return null;
+  if (r.shipBy.kind === 'now') {
+    if (!canEdit) return <span className="text-xs font-medium text-[var(--status-crit)]">Ship now</span>;
+    const hint = r.need
+      ? `Record a shipment of ${r.need}. It has to leave now to arrive before the shelf runs out.`
+      : 'Out of stock. Record a shipment; it has to leave now to reach the shelf soon.';
+    return <TodoChip label="Ship now" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
+  }
+  return <span className="font-mono text-xs text-muted-foreground tabular-nums">Ship by {fmtDay(r.shipBy.date)}</span>;
 }
 
 function Trend({values}: {values: [number | null, number | null, number | null]}) {
@@ -821,15 +838,6 @@ function Trend({values}: {values: [number | null, number | null, number | null]}
   );
 }
 
-function Lasts({r}: {r: BoardRow}) {
-  if (r.status === 'out') return <ToneChip tone="var(--status-crit)">out</ToneChip>;
-  const label = lastsLabel(r.coverDays);
-  if (!label) return <span className="text-xs text-muted-foreground">needs 2 counts</span>;
-  if (label === 'not selling') return <ToneChip tone="var(--status-warn)">not selling</ToneChip>;
-  const tone = r.coverDays != null && r.coverDays < 10 ? 'var(--status-crit)' : r.coverDays != null && r.coverDays < 20 ? 'var(--status-warn)' : 'var(--status-good)';
-  return <ToneChip tone={tone}>{label}</ToneChip>;
-}
-
 function WarehouseCell({r}: {r: BoardRow}) {
   if (r.warehouse == null) return <span className="text-xs text-muted-foreground">—</span>;
   return (
@@ -841,19 +849,6 @@ function WarehouseCell({r}: {r: BoardRow}) {
         <span className={cn('text-[10.5px]', r.produceBy.kind === 'now' ? 'font-semibold text-[var(--status-crit)]' : 'text-muted-foreground')} title={`${r.productionDays} days to produce`}>
           {r.produceBy.kind === 'now' ? 'produce now' : `produce by ${fmtDay(r.produceBy.date)}`}
         </span>
-      )}
-    </span>
-  );
-}
-
-function ShipByCell({r}: {r: BoardRow}) {
-  if (r.shipBy == null || (!r.need && r.shipBy.kind === 'now' && r.status !== 'out')) return <span className="text-xs text-muted-foreground">—</span>;
-  return (
-    <span className="flex flex-col">
-      {r.shipBy.kind === 'now' ? (
-        <span className="text-xs font-semibold text-[var(--status-crit)]">Now</span>
-      ) : (
-        <span className="font-mono text-xs tabular-nums">{fmtDay(r.shipBy.date)}</span>
       )}
     </span>
   );

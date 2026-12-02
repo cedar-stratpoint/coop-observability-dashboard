@@ -10,7 +10,8 @@ import {Card, CardContent} from '@/components/ui/card';
 import {buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {compactPeso, fmtRange, ToneChip} from '@/components/analyst/goldline-ops-shared';
-import {GL_TILES_MOBILE} from '@/src/goldline-ui';
+import {GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
+import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 // Goldline store & stock health (plan §04 "Business Health", redefined for data Goldline
 // actually has — no orders/CAC, so no QRR). One score per store for the current form
@@ -149,46 +150,56 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
                   </li>
                 ))}
               </ul>
-              <div className="overflow-x-auto max-md:hidden">
+              <TableScroll label="Stores, needs attention first" className="max-md:hidden">
                 <table className="w-full border-collapse text-sm">
                   <thead>
-                    <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                      <th className="py-2 pr-3 pl-4 font-medium">Store</th>
-                      <th className="py-2 pr-3 text-right font-medium">Score</th>
-                      <th className="py-2 pr-3 text-right font-medium">In stock</th>
-                      <th className="py-2 pr-3 text-right font-medium">Cover</th>
-                      <th className="py-2 pr-3 text-right font-medium">Dead stock</th>
-                      <th className="py-2 pr-3 text-right font-medium">Low · Out</th>
-                      <th className="py-2 pr-4 text-right font-medium">Form</th>
+                    <tr className="border-y border-border bg-muted/40 text-left text-xs font-medium text-muted-foreground">
+                      <th scope="col" className="py-2 pr-3 pl-4 font-medium">Store</th>
+                      <th scope="col" className="py-2 pr-3 text-right font-medium">Score</th>
+                      <th scope="col" className="py-2 pr-3 text-right font-medium">In stock</th>
+                      <th scope="col" className="py-2 pr-3 text-right font-medium">Cover</th>
+                      <th scope="col" className="py-2 pr-3 text-right font-medium">Dead stock</th>
+                      <th scope="col" className="py-2 pr-3 text-right font-medium">Low · Out</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">To do</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {ordered.map(({storeCode, storeName, health: h}) => (
-                      <tr key={storeCode} className="border-b border-border/60 last:border-b-0 hover:bg-muted/30">
-                        <td className="py-2 pr-3 pl-4">
-                          <Link href={`/stock?store=${encodeURIComponent(storeCode)}`} className="font-medium underline-offset-4 hover:underline">
-                            {storeName ? `${storeCode} · ${storeName}` : `Store ${storeCode}`}
-                          </Link>
-                        </td>
-                        <td className="py-2 pr-3 text-right">
-                          {h.score == null ? (
-                            <span className="text-xs text-muted-foreground">no count</span>
-                          ) : (
-                            <ToneChip tone={scoreTone(h.score)}>{h.score}</ToneChip>
-                          )}
-                        </td>
-                        <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{pct(h.inStockRate)}</td>
-                        <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{days(h.medianCoverDays)}</td>
-                        <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{h.deadStockValue ? compactPeso(h.deadStockValue) : '—'}</td>
-                        <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{h.score == null ? '—' : `${h.low - h.out} · ${h.out}`}</td>
-                        <td className="py-2 pr-4 text-right">
-                          <ToneChip tone={FORM[h.form].tone}>{FORM[h.form].label}</ToneChip>
-                        </td>
-                      </tr>
-                    ))}
+                    {ordered.map(({storeCode, storeName, health: h}) => {
+                      // No count: say it once under the name and leave the cells blank (they can't hold a
+                      // value this period). Missing is a job; Late is a status under the name. Dec 3 audit.
+                      const none = h.score == null;
+                      return (
+                        <tr key={storeCode} className="border-b border-border/60 last:border-b-0 hover:bg-muted/30">
+                          <th scope="row" className="py-2 pr-3 pl-4 text-left font-normal">
+                            <Link href={`/stock?store=${encodeURIComponent(storeCode)}`} className="font-medium underline-offset-4 hover:underline">
+                              {storeName ? titleName(storeName) : `Store ${storeCode}`}
+                            </Link>
+                            {storeName && <span className="ml-2 font-mono text-[11px] text-muted-foreground">{storeCode}</span>}
+                            {none ? <Exception>No count this period</Exception> : h.form === 'late' ? <Exception tone="var(--status-warn)">Form came in late</Exception> : null}
+                          </th>
+                          <td className="py-2 pr-3 text-right">{none ? null : <ToneChip tone={scoreTone(h.score!)}>{h.score}</ToneChip>}</td>
+                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : pct(h.inStockRate)}</td>
+                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : days(h.medianCoverDays)}</td>
+                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : h.deadStockValue ? compactPeso(h.deadStockValue) : '—'}</td>
+                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : `${h.low - h.out} · ${h.out}`}</td>
+                          <td className="py-2 pr-4">
+                            {h.form === 'missing' && canEdit && (
+                              <TodoChip
+                                label="Upload form"
+                                tone="var(--status-crit)"
+                                href="/uploads"
+                                hint="No form is committed for this period. Chase the BA for it, then upload it here."
+                                srSuffix={storeName ?? `Store ${storeCode}`}
+                              />
+                            )}
+                            {h.form === 'missing' && !canEdit && <span className="text-xs font-medium text-[var(--status-crit)]">Form missing</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             </CardContent>
           </Card>
 
