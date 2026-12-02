@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Production builds on our GitLab runner too (Dec 3)
+
+GitHub is being retired, and main was still built by Vercel's GitHub integration (main had no `.gitlab-ci.yml`).
+- **`deploy:production` deploys prebuilt from Lance's Mac**, same as staging since Dec 3: `npm ci` -> `vercel pull --environment=production` -> `vercel build --prod` -> natives swap -> `vercel deploy --prebuilt --prod`, then the `/api/health` check. Pinned to `lance-macbook-stratty`; a release waits if that Mac is offline. Own `.next/cache` (`next-cache-production`).
+- **Main's `vercel.json` turns Vercel's git deploys off** (`"deploymentEnabled": false`, as staging already does), so a merge to main no longer builds on Vercel. Main now ships through GitLab only: push main to GitLab, the pipeline deploys `coop-cedar.vercel.app`.
+- `VERCEL_ENV` names the environment for `vercel pull` (it has no `--prod`); `DEPLOY_ARGS` stays the build and deploy target.
+- Saves the remaining Vercel build time (~9 production builds a day, ~$10/mo).
+
 ## Unreleased — Staging builds on our GitLab runner, not on Vercel (Dec 2)
 
 Cloud Cost Audit follow-up: Vercel bills build time per core-minute (~$0.036 per build), and staging was ~15 builds a day.
