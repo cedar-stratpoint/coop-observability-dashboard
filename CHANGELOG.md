@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — PR previews deploy with the shared Coop Vercel token (Dec 2)
+
+Vercel's Git integration refused to build commits from authors who aren't deploying team members, and Git auto-deploys are off anyway (`vercel.json`). Staging and main already deploy with the CLI and the shared project token from GitLab CI, so PRs now do the same.
+- **`.github/workflows/vercel-pr-preview.yml`**: every non-draft PR runs `vercel deploy` (Preview) with repo secret `COOP_VERCEL_TOKEN` and comments the URL on the PR (one comment, edited on each push). No secret or a fork PR: the job skips with a warning.
+- Previews read the Staging database (checked: `/api/health` → `env: staging`, `dbOk: true`). Google sign-in does not work on preview URLs yet: `AUTH_SECRET` / `AUTH_GOOGLE_*` are scoped to the staging branch, which CLI deploys don't apply.
+
 ## Unreleased — Flags fixes before QA: one blocking rule, one To do count, BA links, reopening a price (Dec 1)
 
 Found while writing the Reconcile / Flags / Review user stories for QA; each was checked against the code and Nichido Staging data before fixing.

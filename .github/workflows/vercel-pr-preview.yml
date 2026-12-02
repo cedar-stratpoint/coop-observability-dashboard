@@ -1,0 +1,69 @@
+name: Vercel preview (PR)
+
+# Deploys every PR to a Vercel Preview with the shared Coop token, then comments the URL on the PR.
+# Why: Vercel's Git integration blocks commits whose author isn't a deploying team member, and the
+# staging/main deploys already moved to token-based CLI deploys (.gitlab-ci.yml). Same CLI, same token.
+# Setup: repo secret COOP_VERCEL_TOKEN (the project token GitLab uses). Without it the job skips.
+# Fork PRs get no secrets, so they skip too; never switch this to pull_request_target.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: vercel-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # only the newest push matters
+
+jobs:
+  deploy:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      VERCEL_TOKEN: ${{ secrets.COOP_VERCEL_TOKEN }}
+      VERCEL_ORG_ID: team_sO8TL6u3DU9mkUIbpLor7t6A # not secret: team + project ids
+      VERCEL_PROJECT_ID: prj_19plscja53ByU0OrgvfFZbwfrlwW
+      VERCEL_CLI_VERSION: 65.12.1 # keep in step with .gitlab-ci.yml
+      SHA: ${{ github.event.pull_request.head.sha }}
+      REF: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - name: Check token
+        id: token
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then echo "::warning::COOP_VERCEL_TOKEN not set (or fork PR); skipping preview"; exit 0; fi
+          echo "ok=1" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.ok
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.ok
+        with:
+          node-version: 24
+
+      - name: Deploy preview
+        id: deploy
+        if: steps.token.outputs.ok
+        run: |
+          npm install -g --no-fund --no-audit "vercel@${VERCEL_CLI_VERSION}"
+          # Off a TTY the CLI prints JSON; DEPLOY_COMMIT_* feed /api/health (VERCEL_GIT_* stay empty on CLI deploys).
+          url=$(vercel deploy --yes --token "$VERCEL_TOKEN" \
+            --env DEPLOY_COMMIT_SHA="$SHA" --env DEPLOY_COMMIT_REF="$REF" | jq -r .deployment.url)
+          [ -n "$url" ] && [ "$url" != null ] || { echo "::error::no deployment URL"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment URL on the PR
+        if: steps.token.outputs.ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+          NUM: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$NUM" -R "$GITHUB_REPOSITORY" --edit-last --create-if-none \
+            --body "▲ Vercel preview for \`${SHA:0:7}\`: $URL"
