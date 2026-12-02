@@ -32,3 +32,6 @@ test/support/.explore-golden-expected.json
 # Local generated artifacts (not committed)
 .impeccable/
 graphify-out/
+
+# Vercel CLI (vercel pull writes environment secrets here; vercel build writes .vercel/output)
+.vercel/

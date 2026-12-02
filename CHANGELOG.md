@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Production and staging build on our GitLab runner, not on Vercel (Dec 3)
+
+Cloud Cost Audit follow-up, and a step to retiring GitHub. Main was still built by Vercel's GitHub integration (it had no `.gitlab-ci.yml`), and every build cost Vercel build time (~$0.036 each, ~24 a day across staging and production).
+- **Main now deploys from GitLab only.** `vercel.json` sets `"deploymentEnabled": false` (as staging already does), so a merge to main no longer builds on Vercel. Push main to GitLab and the `deploy:production` job builds on Lance's Mac (`lance-macbook-stratty`), uploads only `.vercel/output` (`vercel deploy --prebuilt --prod`) and checks `/api/health` on coop-cedar. A release waits if that Mac is offline. Vercel time per deploy drops from ~145 s of building to ~17 s of uploading.
+- **`scripts/ci/add-linux-natives.mjs`**: the Mac builds darwin-arm64 binaries; after `vercel build` this adds the linux x64 builds of `@napi-rs/canvas` (PDF renderer, both versions) and `sharp` from the lockfile's tarballs (integrity-checked), swaps them into every function and sets `x86_64`. Fails the job if a function would ship a native package without its linux build.
+- Proven on staging Dec 3 (#968 to #971, 57928fe): a 4-page scan read with 5 bands per page and 43 to 67 row boxes (the renderer works), no runtime errors.
+- `vercel pull` has no `--prod`, so `VERCEL_ENV` names the environment to pull. `.vercel/` is gitignored and removed after every job (pulled env secrets never stay on the runner).
+- **Rollback:** set `PREBUILT: '0'` on `deploy:production` (Vercel builds it, still from GitLab), or restore the old `vercel.json` to go back to GitHub builds.
+
 ## Unreleased — Stop Vercel preview builds on release branches (Dec 2)
 
 - `vercel.json` on `main` now sets `git.deploymentEnabled: { "release/**": false }`, so pushing a `release/*` branch no longer starts a Vercel build. About 100 unused builds a month (Cloud Cost Audit, Dec 1, fix 1; ~$10/mo of build CPU).

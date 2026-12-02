@@ -1,0 +1,149 @@
+# Deploys this app to Vercel (project coop-observability-dashboard) from GitLab.
+#
+# GitHub stays the source of truth: .github/workflows/mirror-gitlab.yml pushes every branch here,
+# and that push starts this pipeline. Only two branches deploy:
+#   staging -> Vercel custom environment "staging", which owns https://coop-cedar-staging.vercel.app
+#   main    -> Production build, served at https://coop-cedar.vercel.app
+# Vercel's own GitHub auto-deploys are off (vercel.json "git.deploymentEnabled": false).
+# Staging env vars live in the "staging" custom environment, not in branch-scoped Preview vars:
+# Vercel does not apply branch-scoped vars to CLI deploys (sign-in broke with MissingSecret).
+#
+# Setup (GitLab project, Settings > CI/CD > Variables): COOP_VERCEL_TOKEN (masked, protected),
+# VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
+# branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
+#
+# Both jobs deploy prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output, so Vercel bills no
+# build time. Both are pinned to Lance's Mac (tag lance-macbook-stratty), a macOS arm64 shell runner (image: is ignored);
+# scripts/ci/add-linux-natives.mjs detects the host and makes the output linux x64 (it also handles linux arm64 Docker).
+# VERCEL_ENV is the environment vercel pull reads (pull has no --prod); DEPLOY_ARGS is the build and deploy target.
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^(staging|main)$/ && $CI_PIPELINE_SOURCE =~ /^(push|web)$/'
+
+stages:
+  - deploy
+
+.vercel_deploy:
+  stage: deploy
+  image: node:24
+  tags:
+    - coop # runs only on runners tagged coop
+  resource_group: vercel-$CI_COMMIT_BRANCH # one deploy per branch at a time; newer pushes wait
+  timeout: 30 minutes
+  variables:
+    GIT_DEPTH: '20'
+    VERCEL_CLI_VERSION: '65.12.1'
+  before_script:
+    - |
+      if [ -z "$COOP_VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+        echo "COOP_VERCEL_TOKEN, VERCEL_ORG_ID or VERCEL_PROJECT_ID is not set (or the branch is not protected)"; exit 1
+      fi
+    - npm install -g --no-fund --no-audit "vercel@${VERCEL_CLI_VERSION}"
+    # The runner checks out a detached HEAD; give the deploy a real branch name for its git metadata.
+    - git checkout -B "$CI_COMMIT_BRANCH"
+    # Drop the runner's credential-bearing remote so it never lands in the deployment's git metadata.
+    - git remote set-url origin "${CI_PROJECT_URL}.git"
+  script:
+    - |
+      set -eu
+      # VERCEL_GIT_* stay empty on CLI deploys, so pass the commit for /api/health to report.
+      # The domain follows the target: --prod gets coop-cedar.vercel.app, --environment=staging gets
+      # coop-cedar-staging.vercel.app (attached to the custom environment). No alias step needed.
+      if [ "${PREBUILT:-0}" = "1" ]; then
+        # Build here on the runner and upload only the output, so Vercel bills no build time.
+        # The runner may be macOS arm64 or linux arm64: after the build (vercel build reinstalls dependencies,
+        # so not before), add-linux-natives.mjs adds the linux x64 native binaries, swaps them into every
+        # function for the host's ones and sets the functions to x86_64.
+        rm -rf .vercel/output
+        npm ci --no-fund --no-audit
+        vercel pull --yes --environment="$VERCEL_ENV" --token "$COOP_VERCEL_TOKEN"
+        vercel build --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
+        node scripts/ci/add-linux-natives.mjs
+        node scripts/ci/add-linux-natives.mjs --finalize
+        vercel deploy --prebuilt $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
+          --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      else
+        vercel deploy $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
+          --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      fi
+    # Smoke check: the public domain answers, is on this branch, and its database is reachable.
+    - |
+      set -eu
+      for i in 1 2 3 4 5 6; do
+        if curl -fsS "$SITE_URL/api/health" -o health.json; then
+          if node -e '
+            const h = require("./health.json");
+            console.log(JSON.stringify(h));
+            const e = process.env;
+            // env comes from the database the site is connected to (src/coop-env.ts), so it proves the right keys.
+            // commit/branch must match this job, which also proves the domain moved to the new build.
+            const ok = h.ok && h.dbOk && h.env === e.EXPECT_ENV
+              && h.branch === e.CI_COMMIT_BRANCH
+              && !!h.commit && e.CI_COMMIT_SHA.startsWith(h.commit);
+            process.exit(ok ? 0 : 1);
+          '; then exit 0; fi
+        fi
+        echo "Health check not passing yet ($i/6), retrying in 10s"; sleep 10
+      done
+      echo "Health check failed for $SITE_URL"; exit 1
+  after_script:
+    # vercel pull writes the environment's secrets to .vercel/; don't leave them on the runner's disk.
+    - rm -rf .vercel
+    # Google Chat notice on success or failure. Skipped when GCHAT_WEBHOOK_URL is not set.
+    - |
+      if [ -z "${GCHAT_WEBHOOK_URL:-}" ]; then echo "GCHAT_WEBHOOK_URL not set; skipping"; exit 0; fi
+      export SUBJECT="$(git log -1 --format=%s "$CI_COMMIT_SHA" 2>/dev/null || echo "$CI_COMMIT_TITLE")"
+      node -e '
+        const e = process.env, sha = e.CI_COMMIT_SHA.slice(0, 7);
+        const text = e.CI_JOB_STATUS === "success"
+          ? `🚀 *Deployed to ${e.ENV_LABEL}* ${e.CI_PROJECT_PATH}\n${e.SUBJECT} (\`${sha}\`)\n<${e.SITE_URL}|Open the site> · <${e.CI_PIPELINE_URL}|Pipeline>`
+          : `⚠️ *Deploy to ${e.ENV_LABEL} failed* ${e.CI_PROJECT_PATH}\n${e.SUBJECT} (\`${sha}\`)\n<${e.CI_JOB_URL}|Job log>`;
+        process.stdout.write(JSON.stringify({ text }));
+      ' | curl -sS --fail-with-body -X POST -H "Content-Type: application/json; charset=UTF-8" -d @- "$GCHAT_WEBHOOK_URL" || true
+
+deploy:staging:
+  extends: .vercel_deploy
+  # Pinned to Lance's Mac (shell runner) while prebuilt staging is on trial. Three runners carry "coop"
+  # (Lance MacBook M4, Rick's M4 with Docker, Dave M5) and GitLab hands the job to whichever polls first;
+  # Rick's Docker was down for #75370. If this Mac is offline the job waits (pending) instead of failing.
+  tags:
+    - lance-macbook-stratty
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "staging"'
+  variables:
+    DEPLOY_ARGS: --environment=staging
+    VERCEL_ENV: staging
+    PREBUILT: '1' # build on the runner, deploy the output (no Vercel build time)
+    ENV_LABEL: Staging
+    EXPECT_ENV: staging
+    SITE_URL: https://coop-cedar-staging.vercel.app
+  cache:
+    key: next-cache-staging
+    paths:
+      - .next/cache
+  environment:
+    name: staging
+    url: https://coop-cedar-staging.vercel.app
+
+deploy:production:
+  extends: .vercel_deploy
+  # Same Mac as staging. If it is offline the release waits (pending) instead of failing.
+  tags:
+    - lance-macbook-stratty
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  variables:
+    DEPLOY_ARGS: --prod
+    VERCEL_ENV: production
+    PREBUILT: '1' # build on the runner, deploy the output (no Vercel build time)
+    ENV_LABEL: Production
+    EXPECT_ENV: production
+    SITE_URL: https://coop-cedar.vercel.app
+  cache:
+    key: next-cache-production
+    paths:
+      - .next/cache
+  environment:
+    name: production
+    url: https://coop-cedar.vercel.app
