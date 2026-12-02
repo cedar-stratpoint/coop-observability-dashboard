@@ -955,16 +955,22 @@ function TileView({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="overflow-hidden rounded-2xl border border-border bg-card">
-            <div aria-hidden className="hidden grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,0.75fr)_13rem] gap-6 border-b border-border px-6 py-3 text-xs text-muted-foreground md:grid">
-              <span>Product</span>
-              <span>Store and page</span>
-              <span>BA</span>
-              <span />
+          {/* A table to screen readers (ARIA roles on the grid rows, so the leave and fold motion keeps
+              working); the header row shows from md up. Table audit, Dec 3. */}
+          <div role="table" aria-label={`${label}, ${handled ? 'handled' : 'to do'}`} className="overflow-hidden rounded-2xl border border-border bg-card">
+            <div role="rowgroup" className="max-md:sr-only">
+              <div role="row" className="grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,0.75fr)_13rem] gap-6 border-b border-border px-6 py-3 text-xs text-muted-foreground">
+                <span role="columnheader">Product</span>
+                <span role="columnheader">Store and page</span>
+                <span role="columnheader">BA</span>
+                <span role="columnheader">
+                  <span className="sr-only">To do</span>
+                </span>
+              </div>
             </div>
-            <ul>
+            <ul role="rowgroup">
               {paged.rows.map((l) => (
-                <Row key={l.key} l={l} onOpen={(href) => leave(l.key, href, label)} {...rest} />
+                <Row key={l.key} l={l} listTodo={meta.todo} onOpen={(href) => leave(l.key, href, label)} {...rest} />
               ))}
             </ul>
           </div>
@@ -1008,7 +1014,7 @@ function openHint(l: FlagLine): string {
   return l.itemCode ? `Opens ${page} and scrolls to ${l.product && l.product !== 'Whole page' ? l.product : l.itemCode}, outlined.` : `Opens ${page}.`;
 }
 
-function Row({l, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine; onOpen: (href: string) => void} & ViewProps) {
+function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine; listTodo: string; onOpen: (href: string) => void} & ViewProps) {
   const [editing, setEditing] = useState(false);
   const out = leaving.has(l.key);
   const busy = working.has(l.key) && !out;
@@ -1018,19 +1024,22 @@ function Row({l, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine;
   const meta = lineMeta(l);
   const head = l.product ?? (l.itemCode ? l.itemCode : 'Whole page');
   const store = l.storeName ? titleName(l.storeName) : l.storeCode ? `Store ${l.storeCode}` : 'Store not known yet';
-  const where = [l.page != null ? (l.pageOf ? `Page ${l.page} of ${l.pageOf}` : `Page ${l.page}`) : null, l.file].filter(Boolean).join(' · ');
+  // The page alone; the scan's name (often long, and cut mid-word) is in the hover title.
+  const where = l.page != null ? (l.pageOf ? `Page ${l.page} of ${l.pageOf}` : `Page ${l.page}`) : (l.file ?? '');
+  const whereTitle = [where, l.file].filter(Boolean).join(' · ');
 
   return (
-    <li data-kept-id={keptId(l.key)} aria-busy={busy || undefined} className={cn(leaveRow(out), 'border-b border-border/70 last:border-b-0')}>
+    <li role="row" data-kept-id={keptId(l.key)} aria-busy={busy || undefined} className={cn(leaveRow(out), 'border-b border-border/70 last:border-b-0')}>
       <div className={cn('min-h-0 min-w-0 overflow-hidden', rowWorking(busy))}>
         <RowProgress on={busy} />
         <div className="grid grid-cols-1 gap-x-6 gap-y-2.5 px-5 py-4 transition-colors duration-150 pointer-fine:hover:bg-muted/40 sm:px-6 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,0.75fr)_13rem] md:items-center md:py-3.5">
-          <div className="flex min-w-0 flex-col gap-0.5">
+          <div role="rowheader" className="flex min-w-0 flex-col gap-0.5">
             <p className={cn('truncate text-sm font-medium', handled && 'text-foreground/80')} title={head}>
               {head}
             </p>
             <div className="mt-0.5 flex min-w-0 items-start gap-2">
-              <TodoPill meta={meta} className="mt-px" />
+              {/* Only when it differs from the list's own job (the heading above already says it). */}
+              {meta.todo !== listTodo && <TodoPill meta={meta} className="mt-px" />}
               {reason && (
                 <p className="line-clamp-2 min-w-0 text-[0.8125rem] leading-snug text-muted-foreground">
                   <ReasonText l={l} text={reason} />
@@ -1039,21 +1048,21 @@ function Row({l, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine;
             </div>
             {isCheck && l.note && <p className="truncate text-[0.8125rem] text-foreground/75">Remark: {l.note}</p>}
           </div>
-          <div className="flex min-w-0 flex-col gap-0.5">
+          <div role="cell" className="flex min-w-0 flex-col gap-0.5">
             <p className="truncate text-sm" title={l.storeName ?? undefined}>
               {store}
             </p>
             {where && (
-              <p className="truncate text-xs text-muted-foreground" title={where}>
+              <p className="truncate text-xs text-muted-foreground" title={whereTitle}>
                 {where}
               </p>
             )}
           </div>
-          <div className="flex min-w-0 flex-col gap-0.5 max-md:flex-row max-md:gap-2">
+          <div role="cell" className="flex min-w-0 flex-col gap-0.5 max-md:flex-row max-md:gap-2">
             <p className="truncate text-sm max-md:text-xs max-md:text-muted-foreground">{l.ba ? titleName(l.ba) : <span className="text-muted-foreground">No BA read</span>}</p>
             {l.month && <p className="text-xs text-muted-foreground tabular-nums">{monthShort(l.month)}</p>}
           </div>
-          <div className="flex items-center gap-2 md:justify-end">
+          <div role="cell" className="flex items-center gap-2 md:justify-end">
             <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
             {l.uploadId && (
               <Hint label={openHint(l)}>

@@ -3,7 +3,7 @@
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useState, useTransition, type ReactNode} from 'react';
 import {useRouter} from 'next/navigation';
-import {ArrowDown, ArrowUp, Info, Package, ReceiptText, Search, Store, Wallet, type LucideIcon} from 'lucide-react';
+import {ArrowDown, ArrowUp, Check, Info, Package, ReceiptText, Search, Store, Wallet, type LucideIcon} from 'lucide-react';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import type {SalesSummary, StoreRollup} from '@/src/goldline-analytics';
 import type {StoreScope} from '@/src/goldline-ref-data';
@@ -11,6 +11,7 @@ import {setStoreScopeAction} from '@/app/stores/actions';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
+import {Exception, RowMenu, TableScroll} from '@/components/analyst/table-parts';
 import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
 
 // Store leaderboard for the active company: sales rolled up per store (from sales),
@@ -125,7 +126,7 @@ export function GoldlineStoresView({
   const topGross = Math.max(1, ...stores.map((s) => s.gross));
 
   const Th = ({label, k, right}: {label: string; k: SortKey; right?: boolean}) => (
-    <th aria-sort={sort === k ? (asc ? 'ascending' : 'descending') : undefined} className={cn('h-10 px-3 font-medium', right ? 'text-right' : 'text-left')}>
+    <th scope="col" aria-sort={sort === k ? (asc ? 'ascending' : 'descending') : undefined} className={cn('h-10 px-3 font-medium', right ? 'text-right' : 'text-left')}>
       <button
         type="button"
         onClick={() => toggleSort(k)}
@@ -232,7 +233,7 @@ export function GoldlineStoresView({
               <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               <span>
                 Coop restocks stores with a sale in the last 3 months{restockWindow ? ` (${restockWindow})` : ''}. The rest are paused.
-                {canEditScope ? ' Override any store in the Restock column.' : ''}
+                {canEditScope ? ' Override a store from its ⋯ menu.' : ''}
               </span>
             </p>
           )}
@@ -248,20 +249,23 @@ export function GoldlineStoresView({
               No stores yet. Upload a POS sales CSV to populate this.
             </p>
           ) : (
-            <div className="-mx-(--card-spacing) overflow-x-auto">
+            <TableScroll label="Stores, ranked by gross sales" className="-mx-(--card-spacing)">
               <table className="w-full min-w-[46rem] border-collapse text-sm">
                 <thead>
                   <tr className="border-y border-border/70 bg-muted/30 text-xs text-muted-foreground">
-                    <th className="h-10 w-12 pr-1 pl-(--card-spacing) text-right font-medium" title="Rank by gross sales">
+                    <th scope="col" className="h-10 w-12 pr-1 pl-(--card-spacing) text-right font-medium" title="Rank by gross sales">
                       #
                     </th>
                     <Th label="Store" k="name" />
-                    {showRegion && <th className="h-10 px-3 text-left font-medium">Region</th>}
                     <Th label="Units" k="units" right />
                     <Th label="Gross" k="gross" right />
                     <Th label="Net of VAT" k="net" right />
-                    <th className="h-10 px-3 text-right font-medium">SKUs</th>
-                    {scope.length > 0 && <th className="h-10 pr-(--card-spacing) pl-3 text-left font-medium">Restock</th>}
+                    <th scope="col" className="h-10 px-3 text-right font-medium">SKUs</th>
+                    {scope.length > 0 && canEditScope && (
+                      <th scope="col" className="h-10 w-10 pr-(--card-spacing)">
+                        <span className="sr-only">More actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -273,13 +277,16 @@ export function GoldlineStoresView({
                         <td className="py-2.5 pr-1 pl-(--card-spacing) text-right">
                           <Rank n={rankOf.get(s.store_code) ?? 0} />
                         </td>
-                        <td className="max-w-[22rem] px-3 py-2.5">
+                        <th scope="row" className="max-w-[24rem] px-3 py-2.5 text-left font-normal">
                           <span className="flex min-w-0 items-baseline gap-2" title={s.name}>
                             <span className={cn('truncate', !out && 'text-foreground')}>{titleName(s.name)}</span>
-                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{s.store_code}</span>
+                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                              {s.store_code}
+                              {showRegion && s.region ? ` · ${s.region}` : ''}
+                            </span>
                           </span>
-                        </td>
-                        {showRegion && <td className="px-3 py-2.5 text-xs text-muted-foreground">{s.region ?? '—'}</td>}
+                          {scope.length > 0 && <ScopeLine sc={sc} />}
+                        </th>
                         <td className="px-3 py-2.5 text-right tabular-nums">{s.units.toLocaleString()}</td>
                         <td className="px-3 py-2.5 text-right">
                           {/* The bar is the store's gross against the top store's: rank at a glance. */}
@@ -292,9 +299,9 @@ export function GoldlineStoresView({
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{peso(s.net)}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{s.skuCount}</td>
-                        {scope.length > 0 && (
-                          <td className="py-2 pr-(--card-spacing) pl-3">
-                            <ScopeCell sc={sc} canEdit={canEditScope} pending={pending} onChange={(v) => changeScope(s.store_code, v)} />
+                        {scope.length > 0 && canEditScope && (
+                          <td className="py-2 pr-(--card-spacing) pl-1 text-right">
+                            {sc && <ScopeMenu name={titleName(s.name)} sc={sc} pending={pending} onChange={(v) => changeScope(s.store_code, v)} />}
                           </td>
                         )}
                       </tr>
@@ -302,7 +309,7 @@ export function GoldlineStoresView({
                   })}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           )}
           <PagerBar
             page={safePage}
@@ -372,35 +379,35 @@ function Rank({n}: {n: number}) {
   return <span className="font-mono text-xs text-muted-foreground tabular-nums">{n}</span>;
 }
 
-function ScopeCell({sc, canEdit, pending, onChange}: {sc: StoreScope | undefined; canEdit: boolean; pending: boolean; onChange: (v: 'auto' | 'in' | 'out') => void}) {
-  if (!sc) return <span className="text-xs text-muted-foreground">—</span>;
-  // Say why only when it isn't the usual case (on, following sales).
-  const why = sc.override != null ? 'set by hand' : sc.sold_recently ? null : sc.last_sale_month ? `no sales since ${fmtMonth(sc.last_sale_month)}` : 'no sales on file';
-  const status = (
-    <span className="flex min-w-0 flex-col">
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{background: sc.in_scope ? 'var(--status-good)' : 'var(--muted-foreground)'}} />
-        <span className={sc.in_scope ? 'text-foreground' : 'text-muted-foreground'}>{sc.in_scope ? 'On' : 'Paused'}</span>
-      </span>
-      {why && <span className="pl-3 text-[11px] whitespace-nowrap text-muted-foreground">{why}</span>}
-    </span>
-  );
-  if (!canEdit) return status;
+/**
+ * Restock, said only when it isn't the usual (on, following sales): table audit, Dec 3. The Restock
+ * column read "On · Follow sales" on 301 of 326 stores; now a paused or hand-set store gets one line
+ * under its name.
+ */
+function ScopeLine({sc}: {sc: StoreScope | undefined}) {
+  if (!sc) return null;
+  if (sc.override == null && sc.in_scope) return null;
+  const why = sc.override != null ? 'set by hand' : sc.last_sale_month ? `no sales since ${fmtMonth(sc.last_sale_month)}` : 'no sales on file';
   return (
-    <span className="flex items-center justify-between gap-3">
-      {status}
-      <NativeSelect
-        aria-label="Restock setting"
-        title="Follow sales: on when the store sold in the last 3 months. Always on or never: your choice overrides the sales."
-        value={sc.override == null ? 'auto' : sc.override ? 'in' : 'out'}
-        disabled={pending}
-        onChange={(e) => onChange(e.target.value as 'auto' | 'in' | 'out')}
-        className="h-7 w-[8.5rem] border-transparent bg-transparent text-xs text-muted-foreground shadow-none hover:border-border hover:text-foreground focus-visible:text-foreground"
-      >
-        <option value="auto">Follow sales</option>
-        <option value="in">Always on</option>
-        <option value="out">Never</option>
-      </NativeSelect>
-    </span>
+    <Exception className="inline-flex items-center gap-1.5">
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{background: sc.in_scope ? 'var(--status-good)' : 'var(--muted-foreground)'}} />
+      {sc.in_scope ? 'Restock always on' : 'Restock paused'} · {why}
+    </Exception>
+  );
+}
+
+/** The store's restock setting, a rare change, in the row's ⋯ menu (was a dropdown on every row). */
+function ScopeMenu({name, sc, pending, onChange}: {name: string; sc: StoreScope; pending: boolean; onChange: (v: 'auto' | 'in' | 'out') => void}) {
+  const now = sc.override == null ? 'auto' : sc.override ? 'in' : 'out';
+  const opt = (v: 'auto' | 'in' | 'out', label: string) => ({label, icon: now === v ? Check : undefined, disabled: pending || now === v, onClick: () => onChange(v)});
+  return (
+    <RowMenu
+      name={name}
+      items={[
+        opt('auto', 'Restock: follow sales (sold in the last 3 months)'),
+        opt('in', 'Restock: always on'),
+        opt('out', 'Restock: never'),
+      ]}
+    />
   );
 }
