@@ -5,15 +5,17 @@
 // 1. Native binaries. `npm ci` on the Mac installs darwin-arm64 builds of the runtime native packages
 //    (@napi-rs/canvas for the PDF renderer, sharp pulled in by Next). Vercel's functions cannot load them:
 //    the renderer would fail with "Cannot find module" and the read silently falls back to the whole PDF.
-//    `install` (default) adds the linux x64 builds next to them, at the paths and versions package-lock.json
-//    records (tarball from the lock's `resolved` URL, checked against its `integrity` hash).
 // 2. Architecture. `vercel build` stamps every function with the host's arch ("arm64"); production builds
-//    on Vercel are "x86_64". `--finalize` (after `vercel build`) sets x86_64, removes the darwin binaries
-//    from each function (they only add size), and fails unless every function that ships a native package
-//    now ships its linux x64 build.
+//    on Vercel are "x86_64".
 //
-//   node scripts/ci/add-linux-natives.mjs              before `vercel build`
-//   node scripts/ci/add-linux-natives.mjs --finalize   after `vercel build`, before `vercel deploy --prebuilt`
+// Both steps run AFTER `vercel build`, because `vercel build` reinstalls dependencies itself and would wipe
+// anything added to node_modules before it:
+//   node scripts/ci/add-linux-natives.mjs              add the linux x64 builds to node_modules, at the paths
+//                                                      and versions package-lock.json records (tarball from
+//                                                      the lock's `resolved` URL, checked against `integrity`)
+//   node scripts/ci/add-linux-natives.mjs --finalize   in every function: set x86_64, map the linux package
+//                                                      files in next to each darwin one, drop the darwin files;
+//                                                      fails if a darwin package has no linux build to swap in
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
@@ -87,6 +89,7 @@ function finalize() {
   if (!existsSync(root)) throw new Error(`${root} not found: run vercel build first`);
   let nodeFuncs = 0;
   let dropped = 0;
+  let swapped = 0;
   const missing = [];
   for (const dir of funcDirs(root)) {
     const cfgPath = join(dir, '.vc-config.json');
@@ -95,30 +98,37 @@ function finalize() {
     if (!String(cfg.runtime ?? '').startsWith('nodejs')) continue; // edge middleware has no arch
     nodeFuncs += 1;
     cfg.architecture = 'x86_64';
-    const map = cfg.filePathMap ?? {};
-    const shipped = [...Object.keys(map), ...copiedFiles(dir).map((p) => p.slice(dir.length + 1))];
-    for (const [linux, darwin] of PAIRS) {
-      if (shipped.some((p) => p.includes(`${darwin}/`)) && !shipped.some((p) => p.includes(`${linux}/`))) {
-        missing.push(`${dir}: ${linux}`);
-      }
-    }
-    for (const key of Object.keys(map)) {
-      if (DARWIN.test(`/${key}`)) {
-        delete map[key];
-        dropped += 1;
-      }
-    }
+    const map = (cfg.filePathMap ??= {});
     for (const p of copiedFiles(dir)) {
-      if (DARWIN.test(p)) {
-        rmSync(p);
-        dropped += 1;
+      if (DARWIN.test(p)) throw new Error(`${p}: darwin binary copied into the function (expected filePathMap only)`);
+    }
+    // Each darwin package dir the function ships (top level and nested, e.g. under pdf-to-img).
+    const darwinDirs = new Map();
+    for (const key of Object.keys(map)) {
+      for (const [linux, darwin] of PAIRS) {
+        const i = key.indexOf(`${darwin}/`);
+        if (i >= 0) darwinDirs.set(key.slice(0, i + darwin.length), key.slice(0, i) + linux);
       }
+    }
+    for (const [darwinDir, linuxDir] of darwinDirs) {
+      if (!existsSync(join(linuxDir, 'package.json'))) {
+        missing.push(`${dir}: ${linuxDir}`);
+        continue;
+      }
+      for (const file of copiedFiles(linuxDir)) map[file] = file; // repo-relative, same as vercel build writes
+      for (const key of Object.keys(map)) {
+        if (key.startsWith(`${darwinDir}/`)) {
+          delete map[key];
+          dropped += 1;
+        }
+      }
+      swapped += 1;
     }
     writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
   }
   if (nodeFuncs === 0) throw new Error('no Node.js functions found in the build output');
-  if (missing.length) throw new Error(`linux x64 native build missing (run without --finalize before vercel build):\n  ${missing.join('\n  ')}`);
-  console.log(`ok: ${nodeFuncs} functions set to x86_64, ${dropped} darwin-only files dropped`);
+  if (missing.length) throw new Error(`linux x64 native build missing (run without --finalize first):\n  ${missing.join('\n  ')}`);
+  console.log(`ok: ${nodeFuncs} functions set to x86_64, ${swapped} darwin packages swapped for linux x64 (${dropped} darwin files dropped)`);
 }
 
 if (process.argv.includes('--finalize')) finalize();

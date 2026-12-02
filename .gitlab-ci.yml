@@ -50,13 +50,14 @@ stages:
       # coop-cedar-staging.vercel.app (attached to the custom environment). No alias step needed.
       if [ "${PREBUILT:-0}" = "1" ]; then
         # Build here on the runner and upload only the output, so Vercel bills no build time.
-        # The runner is a macOS arm64 shell runner: add-linux-natives.mjs adds the linux x64 native
-        # binaries before the build and, after it, sets the functions to x86_64 and drops the darwin ones.
+        # The runner is a macOS arm64 shell runner: after the build (vercel build reinstalls dependencies, so
+        # not before), add-linux-natives.mjs adds the linux x64 native binaries, swaps them into every function
+        # for the darwin ones and sets the functions to x86_64.
         rm -rf .vercel/output
         npm ci --no-fund --no-audit
         vercel pull --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
-        node scripts/ci/add-linux-natives.mjs
         vercel build --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
+        node scripts/ci/add-linux-natives.mjs
         node scripts/ci/add-linux-natives.mjs --finalize
         vercel deploy --prebuilt $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
           --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
