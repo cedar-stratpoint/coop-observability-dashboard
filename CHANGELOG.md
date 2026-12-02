@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Staging builds on our GitLab runner, not on Vercel (Dec 2)
+
+Cloud Cost Audit follow-up: Vercel bills build time per core-minute (~$0.036 per build), and staging was ~15 builds a day.
+- **`deploy:staging` now deploys prebuilt** (`PREBUILT: '1'`): `npm ci` -> `vercel pull --environment=staging` -> `vercel build` -> `vercel deploy --prebuilt`. Vercel only receives `.vercel/output`, so staging stops using Vercel build time (~$16/mo). `.next/cache` is cached between staging jobs. `main` is unchanged (still built by Vercel) until staging has run this way for a while.
+- **The `coop` runner is a macOS arm64 shell runner** (`image: node:24` is ignored), so a plain prebuilt deploy would ship darwin binaries on arm64 functions. `scripts/ci/add-linux-natives.mjs` adds the linux x64 builds of the runtime natives (`@napi-rs/canvas` for the PDF renderer, both versions; `sharp`) from the lock's tarballs with integrity checks, and `--finalize` sets every function to `x86_64`, drops the darwin binaries and fails the job if any function would ship a native package without its linux build. Rehearsed locally: 180 functions x86_64, linux canvas in every renderer function, no darwin binaries left.
+- `rm -rf .vercel` in `after_script` (pulled env secrets never stay on the runner) and `.vercel/` in `.gitignore`.
+- **Check after the first run:** `/api/health` on staging reports the commit (the job checks it), then upload a scan on staging and search the logs for "Cannot find module". If anything is off, set `PREBUILT: '0'` to go back to Vercel builds.
+
 ## Unreleased — Flags fixes before QA: one blocking rule, one To do count, BA links, reopening a price (Dec 1)
 
 Found while writing the Reconcile / Flags / Review user stories for QA; each was checked against the code and Nichido Staging data before fixing.

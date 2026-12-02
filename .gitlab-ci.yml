@@ -11,6 +11,9 @@
 # Setup (GitLab project, Settings > CI/CD > Variables): COOP_VERCEL_TOKEN (masked, protected),
 # VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
 # branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
+#
+# Staging deploys prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output. The coop runner is a
+# macOS arm64 shell runner (image: is ignored), so scripts/ci/add-linux-natives.mjs makes the output linux x64.
 
 workflow:
   rules:
@@ -45,8 +48,22 @@ stages:
       # VERCEL_GIT_* stay empty on CLI deploys, so pass the commit for /api/health to report.
       # The domain follows the target: --prod gets coop-cedar.vercel.app, --environment=staging gets
       # coop-cedar-staging.vercel.app (attached to the custom environment). No alias step needed.
-      vercel deploy $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
-        --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      if [ "${PREBUILT:-0}" = "1" ]; then
+        # Build here on the runner and upload only the output, so Vercel bills no build time.
+        # The runner is a macOS arm64 shell runner: add-linux-natives.mjs adds the linux x64 native
+        # binaries before the build and, after it, sets the functions to x86_64 and drops the darwin ones.
+        rm -rf .vercel/output
+        npm ci --no-fund --no-audit
+        vercel pull --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
+        node scripts/ci/add-linux-natives.mjs
+        vercel build --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
+        node scripts/ci/add-linux-natives.mjs --finalize
+        vercel deploy --prebuilt $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
+          --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      else
+        vercel deploy $DEPLOY_ARGS --yes --token "$COOP_VERCEL_TOKEN" \
+          --env DEPLOY_COMMIT_SHA="$CI_COMMIT_SHA" --env DEPLOY_COMMIT_REF="$CI_COMMIT_BRANCH"
+      fi
     # Smoke check: the public domain answers, is on this branch, and its database is reachable.
     - |
       set -eu
@@ -68,6 +85,8 @@ stages:
       done
       echo "Health check failed for $SITE_URL"; exit 1
   after_script:
+    # vercel pull writes the environment's secrets to .vercel/; don't leave them on the runner's disk.
+    - rm -rf .vercel
     # Google Chat notice on success or failure. Skipped when GCHAT_WEBHOOK_URL is not set.
     - |
       if [ -z "${GCHAT_WEBHOOK_URL:-}" ]; then echo "GCHAT_WEBHOOK_URL not set; skipping"; exit 0; fi
@@ -86,9 +105,14 @@ deploy:staging:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
     DEPLOY_ARGS: --environment=staging
+    PREBUILT: '1' # build on the runner, deploy the output (no Vercel build time); main still builds on Vercel
     ENV_LABEL: Staging
     EXPECT_ENV: staging
     SITE_URL: https://coop-cedar-staging.vercel.app
+  cache:
+    key: next-cache-staging
+    paths:
+      - .next/cache
   environment:
     name: staging
     url: https://coop-cedar-staging.vercel.app
