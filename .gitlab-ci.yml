@@ -103,6 +103,11 @@ stages:
 
 deploy:staging:
   extends: .vercel_deploy
+  # Pinned to Lance's Mac (shell runner) while prebuilt staging is on trial. Three runners carry "coop"
+  # (Lance MacBook M4, Rick's M4 with Docker, Dave M5) and GitLab hands the job to whichever polls first;
+  # Rick's Docker was down for #75370. If this Mac is offline the job waits (pending) instead of failing.
+  tags:
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
