@@ -12,8 +12,9 @@
 # VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
 # branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
 #
-# Staging deploys prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output. The coop runner is a
-# macOS arm64 shell runner (image: is ignored), so scripts/ci/add-linux-natives.mjs makes the output linux x64.
+# Staging deploys prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output. Two runners carry the
+# coop tag and either may take a job: a macOS arm64 shell runner (image: is ignored) and a Docker runner (node:24,
+# linux arm64). scripts/ci/add-linux-natives.mjs detects the host and makes the output linux x64 on both.
 
 workflow:
   rules:
@@ -50,9 +51,9 @@ stages:
       # coop-cedar-staging.vercel.app (attached to the custom environment). No alias step needed.
       if [ "${PREBUILT:-0}" = "1" ]; then
         # Build here on the runner and upload only the output, so Vercel bills no build time.
-        # The runner is a macOS arm64 shell runner: after the build (vercel build reinstalls dependencies, so
-        # not before), add-linux-natives.mjs adds the linux x64 native binaries, swaps them into every function
-        # for the darwin ones and sets the functions to x86_64.
+        # The runner may be macOS arm64 or linux arm64: after the build (vercel build reinstalls dependencies,
+        # so not before), add-linux-natives.mjs adds the linux x64 native binaries, swaps them into every
+        # function for the host's ones and sets the functions to x86_64.
         rm -rf .vercel/output
         npm ci --no-fund --no-audit
         vercel pull --yes $DEPLOY_ARGS --token "$COOP_VERCEL_TOKEN"
