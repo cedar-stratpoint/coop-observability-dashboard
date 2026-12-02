@@ -1,22 +1,33 @@
 'use client';
 
 import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
+import {createPortal} from 'react-dom';
 import Link from 'next/link';
-import {useRouter} from 'next/navigation';
-import {AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Crosshair, ExternalLink, FileText, Loader2, Maximize2, X} from 'lucide-react';
+import {NamedReturnLink} from '@/components/analyst/back-nav';
+import {useRouter, useSearchParams} from 'next/navigation';
+import {AlertDialog} from '@base-ui/react/alert-dialog';
+import {AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Crosshair, ExternalLink, FileText, Loader2, X} from 'lucide-react';
 import type {BatchRow, ExtractionRecord, StoreOption, UploadRow} from '@/src/goldline-data';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
 import {ScanPageViewer} from '@/components/analyst/scan-page-viewer';
+import {scanPointBox, scanPointNote, useScanRotation, viewLines} from '@/components/analyst/scan-rotation';
+import {usePageLines} from '@/components/analyst/page-lines';
+import {measuredAt} from '@/src/goldline-ruled-lines';
+import {estimateRowBoxes} from '@/src/row-box-fill';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
-import {rowBandFor} from '@/src/goldline-extract';
-import {commitBatchAction, updateBatchInfoAction} from '@/app/uploads/actions';
-import {batchCoverage, batchReadiness, storeConflict, scanPageLabel, FORM_PAGES} from '@/src/upload-batch';
+import {commitBatchAction, setBandPriceAction, setBandPricesAction, updateBatchInfoAction} from '@/app/uploads/actions';
+import {batchCoverage, batchReadiness, storeConflict, scanPageLabel, scanPageNumber, FORM_PAGES} from '@/src/upload-batch';
 import {uploadSource} from '@/src/goldline-upload-groups';
 import {LOW_BELOW, rowConfidence, toneText} from '@/src/review-confidence';
+import {fmtTriagePeriod} from '@/src/goldline-triage-format';
 import {stepFlag, unresolvedFlags, type CatalogLite} from '@/src/review-workbench';
+import {answeredBandRows, cleanBands, flaggedRowIndexes, withPickedPrices, type PaperBand} from '@/src/band-prices';
 import {draftKey, packPage, parseDraft, unpackPage, type Draft} from '@/src/review-draft';
 import {DocumentConfidence} from '@/components/analyst/document-confidence';
 import {reviewRowEl, ReviewRows, type ColKey, type ReviewView} from '@/components/analyst/review-rows';
+import {ReviewFlagsProvider} from '@/components/analyst/review-flags';
+import type {ReviewMark} from '@/src/goldline-review-marks';
+import type {AddableItem} from '@/src/review-add-row';
 import {useUploadQueue} from '@/components/analyst/upload-queue';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -33,6 +44,7 @@ export type BatchReviewPage = {
   upload: UploadRow;
   extraction: ExtractionRecord | null;
   productNames: Record<string, string>;
+  rowNames: (string | null)[];
   scanUrl: string | null;
   detectedStore: string | null;
 };
@@ -44,6 +56,8 @@ type PageState = {
   view: ReviewView;
   query: string;
   seed: string; // which server snapshot the edits started from (see seedKey)
+  /** Band price picks saved this session (absent: the page's bands as read). */
+  bands?: PaperBand[];
 };
 
 // A page's edits start from its extraction. Re-seed only when the server has something
@@ -52,16 +66,15 @@ type PageState = {
 const seedKey = (p: BatchReviewPage) => `${p.upload.status}:${p.extraction ? p.extraction.data?.rows?.length ?? 0 : 'none'}`;
 
 function flagsOf(p: BatchReviewPage): number[] {
-  return (p.extraction?.data?.rows ?? [])
-    .map((r, i) => ({c: rowConfidence(r.confidence), i}))
-    .filter((x) => x.c < LOW_BELOW)
-    .map((x) => x.i);
+  // Low-confidence rows, plus one row per band whose paper points at another price, answered
+  // or not (a priced band stays listed, resolved; owner QA, Nov 30).
+  return flaggedRowIndexes(p.extraction?.data, LOW_BELOW, {answered: true});
 }
 
 function seedPage(p: BatchReviewPage): PageState {
   return {
     rows: (p.extraction?.data?.rows ?? []).map((r) => ({...r})),
-    resolved: new Set<number>(),
+    resolved: new Set<number>(answeredBandRows(p.extraction?.data, LOW_BELOW)),
     active: null,
     view: flagsOf(p).length ? 'needs' : 'all',
     query: '',
@@ -90,7 +103,13 @@ export function BatchReview({
   bas,
   otherFiles,
   initialPageId = null,
+  marks = [],
+  addable = [],
 }: {
+  /** Catalog products the reviewer can add as rows (NICH-42 Add product row). */
+  addable?: AddableItem[];
+  /** Every page's review flags (NICH-42). */
+  marks?: ReviewMark[];
   company: string;
   canEdit: boolean;
   batch: BatchRow;
@@ -99,12 +118,15 @@ export function BatchReview({
   catalog: Record<string, CatalogLite>;
   stores: StoreOption[];
   /** The BA list: each store's current BA and every name, for the BA field. */
-  bas?: {byStore: Record<string, string>; names: string[]};
+  bas?: {byStore: Record<string, string>; names: string[]; roster?: string[]};
   otherFiles: UploadRow[];
   /** The page (upload id) to open on: set when the reviewer came in from one file. */
   initialPageId?: string | null;
 }) {
   const router = useRouter();
+  // Opened from the Flags hub (a flagged page redirected here with ?from=flags): Back names the
+  // flags view and returns to it, instead of the scan.
+  const fromFlags = useSearchParams().get('from') === 'flags';
   const queue = useUploadQueue();
   const committed = batch.status === 'committed';
   const editable = canEdit && !committed;
@@ -126,6 +148,7 @@ export function BatchReview({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const [committing, startCommit] = useTransition();
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Flags per page come from the reader (editing a value doesn't change its confidence).
   const flaggedById = useMemo(() => Object.fromEntries(pages.map((p) => [p.upload.id, flagsOf(p)])), [pages]);
@@ -164,6 +187,13 @@ export function BatchReview({
   const readiness = batchReadiness({storeCode, periodStart, periodEnd, pages: pageInfo});
   // Store-change guard: which pages read which store, so a mixed-store batch is flagged.
   const storeGuard = storeConflict(pageInfo.filter((p) => p.status === 'needs_review'));
+  // This batch isn't one store's form when several stores were read, or when most form
+  // pages carry more than one sheet (a shuffled pile the splitter couldn't separate). Then
+  // the screen stops calling it "this store's form" and points at sorting, not committing.
+  const notOneForm = !committed && (storeGuard.conflict || coverage.duplicates.length >= 3);
+
+  // Rows the commit will actually write, for the confirm summary.
+  const reviewableRows = reviewable.reduce((n, p) => n + (state[p.upload.id]?.rows.length ?? p.extraction?.data?.rows?.length ?? 0), 0);
 
   const tab = Math.max(0, pages.findIndex((p) => p.upload.id === tabId));
   const setTab = (k: number) => {
@@ -227,10 +257,58 @@ export function BatchReview({
     }
   }, [hydrated, state, pages, editable, committed, batch.id]);
   const cur = pages[tab];
+  // Upside-down scans show upright; the reviewer can flip any page the detection got wrong.
+  const rot = useScanRotation(cur?.upload.id, cur?.upload.orientation);
+  // The row the reviewer points at (hover or focus): boxed on the scan beside the rows when the read
+  // located it. Cleared when the page changes.
+  const [pointRow, setPointRow] = useState<number | null>(null);
+  useEffect(() => setPointRow(null), [cur?.upload.id]);
   const curState = cur ? state[cur.upload.id] : null;
+  // Jumping to a flag (the navigator) points the scan at that row too.
+  useEffect(() => {
+    if (curState?.active != null) setPointRow(curState.active);
+  }, [curState?.active]);
+  const boxEstimates = useMemo(
+    () => estimateRowBoxes(cur?.extraction?.data?.rows ?? [], (c) => catalog[c]?.productLine, (c) => cur?.productNames[c]),
+    [cur?.extraction, cur?.productNames, catalog],
+  );
+  // The scan's printed lines (owner QA, Nov 30: arced scans): the pointer and guide follow them.
+  const pageLines = usePageLines(cur?.upload.id, Boolean(cur?.scanUrl && cur?.extraction));
+  const shownLines = useMemo(() => viewLines(pageLines, rot.flipped), [pageLines, rot.flipped]);
+  const pointX = useMemo(
+    () => measuredAt(pageLines, (cur?.extraction?.data?.rows ?? []).map((r) => r.box), cur?.extraction?.data?.slant?.px ?? 0.12),
+    [pageLines, cur?.extraction],
+  );
+  const pointBox = scanPointBox(pointRow != null ? curState?.rows[pointRow] : null, cur?.extraction?.data?.slant, rot.flipped, pointRow != null ? boxEstimates[pointRow] : null, pageLines, pointX);
+  const pointNote = pointRow != null ? scanPointNote(curState?.rows[pointRow], Boolean(curState?.rows[pointRow]?.box || boxEstimates[pointRow])) : null;
   const curFlags = cur ? flaggedById[cur.upload.id] ?? [] : [];
   const setCur = (p: Partial<PageState> | ((s: PageState) => Partial<PageState>)) =>
     cur && setState((all) => ({...all, [cur.upload.id]: {...all[cur.upload.id], ...(typeof p === 'function' ? p(all[cur.upload.id]) : p)}}));
+  // This page's band price picks (QA Nov 25): a picked band is valued at its picked price.
+  const curBands = curState?.bands ?? cleanBands(cur?.extraction?.data?.bands);
+  const curCatalog = useMemo(() => withPickedPrices(catalog, curBands), [catalog, curBands]);
+  async function pickBandPrice(group: string, price: number | null): Promise<string | null> {
+    if (!cur) return 'That page could not be found.';
+    const res = await setBandPriceAction({company, uploadId: cur.upload.id, group, price});
+    if (!res.ok) return res.error;
+    const b = res.bands.find((x) => x.group === group);
+    const i = b?.first_index;
+    // The pick answers the band's flag; a row also low on confidence still wants its own look.
+    const answers = price != null && i != null && rowConfidence(cur.extraction?.data?.rows?.[i]?.confidence) >= LOW_BELOW && !cur.extraction?.data?.rows?.[i]?.oos?.check;
+    setCur((s) => ({bands: res.bands, resolved: answers ? new Set(s.resolved).add(i as number) : s.resolved}));
+    return null;
+  }
+  async function pickBandPrices(picks: Array<{group: string; price: number}>): Promise<string | null> {
+    if (!cur) return 'That page could not be found.';
+    const res = await setBandPricesAction({company, uploadId: cur.upload.id, picks});
+    if (!res.ok) return res.error;
+    const read = cur.extraction?.data?.rows ?? [];
+    const answered = picks
+      .map((p) => res.bands.find((x) => x.group === p.group)?.first_index)
+      .filter((i): i is number => i != null && rowConfidence(read[i]?.confidence) >= LOW_BELOW && !read[i]?.oos?.check);
+    setCur((s) => ({bands: res.bands, resolved: new Set([...s.resolved, ...answered])}));
+    return null;
+  }
 
   function saveInfo(next: {storeCode?: string; periodStart?: string; periodEnd?: string}) {
     const v = {storeCode, periodStart, periodEnd, ...next};
@@ -268,6 +346,10 @@ export function BatchReview({
             selling_area: r.selling_area,
             delivery: r.delivery,
             ending_on_hand: r.ending_on_hand,
+            // A product written in that isn't in the catalog travels by name (kept for SKU Linking),
+            // with any price written beside it; any row can be marked pulled out (owner QA, Nov 30).
+            ...(r.item_code ? {} : {printed_name: r.printed_name ?? null, unit_price: r.unit_price ?? null}),
+            ...(r.pulled_out ? {pulled_out: true} : {}),
           })),
         })),
       });
@@ -298,24 +380,30 @@ export function BatchReview({
   const curPageLabel = cur ? scanPageLabel(cur.upload.filename).title : null;
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 pt-6 pb-6">
+    <ReviewFlagsProvider company={company} initial={marks} canFlag={canEdit}>
+    <div className="mx-auto flex w-full max-w-[140rem] flex-col gap-5 px-4 pt-6 pb-6 xl:px-6">
       <div className="flex flex-col gap-1.5">
         <nav className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" aria-label="Breadcrumb">
-          <button
-            type="button"
-            onClick={() => {
-              // Use window.history.back(), not router.back(): the page switcher updates the
-              // URL with window.history.replaceState, after which Next's router.back() fails
-              // to pop (it stays on this batch and grows history). A raw history.back() pops
-              // correctly to the scan; fall back to the scan URL on a deep link with nothing
-              // to pop.
-              if (typeof window !== 'undefined' && window.history.length > 1) window.history.back();
-              else router.push(`/uploads/scan/${encodeURIComponent(scanSource)}`);
-            }}
-            className="inline-flex shrink-0 items-center gap-1 transition-colors hover:text-foreground"
-          >
-            <ArrowLeft className="size-3.5" /> <span className="max-w-[16rem] truncate">{scanSource}</span>
-          </button>
+          {/* A breadcrumb to the scan, so it links straight there. (Not history.back(): the
+              scan board is filter-heavy, and stepping back through history just retraced the
+              view tabs / version cards / store chips the reviewer had clicked.) */}
+          {fromFlags ? (
+            <NamedReturnLink
+              listKey="flags"
+              fallback="/flags"
+              fallbackLabel="Flags"
+              detailPrefix="/uploads/"
+              icon={<ArrowLeft className="size-3.5 shrink-0" />}
+              className="inline-flex min-w-0 max-w-[18rem] shrink-0 items-center gap-1 transition-colors hover:text-foreground"
+            />
+          ) : (
+            <Link
+              href={`/uploads/scan/${encodeURIComponent(scanSource)}`}
+              className="inline-flex min-w-0 shrink-0 items-center gap-1 transition-colors hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" /> <span className="max-w-[16rem] truncate">{scanSource}</span>
+            </Link>
+          )}
           {curPageLabel && (
             <span
               className="inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums"
@@ -326,10 +414,16 @@ export function BatchReview({
           )}
         </nav>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-heading text-xl font-semibold tracking-tight">Review this store&apos;s form</h1>
+          <h1 className="font-heading text-xl font-semibold tracking-tight">{notOneForm ? 'This batch is not one store’s form' : 'Review this store’s form'}</h1>
           {committed ? (
             <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium" style={{color: toneText('var(--status-good)'), background: 'color-mix(in oklab, var(--status-good) 14%, transparent)'}}>
               <CheckCircle2 className="size-3.5" /> Committed
+            </span>
+          ) : notOneForm ? (
+            <span className="text-sm text-muted-foreground">
+              {storeGuard.conflict
+                ? 'Several stores are mixed here. Sort it into one form per store in Uploads before committing.'
+                : 'Most pages have more than one sheet, so this is not one form yet. Sort them in Uploads before committing.'}
             </span>
           ) : totalRows > 0 ? (
             <span className="text-sm text-muted-foreground">
@@ -346,7 +440,7 @@ export function BatchReview({
             </span>
           ) : (
             <span className="text-xs text-muted-foreground">
-              {pages.length} {pages.length === 1 ? 'page' : 'pages'}
+              {pages.length} {pages.length === 1 ? 'sheet' : 'sheets'}
             </span>
           )}
         </div>
@@ -356,7 +450,7 @@ export function BatchReview({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm" style={{color: toneText('var(--status-good)'), background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
           <span className="inline-flex items-center gap-2">
             <CheckCircle2 className="size-4" />
-            {done != null ? `Committed ${done} counts from ${reviewable.length} ${reviewable.length === 1 ? 'page' : 'pages'}.` : 'This form is committed.'}
+            {done != null ? `Committed ${done} counts from ${reviewable.length} ${reviewable.length === 1 ? 'sheet' : 'sheets'}.` : 'This form is committed.'}
           </span>
           <Link href={inventoryHref} className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline">
             View in Inventory <ArrowRight className="size-3.5" />
@@ -410,7 +504,7 @@ export function BatchReview({
                   className={fieldCls}
                 />
                 <datalist id="ba-names">
-                  {(bas?.names ?? []).map((n) => (
+                  {(bas?.roster ?? bas?.names ?? []).map((n) => (
                     <option key={n} value={n} />
                   ))}
                 </datalist>
@@ -428,7 +522,7 @@ export function BatchReview({
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               {coverage.duplicates.length > 0 && (
                 <span className="inline-flex items-center gap-1" style={{color: toneText('var(--status-warn)')}}>
-                  <AlertTriangle className="size-3.5" aria-hidden /> Page {coverage.duplicates.join(', ')} is here twice. Remove the extra copy from Uploads.
+                  <AlertTriangle className="size-3.5" aria-hidden /> Page {coverage.duplicates.join(', ')} has more than one sheet here. A form commits one sheet per page, so split this batch by store, or remove extras from Uploads, before you commit.
                 </span>
               )}
               {coverage.missing.length > 0 && (
@@ -472,7 +566,7 @@ export function BatchReview({
 
       {pages.length === 0 ? (
         <Card>
-          <CardContent className="px-6 py-10 text-center text-sm text-muted-foreground">No scanned pages in this batch yet.</CardContent>
+          <CardContent className="px-6 py-10 text-center text-sm text-muted-foreground">No scanned sheets in this batch yet.</CardContent>
         </Card>
       ) : (
         <>
@@ -481,80 +575,101 @@ export function BatchReview({
               Law). A copy chip shows only its status; the group header carries the
               number. Unknown pages collapse behind a disclosure. */}
           {(() => {
-            // index-keyed copies per page number (1-5), plus the 'unknown' bucket.
+            // index-keyed sheets per form-page number (1-5), plus the 'unknown' bucket.
             const byPage = new Map<string, number[]>();
             pages.forEach((p, k) => {
               const key = p.page ? String(p.page) : 'unknown';
               (byPage.get(key) ?? byPage.set(key, []).get(key)!).push(k);
             });
-            const chip = (k: number, n: number, idxInGroup: number, groupSize: number) => {
+            // Each chip is one scanned sheet. It leads with the sheet's real page in the scan
+            // ("P.52") so every sheet stays identifiable — they are not interchangeable copies.
+            const chip = (k: number) => {
               const p = pages[k];
               const info = pageInfo[k];
               const open = Math.max(0, info.flagged - info.resolved);
-              const dup = p.page != null && coverage.duplicates.includes(p.page);
+              const multi = p.page != null && coverage.duplicates.includes(p.page);
+              const sheetNo = scanPageNumber(p.upload.filename);
+              const committed = p.upload.status === 'committed';
+              const selected = tab === k;
               return (
                 <button
                   key={p.upload.id}
                   role="tab"
                   type="button"
-                  aria-selected={tab === k}
-                  aria-label={`Page ${p.page ?? '?'}${groupSize > 1 ? ` copy ${idxInGroup + 1}` : ''}`}
+                  aria-selected={selected}
+                  aria-label={`${sheetNo ? `Scan page ${sheetNo}` : p.upload.filename}, form page ${p.page ?? 'unknown'}`}
                   onClick={() => setTab(k)}
                   className={cn(
-                    'inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97]',
-                    tab === k ? 'border-primary bg-primary/10' : 'border-border hover:border-foreground/30',
+                    'inline-flex h-9 items-center gap-2.5 rounded-xl border px-3 text-sm transition-[background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.975]',
+                    selected
+                      ? 'border-primary/60 bg-primary/10 ring-1 ring-inset ring-primary/30'
+                      : 'border-border bg-card hover:border-foreground/25 hover:bg-muted/40',
                   )}
                 >
-                  {groupSize > 1 && <span className="text-xs text-muted-foreground tabular-nums">{idxInGroup + 1}</span>}
-                  {p.upload.status === 'committed' ? (
-                    <CheckCircle2 className="size-3.5" style={{color: 'var(--status-good)'}} aria-label="committed" />
+                  <span className="font-mono text-[13px] font-semibold tabular-nums">{sheetNo ? `P.${sheetNo}` : '—'}</span>
+                  {committed ? (
+                    <CheckCircle2 className="size-4" style={{color: 'var(--status-good)'}} aria-label="committed" />
                   ) : open ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums" style={{color: toneText('var(--status-crit)'), background: 'color-mix(in oklab, var(--status-crit) 14%, transparent)'}}>
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold tabular-nums" style={{color: toneText('var(--status-warn)'), background: 'color-mix(in oklab, var(--status-warn) 16%, transparent)'}}>
                       {open}
                     </span>
                   ) : (
-                    <CheckCircle2 className="size-3.5 text-muted-foreground" aria-label="nothing to check" />
+                    <CheckCircle2 className="size-4 text-muted-foreground/70" aria-label="nothing to check" />
                   )}
-                  {dup && <AlertTriangle className="size-3.5" style={{color: 'var(--status-warn)'}} aria-label="duplicate page" />}
+                  {multi && <AlertTriangle className="size-3.5" style={{color: 'var(--status-warn)'}} aria-label="more than one sheet for this page" />}
                 </button>
               );
             };
             const unknown = byPage.get('unknown') ?? [];
             return (
-              <div role="tablist" aria-label="Pages" className="flex flex-col gap-1.5">
-                {FORM_PAGES.map((n) => {
-                  const copies = byPage.get(String(n)) ?? [];
-                  if (copies.length === 0) {
-                    return coverage.missing.includes(n) && coverage.missing.length < 5 ? (
-                      <div key={n} className="flex items-center gap-2">
-                        <span className="w-14 shrink-0 text-xs font-medium text-muted-foreground">Page {n}</span>
-                        <span className="text-xs text-muted-foreground/60">not in this batch</span>
+              <div className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Form pages</span>
+                  <span className="text-[11px] text-muted-foreground/70">
+                    each chip is a scanned sheet <span className="text-muted-foreground/50">·</span> <span className="font-mono">P.</span> = its page in the scan
+                  </span>
+                </div>
+                <div role="tablist" aria-label="Form pages" className="flex flex-col gap-2">
+                  {FORM_PAGES.map((n) => {
+                    const copies = byPage.get(String(n)) ?? [];
+                    const present = copies.length > 0;
+                    // A page with no sheet here still gets a quiet row (when only a few are
+                    // missing) so the five form pages read as one consistent column.
+                    if (!present && !(coverage.missing.includes(n) && coverage.missing.length < 5)) return null;
+                    return (
+                      <div key={n} className="flex min-h-9 flex-wrap items-center gap-3">
+                        <span
+                          className={cn(
+                            'grid size-7 shrink-0 place-items-center rounded-lg border font-mono text-xs font-semibold tabular-nums',
+                            present ? 'border-border bg-muted text-foreground' : 'border-border/70 text-muted-foreground/60',
+                          )}
+                        >
+                          {n}
+                        </span>
+                        <span className={cn('w-12 shrink-0 text-[13px]', present ? 'font-medium text-foreground' : 'text-muted-foreground')}>Page {n}</span>
+                        {present ? (
+                          <div className="flex flex-wrap items-center gap-2">{copies.map((k) => chip(k))}</div>
+                        ) : (
+                          <span className="rounded-[10px] border border-dashed border-border px-3 py-1.5 text-xs text-muted-foreground/60">Not in this batch</span>
+                        )}
                       </div>
-                    ) : null;
-                  }
-                  return (
-                    <div key={n} className="flex items-center gap-2">
-                      <span className="w-14 shrink-0 text-xs font-medium">Page {n}</span>
-                      <div className="flex flex-wrap gap-1.5">{copies.map((k, i) => chip(k, n, i, copies.length))}</div>
+                    );
+                  })}
+                  {unknown.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setOpenGroups((g) => ({...g, unknown: !g.unknown}))}
+                        aria-expanded={Boolean(openGroups.unknown)}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        <ChevronDown className={cn('size-4 transition-transform duration-150', openGroups.unknown && 'rotate-180')} />
+                        No page number ({unknown.length})
+                      </button>
+                      {openGroups.unknown && <div className="flex flex-wrap items-center gap-2">{unknown.map((k) => chip(k))}</div>}
                     </div>
-                  );
-                })}
-                {unknown.length > 0 && (
-                  <div className="flex items-start gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setOpenGroups((g) => ({...g, unknown: !g.unknown}))}
-                      aria-expanded={Boolean(openGroups.unknown)}
-                      className="inline-flex h-6 shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      <ChevronDown className={cn('size-3.5 transition-transform', openGroups.unknown && 'rotate-180')} />
-                      Unknown ({unknown.length})
-                    </button>
-                    {openGroups.unknown && (
-                      <div className="flex flex-wrap gap-1.5">{unknown.map((k, i) => chip(k, 0, i, unknown.length))}</div>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             );
           })()}
@@ -562,7 +677,7 @@ export function BatchReview({
           {cur && curState && (
             <div role="tabpanel" className="flex flex-col gap-5 lg:flex-row lg:items-start">
               {cur.scanUrl && (
-                <div className="lg:sticky lg:top-[calc(3.5rem+1rem)] lg:w-[28%] lg:shrink-0">
+                <div className="lg:sticky lg:top-[calc(3.5rem+1rem)] lg:w-[40%] lg:shrink-0 2xl:w-[45%]">
                   <Card>
                     <CardContent className="flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2">
@@ -573,33 +688,21 @@ export function BatchReview({
                           <ExternalLink className="size-3.5" /> Open
                         </a>
                       </div>
-{/* Phones can't show a PDF inside the page — open it in the phone's viewer instead. */}
-                <a
-                  href={cur.scanUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-sm transition-colors active:bg-muted md:hidden"
-                >
-                  <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="font-medium">View the scan</span>
-                    <span className="text-xs text-muted-foreground">Opens the PDF to compare with the rows below</span>
-                  </span>
-                  <ExternalLink aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                </a>
-                <button
-                        type="button"
-                        onClick={() => setLightbox({url: cur.scanUrl!})}
-                        aria-label="Enlarge scan"
-                        className="group relative block w-full overflow-hidden rounded-md border border-border bg-muted max-md:hidden"
-                      >
-                        <iframe src={cur.scanUrl} title={`Scan of ${cur.upload.filename}`} tabIndex={-1} className="pointer-events-none h-[360px] w-full lg:h-[min(640px,calc(100dvh-12rem))]" />
-                        <span className="absolute inset-0 flex items-end justify-center bg-gradient-to-t from-black/40 to-transparent p-2 opacity-0 transition-opacity group-hover:opacity-100">
-                          <span className="inline-flex items-center gap-1 rounded-md bg-background/90 px-2 py-1 text-xs font-medium">
-                            <Maximize2 className="size-3" /> Click to enlarge
-                          </span>
-                        </span>
-                      </button>
+                      {/* The scan beside the numbers: pinch or the buttons to zoom, drag to pan, click to enlarge
+                          (centered, fit to the screen). Upside-down pages show upright; Rotate fixes a wrong guess.
+                          Phones get the same pane stacked above the rows. */}
+                      <ScanPageViewer
+                        key={cur.upload.id}
+                        url={cur.scanUrl}
+                        rotation={rot.deg}
+                        onRotate={rot.toggle}
+                        onEnlarge={() => setLightbox({url: cur.scanUrl!})}
+                        pointBox={pointBox}
+                        pointNote={pointNote}
+                        lines={shownLines}
+                        tilt={cur.extraction?.data?.slant?.angle}
+                        className="h-[45dvh] rounded-md border border-border lg:h-[calc(100dvh-11rem)]"
+                      />
                       <span className="truncate text-[11px] text-muted-foreground" title={cur.upload.filename}>
                         {cur.upload.filename}
                       </span>
@@ -613,18 +716,32 @@ export function BatchReview({
                     <DocumentConfidence
                       docConfidence={cur.extraction?.docConfidence ?? null}
                       rowConfidences={curState.rows.map((r) => r.confidence)}
+                      flagged={curFlags.length}
                       onReviewFlagged={() => goToFlag(unresolvedFlags(curFlags, curState.resolved)[0] ?? curFlags[0] ?? null)}
                     />
                   </CardContent>
                 </Card>
                 <ReviewRows
+                  uploadId={cur.upload.id}
+                  addable={addable}
+                  page={cur.page}
+                  onAddRow={(row, at) => setCur((s) => ({rows: at == null ? [...s.rows, row] : [...s.rows.slice(0, at), row, ...s.rows.slice(at)]}))}
+                  onRemoveRow={(i) => setCur((s) => ({rows: s.rows[i]?.added ? s.rows.filter((_, k) => k !== i) : s.rows}))}
+                  onPulledOut={(i, on) => setCur((s) => ({rows: s.rows.map((r, k) => (k === i ? {...r, pulled_out: on} : r))}))}
+                  onPoint={cur.scanUrl ? setPointRow : undefined}
+                  pointed={pointRow}
                   rows={curState.rows}
                   productNames={cur.productNames}
-                  catalog={catalog}
+                  rowNames={cur.rowNames}
+                  catalog={curCatalog}
                   flagged={curFlags}
+                  bands={curBands}
+                  onBandPrice={pickBandPrice}
+                  onBandPrices={pickBandPrices}
                   resolved={curState.resolved}
                   active={curState.active}
                   view={curState.view}
+                  version={cur.upload.form_version}
                   query={curState.query}
                   onQuery={(q) => setCur({query: q})}
                   editable={editable && cur.upload.status === 'needs_review'}
@@ -647,18 +764,6 @@ export function BatchReview({
                     const open = unresolvedFlags(curFlags, curState.resolved);
                     goToFlag(stepFlag(open.length ? open : curFlags, curState.active, dir));
                   }}
-                  onLocate={cur.scanUrl && cur.page ? (itemCode) => {
-                    const names = cur.productNames;
-                    const label = `${itemCode}${names[itemCode] ? ` · ${names[itemCode]}` : ''} · page ${cur.page}`;
-                    // Exact box the reader captured for this scan, else the template band.
-                    const box = cur.extraction?.data?.rows?.find((r) => r.item_code === itemCode)?.box;
-                    if (box && typeof box.y_top === 'number' && typeof box.y_bottom === 'number' && box.y_bottom > box.y_top) {
-                      setLightbox({url: cur.scanUrl!, highlight: {top: box.y_top, height: box.y_bottom - box.y_top, label}});
-                    } else {
-                      const band = rowBandFor(itemCode, cur.page!);
-                      setLightbox({url: cur.scanUrl!, highlight: band ? {...band, label, approximate: true} : undefined});
-                    }
-                  } : undefined}
                 />
               </div>
             </div>
@@ -695,16 +800,36 @@ export function BatchReview({
                   Go to next flag
                 </Button>
               )}
-              <Button onClick={commitAll} disabled={!readiness.ready || committing}>
-                {committing ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                Commit all {reviewable.length} {reviewable.length === 1 ? 'page' : 'pages'}
-              </Button>
+              <AlertDialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
+                <AlertDialog.Trigger render={<Button disabled={!readiness.ready || committing} />}>
+                  {committing ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+                  Commit all {reviewable.length} {reviewable.length === 1 ? 'page' : 'pages'}
+                </AlertDialog.Trigger>
+                <AlertDialog.Portal>
+                  <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/45 transition-opacity duration-150 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+                  <AlertDialog.Popup className="fixed top-1/2 left-1/2 z-50 flex w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-popover p-5 text-popover-foreground shadow-xl outline-none transition-[opacity,transform] duration-150 ease-out data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
+                    <div className="flex flex-col gap-1.5">
+                      <AlertDialog.Title className="font-heading text-base font-semibold">Commit this form?</AlertDialog.Title>
+                      <AlertDialog.Description className="text-sm text-muted-foreground">
+                        This writes {reviewableRows} {reviewableRows === 1 ? 'count' : 'counts'} from {reviewable.length} {reviewable.length === 1 ? 'page' : 'pages'} into one Inventory count for{' '}
+                        {storeCode ? <span className="font-medium text-foreground">Store {storeCode}</span> : 'this store'}, {fmtTriagePeriod(periodStart, periodEnd)}. You can&apos;t undo it in one step.
+                      </AlertDialog.Description>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <AlertDialog.Close render={<Button variant="outline" size="sm" />}>Keep reviewing</AlertDialog.Close>
+                      <Button size="sm" onClick={() => {setConfirmOpen(false); commitAll();}}>
+                        <CheckCircle2 className="size-4" /> Commit
+                      </Button>
+                    </div>
+                  </AlertDialog.Popup>
+                </AlertDialog.Portal>
+              </AlertDialog.Root>
             </div>
           </div>
         </div>
       )}
 
-      {lightbox && (
+      {lightbox && createPortal(
         <div className="fixed inset-0 z-50 flex flex-col bg-black/70 p-4 transition-opacity duration-150 ease-out starting:opacity-0 sm:p-8" role="dialog" aria-modal="true" aria-label="Scanned page" onKeyDown={(e) => e.key === 'Escape' && setLightbox(null)}>
           <div className="mb-2 flex items-center justify-between gap-2">
             {lightbox.highlight ? (
@@ -729,11 +854,13 @@ export function BatchReview({
               iframe overlay drifted). Falls back to the browser PDF viewer if it can't
               render. The band is approximate — see the "Show in scan" button. */}
           <div className="min-h-0 w-full flex-1">
-            <ScanPageViewer url={lightbox.url} highlight={lightbox.highlight} className="h-full" />
+            <ScanPageViewer url={lightbox.url} highlight={lightbox.highlight} tilt={cur?.extraction?.data?.slant?.angle} lines={shownLines} rotation={rot.deg} onRotate={rot.toggle} fit="page" className="h-full" />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
+    </ReviewFlagsProvider>
   );
 
   // Jump to the first open flag on page k (used after switching tabs).

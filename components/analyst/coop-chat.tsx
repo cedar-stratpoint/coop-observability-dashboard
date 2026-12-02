@@ -45,6 +45,8 @@ const SUGGESTIONS = [
   'Which products are driving revenue?',
   // RET-18 P2: the team's contact status and PawSport
   'Not contacted yet',
+  'Liked but no reply',
+  'Wrong IG leads',
   'PawSport holders not contacted yet',
 ];
 // Home screen: no period loaded yet, so orient the user instead.

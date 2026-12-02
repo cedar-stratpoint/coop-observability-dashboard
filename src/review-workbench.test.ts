@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {groupByFamily, pageTotal, reconcile, stepFlag, unresolvedFlags, type CatalogLite} from './review-workbench';
+import {nextOpenFlag, groupByFamily, pageTotal, printedNameConflict, reconcile, stepFlag, unresolvedFlags, type CatalogLite} from './review-workbench';
 
 const cat: Record<string, CatalogLite> = {
   FBPP01: {productLine: 'Flawless Beauty Pressed Powder', unitPrice: 150},
@@ -53,5 +53,49 @@ describe('flags', () => {
     expect(stepFlag([1, 9], 9, 1)).toBe(1);
     expect(stepFlag([1, 9], 1, -1)).toBe(9);
     expect(stepFlag([], null, 1)).toBeNull();
+  });
+});
+
+describe('printedNameConflict', () => {
+  it('does not flag a pure family/type prefix the paper drops', () => {
+    expect(printedNameConflict('Caramel Swirl', 'Lip Stain Caramel Swirl')).toBe(false);
+    expect(printedNameConflict('Pink Lemonade', 'Lip Stain Pink Lemonade')).toBe(false);
+    // paper may also carry a "(Bestseller)" tag on top of the dropped prefix
+    expect(printedNameConflict('Honey Waffle (Bestseller)', 'Lip Stain Honey Waffle')).toBe(false);
+  });
+
+  it('does not flag spacing/punctuation/tag-only differences', () => {
+    expect(printedNameConflict('BB 03  Beige', 'bb03 beige')).toBe(false);
+    expect(printedNameConflict('Honey Waffle (Bestseller)', 'Honey Waffle')).toBe(false);
+  });
+
+  it('still flags a genuine mismatch (misread code / out-of-date label)', () => {
+    expect(printedNameConflict('BB 04 Beige', 'BB 03 Beige')).toBe(true);
+    expect(printedNameConflict('Golden Tan', 'Lip Stain Pink Lemonade')).toBe(true);
+  });
+
+  it('stays quiet when either name is blank', () => {
+    expect(printedNameConflict('', 'Lip Stain Caramel Swirl')).toBe(false);
+    expect(printedNameConflict('Caramel Swirl', null)).toBe(false);
+    expect(printedNameConflict(undefined, undefined)).toBe(false);
+  });
+});
+
+// QA Nov 27: a band price flag (answered only by picking a price) sat at row 0; every "Looks right"
+// further down jumped back to it, because the next flag was the FIRST open one on the page.
+describe('nextOpenFlag', () => {
+  it('goes to the next open flag below, past an open price flag above', () => {
+    // 0 = band price flag (open), 5 / 9 / 14 = handwritten-number flags
+    expect(nextOpenFlag([0, 5, 9, 14], new Set(), 5)).toBe(9);
+    expect(nextOpenFlag([0, 5, 9, 14], new Set([9]), 5)).toBe(14);
+  });
+  it('wraps to the first open flag only when nothing open is left below', () => {
+    expect(nextOpenFlag([0, 5, 9, 14], new Set([5, 9]), 14)).toBe(0);
+  });
+  it('null when it was the last open flag', () => {
+    expect(nextOpenFlag([3, 7], new Set([3]), 7)).toBeNull();
+  });
+  it('handles flags given out of order', () => {
+    expect(nextOpenFlag([14, 0, 9, 5], new Set(), 5)).toBe(9);
   });
 });

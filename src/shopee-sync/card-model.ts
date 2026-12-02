@@ -43,8 +43,15 @@ export const cardVisible = (s: ShopeeSyncStatus | null, _now?: Date): boolean =>
 /** The small "Behind" tag on the Shopee chip. */
 export const behindTag = (s: ShopeeSyncStatus | null): boolean => Boolean(s && !s.mock && s.missingDays.length > 0);
 
+function syncLabel(c: {days: number; refresh?: boolean; reportWeeks?: number}): string {
+  if (c.refresh) return 'Sync latest data';
+  const weeks = c.reportWeeks ?? 0;
+  const salesDays = c.days - weeks * 7;
+  return `Sync ${[salesDays > 0 && plural(salesDays, 'missing day'), weeks > 0 && `ads for ${plural(weeks, 'week')}`].filter(Boolean).join(' and ')}`;
+}
+
 export function syncButton(s: ShopeeSyncStatus): {label: string; disabled: boolean; reason: string | null} {
-  if (s.canSync.ok) return {label: s.canSync.refresh ? 'Sync latest data' : `Sync ${plural(s.canSync.days, 'missing day')}`, disabled: false, reason: null};
+  if (s.canSync.ok) return {label: syncLabel(s.canSync), disabled: false, reason: null};
   const other = s.currentJob && !s.currentJob.mine;
   return {label: 'Sync Shopee', disabled: true, reason: other ? 'Waiting for another sync to finish.' : s.canSync.reason};
 }
@@ -108,13 +115,29 @@ export interface Step {
   label: string;
   state: 'done' | 'now' | 'todo' | 'bad';
 }
+export interface ProgressBar {
+  /** 0 to 1, or null when the worker has not reported a finished day yet (the bar then just shows it is alive). */
+  value: number | null;
+  label: string;
+}
+/** The bar above the steps: days the worker has finished (any outcome) out of the days in the job. Null when a bar would mean nothing (failed, expired, no days). */
+export function progressBar(j: SyncJobView): ProgressBar | null {
+  const total = j.days.length;
+  if (total === 0 || j.status === 'failed' || j.status === 'expired') return null;
+  if (j.status === 'done') return {value: 1, label: `${plural(total, 'day')} loaded`};
+  const settled = j.days.filter((d) => j.progress[d]).length;
+  if (j.status === 'queued') return {value: null, label: 'Waiting for the worker'};
+  if (settled === 0) return {value: null, label: `0 of ${plural(total, 'day')}`};
+  return {value: settled / total, label: `${settled} of ${plural(total, 'day')}`};
+}
+
 /** The little progress list under the status: Requested, Exporting, (Admin signs in), Importing, Done. */
 export function stepsFor(j: SyncJobView): Step[] {
   const verify = j.status === 'awaiting_verification';
   const names = ['Requested', 'Exporting from Shopee', ...(verify ? ['Admin signs in'] : []), 'Importing orders', 'Done'];
   const imp = names.indexOf('Importing orders');
   const exp = 1;
-  const failedAt = Object.keys(j.progress).length > 0 ? imp : exp;
+  const failedAt = j.days.some((d) => j.progress[d]) ? imp : exp; // day keys only: per-file keys ("<from>..<to>/<type>") are not days
   const at: Record<JobStatus, number> = {queued: 0, running: exp, awaiting_verification: 2, importing: imp, review: imp, done: names.length, failed: failedAt, expired: 0};
   const cur = at[j.status];
   return names.map((label, i) => ({label, state: j.status === 'failed' && i === cur ? 'bad' : i < cur ? 'done' : i === cur ? 'now' : 'todo'}));

@@ -5,7 +5,10 @@
 // which wait ("check data first") and why. All stores = one row per store; one store =
 // one row per product. Window and safety months live in Restock settings.
 
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useMemo, useState, useTransition} from 'react';
+import {DateField} from '@/components/analyst/date-field';
+import {RESTOCK_PAGE} from '@/components/analyst/goldline-restock-run';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
 import {AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Settings2} from 'lucide-react';
@@ -14,7 +17,6 @@ import {restockItemHref} from '@/src/goldline-restock-item';
 import {HOLD_REASONS, MAX_WINDOW_MONTHS, type HoldReason} from '@/src/goldline-forecast';
 import {Metric} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {Pagination} from '@/components/analyst/pagination';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -27,7 +29,6 @@ import {GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
 export type RestockViewData = ForecastData & {company: string | null; today: string; preview: boolean; canEditSettings: boolean; nav?: React.ReactNode};
 
 type Filter = 'all' | 'ready' | 'held';
-const PAGE_SIZE = 25;
 
 export const HOLD_LABEL: Record<HoldReason, {label: string; hint: string; tone: string | null}> = {
   missing_month: {label: 'Month missing', hint: "A month of last year's POS Sales Data isn't loaded", tone: 'var(--status-warn)'},
@@ -35,6 +36,7 @@ export const HOLD_LABEL: Record<HoldReason, {label: string; hint: string; tone: 
   no_count: {label: 'No count yet', hint: 'The store has no counted form, so its stock on hand is unknown', tone: 'var(--status-warn)'},
   blank_on_form: {label: 'Blank on form', hint: "The store's latest form has no figure for this product", tone: 'var(--status-warn)'},
   retired: {label: 'Retired', hint: 'The product is retired', tone: null},
+  not_on_po: {label: 'Not on the PO form', hint: "The product isn't on the latest PO form, so it's being phased out", tone: null},
   open_flag: {label: 'Open flag', hint: 'An open flag for this store and product', tone: 'var(--status-crit)'},
   no_history: {label: 'No sales last year', hint: "Counted now, but didn't sell in last year's window", tone: 'var(--status-warn)'},
 };
@@ -54,6 +56,7 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
   const {window: w, summary, settings, store} = data;
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('restock-inputs');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const go = (next: {store?: string | null; asOf?: string | null}) => {
@@ -68,9 +71,9 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
   const storeRows = useMemo(() => data.stores.filter((r) => (filter === 'ready' ? r.ready > 0 : filter === 'held' ? r.held > 0 : true)), [data.stores, filter]);
   const lineRows = useMemo(() => data.lines.filter((l) => (filter === 'ready' ? !l.holds.length : filter === 'held' ? l.holds.length > 0 : true)), [data.lines, filter]);
   const total = store ? lineRows.length : storeRows.length;
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const at = Math.min(page, pageCount);
-  const slice = <T,>(xs: T[]) => xs.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
+  const slice = <T,>(xs: T[]) => xs.slice((at - 1) * pageSize, at * pageSize);
   const picked = store ? data.stores.find((s) => s.storeCode === store) : null;
   const counts = store
     ? {all: data.lines.length, ready: data.lines.filter((l) => !l.holds.length).length, held: data.lines.filter((l) => l.holds.length).length}
@@ -80,17 +83,21 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
   const safety = new Set(w.safety);
 
   return (
-    <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-6 px-4 py-6 *:min-w-0">
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className={RESTOCK_PAGE}>
+      <header className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-baseline gap-3">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">Restock</h1>
+            <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              Inventory
+            </Link>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
+            <Settings2 className="size-4" /> Restock settings
+          </Button>
+        </div>
+        {data.nav}
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-baseline gap-3">
-              <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
-              <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-                Inventory
-              </Link>
-            </div>
-            {data.nav}
             <p className="max-w-[70ch] text-sm text-muted-foreground text-pretty">
               A run on <span className="font-medium text-foreground">{fmtDay(w.runDate)}</span> covers{' '}
               <span className="font-medium text-foreground">{span(w.months)}</span>, from last year&apos;s {span(w.lastYear)}
@@ -111,16 +118,11 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
                   </option>
                 ))}
               </NativeSelect>
-              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <CalendarClock className="size-3.5" aria-hidden />
-                Run date
-                <input
-                  type="date"
-                  value={w.runDate}
-                  onChange={(e) => e.target.value && go({asOf: e.target.value})}
-                  className="h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground tabular-nums outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
-                />
-              </label>
+                <span id="restock-inputs-date">Run date</span>
+                <DateField labelId="restock-inputs-date" value={w.runDate} onChange={(d) => go({asOf: d})} />
+              </div>
               {data.preview && (
                 <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
                   Back to today
@@ -128,11 +130,6 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
               )}
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
-            <Settings2 className="size-4" /> Restock settings
-          </Button>
-        </div>
-        <div className="h-0.5 w-24 rounded-full bg-gradient-to-r from-primary to-transparent" aria-hidden />
       </header>
 
       {!data.configured ? (
@@ -218,7 +215,19 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
               ) : (
                 <StoreTable rows={slice(storeRows)} onPick={(code) => go({store: code})} />
               )}
-              {pageCount > 1 && <Pagination page={at} pageCount={pageCount} onPage={setPage} className="px-4" />}
+              <PagerBar
+                page={at}
+                pageCount={pageCount}
+                total={total}
+                size={pageSize}
+                onPage={setPage}
+                onSize={(n) => {
+                  setPageSize(n);
+                  setPage(1);
+                }}
+                label="Input pages"
+                className="px-4"
+              />
             </CardContent>
           </Card>
         </>

@@ -26,6 +26,9 @@ export const glTags = {
   forecast: (companyId: string) => `gl-forecast:${companyId}`,
   sales: (companyId: string) => `gl-sales:${companyId}`,
   uploads: (companyId: string) => `gl-uploads:${companyId}`,
+  poForm: (companyId: string) => `gl-po-form:${companyId}`,
+  /** Review marks and Coop's checks: drops the drawer's Flags count when a flag changes. */
+  flags: (companyId: string) => `gl-flags:${companyId}`,
 };
 
 export type GlProduct = {

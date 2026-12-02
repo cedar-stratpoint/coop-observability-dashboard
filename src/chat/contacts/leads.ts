@@ -5,7 +5,7 @@
 import {estimatedSpecies, type LeadMatch} from '../../lead-order-match';
 import {leadKey} from '../../lead-order-match';
 import {manilaDayKey} from '../../pos-sales-compute';
-import {leadsInDays, type SpinLead} from '../../spin-leads-types';
+import {leadHandle, leadsInDays, leadPerson, type SpinLead} from '../../spin-leads-types';
 import type {TableBlock} from '../block-types';
 import {isClarify, type ClarifyResult} from '../clarify';
 import {resolveProduct} from '../product-resolve';
@@ -186,7 +186,9 @@ const COLUMNS: ResultColumn[] = [
   {key: 'n', label: '#', unit: 'count', role: 'category'},
   {key: 'email', label: 'Email', unit: 'text', role: 'category'},
   {key: 'mobile', label: 'Mobile', unit: 'text', role: 'category'},
-  {key: 'instagram', label: 'Instagram', unit: 'text', role: 'category'},
+  {key: 'instagram', label: 'Instagram (in use)', unit: 'text', role: 'category'},
+  {key: 'was', label: 'Instagram was (before the fix)', unit: 'text', role: 'category'},
+  {key: 'source', label: 'Source', unit: 'text', role: 'category'},
   {key: 'pet', label: 'Pet (as typed)', unit: 'text', role: 'category'},
   {key: 'species', label: 'Species (estimated)', unit: 'text', role: 'category'},
   {key: 'picky', label: 'Picky eater', unit: 'text', role: 'category'},
@@ -197,8 +199,8 @@ const COLUMNS: ResultColumn[] = [
   ...factColumns(true), // the contacts tool is allowlist-only (D3)
 ];
 
-export const hasContact = (l: SpinLead): boolean => !!(l.email || l.mobile || l.instagram);
-const igOnly = (l: SpinLead): boolean => !!l.instagram && !l.email && !l.mobile;
+export const hasContact = (l: SpinLead): boolean => !!(l.email || l.mobile || leadHandle(l));
+const igOnly = (l: SpinLead): boolean => !!leadHandle(l) && !l.email && !l.mobile;
 const KEEP: Record<Target['contact'], (l: SpinLead) => boolean> = {
   all: hasContact,
   email: (l) => !!l.email,
@@ -213,7 +215,9 @@ const toRow = (l: SpinLead, n: number, bought: LeadBought | undefined): MetricRo
   n,
   email: clean(l.email, 80),
   mobile: clean(l.mobile, 30),
-  instagram: clean(l.instagram, 40),
+  instagram: clean(leadHandle(l), 40),
+  was: l.instagramFixed && l.instagramFixed !== l.instagram ? clean(l.instagram, 40) : null,
+  source: l.addedBy ? 'added by hand' : 'booth',
   pet: clean(l.pet),
   species: estimatedSpecies(l),
   picky: clean(l.picky, 10),
@@ -258,7 +262,7 @@ export function selectLeads(input: Target, source: LeadsSource): Selection | Cla
   const label = eventLabel(event);
   if (withContact.length === 0) return {error: `There are no leads with ${input.contact === 'all' ? 'a contact' : input.contact.replace('_', ' ')} for ${label} (${inEvent.length} leads collected on its days).`};
   const factsOf = personFacts(source.facts ?? null);
-  const kept = withContact.map((l) => ({l, f: factsOf({emails: [l.email], mobiles: [l.mobile], instagram: l.instagram})})).filter((x) => keepFacts(x.f, input.filter ?? NO_FACT_FILTER));
+  const kept = withContact.map((l) => ({l, f: factsOf({emails: [l.email], mobiles: [l.mobile], instagram: leadPerson(l).instagram, instagramAlts: leadPerson(l).instagramAlts})})).filter((x) => keepFacts(x.f, input.filter ?? NO_FACT_FILTER));
   if (kept.length === 0) return {error: [`None of the ${withContact.length} leads of ${label} match that status or PawSport filter.`, ...factCaveats(source.facts ?? null)].join(' ')};
   return {event, label, dates: rangeLabel(event.starts_on, event.ends_on ?? event.starts_on), inEvent, listed: kept.map((x) => x.l), facts: kept.map((x) => x.f), beforeFilter: withContact.length};
 }

@@ -1,0 +1,161 @@
+---
+name: coop-design
+description: House UI/UX rules for the MobilePOS workspace (the Coop dashboard, including Nichido/Goldline, and the ZoomyPOS app), distilled from weeks of owner QA. Use BEFORE building or changing any UI there (pages, components, filters, tabs, tables, dialogs, loading states, motion, copy), together with emil-design-eng, impeccable, design-motion-principles, design-taste-frontend and ui-ux-pro-max. It lists the shared components to reuse, the motion and colour values the app already uses, the things the owner had to ask for (so they never have to ask again), and a pre-ship checklist.
+---
+
+# Coop house design
+
+The owner reviews every UI change by hand, and most of their corrections fall into the same few areas. This skill holds what has already been decided, so new work starts from those decisions instead of rediscovering them in QA.
+
+**How to use it**
+1. Before writing UI, read **Rules the owner had to ask for** and **Reuse, don't rebuild**.
+2. Build with the general design skills (Emil, Impeccable, motion principles) for taste. This skill decides anything house-specific.
+3. Before opening a PR, run the **Pre-ship checklist**.
+4. When the owner corrects something, add the lesson to `references/owner-corrections.md` and, if it is a new rule, to the list below. Same session, unasked.
+
+**Two copies, kept identical:** `zoomy-observability-dashboard/.claude/skills/coop-design/` (shared with the team, changed by PR) and `~/.claude/skills/coop-design/` (the owner's machine, covers `zoomy-pos` too). When you change one, copy the change to the other in the same session.
+
+The audience is the owner plus Nichido's Justin and his dad: non-technical people reading on a laptop and sometimes a phone. Write and design for them, not for engineers.
+
+---
+
+## Rules the owner had to ask for
+
+Each of these came from an owner QA note. Treat them as defaults, not extras.
+
+### Explain and colour every choice
+- **No bare filter, pill, letter or tile.** Each one carries a status **dot** (`var(--status-good|warn|crit)`, grey for unknown) and a one-line **hint** on hover and focus that says what it shows. Use `SegmentedControl` options `{label, dot, count, hint}`. Tabs that name things rather than statuses (sheets in a file) are colour-coded too, with categorical hues (`--sheet-1..4`) and `tint` on the open one. A hover card for richer meaning should give one plain sentence and one real example from the user's own data (Flags tiles, Reco pills).
+- **Hover timing:** about 350ms before the first tooltip or card (250ms for pills); moving along a row swaps them at once with no re-animation (one `Tooltip.Provider` per row, `data-[instant]:transition-none`).
+- **Every action button says what it does** before it is pressed (a tooltip with the consequence: "Values this band at ₱180 a piece on this form…").
+- **Colour points at the next step.** Numbers in a reason sit in full ink; a value wears the colour of the button that answers it. Only one tinted surface per area (Von Restorff): the thing that needs the user.
+
+- **Pages with decisions waiting carry a drawer count** (Uploads grey, Flags red, SKU linking amber). The count only includes what a person has to decide, it equals the page's own tiles, and its colour matches the stakes (red blocks a commit, amber skews other pages, grey is a queue).
+
+### Clickable things look clickable
+- Any row or chip that does something gets a **hover fill**, a **cue** (an underline, or a small "← Show on form" chip that slides in over 200ms with the strong ease-out), and **press feedback** (`active:scale-[0.97 to 0.99]`). Use `pointer-fine:` so touch devices don't get sticky hovers. Hovering a nested control (a switch) must not light the row (`has-[[data-pick]:hover]`).
+- **An indicator that stands for pages or items is a way to reach them.** A progress strip, a dot row or a mini-map links each mark to its page, with a styled tooltip ("Page 46 · Committed") and a hit area taller than the drawn bar. A dense strip magnifies like the Mac dock (`.dock` in `globals.css`).
+- Things that don't act stay still. Per-row actions that would repeat on every row show only on hover or focus, and keep their space so columns don't shift (Hick's law).
+
+### Never the browser's own controls
+- `<select>` → `NativeSelect` (`components/ui/native-select.tsx`); long lists (stores, BAs, anything over ~15 options) → `SearchableSelect` with type-to-filter. Date inputs → `DateField` (Coop's calendar, month and year grids). `<datalist>` → `SearchableSelect`. Anything explanatory → a styled tooltip or hover card, not a bare `title`. A `title` is fine only for incidental extras, like the full text of a truncated label.
+- Browser `confirm()` / `alert()` → `ModalShell` with a confirmation that says what will change, using real numbers from the server.
+
+### Chrome that doesn't move
+- **Sibling views share one frame.** When several routes are views of one page (Reconcile By store / By product / PO form; Restock Run / Inputs / Hit or miss), put the title, the ? explainer and the switcher in a **route-group layout** (`app/x/(group)/layout.tsx`) so they stay mounted. Only the content below changes. Measure the switcher's position on every view; it must match to the pixel.
+- **Switching views never flickers the page.** The indicator moves on click, before the route loads (optimistic `shown` state), as an interruptible CSS transition on `transform` + `width`. A quick second click retargets mid-flight without bouncing back. Content fades up with `.tab-panel-in`. Every route has its **own `loading.tsx`**; never let it fall back to a sibling's skeleton.
+- **Tabs driven by a search param** (`/flags?view=ba`) never show `loading.tsx`: wrap the view in `<Suspense key={view} fallback={<ThatViewSkeleton/>}>` so the click shows the new view's skeleton at once (Dec 1).
+- Use `UnderlineTabs` / `TabPanel` for a page's tabs and the pill switcher pattern (`components/analyst/recon-frame.tsx`) for view switchers.
+
+### Loading, progress, landing
+- **Skeletons are drawn from the real page**: same container width (`GL_PAGE`), header, columns and card heights. Compare them side by side with a screenshot. Use `.skel-bone` (one viewport-fixed sweep every 1.8s, never `animate-pulse`) inside `.skel-shell` (waits 180ms and then fades in, so fast pages never flash).
+- **Any action that takes longer than about 300ms shows that it's working, in place**: the button text changes ("Reopening…"), a thin sweep runs along the row or banner (`RowProgress`), and controls lock. Then it **lands visibly** ("Committed ✓", a handoff card). Silence for a few seconds reads as broken.
+- **Removing a row:** process, then leave. `useLeaving`: the row dims and locks with a sweep for at least 450ms, fades over 180ms, then its height folds (300ms, starting at 100ms) so the rows below glide up. Offer Undo in a toast (6s) where it is cheap and honest. In grids, use View Transitions (`viewTransition`, `vtName`, `useHeldData`). Uploads delete keeps its confirm dialog and has no Undo (owner decision).
+- **Toasts** go through `ToastStack`, portalled to `<body>`: bottom right on desktop, bottom centre above the phone tab bar. Never render a `fixed` element inside an animated wrapper (a transform turns `fixed` into "bottom of the page").
+- **Speed (Doherty, under 400ms):** load in parallel rather than as a waterfall, preload the obvious next page (`router.prefetch(next, {kind: 'full'})`), never rebuild a whole-company list to find two neighbours. Judge by server timings.
+
+### Lists and tables
+- **Pagination is `PagerBar` everywhere.** On the left: "1 to 20 of 148 flags" and Per page (10 / 20 / 50 / 100, default 20, remembered with `usePageSize`). On the right: the page numbers. Tile grids keep their own size (12) with no picker.
+- **Numbers are tabular** (`tabular-nums`; all tables already are). Headline figures are compact (₱382.8M) with the exact value in `title` and `sr-only`.
+- **The point of the page is above the fold** at 1440×900. Collapse headers to a title plus a ? (`InfoTip`) holding the explainer, keep one control row and one quiet context line, and measure where the table starts.
+- **Deep in a long list, keep the context**: a `StickyBar` appears once the filters scroll away, with zero height in the flow so nothing shifts.
+- **Cards in a shared grid row hold their height**; a long list scrolls inside with a faded last row instead of stretching its neighbours.
+- **Handled items stay where the user is working, marked resolved.** A page's flags stay in its Needs review list after they're answered, so the reviewer still sees what came in on that page. Only to-do lists elsewhere (counts, Flags To do) drop them.
+- **Lists open on what needs doing** (To do before Handled, "Needs you" first) and say how much is left.
+
+### Navigation
+- **Leave guards ask only about changes that exist only in this browser** (an edited count, an added row, a changed store, period or BA). Never for actions already saved on the server (a price pick) or for review ticks kept in the draft. Test both: an action-only visit leaves silently, and a real edit asks.
+- **Back returns to where you came from**, named for it ("Back to Price written", "Back to Reconcile"), with the same tile, page, scroll and the row marked (`ReturnLink`, `NamedReturnLink`, `useDrillIn`, `?from=`). Filters, page and open panels live in the URL (`replaceState`, never an extra Back step).
+- **Every route into a page shows the same editable fields.** A page opened from Flags, a deep link or the scan list can correct everything its commit saves (the BA field was missing outside the Per file view, Dec 1). A name a list shows is the one the page will save, never the raw read.
+- Links that point at a product carry it (`?item=CODE&row=N`), and the destination scrolls to it and outlines it once.
+- When one panel follows a pick in another (a list driving a document view), **follow the pick, not every render**. A manual page turn or scroll afterwards must stay put (see the PO form `want` ref pattern in `components/analyst/po-paper.tsx`).
+
+### Show data the way a person reads it
+- **Nothing the reviewer sees may vanish on commit.** Every row a review shows lands somewhere a person can find it later. A product written in that isn't in the catalog is kept and listed on SKU Linking, never dropped because it has no code.
+- **Pointers on a scan follow the paper's own printed lines**, not one angle for the page: sheets curl and arc. Use the traced lines (`usePageLines`, `rowBand`, `measuredAt`); a row snaps to the two printed lines around it. **A correction may tighten a pointer onto its row, never move it to another one**: snapping to traced lines only applies when the lines agree with the reader's box (a broken, faint rule must not turn half a row off into a full row off). **Never point confidently at a guess**: a row with no known spot gets no pointer and a short note in the scan's toolbar (nothing floats over the handwriting).
+- **Don't render machine or print layouts raw** (a spreadsheet drawn cell by cell, OCR output, codes like `'86619`). Default to a **Clean** reading view (grouped, abbreviations spelled out, notes left out, original on hover) and keep **As printed** one click away for fidelity, with the choice remembered per viewer.
+- Use plain names for systems and jobs: categories named for the job ("Prices to pick", "Counts don't add up"), not for internal kinds. Spell out internal letters (A to D became Retire / Accounting / Watsons audit / Add to form).
+- **A ratio's denominator counts only what could be in the numerator.** "179 of 33,867" read as 33k checked when 97% couldn't be judged; say "179 of 568 checked pairs", and define any coined unit ("pair") in a hover card with a to-scale breakdown of the rest (Dec 1).
+- **Short copy.** One line for a note; anything longer goes in the ? next to the title. Assume nobody reads a paragraph.
+- **Empty and finished states are designed moments**, not grey text: a cleared state with what to do next, and an end card ("Scan filed") with real figures only. Animate the moment only when it actually happens while the user watches, never on arrival.
+
+### Both themes, both sizes
+- **Check light and dark every time.** Text is at least 4.5:1. Use `var(--muted-foreground)` (light #67625A) and the status inks (light: good #336C4F, warn #8F5E0B, crit #A8412B); never a raw hex in a themed surface. Light mode lifts cards with `--elev-1`, and dark mode uses lighter fills. A **document** (a printed form or a scan) stays white with fixed inks in both themes.
+- **Phone, 390 wide**: no sideways scroll (grid columns `minmax(0,1fr)`, `min-w-0` on flex and grid children), 16px gutters, and the phone tab bar is Uploads / Inventory / Flags / Reconcile / More.
+- Lay out cards by their container, not the window (`@container`, `@lg:` / `@xl:`).
+
+### Copy
+- **No em or en dashes in user-facing text.** Use a new sentence, a comma, a colon, parentheses, `·` for inline separators, and "to" for ranges ("Oct 6 to Oct 7"). A lone `—` for "no value" in a cell is fine. Grep JSX and string literals before committing.
+- Errors say why and what to do ("Coop can't read pages right now… Ask an admin to top it up"). Recovery is calm: amber, "Nothing is lost", one clear retry.
+- Use real figures and warm tone; no invented claims ("time saved").
+
+---
+
+## Reuse, don't rebuild
+
+| Need | Use | Where |
+|---|---|---|
+| Page width and padding | `GL_PAGE` | `src/goldline-ui.ts` |
+| Filter row with dots, counts, hints | `SegmentedControl` | `components/analyst/segmented-control.tsx` |
+| Page tabs with a gliding indicator | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
+| View switcher across routes | `ReconFrame` pattern (route-group layout and a sliding pill) | `components/analyst/recon-frame.tsx` |
+| Dropdown | `NativeSelect` (same API as `<select>`), `FilterSelect` | `components/ui/native-select.tsx`, `components/ui/filter-select.tsx` |
+| Searchable picker | `SearchableSelect` (optional `suggest`) | `components/analyst/searchable-select.tsx` |
+| Date | `DateField` | `components/analyst/date-field.tsx` |
+| Explainer next to a title | `InfoTip` | `components/analyst/info-tip.tsx` |
+| Pagination | `PagerBar`, `usePageSize` | `components/analyst/pager-bar.tsx` |
+| Dialog | `ModalShell`, `useModalExit` | `components/analyst/modal-shell.tsx` |
+| Toast with Undo | `ToastStack` | `components/analyst/toast-stack.tsx` |
+| Row working, then leaving | `useLeaving`, `RowProgress`, `viewTransition`, `useHeldData` | `components/analyst/leaving.ts`, `components/analyst/row-progress.tsx` |
+| Pinned context bar | `StickyBar`, `useStuckSentinel`, `TopButton` | `components/analyst/sticky-bar.tsx` |
+| Back trips | `ReturnLink`, `NamedReturnLink`, `useDrillIn` | `components/analyst/back-nav.tsx` |
+| Scan pointer that follows the paper | `usePageLines`, `scanPointBox(…, lines, x0)`, `rowBand`, `measuredAt`, `curveThrough` | `components/analyst/page-lines.ts`, `components/analyst/scan-rotation.ts`, `src/goldline-ruled-lines.ts` |
+| Skeletons | per page, `.skel-shell` / `.skel-bone` | `components/analyst/skeletons.tsx`, `app/globals.css` |
+
+If a pattern is needed twice, make it shared (the SegmentedControl hints decision: "the hint lives in the shared control, not per page, so any filter row can explain itself the same way").
+
+---
+
+## Motion values already in use
+
+| What | Value |
+|---|---|
+| Ease (everything UI) | `cubic-bezier(0.23, 1, 0.32, 1)` |
+| Button press | scale 0.97, 150ms; transition only color, background, border, shadow, opacity and transform (never `all`) |
+| Tooltip or popover | 150ms opacity plus scale from 0.97, `origin-[var(--transform-origin)]` |
+| Tabs and switcher indicator | 300 to 320ms, `transform` + `width`, a CSS transition (interruptible) |
+| Tab content | `.tab-panel-in`, 280ms fade up |
+| Modal | backdrop 150ms; enter 180ms from scale 0.96; exit 120ms |
+| Row leave | process at least 450ms → fade 180ms → fold 300ms (starting at 100ms) |
+| Grid reflow | View Transitions: groups 260ms, fades 180ms |
+| Skeleton | appears after 180ms, sweep every 1.8s |
+| Dock magnification | hovered flex-grow 3.4 and bar 18px, neighbours 2.1 / 13px, next 1.4 / 9px; 260ms on flex-grow and height; pointer devices only |
+| End moments | about once per scan, at most ~1.2s, a click skips them, transform and opacity only |
+
+Reduced motion: no movement; fades stay; Undo stays. The attention loops (the Ask Coop shine, the "Happening now" ping, the channel chip bounce) are kept by owner choice; don't propose removing them.
+
+---
+
+## ZoomyPOS (`zoomy-pos`)
+
+- Use system navigation, stacks, tabs and sheets. **Nothing custom unless asked.**
+- Feedback when the finger lands (press-in), not when it lifts. Anything you drag follows the finger 1:1.
+- Tap targets are at least 44pt (on the PWA, `hitSlop` is ignored, so size the component itself).
+- Haptics only on real outcomes (sale recorded, void, scan match, blocked action).
+- It ships as a PWA, so native tabs, form sheets and iOS haptics are limited there. Say so when it matters.
+
+---
+
+## Pre-ship checklist
+
+1. Reused the shared component instead of a one-off? No native `<select>`, date input, datalist or `confirm()`?
+2. Every filter, pill and tile has a dot or colour and a hint? Every action says what it does?
+3. Clickable things show hover, cue and press; non-clickable things don't?
+4. Navigated between sibling views: the header and switcher stayed put (measured), there was no flicker, and the route has its own skeleton?
+5. The skeleton matches the page side by side?
+6. Slow actions show working, then a landing? Removals process, leave and offer Undo?
+7. The main content is above the fold at 1440×900?
+8. Headless Chrome screenshots: 1440 dark, 1440 light, 390 dark. No horizontal scroll; reduced motion checked for anything that moves.
+9. **Interaction combinations, not just the happy path**: pick something, then turn the page by hand; click twice fast; Back and Forward; deep link; filter, then page 2.
+10. Copy: grep for `—` and `–` in strings; one line per note; plain words.
+11. Typecheck and tests green; a CHANGELOG entry with the owner's ask and the decision.
+12. Read `references/owner-corrections.md` once more: does this change repeat an old miss?

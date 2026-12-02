@@ -4,7 +4,7 @@ import {revalidatePath} from 'next/cache';
 import {auth} from '@/auth';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
-import {assignBa, BaError} from '@/src/goldline-ba-data';
+import {assignBa, BaError, renameBa} from '@/src/goldline-ba-data';
 
 // Actions behind the BA list (BAs come from the forms; /bas only corrects a store's BA). Each re-derives the tenant context, re-checks write
 // capability, and passes the role's store scope down.
@@ -39,5 +39,18 @@ export async function assignBaAction(input: {company: string | null; store: stri
   return run(input.company, async (e) => {
     const r = await assignBa(e.companyId, e.scope, {store: input.store, name: input.name ?? '', from: input.from, by: e.by});
     return r.unchanged && !r.filled ? 'Already this store’s BA.' : `Saved.${filledNote(r.filled)}`;
+  });
+}
+
+/** Fix a BA's spelling everywhere: the roster, and the name on every count and check saved under
+ *  it (QA Nov 29). The roster is shared by every store, so only roles that see every store can. */
+export async function renameBaAction(input: {company: string | null; from: string; to: string}): Promise<BaActionResult> {
+  if (!input.from) return {ok: false, error: 'Pick a BA.'};
+  return run(input.company, async (e) => {
+    if (e.scope) throw new BaError('Only roles that see every store can rename a BA.');
+    if ((input.to ?? '').replace(/\s+/g, ' ').trim() === input.from.trim()) return 'No change.';
+    const r = await renameBa(e.companyId, input.from, input.to ?? '');
+    revalidatePath('/uploads');
+    return `Renamed to ${r.name}${r.counts || r.checks ? `, on ${r.counts} saved ${r.counts === 1 ? 'count' : 'counts'} and ${r.checks} ${r.checks === 1 ? 'check' : 'checks'}` : ''}.`;
   });
 }

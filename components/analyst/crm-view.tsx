@@ -36,6 +36,7 @@
 // matchesCohort on these same rows, every render (nothing stored, nothing tagged by hand). The cohort bar says the rule as a
 // sentence, the repeat buyer rate against the 25% target and who saved it; the Cohorts column and the profile show each
 // customer's labels with the rule on hover. cohorts null (table not applied, mock mode) = saved cohorts "unavailable".
+import {NativeSelect} from '@/components/ui/native-select';
 import {instagramUrl} from '@/src/instagram';
 import {downloadCsv} from '@/src/csv';
 import dynamic from 'next/dynamic';
@@ -71,6 +72,9 @@ import {cn} from '@/lib/utils';
 import {Metric} from './metric';
 import {RefreshControl} from './refresh-control';
 import {ContactLogDialog} from './contact-log-dialog';
+import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
+import {ToastStack, useToasts} from './toast-stack';
 import {FilterSelect} from './filter-select';
 import {CohortBuilderDialog, blankDraft, draftFromProposal, draftOf, type CohortDraft} from './cohort-builder-dialog';
 import {CohortDraftCard, type CohortDraftValue} from './cohort-draft-card';
@@ -78,7 +82,7 @@ import {useCoopChat} from './coop-chat';
 import {CohortChip, CopyButton, CustomerProfile, PET_TONE, STATUS_TONE, Stepper, type ProfileTab} from './customer-profile';
 import {InfoPop} from './info-tip';
 import {Eyebrow} from './sections';
-import {Pagination} from './pagination';
+import {PagerBar} from './pager-bar';
 import type {ChartBlock} from '@/src/chat/block-types';
 import {
   BUILTIN_COHORT_RULES,
@@ -154,7 +158,6 @@ import {boothCell, boothText, instagramState, matchesInstagramFilter, type Custo
 import {ROUTE_LABEL, countPawsportStates, matchesPawsportFilter, pawsportState, petText, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 import type {CrmCheckout, CrmCustomer, CrmMembershipConfig, CrmMetrics, CrmOrder} from '@/src/crm-types';
 
-const PAGE_SIZES = [10, 25, 50] as const;
 
 // The chart renderer Ask Coop draws with: same marks, tokens and tooltip, so the
 // page's charts read like the chat's. Recharts stays an async chunk (as in
@@ -468,7 +471,7 @@ export function CrmView({
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   // Rows per page, one per table (Vince's per-table select), kept while switching tabs.
-  const [perPage, setPerPage] = useState<Record<Tab, number>>({customers: 10, carts: 10, orders: 10, pets: 10});
+  const [perPage, setPerPage] = useState<Record<Tab, number>>({customers: 20, carts: 20, orders: 20, pets: 20});
   // One filter set and one sort per table, kept while switching tabs so a narrowed view is still there when you come back to it.
   const [cartFilter, setCartFilter] = useState(EMPTY_CART_FILTER);
   const [orderFilter, setOrderFilter] = useState(EMPTY_ORDER_FILTER);
@@ -738,6 +741,15 @@ export function CrmView({
   // past the end would render an empty table.
   const safePage = Math.min(page, pageCount);
   const shown = <T,>(rows: T[]): T[] => rows.slice((safePage - 1) * per, safePage * per);
+
+  // RET-19 bulk log on the Customers table: the keys per customer are the single "Log a contact"'s (crmPerson: email, plus the phone).
+  // A customer with no email cannot be logged here, so has no checkbox. A filter, search or tab change clears the selection.
+  const pageCustomers = useMemo(() => (tab === 'customers' ? shown(customerList).filter(canLog) : []), [tab, customerList, safePage, per]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bulkSel = useBulkSelection(pageCustomers, (c) => c.shopifyCustomerId, JSON.stringify([tab, needle, customerFilter, preset, cohortSel, igFilter, psFilter]));
+  const chosen = useMemo(() => (tab === 'customers' ? customerList.filter((c) => bulkSel.selected.has(c.shopifyCustomerId) && canLog(c)) : []), [tab, customerList, bulkSel.selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosenEmails = chosen.flatMap((c) => (c.email ? [c.email] : []));
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const {toasts, push, dismiss} = useToasts(10000);
 
   const onTab = (t: Tab) => {
     setTab(t);
@@ -1060,7 +1072,7 @@ export function CrmView({
               {/* The Cohort menu (RET-10): native select with a group per cohort group, like the other filters, so it works on a phone. */}
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 Cohort
-                <select
+                <NativeSelect
                   value={savedCohort || preset !== 'all' || ruleBuiltin ? cohortSel : 'all'}
                   onChange={(e) => {
                     setConfirmDelete(false);
@@ -1103,7 +1115,7 @@ export function CrmView({
                       </optgroup>
                     ))
                   )}
-                </select>
+                </NativeSelect>
               </label>
               <button
                 type="button"
@@ -1431,6 +1443,9 @@ export function CrmView({
                     )}
                     {tab === 'customers' && (
                       <tr>
+                        <th className="w-8 px-3 py-2.5">
+                          <input ref={bulkSel.pageBox} type="checkbox" checked={bulkSel.allOnPage} onChange={bulkSel.togglePage} disabled={pageCustomers.length === 0} aria-label="Select all shown" className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                        </th>
                         <SortTh label="Name" k="name" sort={customerSort} onSort={sortCustomers} />
                         <th className={th}>Contact</th>
                         <SortTh label="Email" k="email" sort={customerSort} onSort={sortCustomers} />
@@ -1543,7 +1558,10 @@ export function CrmView({
                       ))}
                     {tab === 'customers' &&
                       shown(customerList).map((c) => (
-                        <tr key={c.shopifyCustomerId} className="border-b last:border-0">
+                        <tr key={c.shopifyCustomerId} className={cn('border-b last:border-0', bulkSel.selected.has(c.shopifyCustomerId) && 'bg-primary/5')}>
+                          <td className="w-8 px-3 py-2.5">
+                            {canLog(c) && <input type="checkbox" checked={bulkSel.selected.has(c.shopifyCustomerId)} onChange={() => bulkSel.toggle(c)} aria-label={`Select ${nameOf(c) || c.email}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />}
+                          </td>
                           <td className="px-4 py-2.5">
                             <ProfileLink onOpen={open} owner={c} className="font-medium">{nameOf(c) || '—'}</ProfileLink>
                           </td>
@@ -1636,6 +1654,12 @@ export function CrmView({
 
               {/* Mobile (below md): the same rows as scannable cards. Same data
                   and order as the table; the desktop table is hidden under md. */}
+              {tab === 'customers' && pageCustomers.length > 0 && (
+                <label className="flex items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground md:hidden">
+                  <input type="checkbox" checked={bulkSel.allOnPage} onChange={bulkSel.togglePage} className="size-4 cursor-pointer accent-[var(--primary)]" />
+                  Select all shown
+                </label>
+              )}
               <ul className="divide-y divide-border md:hidden">
                 {tab === 'carts' &&
                   shown(cartRows).map((c) => {
@@ -1723,8 +1747,9 @@ export function CrmView({
                   ))}
                 {tab === 'customers' &&
                   shown(customerList).map((c) => (
-                    <li key={c.shopifyCustomerId} className="px-4 py-3">
+                    <li key={c.shopifyCustomerId} className={cn('px-4 py-3', bulkSel.selected.has(c.shopifyCustomerId) && 'bg-primary/5')}>
                       <div className="flex items-start justify-between gap-3">
+                        {canLog(c) && <input type="checkbox" checked={bulkSel.selected.has(c.shopifyCustomerId)} onChange={() => bulkSel.toggle(c)} aria-label={`Select ${nameOf(c) || c.email}`} className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />}
                         <ProfileLink onOpen={open} owner={c} className="min-w-0 flex-1 truncate text-sm font-medium">
                           {nameOf(c) || '—'}
                         </ProfileLink>
@@ -1832,29 +1857,16 @@ export function CrmView({
           </CardContent>
         </Card>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-4">
-            <p className="text-xs tabular-nums text-muted-foreground">
-              Showing {total ? (safePage - 1) * per + 1 : 0}–{Math.min(safePage * per, total)} of {total}
-            </p>
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              Rows
-              <select
-                value={per}
-                onChange={(e) => onFilter((n: number) => setPerPage((cur) => ({...cur, [tab]: n})), Number(e.target.value))}
-                aria-label="Rows per page"
-                className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus-visible:border-primary"
-              >
-                {PAGE_SIZES.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Table pagination" />
-        </div>
+        <PagerBar
+          className="mt-3"
+          page={safePage}
+          pageCount={pageCount}
+          total={total}
+          size={per}
+          onPage={setPage}
+          onSize={(n) => onFilter((v: number) => setPerPage((cur) => ({...cur, [tab]: v})), n)}
+          label="Table pagination"
+        />
       </section>
 
       {profileId !== null && (
@@ -1893,6 +1905,31 @@ export function CrmView({
           }}
         />
       )}
+      {tab === 'customers' && (
+        <BulkLogBar count={chosen.length} scope="from the current filter" noun="customers" onClear={bulkSel.clear} onLog={() => setBulkOpen(true)}>
+          <CopyButton text={chosenEmails.join('\n')} disabled={chosenEmails.length === 0} className={BULK_BAR_BTN}>
+            Copy emails
+          </CopyButton>
+        </BulkLogBar>
+      )}
+      {bulkOpen && chosen.length > 0 && (
+        <ContactLogDialog
+          name=""
+          legacy={contactLogLegacy}
+          wrongIg={false}
+          bulk={{
+            noun: 'customers',
+            people: chosen.map(crmPerson),
+            onLogged: (res) => {
+              setBulkOpen(false);
+              bulkSel.clear();
+              bulkLoggedToast(res, push, () => router.refresh());
+            },
+          }}
+          onClose={() => setBulkOpen(false)}
+        />
+      )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
       {logFor && (
         <ContactLogDialog
           name={nameOf(logFor)}
@@ -1900,6 +1937,7 @@ export function CrmView({
           history={historyOf(logFor)}
           viewer={viewer}
           legacy={contactLogLegacy}
+          wrongIg={false}
           onClose={() => setLogFor(null)}
         />
       )}

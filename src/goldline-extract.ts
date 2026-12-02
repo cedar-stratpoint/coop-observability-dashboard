@@ -37,7 +37,7 @@ export type FormVersion = (typeof FORM_VERSIONS)[number];
 export const PAGE_KINDS = ['inventory', 'sales', 'blank', 'unknown'] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 
-export type ManifestItem = {code: string; product: string};
+export type ManifestItem = {code: string; product: string; /** Printed on some copies of the page only. */ optional?: boolean};
 
 // Per-page item manifest, in printed order, generated from the blank templates
 // (Nichido/page 1_..PAGE 6). Page 1 is enumerated from the verified scan; pages
@@ -269,6 +269,11 @@ export function buildSystemPrompt(): string {
     '- Counts are whole numbers. An empty cell is null; only a written "0" is zero.',
     '- A mark belongs to the column it sits under; if it straddles two, pick the nearer,',
     '  lower the confidence, and add a "straddle" mark for that cell.',
+    '- "alt" is shown to the person reviewing the page exactly as you write it. Write it',
+    '  for them in plain words, naming columns as printed or as the page uses them',
+    '  (Stockroom, Drawer, Selling area, Delivery, Ending): e.g. "Drawer could be 1" or',
+    '  "O/S written, no counts". Never write column numbers ("col3"), field names, or terms',
+    '  like "off_manifest" or "reference list".',
     '- Do not compute total_value; leave it null (derived downstream as ending × price).',
     '- Ignore pre-printed marks ("(Bestseller)", stars, the printed price) and the dark',
     '  family-header bars; read only handwriting in the count columns.',
@@ -358,6 +363,29 @@ export const PAGE_DETECT_SCHEMA = {
  * what lets a 98-page multi-store, multi-version, rotated bundle be sorted into
  * `{store · period · version · page}` form groups before any extraction runs.
  */
+/** Most BA names sent to the reader (a few hundred tokens at most). */
+export const BA_HINT_MAX = 200;
+
+/**
+ * The known-BA reference for the classify call: the roster's names, de-duplicated, capped. Wording
+ * keeps it a dictionary, not a choice list: a different person's name is transcribed as written.
+ * Empty roster = no text. Pure.
+ */
+export function buildBaHint(names: string[]): string {
+  const seen = new Set<string>();
+  const list = names
+    .map((n) => n.replace(/\s+/g, ' ').trim())
+    .filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()))
+    .slice(0, BA_HINT_MAX);
+  if (!list.length) return '';
+  return [
+    'REFERENCE, known Beauty Consultants (BAs) from earlier forms, as a dictionary for reading the handwritten',
+    '"Beauty Consultant" name, NOT a list to choose from: when the handwriting is clearly one of these people, return',
+    'that exact spelling; when it is someone else, or you cannot tell, transcribe what is written.',
+    `  ${list.join(' · ')}`,
+  ].join('\n');
+}
+
 export function buildPageClassifyPrompt(): string {
   return [
     'This is ONE scanned page from a NICHIDO COSMETICS "Semi-Monthly Inventory" packet.',
