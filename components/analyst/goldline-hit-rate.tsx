@@ -36,6 +36,7 @@ import {ChartContainer, ChartTooltip, type ChartConfig} from '@/components/ui/ch
 import {Metric} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
+import {TableScroll} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
 import {GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
 
@@ -321,7 +322,7 @@ function RunTable({runs}: {runs: RunTally[]}) {
 
 // ── Tables ──────────────────────────────────────────────────────────────────────────
 
-const TH = 'py-2 pr-3 text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const TH = 'py-2 pr-3 text-xs font-medium whitespace-nowrap text-muted-foreground';
 const TD = 'py-2 pr-3 align-middle';
 
 function RateBar({rate}: {rate: number | null}) {
@@ -335,50 +336,80 @@ function RateBar({rate}: {rate: number | null}) {
   );
 }
 
+/**
+ * Product lines, misses first. Lines that hit every time fold into one line (11 of 13 read
+ * "100% · 0 of N" with an empty chart), and "units off" shows only where Coop missed. Dec 3 audit.
+ */
 function LineTable({lines}: {lines: DecidedLine[]}) {
   const rows = byProductLine(lines);
+  const [showHits, setShowHits] = useState(false);
+  const missed = rows.filter((r) => r.misses > 0);
+  const hits = rows.filter((r) => r.misses === 0);
+  const shown = showHits ? [...missed, ...hits] : missed;
   const max = Math.max(1, ...rows.flatMap((r) => [r.tooHigh, r.tooLow]));
+  const names = hits.slice(0, 3).map((r) => r.key);
   return (
-    <div className="overflow-x-auto">
+    <TableScroll label="Where Coop misses, by product line">
       <table className="w-full border-collapse text-sm tabular-nums">
         <thead>
           <tr className="border-b border-border text-left">
-            <th className={TH}>Product line</th>
-            <th className={TH}>Hit rate</th>
-            <th className={cn(TH, 'text-right')}>Misses</th>
-            <th className={cn(TH, 'text-center')}>Units off: too high · too low</th>
+            <th scope="col" className={TH}>Product line</th>
+            <th scope="col" className={TH}>Hit rate</th>
+            <th scope="col" className={cn(TH, 'text-right')}>Misses</th>
+            <th scope="col" className={cn(TH, 'text-center')}>Units off: too high · too low</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
+          {shown.map((r) => (
             <tr key={r.key} className="border-b border-border/60 last:border-0">
-              <td className={cn(TD, 'max-w-[16rem]')}>{r.key}</td>
+              <th scope="row" className={cn(TD, 'max-w-[16rem] text-left font-normal')}>{r.key}</th>
               <td className={TD}>
                 <RateBar rate={r.rate} />
               </td>
               <td className={cn(TD, 'text-right whitespace-nowrap')}>
                 {num(r.misses)} of {num(r.decided)}
               </td>
-              <td className={cn(TD, 'pr-0')} title={`Coop too high ${r.tooHigh} units · too low ${r.tooLow} units`}>
-                <span className="grid min-w-[8rem] grid-cols-[1fr_1px_1fr] items-center">
-                  <span className="flex justify-end">
-                    <span className="block h-2 rounded-l-full bg-[var(--miss)]" style={{width: `${(r.tooHigh / max) * 100}%`}} />
-                  </span>
-                  <span className="h-4 bg-muted-foreground/50" aria-hidden />
-                  <span className="flex">
-                    <span className="block h-2 rounded-r-full bg-[var(--hit)]" style={{width: `${(r.tooLow / max) * 100}%`}} />
-                  </span>
-                </span>
-                <span className="flex justify-between text-[11px] text-muted-foreground">
-                  <span>{num(r.tooHigh)}</span>
-                  <span>{num(r.tooLow)}</span>
-                </span>
+              <td className={cn(TD, 'pr-0')} title={r.misses > 0 ? `Coop too high ${r.tooHigh} units · too low ${r.tooLow} units` : undefined}>
+                {r.misses > 0 && (
+                  <>
+                    <span className="grid min-w-[8rem] grid-cols-[1fr_1px_1fr] items-center">
+                      <span className="flex justify-end">
+                        <span className="block h-2 rounded-l-full bg-[var(--miss)]" style={{width: `${(r.tooHigh / max) * 100}%`}} />
+                      </span>
+                      <span className="h-4 bg-muted-foreground/50" aria-hidden />
+                      <span className="flex">
+                        <span className="block h-2 rounded-r-full bg-[var(--hit)]" style={{width: `${(r.tooLow / max) * 100}%`}} />
+                      </span>
+                    </span>
+                    <span className="flex justify-between text-[11px] text-muted-foreground">
+                      <span>{num(r.tooHigh)}</span>
+                      <span>{num(r.tooLow)}</span>
+                    </span>
+                  </>
+                )}
               </td>
             </tr>
           ))}
+          {hits.length > 0 && (
+            <tr>
+              <td colSpan={4} className={cn(TD, 'pt-3 text-xs text-muted-foreground')}>
+                <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-[var(--hit)]" />
+                {missed.length ? `${num(hits.length)} more ${hits.length === 1 ? 'line' : 'lines'}` : `Every line (${num(hits.length)})`} hit every time
+                {!showHits && names.length > 0 && (
+                  <span>
+                    {' '}({names.join(', ')}
+                    {hits.length > names.length ? `, and ${num(hits.length - names.length)} more` : ''})
+                  </span>
+                )}{' '}
+                <button type="button" onClick={() => setShowHits((v) => !v)} aria-expanded={showHits} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+                  {showHits ? 'Hide them' : 'Show them'}
+                </button>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

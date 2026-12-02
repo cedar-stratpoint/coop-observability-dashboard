@@ -25,6 +25,7 @@ import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {Modal} from '@/components/analyst/goldline-supply-dialogs';
 import {HOLD_LABEL, monthLabel, num, span} from '@/components/analyst/goldline-restock-inputs';
 import {decideRecommendationsAction, makePurchaseOrdersAction, makeRestockRunAction} from '@/app/stock/actions';
+import {RowMenu, TableScroll} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
 import {GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 
@@ -314,11 +315,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   {filter === 'to_decide' && counts.decided ? 'Every line is decided.' : data.lines.length ? 'Nothing matches this filter.' : 'Every store in this run is covered.'}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <TableScroll label="Restock lines">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className={THEAD}>
-                        <th className={cn(TH, 'w-10 pl-6')}>
+                        <th scope="col" className={cn(TH, 'w-10 pl-6')}>
                           {data.canDecide && selectable.length > 0 && (
                             <input
                               type="checkbox"
@@ -338,22 +339,37 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             />
                           )}
                         </th>
-                        {!store && <th className={TH}>Store</th>}
-                        <th className={cn(TH, 'min-w-[16rem]')}>Product</th>
-                        <th className={cn(TH, NUM)}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
-                        <th className={cn(TH, NUM)}>On hand</th>
-                        <th className={cn(TH, NUM)}>Safety</th>
-                        <th className={cn(TH, NUM)}>Send</th>
-                        <th className={cn(TH, DECIDE)}>Decision</th>
+                        <th scope="col" className={cn(TH, 'min-w-[16rem]')}>Product</th>
+                        <th scope="col" className={cn(TH, NUM)}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
+                        <th scope="col" className={cn(TH, NUM)}>On hand</th>
+                        <th scope="col" className={cn(TH, NUM)}>Safety</th>
+                        <th scope="col" className={cn(TH, NUM)}>Send</th>
+                        <th scope="col" className={cn(TH, DECIDE)}>Decision</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {pageRows.map((l) => {
+                      {pageRows.map((l, idx) => {
                         const isOpen = open.has(l.id);
                         const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
+                        // All stores: a store header row opens each store's lines (the Store column repeated
+                        // the name on every row). Lines come ordered by store.
+                        const newStore = !store && (idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode);
+                        const storeLines = newStore ? rows.filter((x) => x.storeCode === l.storeCode).length : 0;
                         return (
                           <Fragment key={l.id}>
-                            <tr data-kept-id={l.id} className={cn('border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
+                            {newStore && (
+                              <tr className="border-b border-border/50 bg-muted/30">
+                                <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-medium">
+                                  <button type="button" onClick={() => go({store: l.storeCode})} className="underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
+                                    {l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`}
+                                  </button>
+                                  <span className="font-normal text-muted-foreground">
+                                    {' '}· {l.storeCode} · {num(storeLines)} {storeLines === 1 ? 'line' : 'lines'}
+                                  </span>
+                                </th>
+                              </tr>
+                            )}
+                            <tr data-kept-id={l.id} className={cn('group/row border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
                               <td className={cn(TD, 'pl-6')}>
                                 {canPick && (
                                   <input
@@ -365,14 +381,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   />
                                 )}
                               </td>
-                              {!store && (
-                                <td className={TD}>
-                                  <button type="button" onClick={() => go({store: l.storeCode})} className="text-left underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
-                                    {l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`}
-                                  </button>
-                                </td>
-                              )}
-                              <td className={TD}>
+                              <th scope="row" className={cn(TD, 'text-left font-normal')}>
                                 <button
                                   type="button"
                                   onClick={() => setOpen((s) => toggle(s, l.id))}
@@ -390,11 +399,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
                                   aria-label={`${l.name}: a year of sales`}
                                   title="A year of sales"
-                                  className="ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                  className="ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-[color,background-color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100"
                                 >
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
-                              </td>
+                              </th>
                               <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
                                 <span className="text-muted-foreground">{l.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ')} =</span> {l.need == null ? '·' : num(l.need)}
                               </td>
@@ -418,6 +427,17 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   <>
                                     <span className="font-semibold">{num(l.finalQty ?? 0)}</span> <span className="text-xs text-muted-foreground line-through">{num(l.suggested ?? 0)}</span>
                                   </>
+                                ) : canPick ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDialog({line: l, kind: 'edited'})}
+                                    disabled={pending}
+                                    aria-label={`Change the ${num(l.suggested ?? 0)} to send for ${l.name}`}
+                                    title="Change the number"
+                                    className="rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                  >
+                                    {num(l.suggested ?? 0)}
+                                  </button>
                                 ) : (
                                   <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
                                 )}
@@ -429,7 +449,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             {isOpen && (
                               <tr className="border-b border-border/50 bg-muted/25">
                                 <td />
-                                <td colSpan={store ? 6 : 7} className="py-3.5 pr-6 text-xs leading-relaxed text-muted-foreground">
+                                <td colSpan={6} className="py-3.5 pr-6 text-xs leading-relaxed text-muted-foreground">
                                   <Working line={l} months={run.months} lastYear={run.lastYear} />
                                 </td>
                               </tr>
@@ -439,7 +459,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </TableScroll>
               )}
               <PagerBar
                 page={at}
@@ -481,7 +501,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
 // everything after the tab bar.
 export const RESTOCK_PAGE = 'tab-page mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
 const PAGE = RESTOCK_PAGE;
-const THEAD = 'border-b border-border/70 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const THEAD = 'border-b border-border/70 text-left text-xs whitespace-nowrap text-muted-foreground';
 const TH = 'py-3 pr-4 font-medium';
 const TD = 'py-3.5 pr-4 align-middle';
 // Run table: wider gaps between the number columns, and the decision pinned to the
@@ -603,12 +623,13 @@ function DecisionCell({
           <Button size="sm" variant="outline" onClick={onApprove} disabled={pending}>
             <Check className="size-3.5" /> Approve
           </Button>
-          <Button size="icon-sm" variant="ghost" onClick={() => onDialog('edited')} disabled={pending} aria-label={`Edit the number for ${l.name}`} title="Edit the number" className="text-muted-foreground">
-            <Pencil className="size-3.5" />
-          </Button>
-          <Button size="icon-sm" variant="ghost" onClick={() => onDialog('rejected')} disabled={pending} aria-label={`Reject ${l.name}`} title="Reject" className="text-muted-foreground hover:text-[var(--status-crit)]">
-            <X className="size-3.5" />
-          </Button>
+          <RowMenu
+            name={l.name}
+            items={[
+              {label: 'Change the number…', icon: Pencil, onClick: () => onDialog('edited'), disabled: pending},
+              {label: 'Reject this line…', icon: X, onClick: () => onDialog('rejected'), disabled: pending, danger: true},
+            ]}
+          />
         </>
       ) : (
         <span className="text-xs text-muted-foreground">Waiting for a decision</span>
