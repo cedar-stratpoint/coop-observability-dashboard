@@ -6,6 +6,7 @@ import {describe, expect, it, vi} from 'vitest';
 vi.mock('@/lib/utils', () => ({cn: (...a: unknown[]) => a.filter((x) => typeof x === 'string').join(' ')}));
 vi.mock('@/src/plan-compute', async () => await import('../src/plan-compute'));
 vi.mock('@/src/plan-sheet', async () => await import('../src/plan-sheet'));
+vi.mock('@/src/plan-cm3', async () => await import('../src/plan-cm3'));
 vi.mock('@/src/plan-help', async () => await import('../src/plan-help'));
 vi.mock('@/src/crm-compute', async () => await import('../src/crm-compute'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));

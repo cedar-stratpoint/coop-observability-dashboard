@@ -374,3 +374,22 @@ export function computedInfo(row: number, line: 'actual' | 'target'): ComputedIn
   if (s.opening) feeds.push({label: 'Opening cash', row: 90, line: 'opening_cash', once: true});
   return {formula: namedFormula(s.from), feeds};
 }
+
+/* ---------- BHR-10 Slice C: CM3 by channel (display rows under CM3, not sheet rows) ---------- */
+
+export interface Cm3Channel {id: 'mp' | 'ev' | 'web'; name: string; sub: string; /** The row-id of its two display lines. */ rowId: string; gmv: number; cogs: number; ad: number}
+/** In the order the rows are shown. Marketplace first (the biggest), Events, Website. */
+export const CM3_CHANNEL_ROWS: readonly Cm3Channel[] = [
+  {id: 'mp', name: 'Marketplace', sub: 'Shopee + Lazada', rowId: 'cm3_marketplace', gmv: 48, cogs: 52, ad: 66},
+  {id: 'ev', name: 'Events', sub: 'POS events', rowId: 'cm3_events', gmv: 50, cogs: 54, ad: 68},
+  {id: 'web', name: 'Website', sub: 'Shopify', rowId: 'cm3_website', gmv: 49, cogs: 53, ad: 67},
+];
+/** The one caption under the three channel rows. */
+export const CM3_CAPTION = "Each channel: its GMV − its COGS − its delivery cost − its own ad spend − its share of Content & Socials and Other (by GMV). Targets split platform fees and fulfilment between Marketplace and Website by GMV; Events carries its events cost. Where a cost isn't typed yet, the actual split uses each channel's COGS % and GMV share. The three add up to CM3.";
+/** A channel's CM3 line explained on click (the Task 1 popover): its formula in words, and the editable lines an actual uses. Targets have no feed buttons. */
+export function channelInfo(ch: Cm3Channel, line: 'actual' | 'target'): ComputedInfo {
+  const delivery = ch.id === 'ev' ? rowName(61) : `its share of ${rowName(59)} and ${rowName(60)} (by GMV)`;
+  const formula = `${rowName(ch.gmv)} − ${rowName(ch.cogs)} − ${delivery} − ${rowName(ch.ad)} − its share of ${rowName(69)} and ${rowName(70)} (by GMV)`;
+  if (line === 'target') return {formula, feeds: []};
+  return {formula, feeds: feedLinks([ch.gmv, ch.cogs, ...(ch.id === 'ev' ? [61] : [59, 60]), ch.ad, 69, 70])};
+}

@@ -9,6 +9,7 @@ vi.mock('@/lib/utils', () => ({cn: (...a: unknown[]) => a.filter((x) => typeof x
 vi.mock('@/src/plan-help', async () => await import('../src/plan-help'));
 vi.mock('@/src/plan-compute', async () => await import('../src/plan-compute'));
 vi.mock('@/src/plan-sheet', async () => await import('../src/plan-sheet'));
+vi.mock('@/src/plan-cm3', async () => await import('../src/plan-cm3'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
 vi.mock('@/src/crm-compute', async () => await import('../src/crm-compute'));
 import {ComputedBody, OverrideWarnBody, SheetRows, sourceTip, type Edit} from '../components/analyst/plan-sheet-rows';
@@ -318,5 +319,41 @@ describe('BHR-10: click rules', () => {
     const v = renderToStaticMarkup(<ComputedBody info={info} onFeed={null} />);
     expect(v).not.toContain('<button');
     expect(v).toContain(info.formula);
+  });
+});
+
+describe('BHR-10 Slice C: CM3 by channel under the CM3 row', () => {
+  const ok = (v: number) => ({value: v, state: 'ok' as const});
+  const gmvs = {gmv_marketplace: [ok(600000), ok(1)], gmv_website: [ok(300000), ok(1)], gmv_events: [ok(100000), ok(1)]};
+  // Aug fully typed (₱): COGS 300/150/40k, fees 40k, fulfilment 20k, events cost 10k, ads 60/30/5k, content 20k, other 5k. Sep: nothing typed.
+  const typed = withTotals({marketplace_cogs: [300000, null], website_cogs: [150000, null], events_cogs: [40000, null], platform_fees: [40000, null], fulfilment: [20000, null], event_costs: [10000, null],
+    ad_marketplace: [60000, null], ad_website: [30000, null], event_marketing: [5000, null], content_socials: [20000, null], other_spend: [5000, null]});
+  const p: PlanData = {source: 'db', notice: null, label: 'v', months: months.slice(0, 2), targets: {gmv_marketplace: [600000, 1], gmv_website: [300000, 1], gmv_events: [100000, 1],
+    r52: [300000, 0], r53: [150000, 0], r54: [40000, 0], platform_fees: [40000, 0], fulfilment: [20000, 0], event_costs: [10000, 0], ad_marketplace: [60000, 0], ad_website: [30000, 0], event_marketing: [5000, 0], r69: [20000, 0], r70: [5000, 0]}};
+  const html = renderToStaticMarkup(
+    <table><tbody><SheetRows plan={p} nowKey="2026-11" actuals={gmvs} edit={{...edit(true), lines: typed}} col={() => ''} onWhy={() => {}} inputsOpen={false} setInputsOpen={() => {}} /></tbody></table>,
+  );
+  const cells = (id: string, kind: string) => { const t = trs(html).find((x) => x.attrs.includes(`data-channel-row="${id}"`) && x.attrs.includes(`data-line-kind="${kind}"`))!; return [...t.inner.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()); };
+  it('three channels, each a target line and an actual line, after CM3 and before CM3 Margin %', () => {
+    const order = trs(html).map((t) => /data-(?:sheet-row|sheet-actual|channel-row)="([^"]+)"/.exec(t.attrs)?.[1]);
+    const at = (x: string) => order.indexOf(x);
+    expect(order.filter((x) => x?.startsWith('cm3_'))).toEqual(['cm3_marketplace', 'cm3_marketplace', 'cm3_events', 'cm3_events', 'cm3_website', 'cm3_website']);
+    expect(at('cm3_marketplace')).toBeGreaterThan(at('72'));
+    expect(order.lastIndexOf('cm3_website')).toBeLessThan(at('73'));
+  });
+  it('shows value and "x% of GMV"; Aug adds up to CM3 (185 + 92.5 + 42.5 = 320), a month with nothing typed waits', () => {
+    expect(cells('cm3_marketplace', 'actual')[0]).toBe('185.0 30.8% of GMV');
+    expect(cells('cm3_website', 'actual')[0]).toBe('92.5 30.8% of GMV');
+    expect(cells('cm3_events', 'actual')[0]).toBe('42.5 42.5% of GMV');
+    expect(cells('cm3_marketplace', 'target')[0]).toBe('185.0 30.8% of GMV');
+    expect(cells('cm3_marketplace', 'actual')[1]).toBe('waiting');
+  });
+  it('is open by default, has a toggle on the CM3 label, one caption, and each cell is a computed button with no input', () => {
+    expect(html).toMatch(/data-channels-toggle[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-channels-toggle/);
+    expect(html.match(/data-channel-caption/g)).toHaveLength(1);
+    expect(html).toContain('The three add up to CM3');
+    const t = trs(html).find((x) => x.attrs.includes('data-channel-row="cm3_events"') && x.attrs.includes('data-line-kind="actual"'))!;
+    expect(t.inner).not.toContain('<input');
+    expect(t.inner).toContain('aria-haspopup="dialog"');
   });
 });
