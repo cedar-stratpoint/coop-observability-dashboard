@@ -448,36 +448,43 @@ export function targetInputText(unit: PlanUnit, value: number): string {
 }
 
 /**
- * Which targets may be typed in the Targets tab. The plan is FIXED targets from the workbook and Coop does not recalculate it (no driver engine), so:
- * a derived row (CM, EBITDA, cash, coverage, customers, CAC) is never typed, Total GMV is the sum of its channels, and a workbook INPUT target
- * (a channel GMV, overhead, ROAS) is locked when changing it would leave derived targets silently out of date, which today is every one of them.
+ * BHR-10 Slice D: which targets may be typed on the grid. The sheet's INPUT rows (drivers, itemised input lines, one-value settings) and the static
+ * market-sizing rows that are inputs; never a formula, check or computed static row (103, 107, 108, 110, 111), which keep the "Computed" popover.
+ * The same list is in plan_edit_targets (supabase/plan_report.sql, input_ids / setting_ids; test/plan-target-edit.test.ts keeps them equal).
+ * Coop does not recalculate the targets built from an input yet (Slice E): the warning says so.
  */
-const DERIVED_TARGETS: readonly string[] = ['cm1', 'cm1_pct', 'cm2', 'cm2_pct', 'cm3', 'cm3_pct', 'ebitda', 'ebitda_pct', 'cash', 'coverage', 'cac', 'customers'];
-const ALL_DERIVED = DERIVED_TARGETS;
-/** Input-driven targets and the derived targets each one feeds (the ones that would go stale). */
-export const TARGET_FEEDS: Readonly<Record<string, readonly string[]>> = {
-  gmv_events: ALL_DERIVED, gmv_website: ALL_DERIVED, gmv_marketplace: ALL_DERIVED,
-  overhead: ['ebitda', 'ebitda_pct', 'cash'],
-  roas: ['cm3', 'cm3_pct', 'ebitda', 'ebitda_pct', 'cash', 'cac'],
-};
-/** Input targets whose dependents Coop CAN keep consistent itself: Total GMV is re-summed (by the RPC), so it never goes stale. */
-const RECOMPUTED_TARGETS: readonly string[] = ['gmv_total'];
+const STATIC_COMPUTED_ROWS: readonly number[] = [103, 107, 108, 110, 111];
+type SheetJsonRow = {row: number; id?: string; unit?: string; kind: string; single?: boolean};
+const INPUT_ROWS = (SHEET_JSON as SheetJsonRow[]).filter((r) => r.unit && (r.kind === 'input' || (r.kind === 'static' && !STATIC_COMPUTED_ROWS.includes(r.row))));
+export const INPUT_TARGET_IDS: readonly string[] = INPUT_ROWS.map(sheetTargetId);
+/** One value for the whole plan (stored repeated in every month): a single input or a static input. The engine writes every month of the new version. */
+export const SETTING_TARGET_IDS: readonly string[] = INPUT_ROWS.filter((r) => r.single || r.kind === 'static').map(sheetTargetId);
+export const isSettingTarget = (metric: string): boolean => SETTING_TARGET_IDS.includes(metric);
+
 export type TargetLock = {locked: false} | {locked: true; reason: string};
 export function targetLock(metric: string): TargetLock {
+  if (INPUT_TARGET_IDS.includes(metric)) return {locked: false};
   if (metric === 'gmv_total') return {locked: true, reason: 'Total GMV is the sum of the three channels, so it cannot be typed.'};
-  if (DERIVED_TARGETS.includes(metric)) return {locked: true, reason: 'Calculated by the workbook from other targets, so it cannot be typed.'};
-  const feeds = TARGET_FEEDS[metric];
-  if (!feeds) return {locked: true, reason: 'This target cannot be changed here.'};
-  const stale = feeds.filter((f) => !RECOMPUTED_TARGETS.includes(f));
-  if (stale.length === 0) return {locked: false};
-  const short = (id: string) => (id.startsWith('cm') ? 'the CM margins' : id.startsWith('ebitda') ? 'EBITDA' : id === 'cac' ? 'CAC' : id);
-  const names = [...new Set(stale.map(short))].join(', ');
-  return {locked: true, reason: `Locked: changing it would leave ${names} out of date, because Coop does not recalculate the plan. Change the workbook and reload the plan instead.`};
+  if (SHEET_ROW_OF.has(metric) || METRICS.some((m) => m.id === metric)) return {locked: true, reason: 'Calculated by the workbook from other targets, so it cannot be typed.'};
+  return {locked: true, reason: 'This target cannot be changed here.'};
 }
 
-/** A target can be edited from the current month on, never in a closed month, and never while its row is locked (see targetLock). */
+/** A monthly target can be edited from the current month on, never in a closed month; a setting (one value) whatever the month. Locked rows never. */
 export const targetEditable = (month: string, metric: string, nowKey: string, closes: Readonly<Record<string, ClosedMonth>>): boolean =>
-  !targetLock(metric).locked && month.slice(0, 7) >= nowKey && !closes[month];
+  !targetLock(metric).locked && (isSettingTarget(metric) || (month.slice(0, 7) >= nowKey && !closes[month]));
+
+/**
+ * A setting's value as the grid shows it: the current month's (a closed earlier month keeps the version it closed under, so the first month can hold an
+ * older value). After the plan, its last month; before it, its first. A gap reads the nearest later value, then the nearest earlier one; never invented.
+ */
+export function settingValue(series: readonly (number | null)[] | undefined, months: readonly string[], nowKey: string): number | null {
+  if (!series || months.length === 0) return null;
+  let i = months.findIndex((m) => m.slice(0, 7) === nowKey);
+  if (i < 0) i = nowKey > months[months.length - 1].slice(0, 7) ? months.length - 1 : 0;
+  for (let k = i; k < series.length; k++) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
+  for (let k = i - 1; k >= 0; k--) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
+  return null;
+}
 
 export interface ClosedTargetRow {plan_version: number; month: string; metric: string; value: number | string | null}
 /**
@@ -499,8 +506,10 @@ export function overlayClosedTargets(plan: PlanData, closes: Readonly<Record<str
 
 /** The customer roll's two scalar inputs, read from the plan targets repeat_rate and aov (loaded from the workbook). Null = not loaded: customers and CAC wait. */
 export interface CustomerAssumptions {repeatRate: number | null; aov: number | null}
+/** The newest month's value: a setting edit (BHR-10) writes every month of the new version, and a closed early month keeps its old one. */
+const lastValue = (s: readonly (number | null)[] | undefined): number | null => { for (let k = (s?.length ?? 0) - 1; k >= 0; k--) if (s![k] !== null) return s![k]; return null; };
 export const assumptionsOf = (plan: {targets: Record<string, (number | null)[]>}): CustomerAssumptions => ({
-  repeatRate: plan.targets.repeat_rate?.find((v) => v !== null) ?? null, aov: plan.targets.aov?.find((v) => v !== null) ?? null,
+  repeatRate: lastValue(plan.targets.repeat_rate), aov: lastValue(plan.targets.aov),
 });
 
 /**

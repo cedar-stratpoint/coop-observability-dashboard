@@ -4,7 +4,7 @@ import {revalidatePath, updateTag} from 'next/cache';
 import type {ActionResult} from './pos-actions';
 import {planEditor} from './plan-auth';
 import {PLAN_TAG, getGmvActuals, planClient} from './plan-data';
-import {METRICS, OVERRIDE_MSG, currentMonthKey, gmvSnapshot, isOverride, MONTH_NOT_OVER, closeBlocker, monthEnded, monthTag, targetLock, validateLine} from './plan-compute';
+import {INPUT_TARGET_IDS, METRICS, OVERRIDE_MSG, currentMonthKey, gmvSnapshot, isOverride, MONTH_NOT_OVER, closeBlocker, monthEnded, monthTag, targetLock, validateLine} from './plan-compute';
 import {phDay} from './custom-range';
 import {PLAN_WEB_TAG} from './crm-cache';
 import {POS_TAGS} from './pos-cache';
@@ -117,8 +117,10 @@ export async function unlockMonthAction(input: {month: string; reason: string}):
 }
 
 /**
- * Change future-month targets as a NEW plan version (BHR-05). The reason is required here and again in the RPC; the RPC copies the newest version,
- * applies the changes, rejects closed and past months, and refuses if `expectedVersion` is not the newest (someone saved first). Old versions are kept.
+ * Change input targets as a NEW plan version (BHR-05; BHR-10 Slice D: one grid cell per call, the sheet's input targets and settings). The reason is
+ * required here and again in the RPC (the grid sends the person's reason or an automatic one); the RPC copies the newest version, applies the changes,
+ * rejects closed and past months for a monthly target (a setting is written to every month), and refuses if `expectedVersion` is not the newest
+ * (someone saved first). Old versions are kept. Only targetLock-open ids (src/plan-compute.ts INPUT_TARGET_IDS) get past this action.
  */
 export async function editTargetsAction(input: {changes: Array<{month: string; metric: string; value: number}>; reason: string; expectedVersion: number}): Promise<ActionResult> {
   const editor = await planEditor();
@@ -131,7 +133,7 @@ export async function editTargetsAction(input: {changes: Array<{month: string; m
   if (changes.length > 400) return {ok: false, error: 'Too many changes at once.'};
   for (const c of changes) {
     if (!c || typeof c.month !== 'string' || !MONTH.test(c.month)) return {ok: false, error: 'Unknown month.'};
-    if (!METRICS.some((m) => m.id === c.metric)) return {ok: false, error: rpcMessage('unknown_target')};
+    if (typeof c.metric !== 'string' || (!INPUT_TARGET_IDS.includes(c.metric) && !METRICS.some((m) => m.id === c.metric))) return {ok: false, error: rpcMessage('unknown_target')};
     if (c.metric === 'gmv_total') return {ok: false, error: rpcMessage('calculated_target')};
     const lock = targetLock(c.metric);
     if (lock.locked) return {ok: false, error: lock.reason};
