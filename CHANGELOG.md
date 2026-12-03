@@ -29,8 +29,6 @@ Owner 2026-12-03: Syl should recognise the customer's pet without opening Shopif
 - **Ask Coop unchanged:** chat rows still carry only the number + "name (type)" line; a test pins that no photo URL,
   birthday, breed, one word, fur parent or Instagram reaches the model.
 
-## Unreleased — Production builds on our GitLab runner too (Dec 3)
-
 ## Unreleased — Production and staging build on our GitLab runner, not on Vercel (Dec 3)
 
 Cloud Cost Audit follow-up, and a step to retiring GitHub. Main was still built by Vercel's GitHub integration (it had no `.gitlab-ci.yml`), and every build cost Vercel build time (~$0.036 each, ~24 a day across staging and production).
