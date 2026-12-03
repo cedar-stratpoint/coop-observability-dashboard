@@ -83,6 +83,10 @@ revoke all on public.plan_versions, public.plan_targets, public.plan_actuals, pu
 -- opening_cash (the bank balance at the start of the first plan month; the workbook has no such cell) is the one value that may be negative and is only accepted for the first plan month; derived cash starts from it.
 -- opening_inventory (workbook row 44, pesos) and opening_customers (row 120, a count) are also first-month-only and never negative; typed by an admin (the workbook's opening values are plan assumptions, BHR-06).
 -- ROAS and opening cash are not required to close a month (plan_close_month counts the 21 lines), but a close locks them and an unlock logs them. CREATE OR REPLACE makes re-running this file safe. Errors are plain message codes the action maps to words.
+-- BHR-10 overrides: every peso line of the Monthly P&L may be typed over for a month: gmv_marketplace, gmv_website, gmv_events, gmv_total (rows 48-51), cogs (55),
+-- cm1 (56), cm2 (62), ads (total ad spend, 71), cm3 (72), overhead (the positive total, rows 39 / 74) and ebitda (75). The metric id says it is an override (no
+-- extra column); the app applies it over the synced or formula value. Same month lock, compare-and-set and log; p_amount null clears it (Reset). The margins
+-- cm1, cm2, cm3 and ebitda may be negative; a GMV or cost override may not. Overrides never count towards a close (content_other stays rejected).
 create or replace function public.plan_set_actual(p_month date, p_metric text, p_amount numeric, p_expected numeric, p_by text)
 returns jsonb
 language plpgsql
@@ -94,12 +98,13 @@ declare
   had boolean;
   ts  timestamptz := now();
 begin
-  if p_metric is null or p_metric not in ('salaries','rent','accounting','tech','growth_consultant','rnd','marketplace_cogs','website_cogs','events_cogs','content_socials','other_spend','platform_fees','fulfilment','event_costs','ad_marketplace','ad_website','event_marketing','roas','bridge_funding','liability_settlement','freight_onetime','inv_purchases_paid','opening_cash','opening_inventory','opening_customers') then
+  if p_metric is null or p_metric not in ('salaries','rent','accounting','tech','growth_consultant','rnd','marketplace_cogs','website_cogs','events_cogs','content_socials','other_spend','platform_fees','fulfilment','event_costs','ad_marketplace','ad_website','event_marketing','roas','bridge_funding','liability_settlement','freight_onetime','inv_purchases_paid','opening_cash','opening_inventory','opening_customers',
+                                                 'gmv_marketplace','gmv_website','gmv_events','gmv_total','cogs','cm1','cm2','ads','cm3','overhead','ebitda') then
     raise exception 'invalid_line';
   end if;
   if p_month is null or p_month <> date_trunc('month', p_month)::date then raise exception 'invalid_month'; end if;
-  -- every line is a cost, a payment or an inflow: never negative. The one exception is the opening cash, a bank balance that can be overdrawn.
-  if p_amount is not null and p_amount < 0 and p_metric <> 'opening_cash' then raise exception 'negative_cost'; end if;
+  -- every line is a sale, a cost, a payment or an inflow: never negative. The exceptions are the opening cash, a bank balance that can be overdrawn, and the margin overrides (BHR-10).
+  if p_amount is not null and p_amount < 0 and p_metric not in ('opening_cash','cm1','cm2','cm3','ebitda') then raise exception 'negative_cost'; end if;
   -- The opening cash is the balance at the start of the FIRST plan month, so it lives on that month only.
   if p_metric in ('opening_cash','opening_inventory','opening_customers') and p_month is distinct from (select min(month) from plan_targets) then raise exception 'invalid_line'; end if;
 
