@@ -3,7 +3,7 @@
 // Every workbook value is a TARGET (knowledge/lessons/plan-workbook-is-targets-only.md). An actual is Coop's own number for that row, computed by the
 // sheet's formula from GMV and the typed lines (one per itemised sheet row); a row Coop has no number for has no actual row at all.
 import RAW from './plan-sheet.json';
-import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, type ActualCell, type LineSeries, type MonthPhase, type PlanUnit, type Status} from './plan-compute';
+import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, type ActualCell, type LineSeries, type MonthPhase, type OverrideId, type PlanUnit, type Status} from './plan-compute';
 
 export type SheetKind = 'header' | 'section' | 'label' | 'spacer' | 'input' | 'formula' | 'check' | 'static';
 /**
@@ -135,6 +135,11 @@ export const TYPED_ROW: Readonly<Record<number, string>> = {
   ...Object.fromEntries(Object.entries(LINE_ROW).map(([line, r]) => [r.row, line])),
   9: 'roas', 44: 'opening_inventory', 120: 'opening_customers',
 };
+/**
+ * BHR-10: the P&L peso rows an admin may type over on their ACTUAL line, and the override each one stores. Row 74 shows overhead negative, as the
+ * sheet does, and stores the positive total (the same `overhead` as row 39, which stays a computed line in the INPUTS block). Percent rows are not here.
+ */
+export const OVERRIDE_ROW: Readonly<Record<number, OverrideId>> = {48: 'gmv_marketplace', 49: 'gmv_website', 50: 'gmv_events', 51: 'gmv_total', 55: 'cogs', 56: 'cm1', 62: 'cm2', 71: 'ads', 72: 'cm3', 74: 'overhead', 75: 'ebitda'};
 /** The sheet row a typed line (or measure) is entered on. Opening cash is entered under row 90. */
 export const rowOfLine = (id: string): number | undefined => (id === 'opening_cash' ? 90 : Number(Object.entries(TYPED_ROW).find(([, l]) => l === id)?.[0]) || undefined);
 

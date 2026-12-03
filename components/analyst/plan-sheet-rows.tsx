@@ -6,10 +6,11 @@ import {cn} from '@/lib/utils';
 import {HelpTip as InfoTip} from './help-tip';
 import {PLAN_HELP} from '@/src/plan-help';
 import {
-  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, REQUIRED_LINE_ORDER, lineInputText, lineUnitWords, monthPhase, parseLineInput,
-  type ActualCell, type ClosedMonth, type LineSeries, type PlanData, type Status,
+  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, OVERRIDE_MSG, REQUIRED_LINE_ORDER, fmtPlan, lineInputText, lineUnitWords, monthPhase, monthTag, parseLineInput,
+  type ActualCell, type ClosedMonth, type LineSeries, type OverrideId, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {SHEET_ROWS, actualKind, actualSource, blockOf, feedNames, namedFormula, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type SheetRow} from '@/src/plan-sheet';
+import {SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, feedNames, namedFormula, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type SheetRow} from '@/src/plan-sheet';
+import {EDITED_CELL, EditedMark} from './edited-mark';
 
 // BHR-06: the All months grid IS the Business Plan sheet. Rows 5 to 125 down in sheet order with the sheet's labels, months across. Every target cell is
 // the workbook value. Under each row that can have an actual sits an "actual" line: an entry cell for a typed row (one per itemised sheet row), the value
@@ -35,6 +36,11 @@ export interface Edit {
   clearRing: () => void;
   /** Jump to the next empty required line of `month` after `metric` (the one being saved counts as filled). False when none is left. */
   next: (month: string, metric: string, treatFilled: boolean) => boolean;
+  /** BHR-10: the stored P&L overrides by id (pesos, null = not typed over) and, per override id, the synced or formula value it replaces. */
+  overrides?: LineSeries;
+  sources?: Partial<Record<string, (number | null)[]>>;
+  /** The synced GMV (closed months: the snapshot), without overrides: what close gating reads. */
+  gmvSynced?: Actuals;
 }
 
 export const cellOf = (actuals: Actuals, id: string, i: number): ActualCell => actuals[id]?.[i] ?? GAP;
@@ -44,7 +50,7 @@ export const LABEL_CELL = 'sticky left-0 z-10 max-w-[108px] whitespace-normal bo
 export const SUB_CELL = 'sticky left-0 z-10 border-b border-r-2 border-border bg-card py-[5px] md:py-[3px] pl-5 pr-2 text-left text-[11px] font-medium text-muted-foreground max-md:pl-3.5';
 const SHEET_LABEL = 'sticky left-0 z-10 max-w-[116px] whitespace-normal border-b border-r-2 border-border bg-card px-2 py-[5px] md:py-[3px] text-left text-[11px] leading-snug md:min-w-[220px] md:max-w-[260px] md:text-[12.5px]';
 const CLICKABLE = new Set(['gmv_total', 'gmv_events', 'gmv_website', 'gmv_marketplace', 'cash']);
-const LINE_LABEL: Record<string, string> = Object.fromEntries([...LINES, ...MEASURE_LINES].map((l) => [l.id, l.label]));
+const LINE_LABEL: Record<string, string> = {...Object.fromEntries([...LINES, ...MEASURE_LINES].map((l) => [l.id, l.label])), ...OVERRIDE_LABEL};
 const REQUIRED = new Set(REQUIRED_LINE_ORDER);
 /**
  * Sheet labels as the sheet has them; leading spaces mark a sub-row, shown indented. On a phone a long label is clamped to three lines at a smaller size, so a sub-row's own word (Salaries, Rent) still shows (the text in the
@@ -57,8 +63,10 @@ const sheetLabel = (r: SheetRow) => <span className={cn('block [overflow-wrap:an
  * One entry cell (money in thousands of pesos like the sheet; ROAS as a multiple). Saves when you leave the cell or press Enter. Empty = missing, 0 = a real 0.
  * On a rejected save (not numeric, negative cost, someone else saved first, closed month) the cell goes back to the saved value and says why.
  */
-function LineCell({month, metric, saved, edit}: {month: string; metric: string; saved: number | null; edit: Edit}) {
-  const show = saved === null ? '' : lineInputText(metric, saved);
+function LineCell({month, metric, saved, edit, display, flip = false}: {month: string; metric: string; saved: number | null; edit: Edit; /** BHR-10 override cell: what it shows while not typed over (the synced or formula value, in the row's sign). */ display?: number | null; /** Row 74: shown negative, stored as the positive overhead. */ flip?: boolean}) {
+  const over = display !== undefined;
+  const shownVal = saved !== null ? (flip ? -saved : saved) : (display ?? null);
+  const show = shownVal === null ? '' : lineInputText(metric, shownVal);
   const [text, setText] = useState(show);
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -67,11 +75,14 @@ function LineCell({month, metric, saved, edit}: {month: string; metric: string; 
   const commit = () => {
     if (text.trim() === show) { setText(show); return; }
     const p = parseLineInput(metric, text);
-    if (!p.ok) { setErr('Enter a number.'); setText(show); return; }
+    if (!p.ok) { setErr(over ? OVERRIDE_MSG.nan : 'Enter a number.'); if (!over) setText(show); return; }
+    const value = flip && p.value !== null ? Math.abs(p.value) : p.value;
+    if (over && value === null && saved === null) { setErr(null); setText(show); return; } // nothing typed over, nothing to clear
     setErr(null);
     start(async () => {
-      const e = await edit.save(month, metric, p.value, saved);
-      if (e) { setErr(e); setText(show); }
+      const e = await edit.save(month, metric, value, saved);
+      // An override cell keeps what was typed on a refusal, so Enter retries it; a stale one shows the other person's value (the page refreshes).
+      if (e) { setErr(e); if (!over || e === OVERRIDE_MSG.stale) setText(show); }
     });
   };
   const label = `${LINE_LABEL[metric] ?? metric}, ${monthLabel(month)}, ${lineUnitWords(metric)}`;
@@ -89,9 +100,40 @@ function LineCell({month, metric, saved, edit}: {month: string; metric: string; 
           }
           if (e.key === 'Escape') { setText(show); setErr(null); }
         }}
-        className={cn('block h-11 w-[72px] rounded-none border-0 bg-transparent px-2 text-right text-base font-semibold tabular-nums transition-colors hover:bg-accent focus-visible:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:h-[26px] md:text-[12.5px]', pending && 'opacity-60', err && 'outline outline-2 -outline-offset-2 outline-[var(--status-crit)]')} />
+        className={cn('block h-11 w-[72px] rounded-none border-0 bg-transparent px-2 text-right text-base font-semibold tabular-nums transition-colors hover:bg-accent focus-visible:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:h-[26px] md:text-[12.5px]', over && 'ml-auto text-inherit', pending && 'opacity-60', err && 'outline outline-2 -outline-offset-2 outline-[var(--status-crit)]')} />
       {err && <span role="alert" className="mt-0.5 block max-w-[170px] whitespace-normal text-right text-[10.5px] leading-tight text-[var(--status-crit)]">{err}</span>}
     </>
+  );
+}
+
+/**
+ * BHR-10: one cell of a P&L peso row's ACTUAL line (rows 48-51, 55, 56, 62, 71, 72, 74, 75). For an editor in an open month it is an entry cell showing
+ * the synced or formula value until someone types over it; a typed-over cell is amber with the edited mark (source value + Reset). Everyone else sees
+ * the number, and still which cell was edited. Coloured like any actual otherwise. The ⚡ / ƒ icon on the row's label is unchanged.
+ */
+function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, waiting, children, className}: {row: SheetRow; metric: OverrideId; mo: string; i: number; nowKey: string; edit: Edit; status: Status; cell: ActualCell; title?: string; waiting: string | null; children: React.ReactNode; className: string}) {
+  const [pending, start] = useTransition();
+  const phase = monthPhase(mo, nowKey);
+  const closed = !!edit.closes[mo];
+  const saved = edit.overrides?.[metric]?.[i] ?? null;
+  const editable = edit.canEdit && phase !== 'future' && !closed;
+  const flip = row.row === 74;
+  const src = edit.sources?.[metric]?.[i] ?? null;
+  const edited = saved !== null;
+  const synced = metric.startsWith('gmv_') && metric !== 'gmv_total';
+  const srcText = `${synced ? 'Synced value' : 'Formula gives'} ${src === null ? 'nothing yet' : fmtPlan('php', flip ? -src : src)}`;
+  const tag = monthTag(mo);
+  const tip = closed && edit.canEdit ? `${tag} is closed. Unlock it to change this.` : edited ? `Edited · ${srcText}` : title;
+  const mark = edited && <EditedMark text={`Edited · ${srcText}`} label={`${LINE_LABEL[metric]}, ${tag}: edited. ${srcText}. ${editable ? 'Open to reset' : 'Shown instead of it'}`} pending={pending}
+    onReset={editable ? () => start(async () => { await edit.save(mo, metric, null, saved); }) : null} />;
+  return (
+    <td data-status={status} data-override={metric} data-edited={edited || undefined} title={tip}
+      className={cn(className, 'relative', edited ? EDITED_CELL : cellActual(status), closed && edit.canEdit && 'bg-muted', editable && 'p-0')}>
+      {mark}
+      {editable
+        ? <>{waiting && <span className="sr-only">{waiting}</span>}<LineCell month={mo} metric={metric} saved={saved} display={cell.value} flip={flip} edit={edit} /></>
+        : children}
+    </td>
   );
 }
 
@@ -240,6 +282,11 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                   const shown = phase === 'future' ? null : c.value === null ? <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span>
                     : <>{fmtCell(r, c.value, i)}{c.state === 'partial' && <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">partial</span>}</>;
                   const title = fill ? `Waiting: ${fill.full}` : s === 'ok' || s === 'bad' ? `${STATUS_TEXT[s]}${judgedAs(r)}` : s === 'modelled' ? 'Modelled from plan assumptions, not judged' : c.note;
+                  const ov = OVERRIDE_ROW[r.row];
+                  if (ov) return (
+                    <OverrideCell key={mo} row={r} metric={ov} mo={mo} i={i} nowKey={nowKey} edit={edit} status={s} cell={c} title={title} waiting={phase !== 'future' && c.value === null ? (fill ? `waiting, ${fill.full}` : 'waiting') : null}
+                      className={cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', s === 'live' && 'font-normal italic', col(i))}>{shown}</OverrideCell>
+                  );
                   return click
                     ? <td key={mo} data-status={s} title={`${title}. Click to see why`} className={cls} onClick={() => onWhy(id, i)}>{shown}</td>
                     : <td key={mo} data-status={s} title={title} className={cls}>{shown}</td>;
