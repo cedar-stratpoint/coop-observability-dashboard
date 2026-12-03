@@ -2,7 +2,7 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
-import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, type ActualCell, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
+import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
 import {eventsCells, marketplaceCells, totalCells, websiteCells} from './plan-gmv';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
@@ -131,6 +131,25 @@ export async function getTypedLines(months: readonly string[]): Promise<{lines: 
   }
 }
 
+
+// ---- BHR-10: the change log ---------------------------------------------------------------------------------------------------------
+/**
+ * Every logged change to the plan months (edits and clears of a line or override, closes, unlocks), newest first, mapped by mapPlanLog (a row it
+ * cannot name is dropped). Never cached: it moves with every save, and the save's revalidatePath brings it back fresh like the lines. Selects only
+ * the log columns (no id). Mock mode: none. Null when the read failed: a page must then show no log, never a wrong one. Not wired into the page yet:
+ * the log's UI waits on the owner's design call (2026-12-03).
+ */
+export async function getPlanLog(months: readonly string[]): Promise<PlanLogEntry[] | null> {
+  const sb = planClient();
+  if (!sb || months.length === 0) return [];
+  try {
+    const rows = await fetchAllRows('plan_actuals_log', (from, to) => sb.from('plan_actuals_log').select('at,actor,month,metric,action,old_value,new_value,reason').order('at', {ascending: false}).order('id', {ascending: false}).range(from, to));
+    return mapPlanLog(rows, months);
+  } catch (error) {
+    console.warn(`plan actuals: change log read failed: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
 
 // ---- BHR-04: closed months --------------------------------------------------------------------------------------------------------
 /** Closed months by 'YYYY-MM-01', never cached. Null when the read failed: the page then shows no close controls (and no inputs). */

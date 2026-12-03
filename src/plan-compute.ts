@@ -701,3 +701,28 @@ export function resolveActuals(plan: {months: readonly string[]; targets: Record
   for (const id of [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), 'overhead', 'cogs', 'content_other', 'ads']) cells[id] = months.map((_, i): ActualCell => { const v = lines[id]?.[i] ?? null; return v === null ? GAP : {value: v, state: 'ok'}; });
   return {actuals: {...live, ...cells, ...derivedActuals(plan, live, lines, raw)}, lines, source, synced};
 }
+
+/* ---------- BHR-10: the change log (plan_actuals_log), read by the page ---------- */
+
+/** One change as the page shows it: an edit or clear of a line, or a month's close / unlock (no metric, unlock has a reason). */
+export interface PlanLogEntry {at: string; actor: string; month: string | null; metric: string | null; action: 'edit' | 'clear' | 'close' | 'unlock'; oldValue: number | null; newValue: number | null; reason: string | null}
+const LOG_ACTIONS: ReadonlySet<string> = new Set(['edit', 'clear', 'close', 'unlock']);
+const LOG_METRICS: ReadonlySet<string> = new Set([...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...OVERRIDE_IDS]);
+/**
+ * plan_actuals_log rows -> the page's log, newest first. A row the page cannot name is dropped, never shown with a raw id: an unknown metric or
+ * action, a month outside the plan, no time or actor, a value that is not a number.
+ */
+export function mapPlanLog(rows: readonly Record<string, unknown>[], months: readonly string[]): PlanLogEntry[] {
+  const num = (v: unknown): number | null | undefined => (v === null || v === undefined ? null : Number.isFinite(Number(v)) && v !== '' ? Number(v) : undefined);
+  const out: {e: PlanLogEntry; t: number}[] = [];
+  for (const r of rows) {
+    const at = typeof r.at === 'string' ? r.at : null, t = at ? Date.parse(at) : NaN;
+    const action = String(r.action ?? ''), metric = r.metric == null ? null : String(r.metric), month = r.month == null ? null : String(r.month);
+    const oldValue = num(r.old_value), newValue = num(r.new_value);
+    if (!at || !Number.isFinite(t) || typeof r.actor !== 'string' || !LOG_ACTIONS.has(action) || oldValue === undefined || newValue === undefined) continue;
+    if ((action === 'edit' || action === 'clear') !== (metric !== null) || (metric !== null && !LOG_METRICS.has(metric))) continue;
+    if (month !== null && !months.includes(month)) continue;
+    out.push({t, e: {at, actor: r.actor, month, metric, action: action as PlanLogEntry['action'], oldValue, newValue, reason: typeof r.reason === 'string' ? r.reason : null}});
+  }
+  return out.sort((a, b) => b.t - a.t).map((x) => x.e);
+}
