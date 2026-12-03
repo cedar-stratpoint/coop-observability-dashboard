@@ -1,8 +1,8 @@
 // BHR-10 Slice B: the History drawer's data, pure. plan_actuals_log entries (PlanLogEntry, newest first) become what the drawer shows: who, when, the
 // line named the way the sheet names it (rowName, never a raw metric id), old -> new, a badge, and whether Revert is offered. Revert is the same save
 // the grid makes with the entry's old value, so it is logged as a new entry and nothing is deleted.
-import {lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, type PlanLogEntry} from './plan-compute';
-import {OVERRIDE_ROW, TYPED_ROW, rowName} from './plan-sheet';
+import {INPUT_TARGET_IDS, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, type PlanLogEntry} from './plan-compute';
+import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, fmtCell, rowName, targetId, type SheetRow} from './plan-sheet';
 
 /** A grid cell: one line of one month. */
 export interface CellRef {month: string; metric: string}
@@ -20,8 +20,8 @@ export interface HistoryItem {
   action: PlanLogEntry['action'];
   oldText: string | null;
   newText: string | null;
-  /** Data-only badge kinds. Task 4 adds target / setting entries and their badges. */
-  badge: 'over synced' | null;
+  /** 'over synced' for a GMV override; 'target · plan vN' / 'plan setting · vN' for a target or setting edit (BHR-10 Slice D). */
+  badge: string | null;
   reason: string | null;
   cell: CellRef | null;
   /** Revert target: a line edit or clear can be reverted (to oldValue; null = empty). */
@@ -118,3 +118,99 @@ export const undoPayload = (s: {month: string; metric: string; pesos: number | n
 
 /** A typed cell counts as edited only when its latest entry changed or cleared an existing value; a first fill (nothing before it) is normal. */
 export const changedExisting = (latest: HistoryItem | undefined): boolean => !!latest && latest.oldValue !== null && latest.oldValue !== latest.newValue;
+
+/* ---------- BHR-10 Slice D: target and setting edits, from the plan versions ---------- */
+
+/**
+ * One changed target cell: a version's value against the version before it (view plan_target_changes, supabase/plan_report.sql). The engine has no
+ * per-change log: a version IS the change, with who, when and why, so History derives its entries from consecutive versions.
+ */
+export interface PlanTargetChange {planVersion: number; label: string; reason: string | null; by: string | null; at: string; month: string; metric: string; oldValue: number; newValue: number}
+
+/** Rows of plan_target_changes -> changes. A row that is not a readable input-target change is dropped (never shown raw). */
+export function mapTargetChanges(rows: readonly Record<string, unknown>[]): PlanTargetChange[] {
+  const out: PlanTargetChange[] = [];
+  for (const r of rows) {
+    const metric = String(r.metric ?? ''), month = typeof r.month === 'string' ? r.month : '', at = typeof r.created_at === 'string' ? r.created_at : '';
+    const oldValue = Number(r.old_value), newValue = Number(r.new_value), planVersion = Number(r.plan_version);
+    if (!INPUT_TARGET_IDS.includes(metric) || !/^\d{4}-\d{2}-01$/.test(month) || Number.isNaN(Date.parse(at)) || r.old_value == null || r.new_value == null || !Number.isFinite(oldValue) || !Number.isFinite(newValue) || !Number.isInteger(planVersion)) continue;
+    out.push({planVersion, label: String(r.label ?? `v${planVersion}`), reason: typeof r.reason === 'string' ? r.reason : null, by: typeof r.created_by === 'string' ? r.created_by : null, at, month, metric, oldValue, newValue});
+  }
+  return out;
+}
+
+/** A target cell's key in History and the grid: namespaced, since some target ids (roas, bridge_funding) are typed actual lines too. */
+export const TARGET_PREFIX = 'target:';
+/** A setting has no month: its cell is the whole one-value line. */
+export const SETTING_CELL = 'setting';
+export const targetCell = (metric: string, month: string): CellRef => ({month: isSettingTarget(metric) ? SETTING_CELL : month, metric: `${TARGET_PREFIX}${metric}`});
+/** The target id of a target cell, null for any other cell. */
+export const targetOf = (cell: CellRef | null | undefined): string | null => (cell?.metric.startsWith(TARGET_PREFIX) ? cell.metric.slice(TARGET_PREFIX.length) : null);
+const TARGET_ROW = new Map<string, SheetRow>(SHEET_ROWS.filter((r) => r.unit).map((r) => [targetId(r), r]));
+export const targetRow = (metric: string): SheetRow | undefined => TARGET_ROW.get(metric);
+
+/** A target value as History says it: pesos in full (₱1,250,000), anything else as the grid formats the row. */
+export function fmtTargetValue(metric: string, v: number): string {
+  const r = TARGET_ROW.get(metric);
+  if (!r) return String(v);
+  return r.unit === 'php' ? `${v < 0 ? '−' : ''}₱${Math.abs(v).toLocaleString('en-US', {maximumFractionDigits: 2})}` : fmtCell(r, v);
+}
+
+/** The reason the grid writes when the person gives none (the engine requires one). History does not repeat it: the entry already says it. */
+export function targetReason(kind: 'edit' | 'revert', name: string, tag: string | null): string {
+  return `${kind === 'edit' ? 'Edited' : 'Reverted'} ${name}${tag ? ` for ${tag}` : ''} on the grid`;
+}
+export const isAutoReason = (reason: string | null): boolean => !!reason && /^(Edited|Reverted) .+ on the grid$/.test(reason);
+
+/** A grid cell's name for the drawer's filter chip: "Marketplace ROAS target · Mar'27", a setting by its name only, a line as lineName has it. */
+export function cellName(cell: CellRef): string {
+  const t = targetOf(cell);
+  if (t !== null) { const r = TARGET_ROW.get(t); const name = r ? rowName(r.row) : t; return cell.month === SETTING_CELL ? name : `${name} target · ${monthTag(cell.month)}`; }
+  return `${lineName(cell.metric) ?? ''} · ${monthTag(cell.month)}`;
+}
+
+/**
+ * History entries for target and setting edits, newest first. A setting change is one entry per version (its months collapse). Revert is offered
+ * on the newest entry of a cell only, never for a closed month, and never for a monthly target whose month is over (the engine refuses those).
+ */
+export function targetHistoryItems(changes: readonly PlanTargetChange[], closes: Readonly<Record<string, unknown>>, nowKey: string): HistoryItem[] {
+  const sorted = [...changes].filter((c) => TARGET_ROW.has(c.metric) && INPUT_TARGET_IDS.includes(c.metric))
+    .sort((a, b) => b.planVersion - a.planVersion || Date.parse(b.at) - Date.parse(a.at) || a.month.localeCompare(b.month));
+  const out: HistoryItem[] = [];
+  const seen = new Set<string>();
+  const done = new Set<string>(); // a setting's other months in the same version
+  for (const c of sorted) {
+    const setting = isSettingTarget(c.metric);
+    const cell = targetCell(c.metric, c.month);
+    const ck = `${cell.metric}|${cell.month}`;
+    if (setting) { const k = `${c.planVersion}|${ck}`; if (done.has(k)) continue; done.add(k); }
+    const t = Date.parse(c.at);
+    const name = rowName(TARGET_ROW.get(c.metric)!.row);
+    const ver = c.label.split(' ')[0] || `v${c.planVersion}`;
+    const closedMonth = !setting && !!closes[c.month];
+    out.push({
+      key: `v${c.planVersion}|${ck}`, at: c.at, day: phDayOf(t), who: actorOf(c.by ?? 'unknown'), time: TIME.format(t).toLowerCase(), action: 'edit',
+      what: setting ? name : `${name} target · ${monthTag(c.month)}`, oldText: fmtTargetValue(c.metric, c.oldValue), newText: fmtTargetValue(c.metric, c.newValue),
+      badge: setting ? `plan setting · ${ver}` : `target · plan ${ver}`, reason: isAutoReason(c.reason) ? null : c.reason, cell,
+      revertible: setting || c.month.slice(0, 7) >= nowKey, oldValue: c.oldValue, newValue: c.newValue, closedMonth, superseded: seen.has(ck),
+    });
+    seen.add(ck);
+  }
+  return out;
+}
+
+/** The line log's entries and the plan versions' entries, newest first (stable within the same instant). */
+export const mergeHistory = (a: readonly HistoryItem[], b: readonly HistoryItem[]): HistoryItem[] =>
+  [...a, ...b].map((it, k) => ({it, k, t: Date.parse(it.at)})).sort((x, y) => y.t - x.t || x.k - y.k).map((x) => x.it);
+
+/**
+ * The edit that reverts a target entry: a NEW version with the old value back, expecting the version the page shows (a version saved meanwhile is
+ * refused as stale). A setting is sent with the current month: the engine writes it to every month. Null when it cannot be reverted.
+ */
+export function targetRevertPayload(item: HistoryItem, current: number | null, versionId: number | null, nowKey: string): {changes: {month: string; metric: string; value: number}[]; reason: string; expectedVersion: number} | null {
+  const metric = targetOf(item.cell);
+  if (!metric || !item.cell || !item.revertible || item.superseded || item.closedMonth || item.oldValue === null || current === item.oldValue || versionId === null) return null;
+  const month = item.cell.month === SETTING_CELL ? `${nowKey}-01` : item.cell.month;
+  const r = TARGET_ROW.get(metric);
+  return {changes: [{month, metric, value: item.oldValue}], expectedVersion: versionId, reason: targetReason('revert', r ? rowName(r.row) : metric, item.cell.month === SETTING_CELL ? null : monthTag(item.cell.month))};
+}

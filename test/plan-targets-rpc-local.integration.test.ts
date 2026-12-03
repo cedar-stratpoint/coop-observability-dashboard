@@ -25,7 +25,15 @@ function jwt(role: string): string {
 const as = (role: string) => createClient(URL_!, jwt(role), {auth: {persistSession: false}});
 const sb = () => as('service_role');
 const newest = async () => (await sb().from('plan_versions').select('*').order('id', {ascending: false}).limit(1)).data![0];
-const targets = async (v: number) => (await sb().from('plan_targets').select('month,metric,value').eq('plan_version', v).limit(5000)).data ?? [];
+// Paged and ordered: PostgREST caps a read at 1000 rows and the synthetic plan has more (BHR-10 added the sheet's input rows).
+const targets = async (v: number) => {
+  const out: {month: string; metric: string; value: number}[] = [];
+  for (let from = 0; ; from += 1000) {
+    const page = (await sb().from('plan_targets').select('month,metric,value').eq('plan_version', v).order('month').order('metric').range(from, from + 999)).data ?? [];
+    out.push(...page);
+    if (page.length < 1000) return out;
+  }
+};
 const edit = async (changes: unknown, reason: string | null = 'new Lazada pricing', by: string | null = 'a@x.com', expected?: number) =>
   sb().rpc('plan_edit_targets', {p_changes: changes, p_reason: reason, p_by: by, p_expected_version: expected ?? (await newest()).id});
 // The base plan is the OLDEST version: the loaded workbook plan, or the synthetic one (scripts/local-supabase/seed-plan-synthetic.sql) on a clean stack.
@@ -44,7 +52,7 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
   it('a future-month edit with a reason makes a new version (who, when, reason), copies every other target and keeps the old version', async () => {
     const old = await newest();
     const oldRows = await targets(old.id);
-    const r = await edit([{month: FUT, metric: 'gmv_marketplace', value: 123456}], '  Lazada fees went up  ', 'boss@x.com');
+    const r = await edit([{month: FUT, metric: 'r8', value: 123456}], '  Lazada fees went up  ', 'boss@x.com');
     expect(r.error).toBeNull();
     const nv = await newest();
     expect(nv.id).toBeGreaterThan(old.id);
@@ -54,15 +62,15 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     const rows = await targets(nv.id);
     expect(rows).toHaveLength(oldRows.length);
     const val = (set: typeof rows, m: string, k: string) => Number(set.find((x) => x.month === m && x.metric === k)!.value);
-    expect(val(rows, FUT, 'gmv_marketplace')).toBe(123456);
-    expect(val(rows, FUT, 'gmv_events')).toBe(val(oldRows, FUT, 'gmv_events')); // copied
-    expect(val(rows, FUT2, 'gmv_marketplace')).toBe(val(oldRows, FUT2, 'gmv_marketplace'));
-    expect(val(rows, FUT, 'gmv_total')).toBe(val(rows, FUT, 'gmv_events') + val(rows, FUT, 'gmv_website') + val(rows, FUT, 'gmv_marketplace')); // re-summed
+    expect(val(rows, FUT, 'r8')).toBe(123456);
+    expect(val(rows, FUT, 'r10')).toBe(val(oldRows, FUT, 'r10')); // copied
+    expect(val(rows, FUT2, 'r8')).toBe(val(oldRows, FUT2, 'r8'));
+    expect(val(rows, FUT, 'gmv_total')).toBe(val(oldRows, FUT, 'gmv_total')); // nothing built from the input is recalculated (Slice E)
   });
 
   it('rejects a missing or blank reason and writes nothing', async () => {
     const before = (await newest()).id;
-    for (const reason of [null, '', '   ']) expect((await edit([{month: FUT, metric: 'gmv_events', value: 1}], reason)).error?.message).toBe('reason_required');
+    for (const reason of [null, '', '   ']) expect((await edit([{month: FUT, metric: 'r10', value: 1}], reason)).error?.message).toBe('reason_required');
     expect((await newest()).id).toBe(before);
   });
 
@@ -70,7 +78,7 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     const seed = await SEED_ID();
     await sb().from('plan_month_closes').insert({month: FUT2, plan_version: seed, closed_by: 'probe-closer'});
     const before = (await newest()).id;
-    const r = await edit([{month: FUT, metric: 'gmv_events', value: 1}, {month: FUT2, metric: 'gmv_events', value: 2}]);
+    const r = await edit([{month: FUT, metric: 'r10', value: 1}, {month: FUT2, metric: 'r10', value: 2}]);
     expect(r.error?.message).toBe('month_closed');
     expect((await newest()).id).toBe(before);
   });
@@ -78,29 +86,29 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
   it('a closed month stays judged against the version recorded at close, whatever later versions say', async () => {
     const seed = await SEED_ID();
     await sb().from('plan_month_closes').insert({month: FUT2, plan_version: seed, closed_by: 'probe-closer'});
-    expect((await edit([{month: FUT, metric: 'gmv_events', value: 9}])).error).toBeNull();
+    expect((await edit([{month: FUT, metric: 'r10', value: 9}])).error).toBeNull();
     const close = (await sb().from('plan_month_closes').select('plan_version').eq('month', FUT2).single()).data!;
     expect(close.plan_version).toBe(seed);
     const keep = await targets(seed);
-    expect(keep.find((x) => x.month === FUT && x.metric === 'gmv_events')!.value).not.toBe(9); // the version it closed under still has the old number
+    expect(keep.find((x) => x.month === FUT && x.metric === 'r10')!.value).not.toBe(9); // the version it closed under still has the old number
   });
 
   it('rejects a past month, an unknown cell, Total GMV, a stale version, a bad month, a non-number and an empty list', async () => {
     const before = (await newest()).id;
-    expect((await edit([{month: PAST, metric: 'gmv_events', value: 1}])).error?.message).toBe('past_month');
+    expect((await edit([{month: PAST, metric: 'r10', value: 1}])).error?.message).toBe('past_month');
     expect((await edit([{month: FUT, metric: 'nope', value: 1}])).error?.message).toBe('unknown_target');
     expect((await edit([{month: FUT, metric: 'gmv_total', value: 1}])).error?.message).toBe('calculated_target');
-    for (const derived of ['cm1', 'cm1_pct', 'ebitda', 'cash', 'coverage', 'cac', 'customers']) expect((await edit([{month: FUT, metric: derived, value: 1}])).error?.message, derived).toBe('derived_target');
-    expect((await edit([{month: FUT, metric: 'gmv_events', value: 1}], 'why', 'a@x.com', before - 1)).error?.message).toBe('stale_version');
-    expect((await edit([{month: '2027-03-15', metric: 'gmv_events', value: 1}])).error?.message).toBe('invalid_month');
-    expect((await edit([{month: FUT, metric: 'gmv_events', value: 'x'}])).error?.message).toBe('invalid_change');
+    for (const derived of ['cm1', 'cm1_pct', 'ebitda', 'cash', 'cac', 'customers', 'gmv_events', 'gmv_marketplace', 'overhead', 'cogs']) expect((await edit([{month: FUT, metric: derived, value: 1}])).error?.message, derived).toBe('derived_target');
+    expect((await edit([{month: FUT, metric: 'r10', value: 1}], 'why', 'a@x.com', before - 1)).error?.message).toBe('stale_version');
+    expect((await edit([{month: '2027-03-15', metric: 'r10', value: 1}])).error?.message).toBe('invalid_month');
+    expect((await edit([{month: FUT, metric: 'r10', value: 'x'}])).error?.message).toBe('invalid_change');
     expect((await edit([])).error?.message).toBe('no_changes');
     expect((await newest()).id).toBe(before);
   });
 
   it('two editors racing from the same version: one wins, the other gets stale_version, exactly one new version', async () => {
     const before = (await newest()).id;
-    const rs = await Promise.all([edit([{month: FUT, metric: 'gmv_events', value: 1}], 'a', 'a@x.com', before), edit([{month: FUT, metric: 'gmv_events', value: 2}], 'b', 'b@x.com', before)]);
+    const rs = await Promise.all([edit([{month: FUT, metric: 'r10', value: 1}], 'a', 'a@x.com', before), edit([{month: FUT, metric: 'r10', value: 2}], 'b', 'b@x.com', before)]);
     expect(rs.filter((r) => !r.error)).toHaveLength(1);
     expect(rs.filter((r) => r.error)[0].error?.message).toBe('stale_version');
     expect((await sb().from('plan_versions').select('id').gt('id', before)).data).toHaveLength(1);
@@ -111,8 +119,46 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     await sb().from('plan_month_closes').insert({month: FUT2, plan_version: seed, closed_by: 'probe-closer'});
     expect((await sb().from('plan_versions').delete().eq('id', seed)).error).not.toBeNull();
     for (const role of ['anon', 'authenticated']) {
-      const r = await as(role).rpc('plan_edit_targets', {p_changes: [{month: FUT, metric: 'gmv_events', value: 1}], p_reason: 'x', p_by: 'x', p_expected_version: seed});
+      const r = await as(role).rpc('plan_edit_targets', {p_changes: [{month: FUT, metric: 'r10', value: 1}], p_reason: 'x', p_by: 'x', p_expected_version: seed});
       expect(r.error, role).not.toBeNull();
+    }
+  });
+
+  it('BHR-10 Slice D: every sheet input target can be edited one cell at a time (driver, itemised line, ROAS)', async () => {
+    for (const metric of ['r8', 'r33', 'roas', 'inv_purchases']) {
+      expect((await edit([{month: FUT, metric, value: 7}])).error, metric).toBeNull();
+      const rows = await targets((await newest()).id);
+      expect(Number(rows.find((x) => x.month === FUT && x.metric === metric)!.value), metric).toBe(7);
+    }
+  });
+
+  it('a setting is written to EVERY month of the new version (past and closed ones too); the version a month closed under keeps the old value', async () => {
+    const seed = await SEED_ID();
+    await sb().from('plan_month_closes').insert({month: PAST, plan_version: seed, closed_by: 'probe-closer'});
+    const old = await targets(seed);
+    const r = await edit([{month: PAST, metric: 'coverage', value: 2.25}]); // any month is accepted for a setting: it has none
+    expect(r.error).toBeNull();
+    const rows = await targets((await newest()).id);
+    const cov = rows.filter((x) => x.metric === 'coverage');
+    expect(cov.length).toBeGreaterThan(1);
+    for (const x of cov) expect(Number(x.value), x.month).toBe(2.25);
+    expect(rows.filter((x) => x.metric !== 'coverage')).toEqual(old.filter((x) => x.metric !== 'coverage')); // nothing else moved
+    expect(await targets(seed)).toEqual(old); // the closed month is judged against this one
+    expect((await edit([{month: FUT, metric: 'r98', value: 1}])).error).toBeNull(); // a static input (market sizing) is a setting too
+  });
+
+  it('plan_target_changes lists what each version changed (old -> new, who, why), one row per changed cell; anon / authenticated read nothing', async () => {
+    expect((await edit([{month: FUT, metric: 'r8', value: 4242}], 'probe reason', 'probe@x.com'))).toMatchObject({error: null});
+    const v = (await newest()).id;
+    const {data, error} = await sb().from('plan_target_changes').select('*').eq('plan_version', v);
+    expect(error).toBeNull();
+    expect(data).toHaveLength(1);
+    expect(data![0]).toMatchObject({month: FUT, metric: 'r8', created_by: 'probe@x.com', reason: 'probe reason'});
+    expect(Number(data![0].new_value)).toBe(4242);
+    expect(Number(data![0].old_value)).not.toBe(4242);
+    for (const role of ['anon', 'authenticated']) {
+      const r = await as(role).from('plan_target_changes').select('*').limit(1);
+      expect(r.error !== null || (r.data ?? []).length === 0, role).toBe(true);
     }
   });
 });

@@ -23,7 +23,7 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }));
 
-import {getPlanLog} from '../src/plan-data';
+import {getPlanLog, getPlanTargetChanges} from '../src/plan-data';
 
 const months = ['2026-09-01', '2026-10-01'];
 describe('getPlanLog', () => {
@@ -42,5 +42,25 @@ describe('getPlanLog', () => {
     env.error = {message: 'boom'};
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await getPlanLog(months)).toBeNull();
+  });
+});
+
+describe('getPlanTargetChanges (BHR-10 Slice D)', () => {
+  beforeEach(() => { env.calls = []; env.error = null; env.rows = []; });
+  it('reads the view\'s columns and keeps input-target changes only', async () => {
+    env.rows = [
+      {plan_version: 2, label: 'v2 x', reason: 'r', created_by: 'a@x.com', created_at: '2026-12-03T00:00:00Z', month: '2027-01-01', metric: 'r8', old_value: '0.05', new_value: '0.08'},
+      {plan_version: 2, label: 'v2 x', reason: 'r', created_by: 'a@x.com', created_at: '2026-12-03T00:00:00Z', month: '2027-01-01', metric: 'cm1', old_value: '1', new_value: '2'},
+    ];
+    const out = await getPlanTargetChanges();
+    expect(env.calls).toEqual(['plan_target_changes:plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value']);
+    expect(out?.map((c) => [c.metric, c.oldValue, c.newValue])).toEqual([['r8', 0.05, 0.08]]);
+  });
+  it('a failed read is null (no History); a view not applied yet is [] (no target edits can exist without it)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    env.error = {message: 'boom'};
+    expect(await getPlanTargetChanges()).toBeNull();
+    env.error = {message: "Could not find the table 'public.plan_target_changes' in the schema cache"};
+    expect(await getPlanTargetChanges()).toEqual([]);
   });
 });

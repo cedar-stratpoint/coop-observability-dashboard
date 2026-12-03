@@ -93,7 +93,8 @@ export function judge(dir: SheetDir, target: number | null, actual: number | nul
  * coverage band. A partial or missing base is null, so the cell waits. Coop has no actual event count yet, so rows 61 and 68 wait.
  */
 export function sheetCtx(r: SheetRow, plan: {targets: Record<string, (number | null)[]>}, actuals: Readonly<Record<string, readonly ActualCell[]>>, i: number): JudgeCtx {
-  const coverageTarget = plan.targets.coverage?.find((v) => v !== null) ?? null;
+  // The month's own value: a closed month keeps the setting of the version it closed under (BHR-10: settings can be edited).
+  const coverageTarget = plan.targets.coverage?.[i] ?? plan.targets.coverage?.find((v) => v !== null) ?? null;
   const coverage = actuals.coverage?.[i]?.value ?? null;
   if (!r.per) return {coverage, coverageTarget};
   let actualBase: number | null = 0, targetBase: number | null = 0;
