@@ -15,12 +15,15 @@ export default async function HealthReportPage() {
   const [{gmv, webSyncedAt}, typed, closes, editor, versions, log, targetChanges] = await Promise.all([getGmvActualsSynced(livePlan.months, nowKey), getTypedLines(livePlan.months), getMonthCloses(), planEditor(), getPlanVersions(), getPlanLog(livePlan.months), getPlanTargetChanges()]);
   // Website orders are cached until an admin presses Refresh (BHR-09); webSyncedAt is when the CRM Worker was read, null when it failed.
   // A closed month is judged against the plan version it closed under (BHR-05), not the newest one.
-  const plan = closes ? overlayClosedTargets(livePlan, closes, await getClosedTargets(closes)) : livePlan;
+  // If those versions cannot be read, a closed month would silently show the newest one: treat it like unreadable closes (notice, no edits).
+  const closedTargets = closes ? await getClosedTargets(closes) : null;
+  const plan = closes && closedTargets ? overlayClosedTargets(livePlan, closes, closedTargets) : livePlan;
+  const closesOk = closes !== null && closedTargets !== null;
   // No inputs unless the saved lines could be read: nobody types blind over numbers the page failed to load.
   return <HealthReportView plan={plan} nowKey={nowKey} gmv={gmv} closes={closes ?? {}} today={phDay(Date.now())}
     lines={typed?.lines ?? {}}
-    canEdit={editor !== null && typed !== null && closes !== null}
+    canEdit={editor !== null && typed !== null && closesOk}
     versions={versions} log={log} targetChanges={targetChanges}
     syncedAt={webSyncedAt} canSync={editor !== null}
-    linesNotice={typed === null || closes === null ? 'The typed cost lines or the closed months could not be read, so they are hidden and cannot be edited right now.' : null} />;
+    linesNotice={typed === null || !closesOk ? 'The typed cost lines or the closed months could not be read, so they are hidden and cannot be edited right now.' : null} />;
 }

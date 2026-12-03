@@ -53,6 +53,8 @@ export interface Edit {
   history?: {items: HistoryItem[]; /** `from`: the cell's own button, which gets focus back when the drawer closes (its popover is gone by then). */ open: (cell: CellRef | null, from?: HTMLElement | null) => void; revert: (item: HistoryItem) => void};
   /** BHR-10 Slice D: save one input target (or a setting: one value, `month` is ignored) as a NEW plan version. Null = saved, else why not. Absent: targets are read-only. */
   saveTarget?: (metric: string, month: string, value: number, reason: string) => Promise<string | null>;
+  /** Say something in the page's status line (a failed Reset has no input to show its error in). */
+  notify?: (text: string) => void;
 }
 
 export const cellOf = (actuals: Actuals, id: string, i: number): ActualCell => actuals[id]?.[i] ?? GAP;
@@ -258,7 +260,7 @@ function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, wa
               <EditedBody history={history} current={saved} kind="override" emptyText="synced value" intro={`Edited · ${srcText}`} busy={pending}
                 onRevert={(item) => { close(true); edit.history?.revert(item); }} onHistory={() => { setPop(null); edit.history?.open({month: mo, metric}, anchor); }}>
                 <button type="button" className={POP_BTN} onClick={() => { setPop(null); setTyping(true); }}>Change</button>
-                <button type="button" data-reset disabled={pending} className={POP_BTN} onClick={() => { close(true); start(async () => { await edit.save(mo, metric, null, saved); }); }}>Reset</button>
+                <button type="button" data-reset disabled={pending} className={POP_BTN} onClick={() => { close(true); start(async () => { const err = await edit.save(mo, metric, null, saved); if (err) edit.notify?.(err); }); }}>Reset</button>
               </EditedBody>
             </CellPopover>
           )}
@@ -362,7 +364,7 @@ function TargetCell({row, mo, plan, nowKey, edit, className, setting, colSpan, c
       )}
       {pop === 'edited' && (
         <CellPopover anchor={anchor} onClose={close} label={`${what}: edited`}>
-          <EditedBody history={history} current={value} kind="override" emptyText="empty" intro={`Edited ${setting ? 'setting' : 'target'} · workbook ${first?.oldText ?? '—'}`}
+          <EditedBody history={history} current={value} kind="override" emptyText="empty" intro={`Edited ${setting ? 'setting' : 'target'} · before the first edit ${first?.oldText ?? '—'}`}
             onRevert={(item) => { close(true); edit.history?.revert(item); }} onHistory={() => { setPop(null); edit.history?.open(cell, anchor); }}>
             {editable && <button type="button" className={POP_BTN} onClick={() => setPop('warn')}>Change</button>}
           </EditedBody>

@@ -14,11 +14,14 @@ Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this on
 `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-10-pnl-all-editable.md`, plan
 `knowledge/tasks/2026-12-03-bhr-10-pnl-all-editable.md`.
 
-- **What:** on `/health-report`, an admin can type over any peso line of the Monthly P&L on its ACTUAL line for an open
-  month: the three synced GMV channels (rows 48-50) after a warning. A click on one opens "You are typing over a synced number"
+- **What:** on `/health-report`, an admin can type over the three synced GMV channel actuals (rows 48-50, never negative) of an
+  open month, after a warning. A click on one opens "You are typing over a synced number"
   (source: Shopee + Lazada / Shopify gross sales (CRM) / POS events; Refresh will not change it until reset; Sales pages and
   Ask Coop still show the synced number; amber, logged, revertible) with "Type over it" / "Cancel"; only then does the cell
   become an input. An edited cell is amber; a click shows the synced value it replaced with Change and Reset.
+  Final review fixes: a failed Reset now says why; if the closed months' plan versions cannot be read the page shows the notice and
+  disables edits (instead of showing the newest version); workbook-import versions are not listed in History; the Undo toast pauses
+  while hovered or focused and Undo cannot be pressed twice.
   **Computed (ƒ) lines are never typed over** (owner, same day: the earlier build that let COGS, CM1-CM3, ad spend,
   overhead, EBITDA and Total GMV be overridden was removed, Total GMV is computed and adds the three channels). A click on
   a computed cell (actual, computed target, % / ratio / check rows) opens "Computed · can't be typed over": the formula in

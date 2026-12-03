@@ -76,6 +76,11 @@ describe('a setting is read from the current month', () => {
 const ch = (o: Partial<PlanTargetChange>): PlanTargetChange => ({planVersion: 3, label: 'v3 2026-12-03', reason: 'Edited on the grid', by: 'syl.owner@x.com', at: '2026-12-03T02:00:00Z', month: '2027-01-01', metric: 'r8', oldValue: 0.05, newValue: 0.08, ...o});
 
 describe('History entries from plan versions', () => {
+  it('a version the workbook loader made (created_by seed) is an import: not listed, no Revert', () => {
+    const items = targetHistoryItems([ch({by: 'seed', planVersion: 2}), ch({planVersion: 3})], {}, '2026-12');
+    expect(items.map((i) => i.key)).toEqual([`v3|${targetCell('r8', '2027-01-01').metric}|2027-01-01`]);
+    expect(targetHistoryItems([ch({by: 'seed'})], {}, '2026-12')).toEqual([]);
+  });
   it('a monthly target: the sheet name + "target" · month, old -> new in the row\'s unit, badge "target · plan vN", revertible', () => {
     const [it0] = targetHistoryItems([ch({})], {}, '2026-12');
     expect(it0).toMatchObject({what: 'Marketplace GMV growth, month-over-month target · Jan\'27', badge: 'target · plan v3', oldText: '5.0%', newText: '8.0%',
