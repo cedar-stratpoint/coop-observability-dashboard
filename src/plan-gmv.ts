@@ -173,14 +173,5 @@ export function marketplaceCells(months: readonly string[], nowKey: string, buck
 
 /* ---------- Total ---------- */
 
-/** The sum only when no channel is a gap or partial; otherwise the sum of what exists, marked partial (grey). Every channel a gap = gap. */
-export function totalCells(channels: readonly (readonly ActualCell[])[]): ActualCell[] {
-  const n = Math.max(0, ...channels.map((c) => c.length));
-  return Array.from({length: n}, (_, i): ActualCell => {
-    const cells = channels.map((c) => c[i] ?? GAP);
-    const have = cells.filter((c) => c.value !== null);
-    if (have.length === 0) return GAP;
-    const value = round2(have.reduce((a, c) => a + (c.value as number), 0));
-    return cells.every((c) => c.state === 'ok') ? {value, state: 'ok'} : {value, state: 'partial', note: 'At least one channel is missing or partial.'};
-  });
-}
+/** Moved to plan-compute (BHR-10: an override re-sums Total GMV there); re-exported so the readers keep importing it from here. */
+export {totalCells} from './plan-compute';

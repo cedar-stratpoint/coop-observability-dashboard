@@ -2,7 +2,7 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
-import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, type ActualCell, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
+import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, type ActualCell, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
 import {eventsCells, marketplaceCells, totalCells, websiteCells} from './plan-gmv';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
@@ -114,7 +114,8 @@ export function planClient() {
  * not applied: the page then shows no typed numbers and no inputs (it never lets someone type blind over values it could not read).
  */
 export async function getTypedLines(months: readonly string[]): Promise<{lines: LineSeries} | null> {
-  const lines: Record<string, (number | null)[]> = Object.fromEntries(ALL_LINE_IDS.map((id) => [id, months.map(() => null)]));
+  // BHR-10: the P&L overrides are stored rows too (by their own metric id), read here and applied by resolveActuals.
+  const lines: Record<string, (number | null)[]> = Object.fromEntries([...ALL_LINE_IDS, ...OVERRIDE_IDS].map((id) => [id, months.map(() => null)]));
   const sb = planClient();
   if (!sb) return {lines}; // mock mode: nothing typed, nothing saved
   try {
