@@ -30,8 +30,8 @@ describe('getPlanLog', () => {
   beforeEach(() => { env.calls = []; env.error = null; env.rows = []; });
   it('selects only the log columns and maps the rows newest first, dropping a metric it cannot name', async () => {
     env.rows = [
-      {at: '2026-12-01T00:00:00Z', actor: 'a@x.com', month: '2026-10-01', metric: 'cm1', action: 'edit', old_value: null, new_value: '70000', reason: null},
-      {at: '2026-12-03T00:00:00Z', actor: 'b@x.com', month: '2026-10-01', metric: 'cm1', action: 'clear', old_value: '70000', new_value: null, reason: null},
+      {at: '2026-12-01T00:00:00Z', actor: 'a@x.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'edit', old_value: null, new_value: '70000', reason: null},
+      {at: '2026-12-03T00:00:00Z', actor: 'b@x.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'clear', old_value: '70000', new_value: null, reason: null},
       {at: '2026-12-02T00:00:00Z', actor: 'a@x.com', month: '2026-10-01', metric: 'legacy_line', action: 'edit', old_value: null, new_value: 1, reason: null},
     ];
     const log = await getPlanLog(months);
