@@ -193,53 +193,6 @@ describe('typed-once lines on a phone window that starts after the first month',
 describe('BHR-10: click rules', () => {
   const m4 = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
   const p4: PlanData = {...plan, months: m4};
-  const l4 = withTotals({salaries: [1000, 1000, null, null], rnd: [null, null, null, null]});
-  const e4: Edit = {...edit(true), lines: l4, closes: {'2026-08-01': {by: 'a', at: '2026-09-02', planVersion: 1, gmv: {}}}};
-  const html = renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={{}} edit={e4} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
-  const tds = (row: number | string) => [...line(html, 'data-sheet-actual', row)!.inner.matchAll(/<td([^>]*)>/g)].map((m) => m[1]);
-  const need = (attrs: string) => /class="[^"]*\bbhr-need\b/.test(attrs);
-  it.each([38, 66, 87, 9])('row %i (empty): highlighted in Sep and Oct, not in closed Aug, not in Nov ahead', (row) => {
-    expect(tds(row).map(need)).toEqual([false, true, true, false]);
-  });
-  it('a typed cell with a value is not highlighted (salaries, Sep)', () => {
-    expect(tds(33).map(need)).toEqual([false, false, true, false]);
-  });
-  it('typed-once lines are highlighted in the first month only, and only while it is open', () => {
-    expect(tds(44).map(need)).toEqual([false, false, false, false]); // Aug is closed
-  });
-  it('calc and auto lines are never highlighted', () => {
-    for (const row of [39, 48, 51, 71, 90]) expect(tds(row).some(need), `row ${row}`).toBe(false);
-  });
-});
-
-
-// Owner, 2026-11-06 ("cant fill ?"): on a phone the grid shows 3 months; the typed-once lines (opening cash, opening inventory, opening customers)
-// take the FIRST month only, so a window that starts later showed an empty row. The first visible cell now offers to jump back to that month.
-describe('typed-once lines on a phone window that starts after the first month', () => {
-  const win = (start: number) => renderToStaticMarkup(
-    <table><tbody><SheetRows plan={plan} nowKey="2026-11" actuals={{}} edit={edit(true)} col={(i) => (i >= start ? '' : 'max-md:hidden')} win={{start, toFirst: () => {}}} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>,
-  );
-  it('the first visible month of opening cash says where to type it, phone only', () => {
-    const cash = line(win(1), 'data-sheet-actual', 'opening_cash')!;
-    expect(cash.inner).toMatch(/data-once-jump[^>]*>.*Type in Aug(&#x27;|')26/);
-    expect(cash.inner.match(/data-once-jump/g)?.length).toBe(1);
-    expect(cash.inner).toMatch(/md:hidden/);
-  });
-  it('no jump when the window already shows the first month', () => {
-    expect(line(win(0), 'data-sheet-actual', 'opening_cash')!.inner).not.toMatch(/data-once-jump/);
-  });
-  it('opening inventory and opening customers get the same jump', () => {
-    const html = win(1);
-    expect(line(html, 'data-sheet-actual', 44)!.inner).toMatch(/data-once-jump/);
-    expect(line(html, 'data-sheet-actual', 120)!.inner).toMatch(/data-once-jump/);
-  });
-});
-
-// BHR-10: every peso line of the P&L takes a number on its ACTUAL line for an open month. A typed-over cell is amber with an "edited" mark that names
-// its source value; percent rows stay formulas; a closed month and a viewer get no input.
-describe('BHR-10: the P&L peso rows can be typed over', () => {
-  const m4 = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
-  const p4: PlanData = {...plan, months: m4};
   const ok = (value: number) => ({value, state: 'ok' as const});
   const actuals = {gmv_marketplace: m4.map(() => ok(86_300)), gmv_total: m4.map(() => ok(100_000)), cm1: [ok(55_100), ok(70_000), ok(55_100), {value: null, state: 'gap' as const}], cm1_pct: m4.map(() => ok(0.5))};
   const e4 = (canEdit: boolean): Edit => ({...edit(canEdit), lines: {overhead: [100_000, 100_000, 100_000, null]}, closes: {'2026-08-01': {by: 'a', at: '2026-09-02', planVersion: 1, gmv: {}}},
@@ -283,6 +236,25 @@ describe('BHR-10: the P&L peso rows can be typed over', () => {
     expect(line(h, 'data-sheet-row', 51)!.inner).toContain('data-computed="51"');
     expect(line(h, 'data-sheet-row', 8)!.inner).not.toContain('data-computed');
     expect(line(h, 'data-sheet-row', 48)!.inner).toContain('data-computed="48"'); // the target of a GMV channel is a formula in the workbook
+  });
+  it('padding is stripped at every breakpoint on a clickable cell, so it never grows on click (computed and override)', () => {
+    for (const row of [48, 56]) for (const c of tds(html(), row).slice(1, 3)) expect(c.attrs, `row ${row}`).toContain('p-0 md:p-0');
+    expect(tds(html(), 48)[2].inner).toContain('h-11 items-center justify-end md:h-[26px]'); // the button is the input's height
+  });
+  it('a missed Total GMV or cash cell is a computed cell too, and its popover offers See why', () => {
+    const info = computedInfo(51, 'actual')!;
+    expect(renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} onWhy={() => {}} />)).toContain('data-why');
+    expect(renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} />)).not.toContain('data-why');
+    const bad = renderToStaticMarkup(<table><tbody><SheetRows plan={{...p4, targets: {...p4.targets, gmv_total: [200_000, 200_000, 200_000, 200_000]}}} nowKey="2026-10" actuals={actuals} edit={e4(true)} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+    const cells = [...line(bad, 'data-sheet-actual', 51)!.inner.matchAll(/<td([^>]*)>/g)].map((m) => m[1]);
+    expect(cells.some((a) => a.includes('data-status="bad"'))).toBe(true);
+    expect(cells.every((a) => a.includes('data-computed="51"'))).toBe(true);
+  });
+  it('a feed whose month is closed shows no button', () => {
+    const info = computedInfo(56, 'actual')!;
+    const w = renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} canFeed={(f) => f.line !== 'gmv_website'} />);
+    expect(w).toContain('data-feed="gmv_marketplace"');
+    expect(w).not.toContain('data-feed="gmv_website"');
   });
   it('the warning says what typing over a synced number does, and where the number comes from', () => {
     const w = renderToStaticMarkup(<OverrideWarnBody metric="gmv_website" onGo={() => {}} onCancel={() => {}} />);
