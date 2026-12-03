@@ -23,15 +23,15 @@ describe('the itemised rows are typed lines, each with its own sheet row and tar
     const rows = REQUIRED_LINE_ORDER.map(rowOfLine) as number[];
     expect(rows).toEqual([...rows].sort((a, b) => a - b));
   });
-  it('the parents are not typeable: not a line, rejected by validateLine and by the save RPC', () => {
-    for (const parent of ['overhead', 'cogs', 'content_other']) {
-      expect(LINES.map((l) => l.id), parent).not.toContain(parent);
-      expect(validateLine(parent, 1), parent).toBe('Unknown line.');
-    }
+  it('the parents are not typed lines; content and other is rejected outright, overhead and COGS only as BHR-10 overrides of the total', () => {
+    for (const parent of ['overhead', 'cogs', 'content_other']) expect(LINES.map((l) => l.id), parent).not.toContain(parent);
+    expect(validateLine('content_other', 1)).toBe('Unknown line.');
+    for (const parent of ['overhead', 'cogs']) expect(validateLine(parent, 1), parent).toBeNull(); // BHR-10: an override, never a line that closes a month
     for (const child of [...OVERHEAD, ...COGS, ...CONTENT]) expect(validateLine(child, 1), child).toBeNull();
     const sql = readFileSync(path.resolve(__dirname, '../supabase/plan_report.sql'), 'utf8');
     const allowed = /p_metric not in \(([^)]*)\)/.exec(sql)![1];
-    for (const parent of ['overhead', 'cogs', 'content_other']) expect(allowed).not.toContain(`'${parent}'`);
+    expect(allowed).not.toContain(`'content_other'`);
+    for (const parent of ['overhead', 'cogs']) expect(allowed).toContain(`'${parent}'`);
     for (const child of [...OVERHEAD, ...COGS, ...CONTENT]) expect(allowed).toContain(`'${child}'`);
   });
 });
