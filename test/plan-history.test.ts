@@ -1,7 +1,7 @@
 // BHR-10 Slice B: the History drawer's data. Lines are named the way the sheet names them, actors by the name part of the email, entries grouped by
 // Manila day, and Revert is the same save with the old value. Synthetic names only.
 import {describe, expect, it} from 'vitest';
-import {actorOf, forCell, fmtLogValue, groupByDay, historyItems, lineName, revertPayload} from '../src/plan-history';
+import {undoPayload, actorOf, forCell, fmtLogValue, groupByDay, historyItems, lineName, revertPayload} from '../src/plan-history';
 import {LINE_IDS, MEASURE_LINES, type PlanLogEntry} from '../src/plan-compute';
 
 const e = (o: Partial<PlanLogEntry>): PlanLogEntry => ({at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'edit', oldValue: 100000, newValue: 120000, reason: null, ...o});
@@ -76,5 +76,18 @@ describe('revertPayload', () => {
     expect(revertPayload(item, 100000)).toBeNull();
     const [c] = historyItems([e({metric: null, action: 'close'})], {});
     expect(revertPayload(c, 1)).toBeNull();
+  });
+});
+
+describe('undoPayload and superseded entries', () => {
+  it('Undo writes the replaced value back while expecting the value the save wrote', () => {
+    expect(undoPayload({month: '2026-10-01', metric: 'rent', pesos: 6000, expected: 5000})).toEqual({month: '2026-10-01', metric: 'rent', pesos: 5000, expected: 6000});
+    expect(undoPayload({month: '2026-10-01', metric: 'rent', pesos: null, expected: 5000})).toMatchObject({pesos: 5000, expected: null});
+  });
+  it('only the newest entry of a cell can be reverted; older ones are superseded', () => {
+    const items = historyItems([e({at: '2026-12-03T06:00:00Z', oldValue: 120000, newValue: 130000}), e({at: '2026-12-02T06:00:00Z'}), e({metric: 'rent', at: '2026-12-01T06:00:00Z'})], {});
+    expect(items.map((i) => i.superseded)).toEqual([false, true, false]);
+    expect(revertPayload(items[1], 130000)).toBeNull();
+    expect(revertPayload(items[0], 130000)).toMatchObject({pesos: 120000, expected: 130000});
   });
 });

@@ -4,7 +4,12 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it, vi} from 'vitest';
 
 vi.mock('@/lib/utils', () => ({cn: (...a: unknown[]) => a.filter((x) => typeof x === 'string').join(' ')}));
+vi.mock('@/src/plan-compute', async () => await import('../src/plan-compute'));
+vi.mock('@/src/plan-sheet', async () => await import('../src/plan-sheet'));
+vi.mock('@/src/plan-help', async () => await import('../src/plan-help'));
+vi.mock('@/src/crm-compute', async () => await import('../src/crm-compute'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
+import {EditedBody} from '../components/analyst/plan-sheet-rows';
 import {HistoryList, SaveToast, type HistoryActions} from '../components/analyst/plan-history';
 import {historyItems} from '../src/plan-history';
 import type {PlanLogEntry} from '../src/plan-compute';
@@ -60,5 +65,37 @@ describe('SaveToast', () => {
     expect(on).toContain('data-toast-undo');
     expect(renderToStaticMarkup(<SaveToast text="Reverted." onDone={() => {}} />)).not.toContain('data-toast-undo');
     expect(renderToStaticMarkup(<SaveToast text="" onDone={() => {}} />)).not.toContain('Undo');
+  });
+});
+
+describe('superseded entries', () => {
+  it('only the newest entry of a cell offers Revert; the older one says Superseded', () => {
+    const h = html([e({at: '2026-12-03T06:00:00Z', oldValue: 120000, newValue: 130000}), e({at: '2026-12-02T06:00:00Z'})], {}, actions({currentOf: () => 130000}));
+    expect(h.match(/data-history-revert/g)).toHaveLength(1);
+    expect(h).toContain('data-history-superseded');
+  });
+});
+
+describe('EditedBody (the edited-cell popover)', () => {
+  const hist = (o: Partial<PlanLogEntry> = {}) => historyItems([e({reason: 'Shopee export was short', ...o})], {}).filter((i) => i.cell);
+  const body = (h = hist(), current: number | null = 120000, emptyText = 'synced value') => renderToStaticMarkup(<EditedBody history={h} current={current} emptyText={emptyText} intro="Edited" onRevert={() => {}} onHistory={() => {}} />);
+  it('who, when, before, why, Revert to X and History (n)', () => {
+    const h = body();
+    expect(h).toContain('syl.owner');
+    expect(h).toContain('₱100,000');
+    expect(h).toContain('Shopee export was short');
+    expect(h).toContain('data-revert="true"');
+    expect(h).toContain('Revert to ₱100,000');
+    expect(h).toContain('data-cell-history="true"');
+    expect(h).toContain('History (1)');
+  });
+  it('an override with no old value has no Revert (Reset covers it), a typed cell reverts to empty', () => {
+    expect(body(hist({oldValue: null}))).not.toContain('data-revert');
+    const t = body(hist({metric: 'rent', oldValue: null}), 5000, 'empty');
+    expect(t).toContain('Revert to empty');
+  });
+  it('no Revert when the cell already holds the old value, or the month is closed', () => {
+    expect(body(hist(), 100000)).not.toContain('data-revert');
+    expect(body(historyItems([e({})], {'2026-10-01': {}}))).not.toContain('data-revert');
   });
 });

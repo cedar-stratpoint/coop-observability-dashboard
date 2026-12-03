@@ -28,6 +28,8 @@ export interface HistoryItem {
   revertible: boolean;
   oldValue: number | null;
   closedMonth: boolean;
+  /** A later entry for the same cell exists: reverting this one would silently overwrite it, so only the newest entry per cell offers Revert. */
+  superseded: boolean;
 }
 
 const PH_MS = 8 * 3600_000;
@@ -63,6 +65,7 @@ export function fmtLogValue(metric: string, v: number | null): string | null {
 
 export function historyItems(log: readonly PlanLogEntry[], closes: Readonly<Record<string, unknown>>): HistoryItem[] {
   const out: HistoryItem[] = [];
+  const seen = new Set<string>(); // newest first: the first entry met for a cell is its latest
   for (const e of log) {
     const t = Date.parse(e.at);
     const who = actorOf(e.actor);
@@ -72,9 +75,10 @@ export function historyItems(log: readonly PlanLogEntry[], closes: Readonly<Reco
       const name = lineName(e.metric);
       if (!name || !e.month) continue;
       out.push({...base, what: `${name} · ${tag}`, oldText: fmtLogValue(e.metric, e.oldValue), newText: fmtLogValue(e.metric, e.newValue),
-        badge: isOverride(e.metric) ? 'over synced' : null, cell: {month: e.month, metric: e.metric}, revertible: true, closedMonth: !!closes[e.month]});
+        badge: isOverride(e.metric) ? 'over synced' : null, cell: {month: e.month, metric: e.metric}, revertible: true, closedMonth: !!closes[e.month], superseded: seen.has(`${e.metric}|${e.month}`)});
+      seen.add(`${e.metric}|${e.month}`);
     } else {
-      out.push({...base, what: `${e.action === 'close' ? 'Month closed' : 'Month unlocked'}${tag ? ` · ${tag}` : ''}`, oldText: null, newText: null, badge: null, cell: null, revertible: false, closedMonth: false});
+      out.push({...base, what: `${e.action === 'close' ? 'Month closed' : 'Month unlocked'}${tag ? ` · ${tag}` : ''}`, oldText: null, newText: null, badge: null, cell: null, revertible: false, closedMonth: false, superseded: false});
     }
   }
   return out;
@@ -104,6 +108,9 @@ export function groupByDay(items: readonly HistoryItem[], now = Date.now()): {da
  * change somebody else made in between is refused as stale instead of overwritten. Null when the entry cannot be reverted, or the cell already holds that value.
  */
 export function revertPayload(item: HistoryItem, current: number | null): {month: string; metric: string; pesos: number | null; expected: number | null} | null {
-  if (!item.revertible || !item.cell || current === item.oldValue) return null;
+  if (!item.revertible || item.superseded || !item.cell || current === item.oldValue) return null;
   return {month: item.cell.month, metric: item.cell.metric, pesos: item.oldValue, expected: current};
 }
+
+/** The save that takes back a save just made: the value it replaced goes back, expecting the value it wrote (so a change made meanwhile is refused). */
+export const undoPayload = (s: {month: string; metric: string; pesos: number | null; expected: number | null}) => ({month: s.month, metric: s.metric, pesos: s.expected, expected: s.pesos});

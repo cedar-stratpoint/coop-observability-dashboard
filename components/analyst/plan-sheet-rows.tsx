@@ -49,7 +49,7 @@ export interface Edit {
   /** BHR-10: scroll to a line's cell (opening the INPUTS block when needed) and start its edit flow: what a computed cell's popover buttons call. Absent for a viewer. */
   goTo?: (month: string, metric: string) => void;
   /** BHR-10: the change log as the drawer shows it (newest first), open it (all or one cell), and revert one entry. Absent: no History. */
-  history?: {items: HistoryItem[]; open: (cell: CellRef | null) => void; revert: (item: HistoryItem) => void};
+  history?: {items: HistoryItem[]; /** `from`: the cell's own button, which gets focus back when the drawer closes (its popover is gone by then). */ open: (cell: CellRef | null, from?: HTMLElement | null) => void; revert: (item: HistoryItem) => void};
 }
 
 export const cellOf = (actuals: Actuals, id: string, i: number): ActualCell => actuals[id]?.[i] ?? GAP;
@@ -188,6 +188,34 @@ function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, classNa
 }
 
 /**
+ * BHR-10: what an edited cell's popover says (an amber typed-over GMV cell, or a pencil cell that has been changed): who, when, the value before, the
+ * reason, then the buttons. `children` are the cell's own buttons (Change / Reset). "Revert to X" writes the latest entry's old value back; a typed
+ * cell may revert to empty, a GMV override reverts to a number only (Reset already goes back to the synced value).
+ */
+export function EditedBody({history, current, emptyText, intro, busy = false, onRevert, onHistory, children}: {history: HistoryItem[]; current: number | null; /** What an empty "before" is called ("synced value", "empty"). */ emptyText: string; intro?: string; busy?: boolean; onRevert: (item: HistoryItem) => void; onHistory: () => void; children?: React.ReactNode}) {
+  const last = history[0] ?? null;
+  const metric = last?.cell?.metric ?? '';
+  const canRevert = !!last && last.revertible && !last.closedMonth && current !== last.oldValue && (last.oldValue !== null || emptyText === 'empty');
+  return (
+    <>
+      {intro && <div className="font-semibold">{intro}</div>}
+      {last && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12.5px]" data-edit-facts>
+          <dt className="text-muted-foreground">Who</dt><dd>{last.who.name}, {fmtPh(last.at)}</dd>
+          <dt className="text-muted-foreground">Before</dt><dd className="tabular-nums">{last.oldText ?? emptyText}</dd>
+          {last.reason && <><dt className="text-muted-foreground">Why</dt><dd>“{last.reason}”</dd></>}
+        </dl>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {children}
+        {last && canRevert && <button type="button" data-revert disabled={busy} className={POP_BTN} onClick={() => onRevert(last)}>Revert to {last.oldValue === null ? 'empty' : fmtLogValue(metric, last.oldValue)}</button>}
+        {history.length > 0 && <button type="button" data-cell-history className={POP_BTN} onClick={onHistory}>History ({history.length})</button>}
+      </div>
+    </>
+  );
+}
+
+/**
  * BHR-10: one synced GMV cell (rows 48-50) on an ACTUAL line. For an editor in an open month, a click opens the warning "You are typing over a synced
  * number"; "Type over it" turns the cell into an input. A typed-over cell is amber, and a click shows the synced value with Change and Reset. Everyone
  * else sees the number, and still which cell was edited. All popovers are overlays: the cell never changes size.
@@ -206,7 +234,6 @@ function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, wa
   const srcText = `Synced value ${src === null ? 'nothing yet' : fmtPlan('php', src)}`;
   const tag = monthTag(mo);
   const history = edit.history ? forCell(edit.history.items, {month: mo, metric}) : [];
-  const last = history.find((h) => h.action === 'edit') ?? null; // newest first: the edit that made the cell amber
   const tip = closed && edit.canEdit ? `${tag} is closed. Unlock it to change this.` : edited ? `Edited · ${srcText}` : title;
   const close = (refocus: boolean) => { setPop(null); if (refocus) anchor?.focus(); };
   return (
@@ -226,20 +253,11 @@ function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, wa
           )}
           {pop === 'edited' && (
             <CellPopover anchor={anchor} onClose={close} label={`${OVERRIDE_LABEL[metric]}, ${tag}: edited. ${srcText}`}>
-              <div className="font-semibold">Edited · {srcText}</div>
-              {last && (
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12.5px]" data-edit-facts>
-                  <dt className="text-muted-foreground">Who</dt><dd>{last.who.name}, {fmtPh(last.at)}</dd>
-                  <dt className="text-muted-foreground">Before</dt><dd className="tabular-nums">{last.oldText ?? 'synced value'}</dd>
-                  {last.reason && <><dt className="text-muted-foreground">Why</dt><dd>“{last.reason}”</dd></>}
-                </dl>
-              )}
-              <div className="flex flex-wrap gap-1.5">
+              <EditedBody history={history} current={saved} emptyText="synced value" intro={`Edited · ${srcText}`} busy={pending}
+                onRevert={(item) => { close(true); edit.history?.revert(item); }} onHistory={() => { setPop(null); edit.history?.open({month: mo, metric}, anchor); }}>
                 <button type="button" className={POP_BTN} onClick={() => { setPop(null); setTyping(true); }}>Change</button>
                 <button type="button" data-reset disabled={pending} className={POP_BTN} onClick={() => { close(true); start(async () => { await edit.save(mo, metric, null, saved); }); }}>Reset</button>
-                {last && last.oldValue !== null && last.oldValue !== saved && <button type="button" data-revert disabled={pending} className={POP_BTN} onClick={() => { close(true); edit.history?.revert(last); }}>Revert to {fmtLogValue(metric, last.oldValue)}</button>}
-                {history.length > 0 && <button type="button" data-cell-history className={POP_BTN} onClick={() => { setPop(null); edit.history?.open({month: mo, metric}); }}>History ({history.length})</button>}
-              </div>
+              </EditedBody>
             </CellPopover>
           )}
         </>}
@@ -256,13 +274,32 @@ function TypedCell({metric, mo, i, plan, nowKey, edit, status, col}: {metric: st
   const tgt = editable && edit.ring?.month === mo && edit.ring.metric === metric;
   // BHR-07: every empty typed cell in an open month (past or current, not closed) is waiting for someone to type it, required or not.
   const need = saved === null && phase !== 'future' && !closed;
-  const shade = closed ? 'bg-muted' : need ? '' : cellActual(status);
+  // BHR-10: a typed cell with a logged change is amber and carries a small marker button (inside the cell, over its corner: nothing grows) that opens
+  // the same edited-cell popover as a GMV override. The input stays an always-on input.
+  const history = edit.history ? forCell(edit.history.items, {month: mo, metric}) : [];
+  const edited = editable && history.length > 0;
+  const [pop, setPop] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const shade = closed ? 'bg-muted' : edited ? EDITED_CELL : need ? '' : cellActual(status);
+  const who = history[0]?.who.name;
   return (
-    <td data-status={status} data-typed={metric} data-cell={`${metric}|${mo}`} className={cn('relative border-b border-r border-border p-0 text-right font-semibold', shade, need && !tgt && 'bhr-need', tgt && 'bhr-tgt', col)}
+    <td data-status={status} data-typed={metric} data-cell={`${metric}|${mo}`} data-edited={edited || undefined} className={cn('relative border-b border-r border-border p-0 text-right font-semibold', shade, need && !tgt && 'bhr-need', tgt && 'bhr-tgt', col)}
       data-tip={tgt ? `Type ${GRID_LINE_LABEL[metric] ?? LINE_LABEL[metric] ?? metric} for ${monthLabel(mo)}` : undefined} title={closed ? 'Closed month, locked' : undefined}>
       {editable ? <LineCell month={mo} metric={metric} saved={saved} edit={edit} />
         : phase === 'future' ? null
         : saved === null ? <span className="sr-only">waiting</span> : <span className="block px-2 py-[3px] max-md:py-3">{lineInputText(metric, saved)}</span>}
+      {edited && (
+        <>
+          <button ref={setAnchor} type="button" data-edited-marker aria-haspopup="dialog" aria-expanded={pop} aria-label={`Changed by ${who}: see history. ${LINE_LABEL[metric] ?? metric}, ${monthLabel(mo)}`} onClick={() => setPop((o) => !o)}
+            className="absolute left-0 top-0 z-[1] flex size-3.5 items-start justify-start rounded-br-md bg-[var(--bhr-warn)]/80 text-[var(--amber-bg)] hover:bg-[var(--bhr-warn)] focus-visible:outline-2 focus-visible:outline-primary max-md:size-5" />
+          {pop && (
+            <CellPopover anchor={anchor} onClose={(refocus) => { setPop(false); if (refocus) anchor?.focus(); }} label={`${LINE_LABEL[metric] ?? metric}, ${monthTag(mo)}: changed`}>
+              <EditedBody history={history} current={saved} emptyText="empty" intro="Changed"
+                onRevert={(item) => { setPop(false); edit.history?.revert(item); }} onHistory={() => { setPop(false); edit.history?.open({month: mo, metric}, anchor); }} />
+            </CellPopover>
+          )}
+        </>
+      )}
     </td>
   );
 }

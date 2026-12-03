@@ -12,6 +12,7 @@ vi.mock('@/src/plan-sheet', async () => await import('../src/plan-sheet'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
 vi.mock('@/src/crm-compute', async () => await import('../src/crm-compute'));
 import {ComputedBody, OverrideWarnBody, SheetRows, sourceTip, type Edit} from '../components/analyst/plan-sheet-rows';
+import {historyItems} from '../src/plan-history';
 import {withTotals, type PlanData} from '../src/plan-compute';
 import {SHEET_ROWS, actualKind, computedInfo} from '../src/plan-sheet';
 
@@ -223,6 +224,20 @@ describe('BHR-10: click rules', () => {
     expect(sep.attrs).toContain('bg-[var(--amber-bg)]');
     expect(sep.inner).toContain('data-flow="edited"');
     expect(sep.attrs).toMatch(/title="Edited · Synced value ₱86.3k"/);
+  });
+  it('a typed cell with a logged change stays an input, turns amber and carries a marker button that opens the edited popover', () => {
+    const items = historyItems([{at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-09-01', metric: 'rent', action: 'edit', oldValue: 5000, newValue: 6000, reason: null}], {});
+    const h = renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={actuals} edit={{...e4(true), history: {items, open: () => {}, revert: () => {}}}} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+    const cells = [...h.matchAll(/<td([^>]*data-typed="rent"[^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]}));
+    const sep = cells.find((c) => c.attrs.includes('data-cell="rent|2026-09-01"'))!;
+    expect(sep.attrs).toContain('data-edited="true"');
+    expect(sep.attrs).toContain('bg-[var(--amber-bg)]');
+    expect(sep.inner).toContain('<input');
+    expect(sep.inner).toContain('data-edited-marker');
+    expect(sep.inner).toContain('aria-label="Changed by syl.owner: see history.');
+    const oct = cells.find((c) => c.attrs.includes('data-cell="rent|2026-10-01"'))!;
+    expect(oct.attrs).not.toContain('data-edited');
+    expect(oct.inner).not.toContain('data-edited-marker');
   });
   it('a closed month says so in the tooltip, for an editor', () => {
     expect(tds(html(), 48)[0].attrs).toContain('title="Aug&#x27;26 is closed. Unlock it to change this."');
