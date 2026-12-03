@@ -39,24 +39,15 @@ describe('cm3ByChannel, typed cost lines', () => {
   });
 });
 
-describe('cm3ByChannel, fallback when the cost lines are not typed', () => {
-  // Only the totals: CM1 (= G - COGS), CM2, total ad spend (incl. content and other), CM3 and the channel COGS %.
-  const FB: Record<number, number> = {48: 600, 49: 300, 50: 100, 24: 0.5, 25: 0.5, 26: 0.4, 56: 510, 62: 450, 71: 140, 72: 310};
-  it('COGS from the channel COGS %, delivery = CM1 − CM2 and ads split by GMV share; the three add up to CM3', () => {
-    const r = cm3ByChannel(get(FB))!;
-    expect(sum(r)).toBeCloseTo(310, 9);
-    // mp = 600 - 300 - 60*0.6 - 140*0.6 = 180
-    expect(r.mp).toBeCloseTo(180, 9);
+describe('cm3ByChannel, CM3 row', () => {
+  it('a CM3 that differs from the sum of its parts: the residual goes to Events and the three sum exactly', () => {
+    const r = cm3ByChannel(get({...BASE, 72: cm3Of(BASE) + 0.5}))!;
+    expect(r.mp).toBeCloseTo(185, 9);
+    expect(r.web).toBeCloseTo(92.5, 9);
+    expect(r.ev).toBeCloseTo(43, 9);
+    expect(sum(r)).toBeCloseTo(cm3Of(BASE) + 0.5, 9);
   });
-  it('rounding residual (CM3 not exactly the sum of the pieces) goes to Events', () => {
-    const r = cm3ByChannel(get({...FB, 72: 310.5}))!;
-    expect(sum(r)).toBeCloseTo(310.5, 9);
-    expect(r.mp).toBeCloseTo(180, 9);
-  });
-  it('waits when CM3 or the totals are missing, or there is no GMV at all', () => {
-    expect(cm3ByChannel(get({...FB, 72: null}))).toBeNull();
-    expect(cm3ByChannel(get({...FB, 62: null}))).toBeNull();
-    expect(cm3ByChannel(get({...FB, 24: null}))).toBeNull();
-    expect(cm3ByChannel(get({...FB, 48: 0, 49: 0, 50: 0}))).toBeNull();
+  it('without typed cost lines the channels wait, like CM3 itself (no estimate)', () => {
+    expect(cm3ByChannel(get({48: 600, 49: 300, 50: 100, 56: 510, 62: 450, 71: 140, 72: 310}))).toBeNull();
   });
 });

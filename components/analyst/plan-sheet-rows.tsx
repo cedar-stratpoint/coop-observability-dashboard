@@ -399,9 +399,10 @@ function ChannelRows({plan, nowKey, edit, col, split, sheet}: {plan: PlanData; n
               if (phase === 'future') return <td key={mo} className={cls} />;
               const s = split[i].a;
               const v = s?.[ch.id] ?? null;
+              const fill = v === null ? stillToFill(actualSource(72), edit.lines, i) : null;
               return (
-                <ComputedCell key={mo} row={72} line="actual" mo={mo} plan={plan} nowKey={nowKey} edit={edit} info={channelInfo(ch, 'actual')} name={`CM3 ${ch.name} actual`} className={cls}>
-                  {v === null || !s ? <span className="sr-only">waiting</span> : <ChannelValue value={v} gmv={gmvOf(ch, i, 'actual')} partial={s.partial} i={i} />}
+                <ComputedCell key={mo} row={72} line="actual" mo={mo} plan={plan} nowKey={nowKey} edit={edit} info={channelInfo(ch, 'actual')} name={`CM3 ${ch.name} actual`} title={fill ? `Waiting: ${fill.full}` : undefined} className={cls}>
+                  {v === null || !s ? <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span> : <ChannelValue value={v} gmv={gmvOf(ch, i, 'actual')} partial={s.partial} i={i} />}
                 </ComputedCell>
               );
             })}
