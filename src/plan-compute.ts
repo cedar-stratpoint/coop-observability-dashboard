@@ -238,7 +238,7 @@ export function validateLine(metric: unknown, amount: unknown): string | null {
   if (amount === null) return null;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return 'Enter a number.';
   if (Math.abs(amount) > 1e12) return 'That number is too large.';
-  if (amount < 0 && !MAY_BE_NEGATIVE.has(metric as string)) return over ? OVERRIDE_MSG.negative : `${line.label} cannot be negative.`;
+  if (amount < 0 && metric !== 'opening_cash') return over ? OVERRIDE_MSG.negative : `${line.label} cannot be negative.`;
   return null;
 }
 
@@ -293,59 +293,45 @@ export type LineSeries = Partial<Record<string, (number | null)[]>>;
 export const monthComplete = (lines: LineSeries, i: number): boolean => LINES.every((l) => typeof lines[l.id]?.[i] === 'number');
 export const filledCount = (lines: LineSeries, i: number): number => LINES.filter((l) => typeof lines[l.id]?.[i] === 'number').length;
 
-/** Workbook row 71, total ad spend: the four marketing lines (content and other is rows 69 + 70). An override of row 71 (`ads` in `lines`, BHR-10) wins. */
-const AD_IDS = ['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'] as const;
-function adSpend(lines: LineSeries, i: number): number | null {
-  return lines.ads ? (lines.ads[i] ?? null) : adLinesSum(lines, i);
-}
-function adLinesSum(lines: LineSeries, i: number): number | null {
-  let t = 0;
-  for (const id of AD_IDS) { const v = lines[id]?.[i] ?? null; if (v === null) return null; t += v; }
-  return t;
-}
-
-type Level = 'cm1' | 'cm2' | 'cm3' | 'ebitda';
-const LEVELS: readonly Level[] = ['cm1', 'cm2', 'cm3', 'ebitda'];
 /**
- * CM1, CM2, CM3 and EBITDA (and their % of GMV) per month from Total GMV and the typed lines, workbook rows 56 / 62 / 72 / 75, as a CHAINED ladder:
- * CM1 = GMV − COGS, CM2 = CM1 − fees, fulfilment and event costs, CM3 = CM2 − total ad spend, EBITDA = CM3 − overhead. Each level takes the admin's
- * override when there is one (BHR-10, `overrides` = the stored rows by id), and the level below works from it. A missing input leaves that level (and
- * the ones below) empty, never a guess, unless a level is overridden. A partial Total GMV (a channel missing) gives partial margins: understated, grey,
- * never judged; an overridden level is a typed number, so it and the levels below it are not partial (its % of a partial GMV still is).
- * `formula` = what the sheet's formula gives at each level (from the levels above as shown), the source an override replaced. `lines` = pesos.
+ * CM1, CM2, CM3 and EBITDA (and their % of GMV) per month from Total GMV and the typed lines, workbook rows 56 / 62 / 72 / 75 through cmLadder.
+ * A level needs its own inputs and every level above it; a missing input leaves that level (and the ones below) empty, never a guess.
+ * A partial Total GMV (a channel missing) gives partial margins: understated, grey, never judged. `lines` = pesos.
  */
-export function marginLadder(gmvTotal: readonly ActualCell[], lines: LineSeries, overrides: LineSeries = {}): {cells: Record<Level | `${Level}_pct`, ActualCell[]>; formula: Record<Level, (number | null)[]>} {
-  const cells = {cm1: [], cm1_pct: [], cm2: [], cm2_pct: [], cm3: [], cm3_pct: [], ebitda: [], ebitda_pct: []} as Record<string, ActualCell[]>;
-  const formula = {cm1: [], cm2: [], cm3: [], ebitda: []} as Record<Level, (number | null)[]>;
+export function marginCells(gmvTotal: readonly ActualCell[], lines: LineSeries): Record<'cm1' | 'cm1_pct' | 'cm2' | 'cm2_pct' | 'cm3' | 'cm3_pct' | 'ebitda' | 'ebitda_pct', ActualCell[]> {
+  const out = {cm1: [], cm1_pct: [], cm2: [], cm2_pct: [], cm3: [], cm3_pct: [], ebitda: [], ebitda_pct: []} as Record<string, ActualCell[]>;
   const get = (id: string, i: number): number | null => lines[id]?.[i] ?? null;
   const sum = (ids: string[], i: number): number | null => {
     let t = 0;
     for (const id of ids) { const v = get(id, i); if (v === null) return null; t += v; }
     return t;
   };
-  const NOTE = 'Total GMV is partial, so this margin is understated.';
-  const cell = (value: number | null, partial: boolean): ActualCell => (value === null ? GAP : partial ? {value, state: 'partial', note: NOTE} : {value, state: 'ok'});
   gmvTotal.forEach((g, i) => {
-    const less: Record<Level, number | null> = {cm1: get('cogs', i), cm2: sum(['platform_fees', 'fulfilment', 'event_costs'], i), cm3: adSpend(lines, i), ebitda: get('overhead', i)};
+    const cogs = get('cogs', i);
+    const fees = sum(['platform_fees', 'fulfilment', 'event_costs'], i);
+    const ads = sum(['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'], i);
+    const overhead = get('overhead', i);
     const gmv = g.value;
-    const gmvPartial = g.state === 'partial';
-    let prev = gmv, partial = gmvPartial;
-    for (const id of LEVELS) {
-      const f = prev !== null && less[id] !== null ? prev - (less[id] as number) : null;
-      formula[id].push(f);
-      const o = overrides[id]?.[i];
-      const typed = typeof o === 'number';
-      if (typed) partial = false;
-      const v = typed ? o : f;
-      cells[id].push(cell(v, partial));
-      cells[`${id}_pct`].push(cell(v !== null && gmv !== null && gmv > 0 ? v / gmv : null, partial || gmvPartial));
-      prev = v;
-    }
+    const state: ActualCell['state'] = g.state === 'partial' ? 'partial' : 'ok';
+    const note = state === 'partial' ? 'Total GMV is partial, so this margin is understated.' : undefined;
+    const put = (id: string, v: number | null, pct: number | null) => {
+      const cell = (value: number | null): ActualCell => (value === null ? GAP : {value, state, ...(note ? {note} : {})});
+      out[id].push(cell(v));
+      out[`${id}_pct`].push(cell(pct));
+    };
+    // Each level calls the one shared ladder with zeros for the lines below it and reads only its own result.
+    const ok = gmv !== null;
+    const l1 = ok && cogs !== null ? cmLadder({gmv, cogs, platformFees: 0, fulfilment: 0, eventCosts: 0, adSpend: 0, overhead: 0}) : null;
+    const l2 = l1 && fees !== null ? cmLadder({gmv: gmv as number, cogs: cogs as number, platformFees: fees, fulfilment: 0, eventCosts: 0, adSpend: 0, overhead: 0}) : null;
+    const l3 = l2 && ads !== null ? cmLadder({gmv: gmv as number, cogs: cogs as number, platformFees: fees as number, fulfilment: 0, eventCosts: 0, adSpend: ads, overhead: 0}) : null;
+    const l4 = l3 && overhead !== null ? cmLadder({gmv: gmv as number, cogs: cogs as number, platformFees: fees as number, fulfilment: 0, eventCosts: 0, adSpend: ads as number, overhead}) : null;
+    put('cm1', l1 && l1.cm1, l1 && l1.cm1Pct);
+    put('cm2', l2 && l2.cm2, l2 && l2.cm2Pct);
+    put('cm3', l3 && l3.cm3, l3 && l3.cm3Pct);
+    put('ebitda', l4 && l4.ebitda, l4 && l4.ebitdaPct);
   });
-  return {cells: cells as Record<Level | `${Level}_pct`, ActualCell[]>, formula};
+  return out as ReturnType<typeof marginCells>;
 }
-/** The margin cells of marginLadder (see there). */
-export const marginCells = (gmvTotal: readonly ActualCell[], lines: LineSeries, overrides: LineSeries = {}) => marginLadder(gmvTotal, lines, overrides).cells;
 
 /* ---------- BHR-04: closing a month ---------- */
 
@@ -583,6 +569,7 @@ export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite
   const customers: ActualCell[] = [], cac: ActualCell[] = [], newCustomers: ActualCell[] = [], repeatGmv: ActualCell[] = [], newGmv: ActualCell[] = [];
   const gap3 = () => { newCustomers.push(GAP); repeatGmv.push(GAP); newGmv.push(GAP); };
   let base: number | null = lines.opening_customers?.[0] ?? null, partial = false;
+  const adIds = ['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'];
   gmvMarketplace.forEach((m, i) => {
     const w = gmvWebsite[i] ?? GAP;
     if (base === null) { customers.push(GAP); cac.push(GAP); gap3(); return; }
@@ -594,8 +581,8 @@ export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite
     const isPartial = partial || m.state === 'partial' || w.state === 'partial';
     const c = (value: number): ActualCell => (isPartial ? {value, state: 'partial', note: 'Understated: a GMV channel is missing.'} : {value, state: 'ok'});
     repeatGmv.push(c(repeat)); newGmv.push(c(freshGmv)); newCustomers.push(c(fresh));
-    const ads = adSpend(lines, i);
-    cac.push(ads === null || fresh <= 0 ? GAP : {value: ads / fresh, state: isPartial ? 'partial' : 'ok', ...(isPartial ? {note: 'CAC is overstated: a GMV channel is missing.'} : {})});
+    const ads = adIds.map((id) => lines[id]?.[i] ?? null);
+    cac.push(ads.some((a) => a === null) || fresh <= 0 ? GAP : {value: (ads as number[]).reduce((t, v) => t + v, 0) / fresh, state: isPartial ? 'partial' : 'ok', ...(isPartial ? {note: 'CAC is overstated: a GMV channel is missing.'} : {})});
     base += fresh;
     partial = isPartial;
   });
@@ -603,9 +590,9 @@ export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite
 }
 
 /** Every actual Coop derives (not typed, not read from a source): margins, cash, stock on hand, coverage, the customer roll (rows 113, 122-124) and CAC. `live` = GMV cells by metric id (after closed-month snapshots), `lines` = pesos. */
-export function derivedActuals(plan: {months: readonly string[]; targets: Record<string, (number | null)[]>}, live: Readonly<Record<string, ActualCell[]>>, lines: LineSeries, overrides: LineSeries = {}): Record<string, ActualCell[]> {
+export function derivedActuals(plan: {months: readonly string[]; targets: Record<string, (number | null)[]>}, live: Readonly<Record<string, ActualCell[]>>, lines: LineSeries): Record<string, ActualCell[]> {
   const pad = (id: string): ActualCell[] => plan.months.map((_, i) => live[id]?.[i] ?? GAP);
-  const margins = marginCells(pad('gmv_total'), lines, overrides);
+  const margins = marginCells(pad('gmv_total'), lines);
   const onHand = inventorySeries(lines, plan.months.length);
   const {customers, cac, newCustomers, repeatGmv, newGmv} = customerSeries(pad('gmv_marketplace'), pad('gmv_website'), lines, assumptionsOf(plan));
   return {...margins, cash: cashSeries(margins.ebitda, lines), on_hand: onHand, coverage: coverageSeries(onHand, plannedCogs(plan)), customers, cac, new_customers: newCustomers, repeat_gmv: repeatGmv, new_gmv: newGmv};
@@ -618,35 +605,26 @@ export function closeAction(i: {waiting: string | null; tag: string; blocker: st
   return {label: `Close ${i.tag}`, blocked: reason !== null, reason};
 }
 
-/* ---------- BHR-10: every peso line of the Monthly P&L can be typed over ---------- */
+/* ---------- BHR-10: the synced GMV channels can be typed over ---------- */
 
 /**
- * The P&L lines an admin may type over for an open month (rows 48-51, 55, 56, 62, 71, 72, 74 / 39, 75). A typed-over value is an OVERRIDE: stored in
- * plan_actuals under the line's own id (no source column: the id says it is an override), it replaces that month's synced or formula value, and every
- * line below it recalculates from it. Never one of the 21 lines that close a month. Percent and ratio rows stay formulas of these peso rows.
+ * The synced lines an admin may type over for an open month (owner design 2026-12-03): the three GMV channels, rows 48-50. A typed-over value is an
+ * OVERRIDE: stored in plan_actuals under the channel's own id (no extra column: the id says it is an override), it replaces that month's synced value
+ * and every line below it recalculates from it. Never one of the 21 lines that close a month. Computed lines (Total GMV, COGS, CM1-CM3, ad spend,
+ * overhead, EBITDA and every percent) are never typed over: a click explains their formula instead.
  */
-export const OVERRIDE_IDS = ['gmv_marketplace', 'gmv_website', 'gmv_events', 'gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda'] as const;
+export const OVERRIDE_IDS = ['gmv_marketplace', 'gmv_website', 'gmv_events'] as const;
 export type OverrideId = (typeof OVERRIDE_IDS)[number];
 export const isOverride = (id: unknown): id is OverrideId => (OVERRIDE_IDS as readonly unknown[]).includes(id);
-/** The margins can be below zero, and so can the opening cash (a bank balance). Every other stored line is a sale, a cost or a payment. */
-export const MAY_BE_NEGATIVE: ReadonlySet<string> = new Set(['opening_cash', 'cm1', 'cm2', 'cm3', 'ebitda']);
-export const OVERRIDE_LABEL: Record<OverrideId, string> = {
-  gmv_marketplace: 'Marketplace GMV', gmv_website: 'Website GMV', gmv_events: 'Events GMV', gmv_total: 'Total GMV', cogs: 'Total COGS', cm1: 'CM1', cm2: 'CM2',
-  ads: 'Total ad spend', cm3: 'CM3', overhead: 'Total company overhead', ebitda: 'EBITDA',
-};
-/** The P&L lines each override recalculates (for the message after a save). */
-const BELOW_GMV = ['CM1', 'CM2', 'CM3', 'EBITDA'];
-export const OVERRIDE_FEEDS: Record<OverrideId, readonly string[]> = {
-  gmv_marketplace: ['Total GMV', ...BELOW_GMV], gmv_website: ['Total GMV', ...BELOW_GMV], gmv_events: ['Total GMV', ...BELOW_GMV], gmv_total: BELOW_GMV, cogs: BELOW_GMV,
-  cm1: ['CM2', 'CM3', 'EBITDA'], cm2: ['CM3', 'EBITDA'], ads: ['CM3', 'EBITDA'], cm3: ['EBITDA'], overhead: ['EBITDA'], ebitda: [],
-};
+export const OVERRIDE_LABEL: Record<OverrideId, string> = {gmv_marketplace: 'Marketplace GMV', gmv_website: 'Website GMV', gmv_events: 'Events GMV'};
+/** Where Coop syncs each channel from (the warning names it). */
+export const OVERRIDE_SOURCE: Record<OverrideId, string> = {gmv_marketplace: 'Shopee + Lazada', gmv_website: 'Shopify gross sales (CRM)', gmv_events: 'POS events'};
+/** The P&L lines a channel override recalculates (for the message after a save). */
+export const OVERRIDE_FEEDS: readonly string[] = ['Total GMV', 'CM1', 'CM2', 'CM3', 'EBITDA'];
 /** "A, B and C" */
 const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-/** What the page says after an override is saved or reset: "CM1 saved for Oct'26. CM2, CM3 and EBITDA recalculated." */
-export function overrideSavedText(id: OverrideId, tag: string, reset: boolean): string {
-  const feeds = OVERRIDE_FEEDS[id];
-  return `${OVERRIDE_LABEL[id]} ${reset ? 'reset' : 'saved'} for ${tag}.${feeds.length ? ` ${andList(feeds)} recalculated.` : ''}`;
-}
+/** What the page says after an override is saved or reset: "Marketplace GMV saved for Oct'26. Total GMV, CM1, CM2, CM3 and EBITDA recalculated." */
+export const overrideSavedText = (id: OverrideId, tag: string, reset: boolean): string => `${OVERRIDE_LABEL[id]} ${reset ? 'reset' : 'saved'} for ${tag}. ${andList(OVERRIDE_FEEDS)} recalculated.`;
 /** The words an override cell shows when a save is refused (the plan's error copy). Typed in thousands of pesos, like every money cell in the grid. */
 export const OVERRIDE_MSG = {
   closed: (tag: string) => `${tag} is closed. Unlock it to change this number.`,
@@ -667,39 +645,31 @@ export function totalCells(channels: readonly (readonly ActualCell[])[]): Actual
   });
 }
 
-/** Every actual the page shows, the effective lines the sheet formulas read, each override line's source value, and the synced GMV (close gating reads it, never an override). */
+/** Every actual the page shows, the lines the sheet formulas read, each channel's synced value, and the synced GMV (close gating reads it, never an override). */
 export interface ResolvedActuals {actuals: Record<string, ActualCell[]>; lines: LineSeries; source: Partial<Record<OverrideId, (number | null)[]>>; synced: Record<string, ActualCell[]>}
 const GMV_CHANNELS = ['gmv_events', 'gmv_website', 'gmv_marketplace'] as const;
 /**
- * The ONE place the page's actuals are assembled (BHR-10). `gmv` = Coop's synced GMV, `raw` = the stored plan_actuals rows by id (typed lines AND
+ * The ONE place the page's actuals are assembled. `gmv` = Coop's synced GMV, `raw` = the stored plan_actuals rows by id (typed lines AND channel
  * overrides), `closes` = closed months. In order: a closed month's GMV is its snapshot; a channel override replaces the synced channel and Total GMV
- * re-sums from the channels (unless Total GMV is itself overridden); the totals COGS, overhead and total ad spend take their override; CM1 → CM2 →
- * CM3 → EBITDA chain, each taking its override; cash, stock, customers and CAC follow. With no override every cell is what it was before BHR-10.
- * `source` = per override id, what the cell would show without its own override (the synced value, or the formula over the lines above as shown).
+ * re-sums from the channels in that month; the itemised rows' totals are their sums (withTotals); margins, cash, stock, customers and CAC are derived.
+ * With no override every cell is what it was before BHR-10. `source` = per channel, the synced value an override replaced.
  */
 export function resolveActuals(plan: {months: readonly string[]; targets: Record<string, (number | null)[]>}, gmv: Readonly<Record<string, ActualCell[]>>, raw: LineSeries, closes: Readonly<Record<string, ClosedMonth>>): ResolvedActuals {
   const {months} = plan;
   const ovAt = (id: string, i: number): number | null => { const v = raw[id]?.[i]; return typeof v === 'number' ? v : null; };
   const source: ResolvedActuals['source'] = {};
   const synced = applySnapshots(gmv, months, closes);
-  const over = (id: OverrideId, cells: readonly ActualCell[]): ActualCell[] => {
-    source[id] = cells.map((c) => c.value);
-    return cells.map((c, i) => { const o = ovAt(id, i); return o === null ? c : {value: o, state: 'ok'}; });
-  };
-  const ch = Object.fromEntries(GMV_CHANNELS.map((id) => [id, over(id, synced[id])])) as Record<(typeof GMV_CHANNELS)[number], ActualCell[]>;
+  const ch = Object.fromEntries(GMV_CHANNELS.map((id) => {
+    source[id] = synced[id].map((c) => c.value);
+    return [id, synced[id].map((c, i): ActualCell => { const o = ovAt(id, i); return o === null ? c : {value: o, state: 'ok'}; })];
+  })) as Record<(typeof GMV_CHANNELS)[number], ActualCell[]>;
   const resum = totalCells(GMV_CHANNELS.map((id) => ch[id]));
-  const live: Record<string, ActualCell[]> = {...synced, ...ch, gmv_total: over('gmv_total', synced.gmv_total.map((c, i) => (GMV_CHANNELS.some((id) => ovAt(id, i) !== null) ? resum[i] ?? GAP : c)))};
-
-  const summed = withTotals(raw);
-  const lines: Record<string, (number | null)[] | undefined> = {...summed};
+  const live: Record<string, ActualCell[]> = {...synced, ...ch, gmv_total: synced.gmv_total.map((c, i) => (GMV_CHANNELS.some((id) => ovAt(id, i) !== null) ? resum[i] ?? GAP : c))};
+  const lines: Record<string, (number | null)[] | undefined> = {...withTotals(raw)};
   for (const id of OVERRIDE_IDS) delete lines[id];
-  const base = {cogs: months.map((_, i) => summed.cogs?.[i] ?? null), overhead: months.map((_, i) => summed.overhead?.[i] ?? null), ads: months.map((_, i) => adLinesSum(summed, i))};
-  for (const id of ['cogs', 'overhead', 'ads'] as const) { source[id] = base[id]; lines[id] = base[id].map((v, i) => ovAt(id, i) ?? v); }
-
-  Object.assign(source, marginLadder(months.map((_, i) => live.gmv_total[i] ?? GAP), lines, raw).formula);
   const cells: Record<string, ActualCell[]> = {};
-  for (const id of [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), 'overhead', 'cogs', 'content_other', 'ads']) cells[id] = months.map((_, i): ActualCell => { const v = lines[id]?.[i] ?? null; return v === null ? GAP : {value: v, state: 'ok'}; });
-  return {actuals: {...live, ...cells, ...derivedActuals(plan, live, lines, raw)}, lines, source, synced};
+  for (const id of [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), 'overhead', 'cogs', 'content_other']) cells[id] = months.map((_, i): ActualCell => { const v = lines[id]?.[i] ?? null; return v === null ? GAP : {value: v, state: 'ok'}; });
+  return {actuals: {...live, ...cells, ...derivedActuals(plan, live, lines)}, lines, source, synced};
 }
 
 /* ---------- BHR-10: the change log (plan_actuals_log), read by the page ---------- */

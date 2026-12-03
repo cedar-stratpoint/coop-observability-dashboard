@@ -15,20 +15,23 @@ Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this on
 `knowledge/tasks/2026-12-03-bhr-10-pnl-all-editable.md`.
 
 - **What:** on `/health-report`, an admin can type over any peso line of the Monthly P&L on its ACTUAL line for an open
-  month: the ⚡ GMV lines (48-51) and the ƒ lines COGS (55), CM1 (56), CM2 (62), total ad spend (71), CM3 (72), overhead
-  (74, shown negative, stored as the positive total) and EBITDA (75). The cell shows the synced or formula value until
-  typed over; a typed-over cell is amber with an edited dot whose popover says what it replaced ("Edited · Formula gives
-  ₱55.1k") and holds Reset. Percent rows stay formulas. A closed month, a month ahead and a viewer get no input.
+  month: the three synced GMV channels (rows 48-50) after a warning. A click on one opens "You are typing over a synced number"
+  (source: Shopee + Lazada / Shopify gross sales (CRM) / POS events; Refresh will not change it until reset; Sales pages and
+  Ask Coop still show the synced number; amber, logged, revertible) with "Type over it" / "Cancel"; only then does the cell
+  become an input. An edited cell is amber; a click shows the synced value it replaced with Change and Reset.
+  **Computed (ƒ) lines are never typed over** (owner, same day: the earlier build that let COGS, CM1-CM3, ad spend,
+  overhead, EBITDA and Total GMV be overridden was removed, Total GMV is computed and adds the three channels). A click on
+  a computed cell (actual, computed target, % / ratio / check rows) opens "Computed · can't be typed over": the formula in
+  words, "It changes when they change, so the report always adds up.", and buttons for the editable lines that feed it;
+  a button scrolls to that cell (opening INPUTS when needed) and starts its edit flow. A closed month, a month ahead and a
+  viewer get no input (a viewer still reads the formula). All popovers are overlays: a cell never changes size.
 - **Decision: an override, not a new kind of line.** Stored in `plan_actuals` under the line's own id (no extra column,
   `plan-sql-single-file.test.ts` still pins that), through the same `plan_set_actual` (month lock, compare-and-set, log row
-  in the same transaction; null = Reset, logged `clear`). Only CM1, CM2, CM3 and EBITDA may be negative.
+  in the same transaction; null = Reset, logged `clear`). The RPC whitelist is `gmv_marketplace`, `gmv_website`, `gmv_events` (any other computed id is `invalid_line`); never negative.
 - **Decision: one resolve step.** `resolveActuals` (`src/plan-compute.ts`) is now the only place the page assembles its
-  actuals: snapshot → channel overrides → Total GMV re-summed (unless overridden) → COGS / overhead / ad-spend overrides →
-  a CHAINED CM1 → CM2 → CM3 → EBITDA ladder (each level takes its override, the next works from it) → cash, stock,
-  customers, CAC. With no override every number is what it was (tests compare against the old pipeline).
+  actuals: snapshot → channel overrides → Total GMV re-summed from the channels → margins, cash, stock, customers, CAC. With no override every number is what it was (tests compare against the old pipeline).
 - **Kept:** Close month still needs only the 21 typed lines, and close gating reads the synced GMV, never an override.
-  A GMV override applies on top of a closed month's snapshot. Row 39 (overhead in INPUTS) shows the edited total but
-  stays read-only; targets are not editable in this build.
+  A GMV override applies on top of a closed month's snapshot. Targets are not editable in this build.
 - **No layout shift (owner):** the entry cell fills the existing cell, focus is an inset outline, Saving is an opacity
   change, and an error shows in an overlay under the cell (also in the input's title), never as a new line.
 - **SQL re-apply needed** on staging (`syxwixxzmytvhwhkwdvw`) and at release on PROD: `supabase/plan_report.sql`

@@ -6,11 +6,14 @@ import {cn} from '@/lib/utils';
 import {HelpTip as InfoTip} from './help-tip';
 import {PLAN_HELP} from '@/src/plan-help';
 import {
-  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, OVERRIDE_MSG, REQUIRED_LINE_ORDER, fmtPlan, lineInputText, lineUnitWords, monthPhase, monthTag, parseLineInput,
+  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, OVERRIDE_MSG, OVERRIDE_SOURCE, REQUIRED_LINE_ORDER, fmtPlan, lineInputText, lineUnitWords, monthPhase, monthTag, parseLineInput,
   type ActualCell, type ClosedMonth, type LineSeries, type OverrideId, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, feedNames, namedFormula, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type SheetRow} from '@/src/plan-sheet';
-import {EDITED_CELL, EditedMark} from './edited-mark';
+import {SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, computedInfo, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type ComputedInfo, type FeedLink, type SheetRow} from '@/src/plan-sheet';
+import {CellPopover, POP_BTN, POP_BTN_PRIMARY} from './cell-popover';
+
+/** The amber "edited" look of a typed-over cell (style-guide --amber-bg, the "review required" tag colour). */
+const EDITED_CELL = 'bg-[var(--amber-bg)] text-[var(--bhr-warn)]';
 
 // BHR-06: the All months grid IS the Business Plan sheet. Rows 5 to 125 down in sheet order with the sheet's labels, months across. Every target cell is
 // the workbook value. Under each row that can have an actual sits an "actual" line: an entry cell for a typed row (one per itemised sheet row), the value
@@ -41,6 +44,8 @@ export interface Edit {
   sources?: Partial<Record<string, (number | null)[]>>;
   /** The synced GMV (closed months: the snapshot), without overrides: what close gating reads. */
   gmvSynced?: Actuals;
+  /** BHR-10: scroll to a line's cell (opening the INPUTS block when needed) and start its edit flow: what a computed cell's popover buttons call. Absent for a viewer. */
+  goTo?: (month: string, metric: string) => void;
 }
 
 export const cellOf = (actuals: Actuals, id: string, i: number): ActualCell => actuals[id]?.[i] ?? GAP;
@@ -63,9 +68,9 @@ const sheetLabel = (r: SheetRow) => <span className={cn('block [overflow-wrap:an
  * One entry cell (money in thousands of pesos like the sheet; ROAS as a multiple). Saves when you leave the cell or press Enter. Empty = missing, 0 = a real 0.
  * On a rejected save (not numeric, negative cost, someone else saved first, closed month) the cell goes back to the saved value and says why.
  */
-function LineCell({month, metric, saved, edit, display, flip = false}: {month: string; metric: string; saved: number | null; edit: Edit; /** BHR-10 override cell: what it shows while not typed over (the synced or formula value, in the row's sign). */ display?: number | null; /** Row 74: shown negative, stored as the positive overhead. */ flip?: boolean}) {
+function LineCell({month, metric, saved, edit, display, done}: {month: string; metric: string; saved: number | null; edit: Edit; /** BHR-10 override cell: what it shows while not typed over (the synced value). */ display?: number | null; /** Override cell: the edit is over (nothing to save, saved, or Escape), so the cell goes back to its value. */ done?: () => void}) {
   const over = display !== undefined;
-  const shownVal = saved !== null ? (flip ? -saved : saved) : (display ?? null);
+  const shownVal = saved !== null ? saved : (display ?? null);
   const show = shownVal === null ? '' : lineInputText(metric, shownVal);
   const [text, setText] = useState(show);
   const [err, setErr] = useState<string | null>(null);
@@ -73,22 +78,22 @@ function LineCell({month, metric, saved, edit, display, flip = false}: {month: s
   useEffect(() => { setText(show); }, [show]);
   const isTgt = edit.ring?.month === month && edit.ring.metric === metric;
   const commit = () => {
-    if (text.trim() === show) { setText(show); return; }
+    if (text.trim() === show) { setText(show); done?.(); return; }
     const p = parseLineInput(metric, text);
     if (!p.ok) { setErr(over ? OVERRIDE_MSG.nan : 'Enter a number.'); if (!over) setText(show); return; }
-    const value = flip && p.value !== null ? Math.abs(p.value) : p.value;
-    if (over && value === null && saved === null) { setErr(null); setText(show); return; } // nothing typed over, nothing to clear
+    const value = p.value;
+    if (over && value === null && saved === null) { setErr(null); setText(show); done?.(); return; } // nothing typed over, nothing to clear
     setErr(null);
     start(async () => {
       const e = await edit.save(month, metric, value, saved);
       // An override cell keeps what was typed on a refusal, so Enter retries it; a stale one shows the other person's value (the page refreshes).
-      if (e) { setErr(e); if (!over || e === OVERRIDE_MSG.stale) setText(show); }
+      if (e) { setErr(e); if (!over || e === OVERRIDE_MSG.stale) setText(show); } else done?.();
     });
   };
   const label = `${LINE_LABEL[metric] ?? metric}, ${monthLabel(month)}, ${lineUnitWords(metric)}`;
   return (
     <>
-      <input inputMode="decimal" value={text} aria-label={label} aria-invalid={err ? true : undefined} title={err ?? undefined} disabled={pending} data-line={metric} data-month={month}
+      <input inputMode="decimal" value={text} aria-label={label} aria-invalid={err ? true : undefined} title={err ?? undefined} disabled={pending} data-line={metric} data-month={month} autoFocus={over}
         onChange={(e) => setText(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={() => { if (isTgt) edit.clearRing(); commit(); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
@@ -98,7 +103,7 @@ function LineCell({month, metric, saved, edit, display, flip = false}: {month: s
             const next = all[all.indexOf(el) + 1];
             el.blur(); next?.focus();
           }
-          if (e.key === 'Escape') { setText(show); setErr(null); }
+          if (e.key === 'Escape') { setText(show); setErr(null); done?.(); }
         }}
         className={cn('block h-11 w-[72px] rounded-none border-0 bg-transparent px-2 text-right text-base font-semibold tabular-nums transition-colors hover:bg-accent focus-visible:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:h-[26px] md:text-[12.5px]', over && 'ml-auto text-inherit', pending && 'opacity-60', err && 'outline outline-2 -outline-offset-2 outline-[var(--status-crit)]')} />
       {/* An overlay under the cell, never a new line in it: the row keeps its height while an error shows (owner, BHR-10). */}
@@ -107,33 +112,114 @@ function LineCell({month, metric, saved, edit, display, flip = false}: {month: s
   );
 }
 
+/** The full-cell button every clickable cell carries: the padding of the cell moved inside it, so a click, a popover or an input never changes the cell's size. */
+const CELL_BTN = 'block w-full cursor-pointer px-2 py-[5px] text-right font-[inherit] transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:py-[3px]';
+
+/** What a computed cell's popover says (BHR-10). `onFeed` null = a viewer: the formula only, no buttons. */
+export function ComputedBody({info, onFeed}: {info: ComputedInfo; onFeed: ((f: FeedLink) => void) | null}) {
+  return (
+    <>
+      <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-primary">ƒ</span>Computed · can&apos;t be typed over</div>
+      <p className="text-muted-foreground">Coop works this out: <b className="font-semibold text-foreground">{info.formula}</b>. It changes when they change, so the report always adds up.</p>
+      {onFeed && info.feeds.length > 0 && (
+        <div className="grid gap-1.5">
+          <span className="text-[11px] uppercase tracking-[0.07em] text-muted-foreground">Type it in</span>
+          <div className="flex flex-wrap gap-1.5">
+            {info.feeds.map((f) => <button key={f.line} type="button" data-feed={f.line} className={POP_BTN} onClick={() => onFeed(f)}>{f.label}</button>)}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The warning before a synced GMV cell is typed over (BHR-10). */
+export function OverrideWarnBody({metric, onGo, onCancel}: {metric: OverrideId; onGo: () => void; onCancel: () => void}) {
+  return (
+    <>
+      <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-[var(--amber-fg)]">⚠</span>You are typing over a synced number</div>
+      <p className="text-muted-foreground">{OVERRIDE_LABEL[metric]} comes from <b className="font-semibold text-foreground">{OVERRIDE_SOURCE[metric]}</b>.</p>
+      <ul className="grid list-disc gap-1 pl-4 text-muted-foreground">
+        <li>Refresh will no longer change it until you reset it.</li>
+        <li>The Sales pages and Ask Coop still show the synced number.</li>
+        <li>The lines below it use your number.</li>
+        <li>It shows in amber, is logged, and you can revert it any time.</li>
+      </ul>
+      <div className="flex gap-1.5">
+        <button type="button" data-warn-go className={cn(POP_BTN, POP_BTN_PRIMARY)} onClick={onGo}>Type over it</button>
+        <button type="button" data-warn-cancel className={POP_BTN} onClick={onCancel}>Cancel</button>
+      </div>
+    </>
+  );
+}
+
 /**
- * BHR-10: one cell of a P&L peso row's ACTUAL line (rows 48-51, 55, 56, 62, 71, 72, 74, 75). For an editor in an open month it is an entry cell showing
- * the synced or formula value until someone types over it; a typed-over cell is amber with the edited mark (source value + Reset). Everyone else sees
- * the number, and still which cell was edited. Coloured like any actual otherwise. The ⚡ / ƒ icon on the row's label is unchanged.
+ * BHR-10: a computed (ƒ) cell is never typed over. Its value is a button; a click opens "Computed · can't be typed over": the formula in words, and one
+ * button per editable line that feeds it (a viewer gets no buttons). A button scrolls to that line's cell and starts its edit flow.
+ */
+function ComputedCell({row, line, mo, plan, edit, status, title, className, children}: {row: number; line: 'actual' | 'target'; mo: string; plan: PlanData; edit: Edit; status?: Status; title?: string; className: string; children: React.ReactNode}) {
+  const info = computedInfo(row, line);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const close = (refocus: boolean) => { setOpen(false); if (refocus) anchor?.focus(); };
+  if (!info) return <td data-status={status} title={title} className={className}>{children}</td>;
+  return (
+    <td data-status={status} data-computed={row} title={title} className={cn(className, 'p-0')}>
+      <button ref={setAnchor} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={CELL_BTN}>{children}</button>
+      {open && (
+        <CellPopover anchor={anchor} onClose={close} label={`${rowName(row)}, ${monthTag(mo)}: computed`}>
+          <ComputedBody info={info} onFeed={edit.goTo ? (f) => { setOpen(false); edit.goTo?.(f.once ? plan.months[0] : mo, f.line); } : null} />
+        </CellPopover>
+      )}
+    </td>
+  );
+}
+
+/**
+ * BHR-10: one synced GMV cell (rows 48-50) on an ACTUAL line. For an editor in an open month, a click opens the warning "You are typing over a synced
+ * number"; "Type over it" turns the cell into an input. A typed-over cell is amber, and a click shows the synced value with Change and Reset. Everyone
+ * else sees the number, and still which cell was edited. All popovers are overlays: the cell never changes size.
  */
 function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, waiting, children, className}: {row: SheetRow; metric: OverrideId; mo: string; i: number; nowKey: string; edit: Edit; status: Status; cell: ActualCell; title?: string; waiting: string | null; children: React.ReactNode; className: string}) {
   const [pending, start] = useTransition();
+  const [pop, setPop] = useState<'warn' | 'edited' | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const phase = monthPhase(mo, nowKey);
   const closed = !!edit.closes[mo];
   const saved = edit.overrides?.[metric]?.[i] ?? null;
   const editable = edit.canEdit && phase !== 'future' && !closed;
-  const flip = row.row === 74;
   const src = edit.sources?.[metric]?.[i] ?? null;
   const edited = saved !== null;
-  const synced = metric.startsWith('gmv_') && metric !== 'gmv_total';
-  const srcText = `${synced ? 'Synced value' : 'Formula gives'} ${src === null ? 'nothing yet' : fmtPlan('php', flip ? -src : src)}`;
+  const srcText = `Synced value ${src === null ? 'nothing yet' : fmtPlan('php', src)}`;
   const tag = monthTag(mo);
   const tip = closed && edit.canEdit ? `${tag} is closed. Unlock it to change this.` : edited ? `Edited · ${srcText}` : title;
-  const mark = edited && <EditedMark text={`Edited · ${srcText}`} label={`${LINE_LABEL[metric]}, ${tag}: edited. ${srcText}. ${editable ? 'Open to reset' : 'Shown instead of it'}`} pending={pending}
-    onReset={editable ? () => start(async () => { await edit.save(mo, metric, null, saved); }) : null} />;
+  const close = (refocus: boolean) => { setPop(null); if (refocus) anchor?.focus(); };
   return (
     <td data-status={status} data-override={metric} data-edited={edited || undefined} title={tip}
       className={cn(className, 'relative', edited ? EDITED_CELL : cellActual(status), closed && edit.canEdit && 'bg-muted', editable && 'p-0')}>
-      {mark}
-      {editable
-        ? <>{waiting && <span className="sr-only">{waiting}</span>}<LineCell month={mo} metric={metric} saved={saved} display={cell.value} flip={flip} edit={edit} /></>
-        : children}
+      {!editable ? children
+        : typing ? <LineCell month={mo} metric={metric} saved={saved} display={cell.value} edit={edit} done={() => setTyping(false)} />
+        : <>
+          <button ref={setAnchor} type="button" data-month={mo} data-line={metric} data-flow={edited ? 'edited' : 'warn'} aria-haspopup="dialog" aria-expanded={pop !== null} disabled={pending}
+            aria-label={`${OVERRIDE_LABEL[metric]}, ${monthLabel(mo)}${edited ? ', edited' : ', synced'}`} onClick={() => setPop(edited ? 'edited' : 'warn')} className={cn(CELL_BTN, pending && 'opacity-60')}>
+            {waiting && <span className="sr-only">{waiting}</span>}{children}
+          </button>
+          {pop === 'warn' && (
+            <CellPopover anchor={anchor} onClose={close} role="alertdialog" label={`${OVERRIDE_LABEL[metric]}, ${tag}: you are typing over a synced number`}>
+              <OverrideWarnBody metric={metric} onGo={() => { setPop(null); setTyping(true); }} onCancel={() => close(true)} />
+            </CellPopover>
+          )}
+          {pop === 'edited' && (
+            <CellPopover anchor={anchor} onClose={close} label={`${OVERRIDE_LABEL[metric]}, ${tag}: edited. ${srcText}`}>
+              <div className="font-semibold">Edited · {srcText}</div>
+              <div className="flex gap-1.5">
+                <button type="button" className={POP_BTN} onClick={() => { setPop(null); setTyping(true); }}>Change</button>
+                <button type="button" data-reset disabled={pending} className={POP_BTN} onClick={() => { close(true); start(async () => { await edit.save(mo, metric, null, saved); }); }}>Reset</button>
+              </div>
+            </CellPopover>
+          )}
+        </>}
     </td>
   );
 }
@@ -256,7 +342,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
         ) : (
           <tr data-sheet-row={r.row} data-line-kind="target" data-dir={r.dir}>
             <th scope="row" title={r.label.trim()} className={cn(SHEET_LABEL, 'font-semibold')}>{sheetLabel(r)}</th>
-            {plan.months.map((mo, i) => <td key={mo} className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>{fmtCell(r, plan.targets[id]?.[i], i)}</td>)}
+            {plan.months.map((mo, i) => <ComputedCell key={mo} row={r.row} line="target" mo={mo} plan={plan} edit={edit} className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>{fmtCell(r, plan.targets[id]?.[i], i)}</ComputedCell>)}
           </tr>
         );
         // A typed line entered once (the opening balances) takes the first month only.
@@ -288,9 +374,8 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                     <OverrideCell key={mo} row={r} metric={ov} mo={mo} i={i} nowKey={nowKey} edit={edit} status={s} cell={c} title={title} waiting={phase !== 'future' && c.value === null ? (fill ? `waiting, ${fill.full}` : 'waiting') : null}
                       className={cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', s === 'live' && 'font-normal italic', col(i))}>{shown}</OverrideCell>
                   );
-                  return click
-                    ? <td key={mo} data-status={s} title={`${title}. Click to see why`} className={cls} onClick={() => onWhy(id, i)}>{shown}</td>
-                    : <td key={mo} data-status={s} title={title} className={cls}>{shown}</td>;
+                  if (click) return <td key={mo} data-status={s} title={`${title}. Click to see why`} className={cls} onClick={() => onWhy(id, i)}>{shown}</td>;
+                  return <ComputedCell key={mo} row={r.row} line="actual" mo={mo} plan={plan} edit={edit} status={s} title={title} className={cls}>{shown}</ComputedCell>;
                 })}
               </tr>
             ))(actualSource(r.row))}
