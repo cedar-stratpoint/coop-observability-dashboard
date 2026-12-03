@@ -35,10 +35,35 @@ export function TableScroll({label, labelledBy, className, children}: {label?: s
 const POPUP =
   'max-w-[17rem] origin-[var(--transform-origin)] rounded-lg border border-border bg-popover px-3 py-2 text-xs leading-relaxed text-pretty text-popover-foreground shadow-[0_12px_32px_-12px_rgb(0_0_0/0.4)] transition-[opacity,transform] duration-150 ease-out data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[instant]:transition-none data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:transition-none';
 
+// A job chip is filled in its job's colour, so each kind of job is told apart at a glance and the
+// odd one out stands out (Von Restorff). Text is the page background colour: white on the light
+// theme's dark status inks, near-black on the dark theme's light ones, both over 4.5:1.
+//
+// Hover (owner, Dec 3): the fill moves a step toward the text colour (deeper on light, brighter on
+// dark), the label takes a little of the job's hue and goes from medium to semibold, and a soft
+// halo in the same hue grows around it.
+// Inter is loaded at fixed weights, so the weight can't tween; instead two copies of the label sit
+// in one grid cell and cross-fade. The cell is as wide as the semibold copy, so nothing shifts.
+// Everything runs on one 220ms strong ease-out; keyboard focus gets the same state; touch devices
+// skip the hover (pointer-fine) and keep the press scale.
+const EASE = 'ease-[cubic-bezier(0.23,1,0.32,1)]';
 const CHIP =
-  'relative z-10 inline-flex h-6 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 text-xs font-medium whitespace-nowrap text-foreground outline-none transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:active:scale-100 pointer-fine:hover:border-foreground/25 pointer-fine:hover:bg-muted';
+  `group/chip relative z-10 inline-flex h-6 items-center rounded-full bg-[var(--chip)] px-2.5 text-xs whitespace-nowrap text-background outline-none transition-[background-color,color,box-shadow,transform,opacity] duration-[220ms] ${EASE} ` +
+  'shadow-[0_0_0_0_color-mix(in_oklab,var(--chip)_0%,transparent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.97] active:duration-150 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-[background-color,color,box-shadow,opacity] motion-reduce:active:scale-100 ' +
+  'pointer-fine:hover:bg-[color-mix(in_oklab,var(--chip)_64%,var(--foreground))] pointer-fine:hover:text-[color-mix(in_oklab,var(--chip)_30%,var(--background))] pointer-fine:hover:shadow-[0_0_0_3px_color-mix(in_oklab,var(--chip)_30%,transparent),0_4px_14px_-4px_color-mix(in_oklab,var(--chip)_60%,transparent)] ' +
+  'focus-visible:bg-[color-mix(in_oklab,var(--chip)_64%,var(--foreground))] focus-visible:text-[color-mix(in_oklab,var(--chip)_30%,var(--background))]';
+// A quiet job (Dec 3 UI/UX laws audit, 04): the same chip as an outline, in the job's ink, for a job
+// that repeats on most rows (Restock's row Approve) so the filled ones keep standing out. Hover fills it
+// lightly in the hue and the label goes semibold, as the filled chip does.
+const QUIET =
+  `group/chip relative z-10 inline-flex h-6 items-center rounded-full border border-[color-mix(in_oklab,var(--chip)_45%,transparent)] bg-transparent px-2.5 text-xs whitespace-nowrap text-[color-mix(in_oklab,var(--chip)_85%,var(--foreground))] outline-none transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-[220ms] ${EASE} ` +
+  'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.97] active:duration-150 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-[background-color,border-color,color,opacity] motion-reduce:active:scale-100 ' +
+  'pointer-fine:hover:border-[color-mix(in_oklab,var(--chip)_70%,transparent)] pointer-fine:hover:bg-[color-mix(in_oklab,var(--chip)_14%,transparent)] focus-visible:bg-[color-mix(in_oklab,var(--chip)_14%,transparent)]';
+// The incoming label fades in at once and the outgoing one waits 70ms before fading out, so the
+// text never dips to two half-faded copies mid-way (transition-delay is read from the new state).
+const LABEL = `col-start-1 row-start-1 transition-opacity duration-[200ms] ${EASE}`;
 
-/** A job chip. `tone` is a CSS colour (a status var); the dot carries it, the words carry the meaning. */
+/** A job chip. `tone` is a CSS colour (a status var) that fills it; the words carry the meaning. */
 export function TodoChip({
   label,
   tone,
@@ -46,9 +71,14 @@ export function TodoChip({
   href,
   onClick,
   srSuffix,
+  disabled,
+  quiet,
 }: {
   label: string;
   tone: string;
+  disabled?: boolean;
+  /** Outline instead of filled: for a job that repeats on most rows. */
+  quiet?: boolean;
   hint: string;
   href?: string;
   onClick?: () => void;
@@ -57,17 +87,36 @@ export function TodoChip({
 }) {
   const inner = (
     <>
-      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: tone}} />
-      <span>{label}</span>
+      <span className="grid place-items-center">
+        <span
+          className={cn(
+            LABEL,
+            'font-medium delay-0 pointer-fine:group-hover/chip:opacity-0 pointer-fine:group-hover/chip:delay-[70ms] group-focus-visible/chip:opacity-0 group-focus-visible/chip:delay-[70ms]',
+          )}
+        >
+          {label}
+        </span>
+        <span
+          aria-hidden
+          className={cn(
+            LABEL,
+            'font-semibold opacity-0 delay-[70ms] pointer-fine:group-hover/chip:opacity-100 pointer-fine:group-hover/chip:delay-0 group-focus-visible/chip:opacity-100 group-focus-visible/chip:delay-0',
+          )}
+        >
+          {label}
+        </span>
+      </span>
       {srSuffix && <span className="sr-only"> {srSuffix}</span>}
     </>
   );
+  const cls = quiet ? QUIET : CHIP;
+  const style = {'--chip': tone} as React.CSSProperties;
   const trigger = href ? (
-    <Link href={href} className={CHIP}>
+    <Link href={href} className={cls} style={style}>
       {inner}
     </Link>
   ) : (
-    <button type="button" onClick={onClick} className={CHIP}>
+    <button type="button" onClick={onClick} disabled={disabled} className={cls} style={style}>
       {inner}
     </button>
   );

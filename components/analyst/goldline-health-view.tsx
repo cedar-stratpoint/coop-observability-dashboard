@@ -4,13 +4,14 @@ import {useMemo, useState} from 'react';
 import Link from 'next/link';
 import {Upload} from 'lucide-react';
 import type {FormTimeliness, StoreHealth} from '@/src/goldline-movement';
-import {metricValueClass, Metric} from '@/components/analyst/metric';
+import {Metric} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {Card, CardContent} from '@/components/ui/card';
 import {buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {compactPeso, fmtRange, ToneChip} from '@/components/analyst/goldline-ops-shared';
-import {GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
+import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 // Goldline store & stock health (plan §04 "Business Health", redefined for data Goldline
@@ -26,6 +27,8 @@ const FORM: Record<FormTimeliness, {label: string; tone: string | null}> = {
   late: {label: 'Late', tone: 'var(--status-warn)'},
   missing: {label: 'Missing', tone: 'var(--status-crit)'},
 };
+const SCORE_HELP =
+  "Score out of 100: in-stock rate 40, days of cover 25 (full marks at a cycle or more), stock that's moving 15, form committed within 3 days of the period end 20 (late counts half). Cover and dead stock need two counts; until then they score neutral. A store with no count has no score.";
 const pct = (f: number | null) => (f == null ? '—' : `${Math.round(f * 100)}%`);
 const days = (d: number | null) => (d == null ? '—' : Number.isFinite(d) ? `${Math.round(d)}d` : 'no sales');
 
@@ -33,8 +36,6 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
   const [sort, setSort] = useState<'worst' | 'store'>('worst');
   const scored = rows.filter((r) => r.health.score != null);
   const score = scored.length ? Math.round(scored.reduce((a, r) => a + (r.health.score as number), 0) / scored.length) : null;
-  const tone = scoreTone(score);
-  const onTime = rows.filter((r) => r.health.form === 'on_time').length;
   const deadValue = rows.reduce((a, r) => a + r.health.deadStockValue, 0);
   const stockValue = rows.reduce((a, r) => a + r.health.stockValue, 0);
   const inStock = scored.length ? scored.reduce((a, r) => a + (r.health.inStockRate ?? 0), 0) / scored.length : null;
@@ -51,16 +52,21 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
     [rows, sort],
   );
 
+  // The fact that needs someone leads (Dec 3 UI/UX laws audit, 08 · Von Restorff): the stores with no form
+  // this period, named, with the job. The score is an ordinary card that says how many stores it covers.
+  const missing = ordered.filter((r) => r.health.form === 'missing');
+  const storeLabel = (r: HealthRow) => (r.storeName ? titleName(r.storeName) : `Store ${r.storeCode}`);
+  const shownMissing = missing.slice(0, 4).map(storeLabel);
+  const moreMissing = missing.length - shownMissing.length;
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6">
-      <header className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Store health</h1>
-          <p className="font-mono text-xs text-muted-foreground">
-            {period ? `form period ${fmtRange(period.start, period.end)} · stock, cover and on-time forms` : 'no counts yet'}
-          </p>
-        </div>
-        <div className="h-0.5 w-24 rounded-full bg-gradient-to-r from-primary to-transparent" aria-hidden />
+    <div className={GL_PAGE}>
+      <header className="flex flex-col gap-1.5">
+        <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold tracking-tight">
+          Store health
+          <InfoTip text={SCORE_HELP} />
+        </h1>
+        <p className="text-sm text-muted-foreground">{period ? `Form period ${fmtRange(period.start, period.end)}` : 'No counts yet'}</p>
       </header>
 
       {!period ? (
@@ -79,28 +85,44 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
         </Card>
       ) : (
         <>
-          <section aria-label="Company health" className="grid gap-4 lg:grid-cols-[minmax(14rem,18rem)_1fr]">
-            <Card
-              className="justify-center"
-              style={tone ? {borderColor: `color-mix(in oklab, ${tone} 35%, transparent)`, background: `color-mix(in oklab, ${tone} 6%, var(--card))`} : undefined}
-            >
-              <CardContent className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Health score</span>
-                <span className={cn(metricValueClass, 'text-6xl')} style={tone ? {color: tone} : undefined}>
-                  {score ?? '—'}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {scored.length
-                    ? `average of ${scored.length} ${scored.length === 1 ? 'store' : 'stores'} with a count this period`
-                    : 'no store has a count this period'}
-                </span>
-              </CardContent>
-            </Card>
-            <div className={cn("grid grid-cols-2 gap-4", GL_TILES_MOBILE)}>
-              <Metric label="In stock" value={pct(inStock)} sub="of counted items have stock" />
-              <Metric label="Typical cover" value={days(cover)} sub={cover == null ? 'needs two counts' : 'median days of stock'} />
-              <Metric label="Dead stock" value={compactPeso(deadValue)} sub={stockValue ? `${pct(deadValue / stockValue)} of stock value` : 'no movement data yet'} />
-              <Metric label="Forms on time" value={`${onTime}/${rows.length}`} sub="committed within 3 days of period end" />
+          <section aria-label="Company health" className={cn('grid gap-4', missing.length > 0 && 'lg:grid-cols-[minmax(16rem,22rem)_1fr]')}>
+            {missing.length > 0 && (
+              <Card
+                className="justify-center"
+                style={{borderColor: 'color-mix(in oklab, var(--status-crit) 35%, transparent)', background: 'color-mix(in oklab, var(--status-crit) 6%, var(--card))'}}
+              >
+                <CardContent className="flex flex-col items-start gap-2">
+                  <p className="font-heading text-lg leading-snug font-semibold text-balance">
+                    <span className="text-[var(--status-crit)] tabular-nums">
+                      {missing.length} of {rows.length}
+                    </span>{' '}
+                    {rows.length === 1 ? 'store' : 'stores'} sent no form this period
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {shownMissing.join(', ')}
+                    {moreMissing > 0 && ` and ${moreMissing} more`}
+                  </p>
+                  {canEdit && (
+                    <TodoChip
+                      label="Upload forms"
+                      tone="var(--status-crit)"
+                      href="/uploads"
+                      hint="No form is committed for these stores this period. Chase their BAs, then upload the forms here."
+                    />
+                  )}
+                </CardContent>
+              </Card>
+            )}
+            <div className={cn('grid grid-cols-2 gap-4', missing.length === 0 && 'lg:grid-cols-4', GL_TILES_MOBILE)}>
+              <Metric
+                sentenceCase
+                label="Health score"
+                value={score == null ? '—' : String(score)}
+                sub={scored.length ? `from the ${scored.length} ${scored.length === 1 ? 'store' : 'stores'} with a count` : 'no store has a count this period'}
+              />
+              <Metric sentenceCase label="In stock" value={pct(inStock)} sub="of counted items" />
+              <Metric sentenceCase label="Typical cover" value={days(cover)} sub={cover == null ? 'needs two counts' : 'median days of stock'} />
+              <Metric sentenceCase label="Dead stock" value={compactPeso(deadValue)} sub={stockValue ? `${pct(deadValue / stockValue)} of stock value` : 'no movement data yet'} />
             </div>
           </section>
 
@@ -203,11 +225,6 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
             </CardContent>
           </Card>
 
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Score out of 100: in-stock rate 40 · days of cover 25 (full marks at a cycle or more) · stock that&apos;s moving 15 · form
-            committed within 3 days of the period end 20 (late counts half). Cover and dead stock need two counts; until then they score
-            neutral so a new store isn&apos;t penalised. A store with no count for the period has no score.
-          </p>
         </>
       )}
     </div>

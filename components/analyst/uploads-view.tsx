@@ -104,15 +104,25 @@ export function StatusPill({status}: {status: UploadStatus}) {
 }
 
 /**
- * The list's To do cell (table audit, Dec 3): a page waiting for review is a job ("Review"),
- * a committed file is a quiet word, and only unusual states (reading, failed, rejected) keep a pill.
+ * The list's To do cell (table audit, Dec 3): a page waiting for review is a job ("Review",
+ * a filled button), a committed file is a green tinted "Committed" (done, so not a button), and
+ * only unusual states (reading, failed, rejected) keep a pill.
  */
-function UploadTodo({u}: {u: UploadRow}) {
+/** A file's job (Review) or its done state (Committed); other states stay a status pill. Shared with the
+ *  scan page's list so the same thing reads the same way one click deeper (Dec 3 UI/UX laws audit, 13 · Jakob). */
+export function UploadTodo({u, href, onOpen, name}: {u: Pick<UploadRow, 'id' | 'status' | 'filename'>; href?: string; onOpen?: () => void; name?: string}) {
   if (u.status === 'needs_review')
-    return <TodoChip label="Review" tone="var(--status-warn)" href={`/uploads/${u.id}`} hint="Open this page, check the rows against the scan, then commit." srSuffix={u.filename} />;
+    return (
+      <span onClickCapture={onOpen} className="contents">
+        <TodoChip label="Review" tone="var(--status-warn)" href={href ?? `/uploads/${u.id}`} hint="Open this page, check the rows against the scan, then commit." srSuffix={name ?? u.filename} />
+      </span>
+    );
   if (u.status === 'committed')
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+      <span
+        className="inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium"
+        style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 14%, transparent)'}}
+      >
         <Check aria-hidden className="size-3" /> Committed
       </span>
     );
@@ -710,18 +720,23 @@ export function UploadsView({
                         style={{viewTransitionName: vtName('file', u.id)}}
                         className="relative border-b border-border/60 transition-colors hover:bg-muted/50 has-[a[data-row]:focus-visible]:bg-muted/50"
                       >
-                        <th scope="row" className="max-w-[26rem] py-2.5 pr-3 text-left font-normal" title={u.filename}>
-                          <Link
-                            data-row
-                            href={`/uploads/${u.id}`}
-                            onClick={() => leave(u.id, `/uploads/${u.id}`)}
-                            className="block truncate font-medium outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-                          >
-                            {label.title}
-                          </Link>
-                          <span className="block truncate text-[11.5px] text-muted-foreground">
-                            {kind}
-                            {label.sub ? <> · <span className="font-mono text-[11px]">{label.sub}</span></> : null}
+                        <th scope="row" className="max-w-[28rem] py-2.5 pr-3 text-left font-normal" title={u.filename}>
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            <FileTypeBadge filename={u.filename} />
+                            <span className="flex min-w-0 flex-col">
+                              <Link
+                                data-row
+                                href={`/uploads/${u.id}`}
+                                onClick={() => leave(u.id, `/uploads/${u.id}`)}
+                                className="block truncate font-medium outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                              >
+                                {label.title}
+                              </Link>
+                              <span className="block truncate text-[11.5px] text-muted-foreground">
+                                {kind}
+                                {label.sub ? <> · <span className="font-mono text-[11px]">{label.sub}</span></> : null}
+                              </span>
+                            </span>
                           </span>
                         </th>
                         <td className="py-2.5 pr-3 text-xs whitespace-nowrap tabular-nums">
