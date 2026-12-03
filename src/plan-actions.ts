@@ -4,7 +4,7 @@ import {revalidatePath, updateTag} from 'next/cache';
 import type {ActionResult} from './pos-actions';
 import {planEditor} from './plan-auth';
 import {PLAN_TAG, getGmvActuals, planClient} from './plan-data';
-import {METRICS, currentMonthKey, gmvSnapshot, MONTH_NOT_OVER, closeBlocker, monthEnded, monthTag, targetLock, validateLine} from './plan-compute';
+import {METRICS, OVERRIDE_MSG, currentMonthKey, gmvSnapshot, isOverride, MONTH_NOT_OVER, closeBlocker, monthEnded, monthTag, targetLock, validateLine} from './plan-compute';
 import {phDay} from './custom-range';
 import {PLAN_WEB_TAG} from './crm-cache';
 import {POS_TAGS} from './pos-cache';
@@ -41,7 +41,13 @@ const rpcMessage = (message: string | undefined): string => RPC_ERRORS[(message 
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])-01$/;
 
-/** Save one typed line for one month. `amountPhp` is pesos (null clears the cell); `expected` is the value the page showed (null = it was empty). */
+/** An override cell (BHR-10) says a refusal in its own words: the closed month by name, and what a stale save does to the cell. */
+const overrideMessage = (code: string, month: string): string | null => (code === 'month_closed' ? OVERRIDE_MSG.closed(monthTag(month)) : code === 'stale_value' ? OVERRIDE_MSG.stale : null);
+
+/**
+ * Save one typed line for one month, or (BHR-10) an override of a P&L line (src/plan-compute.ts OVERRIDE_IDS). `amountPhp` is pesos (null clears the
+ * cell; for an override, null is Reset: the synced or formula value comes back); `expected` is the value the page showed (null = it was empty).
+ */
 export async function savePlanLineAction(input: {month: string; metric: string; amountPhp: number | null; expected: number | null}): Promise<ActionResult> {
   const editor = await planEditor();
   if (!editor) return {ok: false, error: 'Not authorized. You need to be a Coop Admin or a Zoomy admin to change these numbers.'};
@@ -55,7 +61,7 @@ export async function savePlanLineAction(input: {month: string; metric: string; 
   if (error) {
     if (error.message?.trim() === 'stale_value') revalidatePath('/health-report');
     else if (!RPC_ERRORS[error.message?.trim() ?? '']) console.error('savePlanLineAction', error.message);
-    return {ok: false, error: rpcMessage(error.message)};
+    return {ok: false, error: (isOverride(input.metric) && overrideMessage(error.message?.trim() ?? '', input.month)) || rpcMessage(error.message)};
   }
   revalidatePath('/health-report');
   return {ok: true};
