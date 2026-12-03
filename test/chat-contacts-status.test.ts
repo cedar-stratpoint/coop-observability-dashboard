@@ -15,12 +15,13 @@ const NOW = new Date('2026-10-07T04:00:00Z');
 const web = (o: Partial<EnrichedCustomer>): EnrichedCustomer => ({shopifyCustomerId: 'w', email: null, firstName: null, lastName: null, phone: null, ordersCount: null, totalSpent: null, membershipTier: null, petName: null, petBirthday: null, emailMarketingState: null, createdAt: '2026-07-01T00:00:00Z', updatedAt: null, orderCount: 0, spent: 0, spendYtd: 0, firstOrderAt: null, lastOrderAt: null, firstOrderCode: null, codesUsed: null, ...o});
 const lead = (o: Partial<SpinLead>): SpinLead => ({email: null, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: null, collectedAt: '2026-09-26T02:00:00Z', ...o});
 const contact = (o: Partial<CustomerContact>): CustomerContact => ({id: Math.random().toString(36), email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false, outcome: null, contactedAt: '2026-10-01T02:00:00Z', createdBy: '', ...o});
-const holder = (o: Partial<PawsportHolder>): PawsportHolder => ({shopifyCustomerId: 'gid://shopify/Customer/1', email: null, phone: null, number: 'ZMY26-AAAA-0001', issuedAt: '2026-09-12T03:00:00Z', pet: {name: 'Mimi', type: 'cat'}, route: 'qr', ...o});
+const pet = (name: string, type: string): PawsportHolder['pet'] => ({name, type, breed: null, oneWord: null, birthday: null, furparent: null, instagram: null, photoUrl: null});
+const holder = (o: Partial<PawsportHolder>): PawsportHolder => ({shopifyCustomerId: 'gid://shopify/Customer/1', email: null, phone: null, number: 'ZMY26-AAAA-0001', issuedAt: '2026-09-12T03:00:00Z', pet: pet('Mimi', 'cat'), route: 'qr', ...o});
 
 const FACTS: PeopleFacts = {
   log: {rows: [contact({email: 'ana@example.com', replied: true, contactedAt: '2026-10-05T02:00:00Z'}), contact({instagram: 'bruno.dog', contactedAt: '2026-09-20T02:00:00Z'})], legacy: false},
   links: [],
-  pawsport: {status: 'ok', holders: [holder({email: 'ana@example.com'}), holder({shopifyCustomerId: 'gid://shopify/Customer/2', phone: '9171112222', number: 'ZMY26-AAAA-0002', pet: {name: 'Bruno', type: 'dog'}})], warnings: []},
+  pawsport: {status: 'ok', holders: [holder({email: 'ana@example.com'}), holder({shopifyCustomerId: 'gid://shopify/Customer/2', phone: '9171112222', number: 'ZMY26-AAAA-0002', pet: pet('Bruno', 'dog')})], warnings: []},
 };
 const SRC: PeopleSource = {
   website: [web({shopifyCustomerId: 'a', email: 'ana@example.com', firstName: 'Ana', lastName: 'Cruz'}), web({shopifyCustomerId: 'c', email: 'cy@example.com', firstName: 'Cy', lastName: 'Lim'})],
@@ -115,6 +116,21 @@ describe('list_crm_customers: status, PawSport and the identity rule (D3)', () =
   it('an allowlisted viewer also gets the passport details', async () => {
     const r = await run({}, true);
     expect(r.rows.find((x) => x.email === 'ana@example.com')?.pawsport_detail).toMatch(/ZMY26-AAAA-0001 · Mimi \(cat\)/);
+  });
+  it('RET-20 AC 11: the pet card fields (photo, breed, one word, birthday, fur parent, Instagram) never reach the model', async () => {
+    const card = {...pet('Mimi', 'cat'), breed: 'Persianbreedx', oneWord: 'Sassywordx', birthday: '2021-03-04', furparent: 'Furparentx', instagram: 'mimi.igx', photoUrl: 'https://cdn.shopify.com/s/files/mimi-photox.jpg'};
+    const facts: PeopleFacts = {...crmFacts, pawsport: {status: 'ok', holders: [holder({shopifyCustomerId: 'gid://shopify/Customer/c1', email: 'ana@example.com', pet: card})], warnings: []}};
+    const leak = /cdn\.shopify|photox|Persianbreedx|Sassywordx|2021-03-04|Furparentx|mimi\.igx/;
+    for (const identity of [false, true]) {
+      const req = readCustomersInput({group_by: 'none'});
+      if ('error' in req) throw new Error(req.error);
+      const r = await crmCustomersResult(req, get(), NOW, undefined, undefined, {facts: async () => facts, identity});
+      expect(JSON.stringify(r)).not.toMatch(leak);
+      if (identity) expect(r.rows.find((x) => x.email === 'ana@example.com')?.pawsport_detail).toMatch(/Mimi \(cat\)/);
+    }
+    // the same holder through the people mode (booth leads + website)
+    const src = {...SRC, facts: {...FACTS, pawsport: {status: 'ok' as const, holders: [holder({email: 'ana@example.com', pet: card})], warnings: []}}};
+    expect(JSON.stringify(people({}, src))).not.toMatch(leak);
   });
   it('filters: PawSport holders not contacted yet, and holders', async () => {
     expect((await run({has_pawsport: 'yes', contact_status: 'not_contacted'}, false)).rows).toEqual([]);

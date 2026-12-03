@@ -155,6 +155,7 @@ import {deleteCohort} from '@/src/customer-cohorts-actions';
 import {refreshCrm} from '@/src/crm-actions';
 import {unlinkPeople} from '@/src/customer-links-actions';
 import {boothCell, boothText, instagramState, matchesInstagramFilter, type CustomerBooth, type InstagramFilter} from '@/src/customer-links';
+import {PawsportAvatar, PawsportCardButton} from './pawsport-dialog';
 import {ROUTE_LABEL, countPawsportStates, matchesPawsportFilter, pawsportState, petText, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 import type {CrmCheckout, CrmCustomer, CrmMembershipConfig, CrmMetrics, CrmOrder} from '@/src/crm-types';
 
@@ -341,16 +342,24 @@ function PawsportCell({badge, read}: {badge: PawsportBadge | undefined; read: Pa
     );
   if (!badge) return <span className="text-xs text-muted-foreground">—</span>;
   const pet = petText(badge.pet);
+  // RET-20: a holder's cell is one button (photo + number + pet) that opens the pet card; unknown / none above are plain text (AC 7).
   return (
-    <span className="flex min-w-[9rem] flex-col gap-0.5 text-xs">
-      <span className="flex items-center gap-1.5 whitespace-nowrap">
-        <span className="font-medium tabular-nums text-foreground">{badge.number ?? 'No number'}</span>
-        <span className="rounded-md border border-border bg-card px-1.5 text-[11px] leading-5 text-muted-foreground" title="How they joined: the printed QR, the /pawsport form, or My Account">
-          {ROUTE_LABEL[badge.route]}
+    <PawsportCardButton
+      badge={badge}
+      label={`View PawSport ${badge.number ?? '(no number)'}${pet ? ` of ${pet}` : ''}`}
+      className="-mx-1.5 -my-1 flex min-w-[11rem] items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs transition-colors duration-150 hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <PawsportAvatar badge={badge} />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          <span className="font-medium tabular-nums text-foreground">{badge.number ?? 'No number'}</span>
+          <span className="rounded-md border border-border bg-card px-1.5 text-[11px] leading-5 text-muted-foreground" title="How they joined: the printed QR, the /pawsport form, or My Account">
+            {ROUTE_LABEL[badge.route]}
+          </span>
         </span>
+        {pet && <span className="truncate text-muted-foreground">{pet}</span>}
       </span>
-      {pet && <span className="truncate text-muted-foreground">{pet}</span>}
-    </span>
+    </PawsportCardButton>
   );
 }
 

@@ -14,6 +14,25 @@ import {samePerson, type Person} from './person-identity';
 export const PAWSPORT_TAG = 'pet-passport-2026';
 export type PawsportRoute = 'qr' | 'form' | 'account';
 
+/**
+ * The pet on a passport. Every field is the customer's own text (trimmed, '' = null). RET-20: the pet card fields (photo, breed,
+ * one word, birthday, fur parent, Instagram) are for the signed-in pages only; Ask Coop's rows (src/chat/contacts/status.ts) never
+ * carry them (pinned by test/chat-contacts-status.test.ts).
+ */
+export type PawsportPet = {
+  name: string | null;
+  type: string | null;
+  breed: string | null;
+  oneWord: string | null;
+  /** As the customer typed it (the storefront stores YYYY-MM-DD); birthdayText formats it. */
+  birthday: string | null;
+  furparent: string | null;
+  /** The metafield's socialMedia without a leading "@". */
+  instagram: string | null;
+  /** Only a Shopify Files URL (https://cdn.shopify.com/...), the one image host the CSP allows; anything else is null (AC 4). */
+  photoUrl: string | null;
+};
+
 export type PawsportHolder = {
   shopifyCustomerId: string;
   /** emailKey (lower case), null when Shopify has none. */
@@ -22,7 +41,7 @@ export type PawsportHolder = {
   phone: string | null;
   number: string | null;
   issuedAt: string | null;
-  pet: {name: string | null; type: string | null};
+  pet: PawsportPet;
   route: PawsportRoute;
 };
 
@@ -38,6 +57,22 @@ export type PawsportRead = {
 };
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+/** The storefront keeps only Shopify Files uploads (its isAllowedPhotoUrl); Coop draws nothing else, so no other host is ever fetched. */
+export const PAWSPORT_PHOTO_PREFIX = 'https://cdn.shopify.com/';
+const photo = (v: unknown): string | null => {
+  const u = str(v);
+  return u && u.startsWith(PAWSPORT_PHOTO_PREFIX) && !/\s/.test(u) ? u : null;
+};
+const petOf = (pet: Record<string, unknown>): PawsportPet => ({
+  name: str(pet.name),
+  type: str(pet.type),
+  breed: str(pet.breed),
+  oneWord: str(pet.oneWord),
+  birthday: str(pet.birthday),
+  furparent: str(pet.furparent),
+  instagram: str(str(pet.socialMedia)?.replace(/^@+/, '')),
+  photoUrl: photo(pet.photoUrl),
+});
 
 /** One Shopify customer node → a holder, or null when they are not one. Never throws: an unreadable metafield is a warning. */
 export function parsePawsportNode(node: unknown): {holder: PawsportHolder | null; warning?: string} {
@@ -69,7 +104,7 @@ export function parsePawsportNode(node: unknown): {holder: PawsportHolder | null
       phone: phoneKey(str(n.phone)),
       number,
       issuedAt: issued && Number.isFinite(Date.parse(issued)) ? issued : null,
-      pet: {name: str(pet.name), type: str(pet.type)},
+      pet: petOf(pet),
       route: tags.includes('pawsport-qr') ? 'qr' : tags.includes('join-now') ? 'form' : 'account',
     },
     ...(warning ? {warning} : {}),
@@ -173,6 +208,23 @@ export function countPawsportStates<T>(rows: readonly T[], stateOf: (r: T) => Pa
 export const ROUTE_LABEL: Readonly<Record<PawsportRoute, string>> = Object.freeze({qr: 'QR', form: 'Form', account: 'Account'});
 export const petText = (pet: PawsportBadge['pet']): string | null => (pet.name ? (pet.type ? `${pet.name} (${pet.type})` : pet.name) : pet.type);
 const shortDay = (iso: string): string => new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', timeZone: 'Asia/Manila'}).format(new Date(iso));
+
+/** The pet card's sub line: 'Cat · Persian · "Sassy"' (null when none of the three is known). */
+export function petSubline(pet: PawsportPet): string | null {
+  const type = pet.type ? pet.type[0].toUpperCase() + pet.type.slice(1) : null;
+  return [type, pet.breed, pet.oneWord ? `"${pet.oneWord}"` : null].filter(Boolean).join(' · ') || null;
+}
+/** The pet card's Joined row: "QR · Nov 12". */
+export const joinedText = (b: Pick<PawsportBadge, 'route' | 'issuedAt'>): string => [ROUTE_LABEL[b.route], b.issuedAt ? shortDay(b.issuedAt) : null].filter(Boolean).join(' · ');
+
+/** "2021-03-04" → "Mar 4, 2021"; anything else (a typed "March 4", an impossible day) is shown as typed. */
+export function birthdayText(b: string | null): string | null {
+  const m = b ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(b) : null;
+  if (!m) return b;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (d.getUTCMonth() !== +m[2] - 1) return b;
+  return new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).format(d);
+}
 
 /** The profile line: "PawSport ZMY26-… · Mimi (cat) · joined via QR, Nov 12". */
 export function pawsportLine(b: PawsportBadge): string {
