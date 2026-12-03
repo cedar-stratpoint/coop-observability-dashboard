@@ -78,7 +78,7 @@ describe('superseded entries', () => {
 
 describe('EditedBody (the edited-cell popover)', () => {
   const hist = (o: Partial<PlanLogEntry> = {}) => historyItems([e({reason: 'Shopee export was short', ...o})], {}).filter((i) => i.cell);
-  const body = (h = hist(), current: number | null = 120000, emptyText = 'synced value') => renderToStaticMarkup(<EditedBody history={h} current={current} emptyText={emptyText} intro="Edited" onRevert={() => {}} onHistory={() => {}} />);
+  const body = (h = hist(), current: number | null = 120000, emptyText = 'synced value', kind: 'typed' | 'override' = 'override') => renderToStaticMarkup(<EditedBody history={h} current={current} kind={kind} emptyText={emptyText} intro="Edited" onRevert={() => {}} onHistory={() => {}} />);
   it('who, when, before, why, Revert to X and History (n)', () => {
     const h = body();
     expect(h).toContain('syl.owner');
@@ -91,7 +91,7 @@ describe('EditedBody (the edited-cell popover)', () => {
   });
   it('an override with no old value has no Revert (Reset covers it), a typed cell reverts to empty', () => {
     expect(body(hist({oldValue: null}))).not.toContain('data-revert');
-    const t = body(hist({metric: 'rent', oldValue: null}), 5000, 'empty');
+    const t = body(hist({metric: 'rent', oldValue: null}), 5000, 'empty', 'typed');
     expect(t).toContain('Revert to empty');
   });
   it('no Revert when the cell already holds the old value, or the month is closed', () => {

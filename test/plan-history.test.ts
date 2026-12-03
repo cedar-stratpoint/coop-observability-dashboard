@@ -1,7 +1,7 @@
 // BHR-10 Slice B: the History drawer's data. Lines are named the way the sheet names them, actors by the name part of the email, entries grouped by
 // Manila day, and Revert is the same save with the old value. Synthetic names only.
 import {describe, expect, it} from 'vitest';
-import {undoPayload, actorOf, forCell, fmtLogValue, groupByDay, historyItems, lineName, revertPayload} from '../src/plan-history';
+import {changedExisting, undoPayload, actorOf, forCell, fmtLogValue, groupByDay, historyItems, lineName, revertPayload} from '../src/plan-history';
 import {LINE_IDS, MEASURE_LINES, type PlanLogEntry} from '../src/plan-compute';
 
 const e = (o: Partial<PlanLogEntry>): PlanLogEntry => ({at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'edit', oldValue: 100000, newValue: 120000, reason: null, ...o});
@@ -89,5 +89,16 @@ describe('undoPayload and superseded entries', () => {
     expect(items.map((i) => i.superseded)).toEqual([false, true, false]);
     expect(revertPayload(items[1], 130000)).toBeNull();
     expect(revertPayload(items[0], 130000)).toMatchObject({pesos: 120000, expected: 130000});
+  });
+});
+
+describe('changedExisting', () => {
+  const one = (o: Partial<PlanLogEntry>) => historyItems([e({metric: 'rent', ...o})], {})[0];
+  it('a first fill is not a change; a changed value and a clear of an existing value are', () => {
+    expect(changedExisting(one({oldValue: null, newValue: 5000}))).toBe(false);
+    expect(changedExisting(one({oldValue: 5000, newValue: 6000}))).toBe(true);
+    expect(changedExisting(one({action: 'clear', oldValue: 5000, newValue: null}))).toBe(true);
+    expect(changedExisting(one({oldValue: 5000, newValue: 5000}))).toBe(false);
+    expect(changedExisting(undefined)).toBe(false);
   });
 });

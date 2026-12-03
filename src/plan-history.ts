@@ -27,6 +27,7 @@ export interface HistoryItem {
   /** Revert target: a line edit or clear can be reverted (to oldValue; null = empty). */
   revertible: boolean;
   oldValue: number | null;
+  newValue: number | null;
   closedMonth: boolean;
   /** A later entry for the same cell exists: reverting this one would silently overwrite it, so only the newest entry per cell offers Revert. */
   superseded: boolean;
@@ -69,7 +70,7 @@ export function historyItems(log: readonly PlanLogEntry[], closes: Readonly<Reco
   for (const e of log) {
     const t = Date.parse(e.at);
     const who = actorOf(e.actor);
-    const base = {key: `${e.at}|${e.action}|${e.metric ?? ''}|${e.month ?? ''}`, at: e.at, day: phDayOf(t), who, time: TIME.format(t).toLowerCase(), action: e.action, reason: e.reason, oldValue: e.oldValue};
+    const base = {key: `${e.at}|${e.action}|${e.metric ?? ''}|${e.month ?? ''}`, at: e.at, day: phDayOf(t), who, time: TIME.format(t).toLowerCase(), action: e.action, reason: e.reason, oldValue: e.oldValue, newValue: e.newValue};
     const tag = e.month ? monthTag(e.month) : '';
     if (e.metric) {
       const name = lineName(e.metric);
@@ -114,3 +115,6 @@ export function revertPayload(item: HistoryItem, current: number | null): {month
 
 /** The save that takes back a save just made: the value it replaced goes back, expecting the value it wrote (so a change made meanwhile is refused). */
 export const undoPayload = (s: {month: string; metric: string; pesos: number | null; expected: number | null}) => ({month: s.month, metric: s.metric, pesos: s.expected, expected: s.pesos});
+
+/** A typed cell counts as edited only when its latest entry changed or cleared an existing value; a first fill (nothing before it) is normal. */
+export const changedExisting = (latest: HistoryItem | undefined): boolean => !!latest && latest.oldValue !== null && latest.oldValue !== latest.newValue;
