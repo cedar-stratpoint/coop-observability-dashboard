@@ -12,6 +12,9 @@ import type {PlanVersionInfo} from '@/src/plan-data';
 import {closeMonthAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
+import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
+import {fmtLogValue, historyItems, lineName, revertPayload, type CellRef, type HistoryItem} from '@/src/plan-history';
+import type {PlanLogEntry} from '@/src/plan-compute';
 import {
   METRICS, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
   GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
@@ -400,7 +403,7 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false}: {versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null}: {log?: PlanLogEntry[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
   const [lines, setLines] = useState<LineSeries>(savedLines);
@@ -419,7 +422,11 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   const summed = resolved.lines;
   const actuals: Actuals = resolved.actuals;
   // After an override is saved or reset, screen readers hear which P&L lines recalculated (the cells themselves update at once).
-  const [savedNote, setSavedNote] = useState('');
+  // The status line after a save (with Undo), and the History drawer (BHR-10).
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+  const [drawer, setDrawer] = useState<{cell: CellRef | null} | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const items = useMemo(() => (log ? historyItems(log, closes) : null), [log, closes]);
   const queue = useMemo(() => closeQueue(plan.months, closes, today), [plan.months, closes, today]);
   const waiting = closeWaiting(plan.months, closes, today); // the oldest unclosed month: the header Close button starts here
   const fill = queue.find((m) => REQUIRED_COUNT - filledCount(lines, plan.months.indexOf(m)) > 0) ?? null; // the oldest one that still has lines to type: Fill in starts here
@@ -441,6 +448,46 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     });
     go(6);
   }, []);
+  /**
+   * Every save of a line goes through here (a typed cell, an override, Reset, Undo, Revert): the same action, the same stale check, then the grid takes the
+   * number at once and the status line says what happened. A fresh edit offers Undo (= the old value written back as a new save); an Undo or a Revert does not.
+   */
+  const saveLine = useCallback(async (month: string, metric: string, pesos: number | null, expected: number | null, from: 'edit' | 'undo' | 'revert'): Promise<string | null> => {
+    const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected});
+    if (!r.ok) { router.refresh(); return r.error; }
+    const i = plan.months.indexOf(month);
+    setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
+    const tag = monthTag(month), name = lineName(metric) ?? 'Line';
+    if (from === 'edit') {
+      const text = isOverride(metric) ? overrideSavedText(metric, tag, pesos === null) : `${name} ${pesos === null ? 'cleared' : 'saved'} for ${tag}.`;
+      setToast({text, undo: () => { void saveLine(month, metric, expected, pesos, 'undo'); }});
+    } else setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
+    return null;
+  }, [plan.months, router]);
+  /** Revert one History entry: the old value back through the same save, expecting the value the cell holds now. */
+  const revertItem = useCallback(async (item: HistoryItem) => {
+    if (!item.cell) return;
+    const p = revertPayload(item, lines[item.cell.metric]?.[plan.months.indexOf(item.cell.month)] ?? null);
+    if (!p) return;
+    setBusyKey(item.key);
+    const err = await saveLine(p.month, p.metric, p.pesos, p.expected, 'revert');
+    setBusyKey(null);
+    if (err) setToast({text: err});
+  }, [lines, plan.months, saveLine]);
+  /** Scroll to a cell and mark it for about two seconds, without opening anything (History's "Show in grid"). */
+  const showCell = useCallback((cell: CellRef) => {
+    setReveal((r) => ({month: cell.month, n: (r?.n ?? 0) + 1}));
+    if (blockOf(rowOfLine(cell.metric) ?? 999) === 'inputs') setInputsOpen(true);
+    const go = (tries: number) => requestAnimationFrame(() => {
+      const td = document.querySelector<HTMLElement>(`#all-months td[data-cell="${cell.metric}|${cell.month}"]`);
+      if (td && td.offsetParent !== null) {
+        td.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center', inline: 'center'});
+        td.classList.add('bhr-flash');
+        setTimeout(() => td.classList.remove('bhr-flash'), 2000);
+      } else if (tries > 0) go(tries - 1);
+    });
+    go(6);
+  }, []);
   const edit = useMemo<Edit>(() => canEdit ? {
     canEdit: true, lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced,
     goTo: (month, metric) => goCell(month, metric, true),
@@ -452,15 +499,9 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     },
     close: async (month) => { const r = await closeMonthAction({month}); if (!r.ok) router.refresh(); return r.ok ? null : r.error; },
     askUnlock: (month) => { setUnlocking(month); setReason(''); setUnlockErr(null); },
-    save: async (month, metric, pesos, expected) => {
-      const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected});
-      if (!r.ok) { router.refresh(); return r.error; }
-      const i = plan.months.indexOf(month);
-      setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
-      if (isOverride(metric)) setSavedNote(overrideSavedText(metric, monthTag(month), pesos === null));
-      return null;
-    },
-  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan.months, router]);
+    save: (month, metric, pesos, expected) => saveLine(month, metric, pesos, expected, 'edit'),
+    history: items ? {items, open: (cell) => setDrawer({cell}), revert: (item) => { void revertItem(item); }} : undefined,
+  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan.months, router, saveLine, items, revertItem]);
   const fillIn = (month: string) => goCell(month, nextEmptyLine(lines, plan.months.indexOf(month)) ?? REQUIRED_LINE_ORDER[0], true);
   const unlock = () => {
     if (!unlocking) return;
@@ -469,6 +510,12 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       if (!r.ok) { setUnlockErr(r.error); router.refresh(); return; }
       setUnlocking(null);
     });
+  };
+  const actions: HistoryActions = {
+    canEdit, busy: busyKey,
+    currentOf: (c) => lines[c.metric]?.[plan.months.indexOf(c.month)] ?? null,
+    show: (item) => { if (!item.cell) return; setDrawer(null); showCell(item.cell); },
+    revert: (item) => { void revertItem(item); },
   };
   const [drill, setDrill] = useState<{id: string; i: number} | null>(null);
   const onWhy = (id: string, i: number) => { setDrill({id, i}); requestAnimationFrame(() => document.querySelector('[data-testid="drilldown"]')?.scrollIntoView({behavior: 'smooth', block: 'nearest'})); };
@@ -505,6 +552,11 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
               : <span className="text-xs text-muted-foreground">{syncedAt ? `Updated ${fmtPh(syncedAt)}` : 'Not updated: no answer'}</span>}
             <InfoTip text={PLAN_HELP.sync(syncedAt ? fmtPh(syncedAt) : null)} label="When was this data read?" />
           </span>
+          {items && (
+            <button type="button" data-testid="history-btn" aria-haspopup="dialog" aria-expanded={drawer !== null} onClick={() => setDrawer({cell: null})} className={HEAD_BTN}>
+              History{items.length > 0 && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{items.length}</span>}
+            </button>
+          )}
           {canEdit && closeBtn && (
             <span className="flex items-center gap-1">
               <button type="button" data-testid="header-close" aria-disabled={closeBtn.blocked || undefined} data-blocked={closeBtn.blocked || undefined} onClick={() => goClose()}
@@ -514,7 +566,9 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
           )}
         </div>
       </div>
-      <p role="status" aria-live="polite" className="sr-only" data-testid="override-saved">{savedNote}</p>
+      <SaveToast text={toast?.text ?? ''} onUndo={toast?.undo} onDone={() => setToast(null)} />
+      {drawer && items && <HistoryDrawer items={items} filter={drawer.cell} filterName={drawer.cell ? `${lineName(drawer.cell.metric) ?? ''} · ${monthTag(drawer.cell.month)}` : null}
+        onClearFilter={() => setDrawer({cell: null})} onClose={() => setDrawer(null)} actions={actions} />}
       {linesNotice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{linesNotice}</p>}
       {plan.notice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{plan.notice}</p>}
 
