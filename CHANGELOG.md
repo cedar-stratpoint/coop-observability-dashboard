@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — every P&L peso line is editable (BHR-10)
+## Unreleased — P&L: the synced GMV channels can be typed over, computed lines explain themselves (BHR-10)
 
 Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this one first. Story
 `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-10-pnl-all-editable.md`, plan
@@ -24,7 +24,7 @@ Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this on
   a computed cell (actual, computed target, % / ratio / check rows) opens "Computed · can't be typed over": the formula in
   words, "It changes when they change, so the report always adds up.", and buttons for the editable lines that feed it;
   a button scrolls to that cell (opening INPUTS when needed) and starts its edit flow. A closed month, a month ahead and a
-  viewer get no input (a viewer still reads the formula). All popovers are overlays: a cell never changes size.
+  viewer get no input (a viewer still reads the formula; a feed button is hidden when its month is closed). A missed Total GMV or cash cell's popover also holds "See why" (the existing drilldown). All popovers are overlays: a cell never changes size.
 - **Decision: an override, not a new kind of line.** Stored in `plan_actuals` under the line's own id (no extra column,
   `plan-sql-single-file.test.ts` still pins that), through the same `plan_set_actual` (month lock, compare-and-set, log row
   in the same transaction; null = Reset, logged `clear`). The RPC whitelist is `gmv_marketplace`, `gmv_website`, `gmv_events` (any other computed id is `invalid_line`); never negative.
