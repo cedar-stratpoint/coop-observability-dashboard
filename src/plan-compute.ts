@@ -478,11 +478,20 @@ export const targetEditable = (month: string, metric: string, nowKey: string, cl
  * older value). After the plan, its last month; before it, its first. A gap reads the nearest later value, then the nearest earlier one; never invented.
  */
 export function settingValue(series: readonly (number | null)[] | undefined, months: readonly string[], nowKey: string): number | null {
-  if (!series || months.length === 0) return null;
+  if (months.length === 0) return null;
   let i = months.findIndex((m) => m.slice(0, 7) === nowKey);
   if (i < 0) i = nowKey > months[months.length - 1].slice(0, 7) ? months.length - 1 : 0;
-  for (let k = i; k < series.length; k++) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
-  for (let k = i - 1; k >= 0; k--) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
+  return valueNear(series, i);
+}
+
+/**
+ * A setting's value for month i: that month's own (after overlayClosedTargets, a closed month holds the version it closed under), else the nearest
+ * later month's, else the nearest earlier one's. Null when the series has none. Anything a setting feeds into a month reads it through this.
+ */
+export function valueNear(series: readonly (number | null)[] | undefined, i: number): number | null {
+  if (!series) return null;
+  for (let k = Math.max(0, i); k < series.length; k++) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
+  for (let k = Math.min(i, series.length) - 1; k >= 0; k--) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
   return null;
 }
 
@@ -506,10 +515,12 @@ export function overlayClosedTargets(plan: PlanData, closes: Readonly<Record<str
 
 /** The customer roll's two scalar inputs, read from the plan targets repeat_rate and aov (loaded from the workbook). Null = not loaded: customers and CAC wait. */
 export interface CustomerAssumptions {repeatRate: number | null; aov: number | null}
-/** The newest month's value: a setting edit (BHR-10) writes every month of the new version, and a closed early month keeps its old one. */
-const lastValue = (s: readonly (number | null)[] | undefined): number | null => { for (let k = (s?.length ?? 0) - 1; k >= 0; k--) if (s![k] !== null) return s![k]; return null; };
-export const assumptionsOf = (plan: {targets: Record<string, (number | null)[]>}): CustomerAssumptions => ({
-  repeatRate: lastValue(plan.targets.repeat_rate), aov: lastValue(plan.targets.aov),
+/**
+ * Month i's customer-roll settings: that month's own values (BHR-10 Slice D: a setting can be edited, and a closed month keeps the version it closed
+ * under, so each month reads its own; a gap reads the nearest month, see valueNear).
+ */
+export const assumptionsAt = (plan: {targets: Record<string, (number | null)[]>}, i: number): CustomerAssumptions => ({
+  repeatRate: valueNear(plan.targets.repeat_rate, i), aov: valueNear(plan.targets.aov, i),
 });
 
 /**
@@ -574,13 +585,14 @@ export function coverageSeries(onHand: readonly ActualCell[], nextCogs: readonly
  * Needs the marketplace and website GMV of this month and every earlier one (a gap waits, a partial GMV is partial), and for CAC all four ad lines.
  * Cohorts need GMV only, so a month with no ad spend typed still has its customers.
  */
-export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite: readonly ActualCell[], lines: LineSeries, assume: CustomerAssumptions): {customers: ActualCell[]; cac: ActualCell[]; newCustomers: ActualCell[]; repeatGmv: ActualCell[]; newGmv: ActualCell[]} {
+export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite: readonly ActualCell[], lines: LineSeries, assumeAt: CustomerAssumptions | ((i: number) => CustomerAssumptions)): {customers: ActualCell[]; cac: ActualCell[]; newCustomers: ActualCell[]; repeatGmv: ActualCell[]; newGmv: ActualCell[]} {
   const customers: ActualCell[] = [], cac: ActualCell[] = [], newCustomers: ActualCell[] = [], repeatGmv: ActualCell[] = [], newGmv: ActualCell[] = [];
   const gap3 = () => { newCustomers.push(GAP); repeatGmv.push(GAP); newGmv.push(GAP); };
   let base: number | null = lines.opening_customers?.[0] ?? null, partial = false;
   const adIds = ['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'];
   gmvMarketplace.forEach((m, i) => {
     const w = gmvWebsite[i] ?? GAP;
+    const assume = typeof assumeAt === 'function' ? assumeAt(i) : assumeAt;
     if (base === null) { customers.push(GAP); cac.push(GAP); gap3(); return; }
     customers.push({value: base, state: partial ? 'partial' : 'ok', ...(partial ? {note: 'Understated: a GMV channel was missing in an earlier month.'} : {})});
     if (m.value === null || w.value === null || assume.repeatRate === null || assume.aov === null) { base = null; cac.push(GAP); gap3(); return; }
@@ -603,7 +615,7 @@ export function derivedActuals(plan: {months: readonly string[]; targets: Record
   const pad = (id: string): ActualCell[] => plan.months.map((_, i) => live[id]?.[i] ?? GAP);
   const margins = marginCells(pad('gmv_total'), lines);
   const onHand = inventorySeries(lines, plan.months.length);
-  const {customers, cac, newCustomers, repeatGmv, newGmv} = customerSeries(pad('gmv_marketplace'), pad('gmv_website'), lines, assumptionsOf(plan));
+  const {customers, cac, newCustomers, repeatGmv, newGmv} = customerSeries(pad('gmv_marketplace'), pad('gmv_website'), lines, (i) => assumptionsAt(plan, i));
   return {...margins, cash: cashSeries(margins.ebitda, lines), on_hand: onHand, coverage: coverageSeries(onHand, plannedCogs(plan)), customers, cac, new_customers: newCustomers, repeat_gmv: repeatGmv, new_gmv: newGmv};
 }
 

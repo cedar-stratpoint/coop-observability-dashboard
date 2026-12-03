@@ -208,7 +208,8 @@ export async function getPlanTargetChanges(): Promise<PlanTargetChange[] | null>
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     // Not applied on this database yet: the old plan_edit_targets cannot make an input-target version either, so there is nothing to list.
-    if (/Could not find the table|does not exist/.test(msg)) return [];
+    // Only the view itself missing counts (PostgREST's schema-cache miss, or Postgres' relation not found); a missing COLUMN is drift: null.
+    if (/Could not find the table|relation "(public\.)?plan_target_changes" does not exist/.test(msg)) return [];
     console.warn(`plan targets: change history read failed: ${msg}`);
     return null;
   }
