@@ -9,6 +9,8 @@ vi.mock('@/lib/utils', () => ({cn: (...a: unknown[]) => a.filter((x) => typeof x
 vi.mock('@/src/plan-help', async () => await import('../src/plan-help'));
 vi.mock('@/src/plan-compute', async () => await import('../src/plan-compute'));
 vi.mock('@/src/plan-sheet', async () => await import('../src/plan-sheet'));
+vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
+vi.mock('@/src/crm-compute', async () => await import('../src/crm-compute'));
 import {ComputedBody, OverrideWarnBody, SheetRows, sourceTip, type Edit} from '../components/analyst/plan-sheet-rows';
 import {withTotals, type PlanData} from '../src/plan-compute';
 import {SHEET_ROWS, actualKind, computedInfo} from '../src/plan-sheet';
