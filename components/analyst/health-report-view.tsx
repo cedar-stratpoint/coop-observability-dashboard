@@ -420,7 +420,6 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   const resolved = useMemo(() => resolveActuals(plan, gmv, lines, closes), [gmv, lines, plan, closes]);
   const summed = resolved.lines;
   const actuals: Actuals = resolved.actuals;
-  // After an override is saved or reset, screen readers hear which P&L lines recalculated (the cells themselves update at once).
   // The status line after a save (with Undo), and the History drawer (BHR-10).
   const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
@@ -523,7 +522,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     go(6);
   }, []);
   const edit = useMemo<Edit>(() => canEdit ? {
-    canEdit: true, lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced,
+    canEdit: true, notify: (text) => setToast({text}), lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced,
     goTo: (month, metric) => goCell(month, metric, true),
     next: (month, metric, treatFilled) => {
       const nx = nextEmptyLine(lines, plan.months.indexOf(month), metric, treatFilled ? metric : undefined);

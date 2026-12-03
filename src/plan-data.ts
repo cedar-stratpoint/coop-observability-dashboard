@@ -137,8 +137,7 @@ export async function getTypedLines(months: readonly string[]): Promise<{lines: 
 /**
  * Every logged change to the plan months (edits and clears of a line or override, closes, unlocks), newest first, mapped by mapPlanLog (a row it
  * cannot name is dropped). Never cached: it moves with every save, and the save's revalidatePath brings it back fresh like the lines. Selects only
- * the log columns (no id). Mock mode: none. Null when the read failed: a page must then show no log, never a wrong one. Not wired into the page yet:
- * the log's UI waits on the owner's design call (2026-12-03).
+ * the log columns (no id). Mock mode: none. Null when the read failed: a page must then show no log, never a wrong one.
  */
 export async function getPlanLog(months: readonly string[]): Promise<PlanLogEntry[] | null> {
   const sb = planClient();
@@ -168,8 +167,11 @@ export async function getMonthCloses(): Promise<Record<string, ClosedMonth> | nu
 }
 
 // ---- BHR-05: plan versions ---------------------------------------------------------------------------------------
-/** Targets of the versions the closed months closed under, for those months only (a closed month is judged against its own version). Never cached. */
-export async function getClosedTargets(closes: Readonly<Record<string, ClosedMonth>>): Promise<ClosedTargetRow[]> {
+/**
+ * Targets of the versions the closed months closed under, for those months only (a closed month is judged against its own version). Never cached.
+ * Null when the read failed: without them a closed month would silently show the newest version, so the page treats it like unreadable closes.
+ */
+export async function getClosedTargets(closes: Readonly<Record<string, ClosedMonth>>): Promise<ClosedTargetRow[] | null> {
   const sb = planClient();
   const months = Object.keys(closes);
   if (!sb || months.length === 0) return [];
@@ -179,7 +181,7 @@ export async function getClosedTargets(closes: Readonly<Record<string, ClosedMon
     return rows as unknown as ClosedTargetRow[];
   } catch (error) {
     console.warn(`plan targets: closed-month versions read failed: ${error instanceof Error ? error.message : String(error)}`);
-    return [];
+    return null;
   }
 }
 

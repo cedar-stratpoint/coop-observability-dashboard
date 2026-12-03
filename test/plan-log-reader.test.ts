@@ -16,6 +16,7 @@ vi.mock('@supabase/supabase-js', () => ({
       const q = {
         select: (cols: string) => { env.calls.push(`${table}:${cols}`); return q; },
         order: () => q,
+        in: () => q,
         range: async (from: number) => (env.error ? {data: null, error: env.error} : {data: from === 0 ? env.rows : [], error: null}),
       };
       return q;
@@ -23,7 +24,7 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }));
 
-import {getPlanLog, getPlanTargetChanges} from '../src/plan-data';
+import {getClosedTargets, getPlanLog, getPlanTargetChanges} from '../src/plan-data';
 
 const months = ['2026-09-01', '2026-10-01'];
 describe('getPlanLog', () => {
@@ -66,5 +67,22 @@ describe('getPlanTargetChanges (BHR-10 Slice D)', () => {
     expect(await getPlanTargetChanges()).toEqual([]);
     env.error = {message: 'column plan_target_changes.old_value does not exist'}; // schema drift is a failed read, not "no edits"
     expect(await getPlanTargetChanges()).toBeNull();
+  });
+});
+
+describe('getClosedTargets (BHR-10 final fix)', () => {
+  beforeEach(() => { env.calls = []; env.error = null; env.rows = []; });
+  const closes = {'2026-09-01': {by: 'a@x.com', at: '2026-10-02T00:00:00Z', planVersion: 1, gmv: {}}};
+  it('reads the closing versions\' targets; no closed month reads nothing', async () => {
+    env.rows = [{plan_version: 1, month: '2026-09-01', metric: 'r8', value: 0.05}];
+    expect(await getClosedTargets(closes)).toEqual(env.rows);
+    env.calls = [];
+    expect(await getClosedTargets({})).toEqual([]);
+    expect(env.calls).toEqual([]);
+  });
+  it('a failed read is null, never [] (an empty list would silently show a closed month with the newest version)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    env.error = {message: 'boom'};
+    expect(await getClosedTargets(closes)).toBeNull();
   });
 });
