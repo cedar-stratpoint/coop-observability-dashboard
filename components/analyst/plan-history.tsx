@@ -35,7 +35,7 @@ export function HistoryList({items, now, actions, filterLabel}: {items: HistoryI
           <ul>
             {g.items.map((it) => {
               const cur = it.cell ? actions.currentOf(it.cell) : null;
-              const canRevert = actions.canEdit && it.revertible && !it.closedMonth && it.cell && cur !== it.oldValue;
+              const canRevert = actions.canEdit && it.revertible && !it.closedMonth && !it.superseded && it.cell && cur !== it.oldValue;
               return (
                 <li key={it.key} data-history-entry={it.cell ? `${it.cell.metric}|${it.cell.month}` : it.action} className="flex gap-3 border-b border-border px-4 py-3">
                   <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">{it.who.initials}</span>
@@ -53,6 +53,7 @@ export function HistoryList({items, now, actions, filterLabel}: {items: HistoryI
                         <button type="button" data-history-show className={POP_BTN} onClick={() => actions.show(it)}>Show in grid</button>
                         {canRevert && <button type="button" data-history-revert disabled={actions.busy === it.key} className={POP_BTN} onClick={() => actions.revert(it)}>Revert</button>}
                         {actions.canEdit && it.revertible && it.closedMonth && <span data-history-closed className="inline-flex min-h-7 items-center text-xs text-muted-foreground">Month closed</span>}
+                        {actions.canEdit && it.revertible && !it.closedMonth && it.superseded && <span data-history-superseded className="inline-flex min-h-7 items-center text-xs text-muted-foreground">Superseded</span>}
                       </div>
                     )}
                   </div>
@@ -72,7 +73,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), [tabin
  * The drawer. An overlay on the right with a scrim: focus moves in on open and is trapped, Escape and the scrim close it, and focus goes back to what
  * opened it. `filter` narrows it to one cell (a chip with a cross clears it).
  */
-export function HistoryDrawer({items, filter, filterName, onClearFilter, onClose, actions}: {items: HistoryItem[]; filter: CellRef | null; filterName: string | null; onClearFilter: () => void; onClose: () => void; actions: HistoryActions}) {
+export function HistoryDrawer({items, filter, filterName, onClearFilter, onClose, actions, returnTo}: {/** What gets focus back on close (the cell button that opened it: its popover is gone by then). Default: what had focus. */ returnTo?: HTMLElement | null; items: HistoryItem[]; filter: CellRef | null; filterName: string | null; onClearFilter: () => void; onClose: () => void; actions: HistoryActions}) {
   const panel = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
   useEffect(() => { closeRef.current = onClose; });
@@ -80,7 +81,7 @@ export function HistoryDrawer({items, filter, filterName, onClearFilter, onClose
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
     if (!mounted) return;
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = returnTo ?? (document.activeElement as HTMLElement | null);
     panel.current?.querySelector<HTMLElement>('[data-history-close]')?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
