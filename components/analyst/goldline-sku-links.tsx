@@ -135,6 +135,10 @@ export function GoldlineSkuLinks({
     formOnly: noMatchItems.length,
     decommissioned: data.decommissioned.length,
   };
+  // Products written on forms that aren't in the catalog (Nov 30) are one more job on the page,
+  // with their own tile (Dec 3): a full list above the tiles read as the whole page (a false floor).
+  const writtenWaiting = writtenIn.filter((e) => e.status === 'open').length;
+  const [writtenOpen, setWrittenOpen] = useState(!lists.check.length && !lists.choose.length && writtenWaiting > 0);
   const [filter, setFilter] = useState<SkuStatus>(lists.check.length ? 'check' : lists.choose.length ? 'choose' : 'linked');
 
   // Column sorting. "Biggest sellers first" is the default and the third click on a column
@@ -222,6 +226,7 @@ export function GoldlineSkuLinks({
   const linkedPct = pct(t.linkedUnits, t.units);
   const suggestedPct = pct(t.suggestedUnits, t.units);
   const pick = (s: SkuStatus) => {
+    setWrittenOpen(false);
     setFilter(s);
     setPage(1);
     setSort(DEFAULT_SORT);
@@ -266,21 +271,23 @@ export function GoldlineSkuLinks({
     <div className={GL_PAGE}>
       <header className="flex max-w-3xl flex-col gap-1.5">
         <h1 className="font-heading text-2xl font-semibold tracking-tight">SKU linking</h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">Coop has already linked the Watsons SKUs it is sure of. These need your eye.</p>
+        <p className="text-sm leading-relaxed text-muted-foreground">Coop has already linked the Watsons SKUs it is sure of. Each tile below is a job: pick one to see its list.</p>
       </header>
 
-      <WrittenInSection company={company} entries={writtenIn} products={products} canEdit={canEdit} />
-
-      {/* Three jobs, one card each (Hick's Law): a card filters the table below. Everything
-          else (linked, rejected, no units sold) is reached from "For your records". */}
+      {/* One card per job (Hick's Law): a card picks the list below. Written-in products are a
+          job too, so their list sits below the tiles like the others, never above them. Everything
+          else (rejected, no units sold, decommissioned) is reached from the numbers table. */}
       {/* Cards and the numbers on the left (75%), recent activity on the right (25%); stacked on smaller screens. */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] xl:items-stretch">
       <div className="flex min-w-0 flex-col gap-4">
-      <section aria-label="What needs a decision" className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
-        <ActionCard view="check" value={counts.check} title="Check Coop’s match" sub="Approve or reject each one" active={filter === 'check'} onPick={pick} />
-        <ActionCard view="choose" value={counts.choose} title="Choose our item" sub="Pick it from our items" active={filter === 'choose'} onPick={pick} />
-        <ActionCard view="formOnly" value={counts.formOnly} title="Sold at Watsons?" sub="On our forms, no Watsons SKU yet" active={filter === 'formOnly'} onPick={pick} />
-        <ActionCard view="linked" value={counts.linked} title="Linked" sub="Done: their sales count" active={filter === 'linked'} onPick={pick} />
+      <section aria-label="What needs a decision" className={cn('grid grid-cols-2 gap-2 sm:gap-4', writtenIn.length ? 'sm:grid-cols-3 lg:grid-cols-5' : 'lg:grid-cols-4')}>
+        <ActionCard view="check" value={counts.check} title="Check Coop’s match" sub="Approve or reject each one" active={!writtenOpen && filter === 'check'} onPick={() => pick('check')} />
+        <ActionCard view="choose" value={counts.choose} title="Choose our item" sub="Pick it from our items" active={!writtenOpen && filter === 'choose'} onPick={() => pick('choose')} />
+        <ActionCard view="formOnly" value={counts.formOnly} title="Sold at Watsons?" sub="On our forms, no Watsons SKU yet" active={!writtenOpen && filter === 'formOnly'} onPick={() => pick('formOnly')} />
+        {writtenIn.length > 0 && (
+          <ActionCard view="writtenIn" value={writtenWaiting} title="Written on forms" sub="Not in our catalog: link each one" active={writtenOpen} onPick={() => setWrittenOpen(true)} />
+        )}
+        <ActionCard view="linked" value={counts.linked} title="Linked" sub="Done: their sales count" active={!writtenOpen && filter === 'linked'} onPick={() => pick('linked')} />
       </section>
 
       <NumbersTable
@@ -312,6 +319,10 @@ export function GoldlineSkuLinks({
       <RecentActivity events={data.activity} onJump={jumpTo} />
       </div>
 
+      {writtenOpen ? (
+        <WrittenInSection company={company} entries={writtenIn} products={products} canEdit={canEdit} />
+      ) : (
+      <>
       <div className="flex items-start gap-3 rounded-xl px-4 py-3" style={{background: tint(tag.tone, 8)}}>
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full" style={{background: tint(tag.tone, 18), color: toneVar(tag.tone)}}>
           <TabIcon aria-hidden className="size-3.5" />
@@ -413,6 +424,8 @@ export function GoldlineSkuLinks({
       )}
 
       <PagerBar page={safePage} pageCount={pageCount} total={total} size={size} onPage={setPage} onSize={changeSize} label="SKU pages" />
+      </>
+      )}
 
       {formAt && data.formPages.length > 0 && <FormPageDialog pages={data.formPages} at={formAt} onClosed={() => setFormAt(null)} />}
       {monthsAt && <WatsonsMonthDialog data={data.skuMonths} skus={skuInfo} at={monthsAt} onClosed={() => setMonthsAt(null)} />}
@@ -501,7 +514,8 @@ function UndoneLine({decision}: {decision: DecisionInfo}) {
   );
 }
 
-const CARD_TONE: Record<'check' | 'choose' | 'formOnly' | 'linked', Tone> = {check: 'warn', choose: 'crit', formOnly: 'info', linked: 'good'};
+type CardView = 'check' | 'choose' | 'formOnly' | 'writtenIn' | 'linked';
+const CARD_TONE: Record<CardView, Tone> = {check: 'warn', choose: 'crit', formOnly: 'info', writtenIn: 'warn', linked: 'good'};
 
 /** One job on the page: its count, what it is and what to do. Pressed while it's the table's filter. */
 function ActionCard({
@@ -512,19 +526,19 @@ function ActionCard({
   active,
   onPick,
 }: {
-  view: 'check' | 'choose' | 'formOnly' | 'linked';
+  view: CardView;
   value: number;
   title: string;
   sub: string;
   active: boolean;
-  onPick: (s: SkuStatus) => void;
+  onPick: () => void;
 }) {
   const tone = CARD_TONE[view];
   const color = view === 'formOnly' ? 'var(--foreground)' : toneVar(tone);
   return (
     <button
       type="button"
-      onClick={() => onPick(view)}
+      onClick={onPick}
       aria-pressed={active}
       className="flex min-w-0 flex-col items-start rounded-xl border bg-card px-3 py-3 text-left outline-none transition-[border-color,box-shadow,transform] duration-150 ease-out hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] sm:px-5 sm:py-4"
       style={active ? {borderColor: color, boxShadow: `0 0 0 1px ${color}`} : undefined}
