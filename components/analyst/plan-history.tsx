@@ -124,13 +124,18 @@ export function HistoryDrawer({items, filter, filterName, onClearFilter, onClose
 export function SaveToast({text, onUndo, onDone}: {text: string; onUndo?: () => void; onDone: () => void}) {
   const doneRef = useRef(onDone);
   useEffect(() => { doneRef.current = onDone; });
-  useEffect(() => { if (!text) return; const t = setTimeout(() => doneRef.current(), 6000); return () => clearTimeout(t); }, [text, onUndo]);
+  // Hovering or focusing the toast pauses its timer (WCAG 2.2.1); it restarts, in full, when the pointer or focus leaves. A used Undo cannot be pressed twice.
+  const [held, setHeld] = useState(false);
+  const [used, setUsed] = useState(false);
+  useEffect(() => { setUsed(false); setHeld(false); }, [text, onUndo]);
+  useEffect(() => { if (!text || held) return; const t = setTimeout(() => doneRef.current(), 6000); return () => clearTimeout(t); }, [text, onUndo, held]);
   return (
     <div role="status" aria-live="polite" data-testid="save-toast" className={cn('pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex justify-center px-4', !text && 'hidden')}>
       {text && (
-        <div className="pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-full border border-border bg-popover py-1.5 pl-4 pr-2 text-[13px] text-popover-foreground shadow-md">
+        <div onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}
+          className="pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-full border border-border bg-popover py-1.5 pl-4 pr-2 text-[13px] text-popover-foreground shadow-md">
           <span>{text}</span>
-          {onUndo && <button type="button" data-toast-undo className={POP_BTN} onClick={onUndo}>Undo</button>}
+          {onUndo && <button type="button" data-toast-undo disabled={used} className={POP_BTN} onClick={() => { setUsed(true); onUndo(); }}>Undo</button>}
         </div>
       )}
     </div>

@@ -174,7 +174,8 @@ export function cellName(cell: CellRef): string {
  * on the newest entry of a cell only, never for a closed month, and never for a monthly target whose month is over (the engine refuses those).
  */
 export function targetHistoryItems(changes: readonly PlanTargetChange[], closes: Readonly<Record<string, unknown>>, nowKey: string): HistoryItem[] {
-  const sorted = [...changes].filter((c) => TARGET_ROW.has(c.metric) && INPUT_TARGET_IDS.includes(c.metric))
+  // A version the workbook loader made (created_by 'seed') is an import, not an edit: it is not listed and has no Revert, so a re-import cannot flood History.
+  const sorted = [...changes].filter((c) => c.by !== 'seed' && TARGET_ROW.has(c.metric) && INPUT_TARGET_IDS.includes(c.metric))
     .sort((a, b) => b.planVersion - a.planVersion || Date.parse(b.at) - Date.parse(a.at) || a.month.localeCompare(b.month));
   const out: HistoryItem[] = [];
   const seen = new Set<string>();

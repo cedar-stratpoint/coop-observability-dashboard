@@ -358,7 +358,7 @@ function feedLinks(rows: readonly number[]): FeedLink[] {
 /**
  * What a computed cell says when clicked (owner design 2026-12-03: computed lines are never typed over): the formula in words and the editable
  * lines that feed it. `line` = the row's actual line or its target line. Null when the cell is not computed (a typed or synced actual, an input target).
- * Target lines have no feed buttons yet: targets become editable in a later slice.
+ * Target lines have no feed buttons yet: that waits on target formulas (Slice E), which have not shipped.
  */
 export function computedInfo(row: number, line: 'actual' | 'target'): ComputedInfo | null {
   if (line === 'target') {
