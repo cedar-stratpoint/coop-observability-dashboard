@@ -652,8 +652,8 @@ export function SkusSkeleton() {
       <Head title="w-36" sub={['w-80']} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-6">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {Array.from({length: 4}, (_, i) => (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {Array.from({length: 5}, (_, i) => (
               <div key={i} className={cn(CARD, 'flex h-[9.25rem] flex-col justify-center gap-3 px-5')}>
                 <Bone className="h-8 w-14" />
                 <Bone className="h-4 w-32" />
