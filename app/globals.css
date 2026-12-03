@@ -597,3 +597,20 @@ table { font-variant-numeric: tabular-nums; }
 .po-mark-picked { animation: po-mark-pulse 900ms cubic-bezier(0.23, 1, 0.32, 1) 1; }
 @keyframes po-mark-pulse { from { outline: 2px solid color-mix(in oklab, currentColor 45%, transparent); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 7px; } }
 @media (prefers-reduced-motion: reduce) { .po-mark-picked { animation: none; } }
+
+/* Sign-in button working state (app/signin/google-button.tsx, Dec 3): a thin arc turns around
+   the G while Google opens, and the label fades up when it changes. Reduced motion: the arc
+   breathes (opacity only) instead of turning, and the label just swaps. */
+@keyframes signin-ring-turn { to { transform: rotate(360deg); } }
+@keyframes signin-ring-breathe { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes signin-label-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: none; }
+}
+.signin-ring { opacity: 0; transition: opacity 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+[data-working] .signin-ring { opacity: 1; animation: signin-ring-turn 0.8s linear infinite; }
+[data-working] .signin-label { animation: signin-label-in 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) {
+  [data-working] .signin-ring { animation: signin-ring-breathe 0.9s ease-in-out infinite alternate; }
+  [data-working] .signin-label { animation: none; }
+}
