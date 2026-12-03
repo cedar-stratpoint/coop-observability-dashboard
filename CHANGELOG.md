@@ -32,6 +32,10 @@ zone, Review page numbers.
 - **Overview leads with "Needs you"** (Von Restorff, Miller): the three queues, named with the drawer's own
   counts (flags that block a commit, pages to review, products to link) and one job each. Only the blocking one
   is tinted. With nothing waiting it is one quiet line.
+- **Needs you cards hover as a whole** (owner ask, Dec 3; Fitts): hovering anywhere on a card lifts it 2px,
+  deepens its border and fill in the job's colour and lights its chip as if hovered; pressing settles it. The
+  whole card opens the job (a pointer-only cover link); the chip stays the one focusable link, and keyboard focus
+  on it gives the card the same state. Touch devices skip the hover; reduced motion drops the lift.
 - **Restock run** (Von Restorff, Fitts, Peak-end): a row's Approve is now a quiet outline; a line that needs a
   look (capped by the warehouse, not counted, no sales last year) gets a filled Check that opens Coop's working,
   with its reason under the name and Approve in its ⋯ menu. Each store's header row approves its ordinary lines at
