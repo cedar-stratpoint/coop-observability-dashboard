@@ -4,14 +4,14 @@ import {describe, expect, it} from 'vitest';
 import {mapPlanLog} from '../src/plan-compute';
 
 const months = ['2026-09-01', '2026-10-01'];
-const row = (o: Record<string, unknown>) => ({at: '2026-12-03T06:14:00+00:00', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'cm1', action: 'edit', old_value: null, new_value: '70000', reason: null, ...o});
+const row = (o: Record<string, unknown>) => ({at: '2026-12-03T06:14:00+00:00', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'edit', old_value: null, new_value: '70000', reason: null, ...o});
 
 describe('mapPlanLog: the stored rows -> the page log', () => {
   it('maps the columns, numbers as numbers, newest first', () => {
     const log = mapPlanLog([row({at: '2026-12-01T00:00:00Z', new_value: 1}), row({at: '2026-12-03T06:14:00Z', old_value: '1', new_value: '70000.5'})], months);
     expect(log).toEqual([
-      {at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'cm1', action: 'edit', oldValue: 1, newValue: 70000.5, reason: null},
-      {at: '2026-12-01T00:00:00Z', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'cm1', action: 'edit', oldValue: null, newValue: 1, reason: null},
+      {at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'edit', oldValue: 1, newValue: 70000.5, reason: null},
+      {at: '2026-12-01T00:00:00Z', actor: 'syl.owner@example.com', month: '2026-10-01', metric: 'gmv_marketplace', action: 'edit', oldValue: null, newValue: 1, reason: null},
     ]);
   });
   it('keeps close and unlock rows (no metric) with their reason', () => {

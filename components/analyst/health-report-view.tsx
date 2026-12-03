@@ -433,7 +433,8 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       const el = document.querySelector<HTMLElement>(`#all-months [data-month="${month}"][data-line="${metric}"]`); // an input, or the button of a consolidated line
       if (el && el.offsetParent !== null) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (smooth) { el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'center'}); setTimeout(() => el.focus({preventScroll: true}), reduce ? 0 : 350); } else el.focus();
+        const start = () => { el.focus({preventScroll: smooth}); if (el.dataset.flow) el.click(); }; // a synced or edited GMV cell opens its popover: the edit flow starts there
+        if (smooth) { el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'center'}); setTimeout(start, reduce ? 0 : 350); } else el.focus();
       } else if (tries > 0) go(tries - 1);
       else document.getElementById('all-months')?.scrollIntoView({behavior: 'smooth', block: 'start'});
     });
@@ -441,6 +442,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   }, []);
   const edit = useMemo<Edit>(() => canEdit ? {
     canEdit: true, lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced,
+    goTo: (month, metric) => goCell(month, metric, true),
     next: (month, metric, treatFilled) => {
       const nx = nextEmptyLine(lines, plan.months.indexOf(month), metric, treatFilled ? metric : undefined);
       if (!nx) return false;

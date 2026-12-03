@@ -135,11 +135,8 @@ export const TYPED_ROW: Readonly<Record<number, string>> = {
   ...Object.fromEntries(Object.entries(LINE_ROW).map(([line, r]) => [r.row, line])),
   9: 'roas', 44: 'opening_inventory', 120: 'opening_customers',
 };
-/**
- * BHR-10: the P&L peso rows an admin may type over on their ACTUAL line, and the override each one stores. Row 74 shows overhead negative, as the
- * sheet does, and stores the positive total (the same `overhead` as row 39, which stays a computed line in the INPUTS block). Percent rows are not here.
- */
-export const OVERRIDE_ROW: Readonly<Record<number, OverrideId>> = {48: 'gmv_marketplace', 49: 'gmv_website', 50: 'gmv_events', 51: 'gmv_total', 55: 'cogs', 56: 'cm1', 62: 'cm2', 71: 'ads', 72: 'cm3', 74: 'overhead', 75: 'ebitda'};
+/** BHR-10: the synced GMV rows an admin may type over on their ACTUAL line (after a warning), and the override each one stores. */
+export const OVERRIDE_ROW: Readonly<Record<number, OverrideId>> = {48: 'gmv_marketplace', 49: 'gmv_website', 50: 'gmv_events'};
 /** The sheet row a typed line (or measure) is entered on. Opening cash is entered under row 90. */
 export const rowOfLine = (id: string): number | undefined => (id === 'opening_cash' ? 90 : Number(Object.entries(TYPED_ROW).find(([, l]) => l === id)?.[0]) || undefined);
 
@@ -179,8 +176,7 @@ function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Reco
   const growth = (id: string) => (i: number) => (i === 0 ? GAP : f([g(id, i - 1), g(id, i)], ([p, c]) => (p > 0 ? c / p - 1 : null)));
   const shareOf = (cost: (i: number) => ActualCell, gmvIds: string[]) => (i: number) => f([cost(i), ...gmvIds.map((id) => g(id, i))], ([c, ...gs]) => div([c, gs.reduce((t, x) => t + x, 0)]));
   const firstMonth = (id: string) => (i: number) => (i === 0 ? g(id, 0) : GAP);
-  // Row 71 = the four marketing lines; an override of total ad spend (`ads`, BHR-10) wins when the reader carries one.
-  const ads = (i: number) => { const o = g('ads', i); return o.value !== null ? o : f(['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'].map((id) => g(id, i)), (v) => v.reduce((t, x) => t + x, 0)); };
+  const ads = (i: number) => f(['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'].map((id) => g(id, i)), (v) => v.reduce((t, x) => t + x, 0));
   return {
     8: growth('gmv_marketplace'), 9: same('roas'), 12: growth('gmv_website'),
     24: shareOf(same('marketplace_cogs'), ['gmv_marketplace']), 25: shareOf(same('website_cogs'), ['gmv_website']), 26: shareOf(same('events_cogs'), ['gmv_events']),
@@ -323,4 +319,58 @@ export function fmtCell(r: SheetRow, v: number | null | undefined, i = 0): strin
   const code = (i === 0 && r.fmtFirst) || r.fmt;
   if (r.unit === 'check' || !code) return fmtSheet(r.unit ?? 'num', v, r.fail);
   return fmtExcel(code, v / unitScale(r.unit!));
+}
+
+/* ---------- BHR-10: a computed cell explains itself instead of taking a number ---------- */
+
+/**
+ * The workbook's formula for the TARGET rows whose actual comes from somewhere else (typed, synced) or that have no actual, in words. Every other
+ * computed target row uses the same formula as its actual (the CALC table). Coop does not recalculate targets yet (BHR-10 Slice E): these are the
+ * workbook's formulas, shown so the reader knows what the number is built from.
+ */
+const TARGET_FORMULA: Readonly<Record<number, string>> = {
+  48: 'last month × (1 + Marketplace GMV growth)', 49: 'last month × (1 + Website GMV growth)', 50: '# events × revenue per event',
+  51: 'Marketplace GMV + Website GMV + Events GMV',
+  52: 'Marketplace GMV × Marketplace COGS %', 53: 'Website GMV × Website COGS %', 54: 'Events GMV × Events COGS %',
+  59: 'Marketplace GMV × take % + Website GMV × take %', 60: '(Marketplace + Website GMV) × fulfilment %', 61: '# events × cost per event',
+  64: 'Marketplace GMV × paid share', 65: 'Website GMV × paid share', 66: 'paid GMV ÷ ROAS', 67: 'paid GMV ÷ ROAS', 68: '# events × marketing per event',
+  69: 'Content & Socials spend', 70: 'Other spend costs', 78: 'ROAS − break-even ROAS', 82: 'inventory purchases',
+};
+/** One line a computed cell is built from, as a button target: the sheet row and the line id typed (or typed over) on it; `once` = first month only. */
+export interface FeedLink {label: string; row: number; line: string; once: boolean}
+export interface ComputedInfo {formula: string; feeds: FeedLink[]}
+const GMV_ROWS = [48, 49, 50];
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** The editable lines behind a set of sheet rows: a whole block is one button (to its first row), the rest one each. */
+function feedLinks(rows: readonly number[]): FeedLink[] {
+  const left = new Set(rows);
+  const out: FeedLink[] = [];
+  const link = (row: number, label: string): FeedLink | null => {
+    const line = TYPED_ROW[row] ?? OVERRIDE_ROW[row];
+    return line ? {label, row, line, once: line === 'opening_inventory' || line === 'opening_customers'} : null;
+  };
+  for (const [g, name] of GROUPS) if (g.every((r) => left.has(r))) { g.forEach((r) => left.delete(r)); const l = link(g[0], capital(name.replace(/^the /, ''))); if (l) out.push(l); }
+  for (const r of [...left].sort((a, b) => a - b)) { const l = link(r, rowName(r)); if (l) out.push(l); }
+  return out;
+}
+/**
+ * What a computed cell says when clicked (owner design 2026-12-03: computed lines are never typed over): the formula in words and the editable
+ * lines that feed it. `line` = the row's actual line or its target line. Null when the cell is not computed (a typed or synced actual, an input target).
+ * Target lines have no feed buttons yet: targets become editable in a later slice.
+ */
+export function computedInfo(row: number, line: 'actual' | 'target'): ComputedInfo | null {
+  if (line === 'target') {
+    const r = SHEET_ROWS.find((x) => x.row === row);
+    if (!r || (r.kind !== 'formula' && r.kind !== 'check')) return null;
+    const calc = CALC[row];
+    return {formula: TARGET_FORMULA[row] ?? (calc ? namedFormula(calc.from) : 'the plan rows above it'), feeds: []};
+  }
+  if (row === 51) return {formula: TARGET_FORMULA[51], feeds: feedLinks(GMV_ROWS)};
+  const s = actualSource(row);
+  if (s?.kind !== 'calc') return null;
+  const refs = rowRefs(s.from);
+  const gmv = refs.includes(51) ? GMV_ROWS : GMV_ROWS.filter((r) => refs.includes(r));
+  const feeds = feedLinks([...gmv, ...(s.feeds ?? [])]);
+  if (s.opening) feeds.push({label: 'Opening cash', row: 90, line: 'opening_cash', once: true});
+  return {formula: namedFormula(s.from), feeds};
 }

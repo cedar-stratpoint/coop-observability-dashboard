@@ -38,14 +38,14 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
     expect(rows.every((r) => Number(r.amount_php) === 0)).toBe(true);
   });
 
-  it('BHR-06: content and other is never typed: the RPC rejects it; its sheet rows are typed instead (overhead and COGS are BHR-10 overrides, below)', async () => {
-    expect((await set('content_other', 1, null)).error?.message).toBe('invalid_line');
+  it('BHR-06: a total (overhead, COGS, content and other) is never typed: the RPC rejects it; its sheet rows are typed instead', async () => {
+    for (const parent of ['overhead', 'cogs', 'content_other']) expect((await set(parent, 1, null)).error?.message, parent).toBe('invalid_line');
     expect(((await sb().from('plan_actuals').select('metric').eq('month', M)).data ?? []).length).toBe(0);
   });
 
-  describe('BHR-10: overrides of the P&L lines', () => {
-    const OVERRIDES = ['gmv_marketplace', 'gmv_website', 'gmv_events', 'gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda'];
-    it('every override id is saved in pesos, logged with old and new value, and compare-and-set', async () => {
+  describe('BHR-10: overrides of the three synced GMV channels', () => {
+    const OVERRIDES = ['gmv_marketplace', 'gmv_website', 'gmv_events'];
+    it('each channel override is saved in pesos, logged with old and new value, and compare-and-set', async () => {
       for (const id of OVERRIDES) {
         expect((await set(id, 86300, null, 'a@x.com')).error, id).toBeNull();
         expect(await cell(id), id).toBe(86300);
@@ -54,30 +54,31 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
       const l = await logs();
       expect(l.map((r) => [r.metric, r.action, r.old_value, Number(r.new_value)])).toEqual(OVERRIDES.map((id) => [id, 'edit', null, 86300]));
     });
-    it('only CM1, CM2, CM3 and EBITDA may be negative; a GMV or cost line may not', async () => {
-      for (const id of ['cm1', 'cm2', 'cm3', 'ebitda']) {
-        expect((await set(id, -5000, null)).error, id).toBeNull();
-        expect(await cell(id), id).toBe(-5000);
+    it('computed lines are never typed over: Total GMV, COGS, CM1-CM3, ad spend, overhead and EBITDA are refused', async () => {
+      for (const id of ['gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda']) {
+        expect((await set(id, 1, null)).error?.message, id).toBe('invalid_line');
+        expect(await cell(id), id).toBeNaN();
       }
-      for (const id of ['gmv_marketplace', 'gmv_website', 'gmv_events', 'gmv_total', 'cogs', 'ads', 'overhead']) {
+    });
+    it('a GMV override is never negative', async () => {
+      for (const id of OVERRIDES) {
         expect((await set(id, -1, null)).error?.message, id).toBe('negative_cost');
         expect(await cell(id), id).toBeNaN();
       }
     });
-    it('a null amount clears the override (Reset) and the clear is logged', async () => {
-      await set('cm1', 55100, null, 'a@x.com');
-      expect((await set('cm1', null, 55100, 'b@x.com')).error).toBeNull();
-      expect(await cell('cm1')).toBeNaN();
-      expect((await logs()).map((r) => [r.metric, r.action, Number(r.old_value ?? NaN), r.new_value === null ? null : Number(r.new_value), r.actor])).toEqual([['cm1', 'edit', NaN, 55100, 'a@x.com'], ['cm1', 'clear', 55100, null, 'b@x.com']]);
+    it('Reset (a null amount) clears the override and logs a clear with the override as the old value', async () => {
+      await set('gmv_marketplace', 86300, null, 'a@x.com');
+      expect((await set('gmv_marketplace', null, 86300, 'b@x.com')).error).toBeNull();
+      expect(await cell('gmv_marketplace')).toBeNaN();
+      expect((await logs()).map((r) => [r.metric, r.action, Number(r.old_value ?? NaN), r.new_value === null ? null : Number(r.new_value), r.actor])).toEqual([['gmv_marketplace', 'edit', NaN, 86300, 'a@x.com'], ['gmv_marketplace', 'clear', 86300, null, 'b@x.com']]);
     });
-    it('a closed month refuses an override, and its stored override stays', async () => {
+    it('a closed month refuses an override and a Reset, and its stored override stays', async () => {
       await set('gmv_marketplace', 100, null);
       const v = (await sb().from('plan_versions').select('id').limit(1)).data![0].id;
       await sb().from('plan_month_closes').insert({month: M, plan_version: v, closed_by: 'x@x.com'});
       try {
         expect((await set('gmv_marketplace', 200, 100)).error?.message).toBe('month_closed');
         expect((await set('gmv_marketplace', null, 100)).error?.message).toBe('month_closed');
-        expect((await set('cm1', 1, null)).error?.message).toBe('month_closed');
         expect(await cell('gmv_marketplace')).toBe(100);
       } finally {
         await sb().from('plan_month_closes').delete().eq('month', M);
