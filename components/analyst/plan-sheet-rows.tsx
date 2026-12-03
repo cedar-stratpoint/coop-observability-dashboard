@@ -10,8 +10,9 @@ import {
   type ActualCell, type ClosedMonth, type LineSeries, type OverrideId, type PlanData, type Status,
 } from '@/src/plan-compute';
 import {fmtPh} from '@/src/crm-compute';
-import {SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, computedInfo, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type ComputedInfo, type FeedLink, type SheetRow} from '@/src/plan-sheet';
+import {CM3_CAPTION, CM3_CHANNEL_ROWS, SHEET_ROWS, OVERRIDE_ROW, channelInfo, sheetRow, actualKind, actualSource, blockOf, computedInfo, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type ComputedInfo, type FeedLink, type SheetRow} from '@/src/plan-sheet';
 import {CellPopover, POP_BTN, POP_BTN_PRIMARY} from './cell-popover';
+import {cm3ByChannel, type Cm3Split} from '@/src/plan-cm3';
 import {changedExisting, fmtLogValue, forCell, type CellRef, type HistoryItem} from '@/src/plan-history';
 
 /** The amber "edited" look of a typed-over cell (style-guide --amber-bg, the "review required" tag colour). */
@@ -167,8 +168,8 @@ export function OverrideWarnBody({metric, onGo, onCancel}: {metric: OverrideId; 
  * BHR-10: a computed (ƒ) cell is never typed over. Its value is a button; a click opens "Computed · can't be typed over": the formula in words, and one
  * button per editable line that feeds it (a viewer gets no buttons). A button scrolls to that line's cell and starts its edit flow.
  */
-function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, className, why, children}: {row: number; line: 'actual' | 'target'; mo: string; plan: PlanData; nowKey: string; edit: Edit; status?: Status; title?: string; className: string; /** A missed Total GMV or cash: the existing drilldown, offered as "See why" in the popover. */ why?: () => void; children: React.ReactNode}) {
-  const info = computedInfo(row, line);
+function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, className, why, info: own, name, children}: {row: number; /** BHR-10 Slice C: a display row (a CM3 channel line) brings its own explanation and name. */ info?: ComputedInfo; name?: string; line: 'actual' | 'target'; mo: string; plan: PlanData; nowKey: string; edit: Edit; status?: Status; title?: string; className: string; /** A missed Total GMV or cash: the existing drilldown, offered as "See why" in the popover. */ why?: () => void; children: React.ReactNode}) {
+  const info = own ?? computedInfo(row, line);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = (refocus: boolean) => { setOpen(false); if (refocus) anchor?.focus(); };
@@ -177,7 +178,7 @@ function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, classNa
     <td data-status={status} data-computed={row} title={title} className={cn(className, 'p-0 md:p-0')}>
       <button ref={setAnchor} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn(CELL_BTN, COMPUTED_BTN)}>{children}</button>
       {open && (
-        <CellPopover anchor={anchor} onClose={close} label={`${rowName(row)}, ${monthTag(mo)}: computed`}>
+        <CellPopover anchor={anchor} onClose={close} label={`${name ?? rowName(row)}, ${monthTag(mo)}: computed`}>
           <ComputedBody info={info} onWhy={why ? () => { setOpen(false); why(); } : undefined}
             onFeed={edit.goTo && edit.canEdit ? (f) => { setOpen(false); edit.goTo?.(f.once ? plan.months[0] : mo, f.line); } : null}
             canFeed={(f) => { const m = f.once ? plan.months[0] : mo; return monthPhase(m, nowKey) !== 'future' && !edit.closes[m]; }} />
@@ -337,6 +338,86 @@ function stillToFill(s: ActualSource | null, lines: LineSeries, i: number): {ful
 /** The INPUTS — DRIVERS block's toggle, rows 6 to 46 behind it. */
 const INPUTS_COUNT = SHEET_ROWS.filter((r) => blockOf(r.row) === 'inputs' && r.row > 5 && r.kind !== 'header').length;
 
+/** BHR-10 Slice C: whether the CM3-by-channel rows are open (open by default), remembered per viewer in this browser: a convenience only, so every access is guarded. */
+const CHANNELS_KEY = 'coop.health-report.cm3-by-channel';
+function useByChannel(): [boolean, () => void] {
+  const [open, setOpen] = useState(true);
+  useEffect(() => { try { if (window.localStorage.getItem(CHANNELS_KEY) === 'closed') setOpen(false); } catch { /* storage blocked: keep the default */ } }, []);
+  return [open, () => setOpen((o) => { const next = !o; try { window.localStorage.setItem(CHANNELS_KEY, next ? 'open' : 'closed'); } catch { /* not remembered */ } return next; })];
+}
+/** The small "By channel" button on the CM3 label. Inside the label cell, so the row never changes height. */
+function ChannelToggle({open, onToggle}: {open: boolean; onToggle: () => void}) {
+  return (
+    <button type="button" data-channels-toggle aria-expanded={open} onClick={onToggle}
+      className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-accent px-2 py-px text-[11px] font-semibold normal-case text-primary hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-6">
+      By channel<ChevronDown className={cn('size-3 transition-transform duration-150 motion-reduce:transition-none', !open && '-rotate-90')} aria-hidden />
+    </button>
+  );
+}
+const CHANNEL_DOT: Record<string, string> = {mp: 'bg-[#E8502F]', ev: 'bg-[#C9873F]', web: 'bg-[#2E7D57]'};
+/** One value of a channel line: ₱'000 like the grid, then "x% of GMV" on a second line (the cell has two lines already, like "partial"). */
+function ChannelValue({value, gmv, partial, i}: {value: number; gmv: number | null; partial?: boolean; i: number}) {
+  const row = sheetRow(72)!;
+  return (
+    <>
+      {fmtCell(row, value, i)}
+      {partial ? <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">partial</span>
+        : gmv !== null && gmv > 0 ? <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">{(value / gmv * 100).toFixed(1)}% of GMV</span> : null}
+    </>
+  );
+}
+/** BHR-10 Slice C: under CM3, each channel's CM3 as a target line and a computed actual line, then one caption row. Computed: a click explains it (Task 1 popover). */
+function ChannelRows({plan, nowKey, edit, col, split, sheet}: {plan: PlanData; nowKey: string; edit: Edit; col: (i: number) => string; split: {t: Cm3Split | null; a: Cm3Split | null}[]; sheet: Record<number, ActualCell[]>}) {
+  const n = plan.months.length;
+  const gmvOf = (ch: (typeof CM3_CHANNEL_ROWS)[number], i: number, line: 'actual' | 'target'): number | null => {
+    return line === 'target' ? (plan.targets[targetId(sheetRow(ch.gmv)!)]?.[i] ?? null) : (sheet[ch.gmv]?.[i]?.value ?? null);
+  };
+  return (
+    <>
+      {CM3_CHANNEL_ROWS.map((ch) => (
+        <Fragment key={ch.rowId}>
+          <tr data-channel-row={ch.rowId} data-line-kind="target">
+            <th scope="row" className={cn(SHEET_LABEL, 'pl-5 font-semibold max-md:pl-3.5')}>
+              <span className="flex items-center gap-1.5"><span aria-hidden className={cn('size-2 shrink-0 rounded-full', CHANNEL_DOT[ch.id])} /><span className="[overflow-wrap:anywhere]">CM3 · {ch.name}</span></span>
+              <span className="block text-[10.5px] font-normal text-muted-foreground max-md:hidden">{ch.sub}</span>
+            </th>
+            {plan.months.map((mo, i) => {
+              const v = split[i].t?.[ch.id] ?? null;
+              return (
+                <ComputedCell key={mo} row={72} line="target" mo={mo} plan={plan} nowKey={nowKey} edit={edit} info={channelInfo(ch, 'target')} name={`CM3 ${ch.name} target`}
+                  className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>
+                  {v === null ? '—' : <ChannelValue value={v} gmv={gmvOf(ch, i, 'target')} i={i} />}
+                </ComputedCell>
+              );
+            })}
+          </tr>
+          <tr data-channel-row={ch.rowId} data-line-kind="actual" data-actual-kind="computed">
+            <th scope="row" className={cn(SUB_CELL, 'md:max-w-[260px]')}><span className="uppercase">actual</span><InfoTip text={`Worked out: ${channelInfo(ch, 'actual').formula}.`} icon={SquareFunction} data-source="calc" label={`Worked out by a formula: where CM3 ${ch.name} actual comes from`} className="ml-0.5 [&_svg]:size-3.5" /></th>
+            {plan.months.map((mo, i) => {
+              const phase = monthPhase(mo, nowKey);
+              const cls = cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold text-muted-foreground md:py-[3px]', phase === 'current' && 'font-normal italic', col(i));
+              if (phase === 'future') return <td key={mo} className={cls} />;
+              const s = split[i].a;
+              const v = s?.[ch.id] ?? null;
+              return (
+                <ComputedCell key={mo} row={72} line="actual" mo={mo} plan={plan} nowKey={nowKey} edit={edit} info={channelInfo(ch, 'actual')} name={`CM3 ${ch.name} actual`} className={cls}>
+                  {v === null || !s ? <span className="sr-only">waiting</span> : <ChannelValue value={v} gmv={gmvOf(ch, i, 'actual')} partial={s.partial} i={i} />}
+                </ComputedCell>
+              );
+            })}
+          </tr>
+        </Fragment>
+      ))}
+      <tr data-channel-caption>
+        <td className="sticky left-0 z-10 border-b border-r-2 border-border bg-card" />
+        <td colSpan={n} className="border-b border-border bg-card px-2 py-1.5 text-left text-[11px] font-normal leading-snug text-muted-foreground">
+          <span className="block max-w-[640px] whitespace-normal">{CM3_CAPTION}</span>
+        </td>
+      </tr>
+    </>
+  );
+}
+
 /** The phone's 3-month window: where it starts, and a jump back to the first month. */
 export interface PhoneWindow {start: number; toFirst: () => void}
 
@@ -361,6 +442,13 @@ function OnceCell({i, plan, win, col}: {i: number; plan: PlanData; win?: PhoneWi
 export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsOpen, setInputsOpen}: {plan: PlanData; nowKey: string; actuals: Actuals; edit: Edit; col: (i: number) => string; win?: PhoneWindow; onWhy: (id: string, i: number) => void; inputsOpen: boolean; setInputsOpen: (open: boolean) => void}) {
   const sheet = useMemo(() => sheetActuals(plan, actuals, edit.lines), [plan, actuals, edit.lines]);
   const n = plan.months.length;
+  const [byChannel, toggleChannels] = useByChannel();
+  /** CM3 split by channel per month: targets from the target lines, actuals from the computed sheet lines (null = waiting). */
+  const split = useMemo(() => {
+    const tget = (i: number) => (row: number) => { const r = sheetRow(row); return {value: r ? (plan.targets[targetId(r)]?.[i] ?? null) : null}; };
+    const aget = (i: number) => (row: number) => { const c = sheet[row]?.[i] ?? GAP; return {value: c.value, partial: c.state === 'partial'}; };
+    return plan.months.map((_, i) => ({t: cm3ByChannel(tget(i)), a: cm3ByChannel(aget(i))}));
+  }, [plan, sheet]);
   const ActualLabel = ({row}: {row: number}) => <th scope="row" className={cn(SUB_CELL, 'md:max-w-[260px]')}><span className="uppercase">actual</span><SourceTip source={actualSource(row)!} /></th>;
   return (
     <>
@@ -401,7 +489,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
           </tr>
         ) : (
           <tr data-sheet-row={r.row} data-line-kind="target" data-dir={r.dir}>
-            <th scope="row" title={r.label.trim()} className={cn(SHEET_LABEL, 'font-semibold')}>{sheetLabel(r)}</th>
+            <th scope="row" title={r.label.trim()} className={cn(SHEET_LABEL, 'font-semibold')}>{sheetLabel(r)}{r.row === 72 && <ChannelToggle open={byChannel} onToggle={toggleChannels} />}</th>
             {plan.months.map((mo, i) => <ComputedCell key={mo} row={r.row} line="target" mo={mo} plan={plan} nowKey={nowKey} edit={edit} className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>{fmtCell(r, plan.targets[id]?.[i], i)}</ComputedCell>)}
           </tr>
         );
@@ -438,6 +526,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                 })}
               </tr>
             ))(actualSource(r.row))}
+            {r.row === 72 && byChannel && <ChannelRows plan={plan} nowKey={nowKey} edit={edit} col={col} split={split} sheet={sheet} />}
             {r.row === 90 && (
               // The sheet starts cash from 0 and has no opening-cash cell: Coop asks for the bank balance at the start of the first month, once.
               <tr data-sheet-actual="opening_cash" data-actual-kind="typed">
