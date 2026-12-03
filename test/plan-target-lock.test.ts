@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
-// Scope-down rule: the plan is FIXED targets from the workbook. Only targets that are workbook inputs may be edited, and never when the edit would leave a derived
-// target (CM, EBITDA, cash, coverage, customers, CAC) silently out of date, because Coop does not recalculate the plan. The action enforces it; the page greys the cell with the reason.
+// The plan's computed targets are never typed. BHR-10 Slice D (owner, 2026-12-03): the sheet's INPUT targets (drivers, input lines, settings) ARE editable behind a
+// warning that says the targets built from them don't follow yet; test/plan-target-edit.test.ts covers the open side. The action enforces the lock before the RPC.
 const session = vi.hoisted(() => ({email: 'a@x.com' as string | null}));
 const rpc = vi.hoisted(() => vi.fn(async () => ({error: null as null | {message: string}})));
 vi.mock('server-only', () => ({}));
@@ -14,7 +14,7 @@ vi.mock('../src/plan-data', () => ({planClient: () => ({rpc}), getGmvActuals: vi
 import {editTargetsAction} from '../src/plan-actions';
 import {METRICS, metricStatus, targetEditable, targetLock} from '../src/plan-compute';
 
-const DERIVED = ['cm1', 'cm1_pct', 'cm2', 'cm2_pct', 'cm3', 'cm3_pct', 'ebitda', 'ebitda_pct', 'cash', 'coverage', 'cac', 'customers'];
+const DERIVED = ['cm1', 'cm1_pct', 'cm2', 'cm2_pct', 'cm3', 'cm3_pct', 'ebitda', 'ebitda_pct', 'cash', 'cac', 'customers', 'gmv_events', 'gmv_website', 'gmv_marketplace', 'overhead'];
 
 describe('targetLock', () => {
   it.each(DERIVED)('%s is derived: locked, with a plain reason', (id) => {
@@ -26,23 +26,29 @@ describe('targetLock', () => {
   it('Total GMV is locked: it is the sum of its channels', () => {
     expect(targetLock('gmv_total')).toEqual({locked: true, reason: expect.stringMatching(/sum of the three channels/i)});
   });
-  it.each(['gmv_events', 'gmv_website', 'gmv_marketplace', 'overhead', 'roas'])('input %s is locked while its edit would leave derived targets stale, and says which', (id) => {
-    const l = targetLock(id) as {locked: true; reason: string};
-    expect(l.locked).toBe(true);
-    expect(l.reason).toMatch(/out of date/);
-    expect(l.reason).toMatch(/EBITDA/);
-    expect(targetEditable('2027-01-01', id, '2026-11', {})).toBe(false);
+  it.each(['roas', 'coverage', 'r8', 'r33', 'aov'])('input %s is open (BHR-10 Slice D)', (id) => {
+    expect(targetLock(id)).toEqual({locked: false});
+    expect(targetEditable('2027-01-01', id, '2026-11', {})).toBe(true);
   });
   it('an unknown metric is locked too', () => expect(targetLock('nope').locked).toBe(true));
 });
 
 describe('editTargetsAction refuses a locked target before the RPC', () => {
   beforeEach(() => { session.email = 'a@x.com'; rpc.mockClear(); });
-  it.each([...DERIVED, 'gmv_events', 'gmv_marketplace', 'overhead', 'roas'])('%s', async (metric) => {
+  it.each(DERIVED)('%s', async (metric) => {
     const r = await editTargetsAction({changes: [{month: '2027-01-01', metric, value: 1}], reason: 'why', expectedVersion: 1});
     expect(r.ok).toBe(false);
-    expect((r as {error: string}).error).toMatch(/calculated|out of date/i);
+    expect((r as {error: string}).error).toMatch(/calculated/i);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('editTargetsAction passes an input target (a sheet r-id or a setting) to the RPC', () => {
+  beforeEach(() => { session.email = 'a@x.com'; rpc.mockClear(); });
+  it.each(['r8', 'roas', 'coverage', 'r98'])('%s', async (metric) => {
+    const r = await editTargetsAction({changes: [{month: '2027-01-01', metric, value: 1}], reason: 'why', expectedVersion: 1});
+    expect(r).toEqual({ok: true});
+    expect(rpc).toHaveBeenCalledWith('plan_edit_targets', {p_changes: [{month: '2027-01-01', metric, value: 1}], p_reason: 'why', p_by: 'a@x.com', p_expected_version: 1});
   });
 });
 

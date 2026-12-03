@@ -2,7 +2,7 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
-import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, type ActualCell, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
+import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
 import {eventsCells, marketplaceCells, totalCells, websiteCells} from './plan-gmv';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
@@ -12,6 +12,7 @@ import {dailyRowsToDigests} from './daily-sales-digests';
 import {rollupChannels} from './period-rollup';
 import {phDay} from './custom-range';
 import {fetchAllRows} from './pos-fetch-paginate';
+import {mapTargetChanges, type PlanTargetChange} from './plan-history';
 
 // SERVER-ONLY read seam for the Business Health Report's PLAN (targets only; actuals arrive in BHR-02/03). Service-role, archive project,
 // no dependence on the caller's company context: the page guard (requireHealthReportAccess) decides who may see it, so a Coop Admin works.
@@ -114,7 +115,8 @@ export function planClient() {
  * not applied: the page then shows no typed numbers and no inputs (it never lets someone type blind over values it could not read).
  */
 export async function getTypedLines(months: readonly string[]): Promise<{lines: LineSeries} | null> {
-  const lines: Record<string, (number | null)[]> = Object.fromEntries(ALL_LINE_IDS.map((id) => [id, months.map(() => null)]));
+  // BHR-10: the P&L overrides are stored rows too (by their own metric id), read here and applied by resolveActuals.
+  const lines: Record<string, (number | null)[]> = Object.fromEntries([...ALL_LINE_IDS, ...OVERRIDE_IDS].map((id) => [id, months.map(() => null)]));
   const sb = planClient();
   if (!sb) return {lines}; // mock mode: nothing typed, nothing saved
   try {
@@ -130,6 +132,24 @@ export async function getTypedLines(months: readonly string[]): Promise<{lines: 
   }
 }
 
+
+// ---- BHR-10: the change log ---------------------------------------------------------------------------------------------------------
+/**
+ * Every logged change to the plan months (edits and clears of a line or override, closes, unlocks), newest first, mapped by mapPlanLog (a row it
+ * cannot name is dropped). Never cached: it moves with every save, and the save's revalidatePath brings it back fresh like the lines. Selects only
+ * the log columns (no id). Mock mode: none. Null when the read failed: a page must then show no log, never a wrong one.
+ */
+export async function getPlanLog(months: readonly string[]): Promise<PlanLogEntry[] | null> {
+  const sb = planClient();
+  if (!sb || months.length === 0) return [];
+  try {
+    const rows = await fetchAllRows('plan_actuals_log', (from, to) => sb.from('plan_actuals_log').select('at,actor,month,metric,action,old_value,new_value,reason').order('at', {ascending: false}).order('id', {ascending: false}).range(from, to));
+    return mapPlanLog(rows, months);
+  } catch (error) {
+    console.warn(`plan actuals: change log read failed: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
 
 // ---- BHR-04: closed months --------------------------------------------------------------------------------------------------------
 /** Closed months by 'YYYY-MM-01', never cached. Null when the read failed: the page then shows no close controls (and no inputs). */
@@ -147,8 +167,11 @@ export async function getMonthCloses(): Promise<Record<string, ClosedMonth> | nu
 }
 
 // ---- BHR-05: plan versions ---------------------------------------------------------------------------------------
-/** Targets of the versions the closed months closed under, for those months only (a closed month is judged against its own version). Never cached. */
-export async function getClosedTargets(closes: Readonly<Record<string, ClosedMonth>>): Promise<ClosedTargetRow[]> {
+/**
+ * Targets of the versions the closed months closed under, for those months only (a closed month is judged against its own version). Never cached.
+ * Null when the read failed: without them a closed month would silently show the newest version, so the page treats it like unreadable closes.
+ */
+export async function getClosedTargets(closes: Readonly<Record<string, ClosedMonth>>): Promise<ClosedTargetRow[] | null> {
   const sb = planClient();
   const months = Object.keys(closes);
   if (!sb || months.length === 0) return [];
@@ -158,7 +181,7 @@ export async function getClosedTargets(closes: Readonly<Record<string, ClosedMon
     return rows as unknown as ClosedTargetRow[];
   } catch (error) {
     console.warn(`plan targets: closed-month versions read failed: ${error instanceof Error ? error.message : String(error)}`);
-    return [];
+    return null;
   }
 }
 
@@ -170,4 +193,26 @@ export async function getPlanVersions(limit = 8): Promise<PlanVersionInfo[]> {
   const {data, error} = await sb.from('plan_versions').select('id,label,reason,created_by,created_at').order('id', {ascending: false}).limit(limit);
   if (error) { console.warn(`plan versions read failed: ${error.message}`); return []; }
   return (data ?? []).map((r) => ({id: Number(r.id), label: r.label as string, reason: (r.reason as string | null) ?? null, by: (r.created_by as string | null) ?? null, at: r.created_at as string}));
+}
+
+/**
+ * BHR-10 Slice D: target and setting edits for History, newest version first: the view plan_target_changes (each version against the one before it;
+ * supabase/plan_report.sql). Never cached: it moves with every target save. Mock mode: none. Null when the read failed (the page then shows no
+ * History, never a partial one); [] when the view is not applied yet.
+ */
+export async function getPlanTargetChanges(): Promise<PlanTargetChange[] | null> {
+  const sb = planClient();
+  if (!sb) return [];
+  try {
+    const rows = await fetchAllRows('plan_target_changes', (from, to) => sb.from('plan_target_changes').select('plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value')
+      .order('plan_version', {ascending: false}).order('metric', {ascending: true}).order('month', {ascending: true}).range(from, to));
+    return mapTargetChanges(rows as unknown as Record<string, unknown>[]);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    // Not applied on this database yet: the old plan_edit_targets cannot make an input-target version either, so there is nothing to list.
+    // Only the view itself missing counts (PostgREST's schema-cache miss, or Postgres' relation not found); a missing COLUMN is drift: null.
+    if (/Could not find the table|relation "(public\.)?plan_target_changes" does not exist/.test(msg)) return [];
+    console.warn(`plan targets: change history read failed: ${msg}`);
+    return null;
+  }
 }

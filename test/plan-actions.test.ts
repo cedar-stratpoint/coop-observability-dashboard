@@ -94,6 +94,34 @@ describe('savePlanLineAction', () => {
     rpc.mockResolvedValue({error: {message: 'month_closed'}});
     expect(((await savePlanLineAction(ok)) as {error: string}).error).toMatch(/closed/);
   });
+
+  describe('BHR-10: overrides of the synced GMV channels', () => {
+    it('an editor saves a channel override and clears one (null) through the same RPC', async () => {
+      expect(await savePlanLineAction({...ok, metric: 'gmv_marketplace', amountPhp: 86300})).toEqual({ok: true});
+      expect(rpc).toHaveBeenLastCalledWith('plan_set_actual', expect.objectContaining({p_metric: 'gmv_marketplace', p_amount: 86300, p_expected: null}));
+      expect(await savePlanLineAction({...ok, metric: 'gmv_events', amountPhp: null, expected: 55100})).toEqual({ok: true});
+      expect(rpc).toHaveBeenLastCalledWith('plan_set_actual', expect.objectContaining({p_metric: 'gmv_events', p_amount: null, p_expected: 55100}));
+      expect(revalidatePath).toHaveBeenCalledWith('/health-report');
+    });
+    it('a negative override and any computed line are refused before the RPC', async () => {
+      rpc.mockClear();
+      expect(await savePlanLineAction({...ok, metric: 'gmv_website', amountPhp: -1})).toEqual({ok: false, error: "This line can't be below zero."});
+      for (const metric of ['gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda']) expect(await savePlanLineAction({...ok, metric, amountPhp: 1}), metric).toEqual({ok: false, error: 'Unknown line.'});
+      expect(rpc).not.toHaveBeenCalled();
+    });
+    it('a reader cannot save an override', async () => {
+      memberships.rows = [{companyId: 'zoomy', role: 'analyst'}];
+      expect((await savePlanLineAction({...ok, metric: 'gmv_marketplace', amountPhp: 1})).ok).toBe(false);
+      expect(rpc).not.toHaveBeenCalled();
+    });
+    it('the refusals use the override words: closed month (named), stale value', async () => {
+      rpc.mockResolvedValue({error: {message: 'month_closed'}});
+      expect(await savePlanLineAction({...ok, month: '2026-10-01', metric: 'gmv_marketplace', amountPhp: 1})).toEqual({ok: false, error: "Oct'26 is closed. Unlock it to change this number."});
+      rpc.mockResolvedValue({error: {message: 'stale_value'}});
+      expect(await savePlanLineAction({...ok, metric: 'gmv_marketplace', amountPhp: 1, expected: 5})).toEqual({ok: false, error: 'Someone changed this number while you were typing. It now shows their value; type yours again to replace it.'});
+      expect(revalidatePath).toHaveBeenCalledWith('/health-report');
+    });
+  });
 });
 
 describe('closeMonthAction and unlockMonthAction', () => {

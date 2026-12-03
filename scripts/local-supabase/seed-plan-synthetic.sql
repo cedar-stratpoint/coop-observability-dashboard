@@ -20,3 +20,16 @@ from public.plan_versions v,
           ('coverage'), ('repeat_rate'), ('aov')) k(metric)
 where v.label = 'vSynthetic'
 on conflict (plan_version, month, metric) do nothing;
+
+-- BHR-10 Slice D: the sheet's other INPUT target rows (r<row>, the ids in src/plan-compute.ts INPUT_TARGET_IDS), so test:plan-local covers editing a
+-- driver, an itemised input line and a one-value setting. A setting (r44, r98-r109, r120) repeats one value every month, as the real loader stores it.
+insert into public.plan_targets (plan_version, month, metric, value, note)
+select v.id, m.month::date, k.metric, case when k.setting then 50 else 10 * m.n end, null
+from public.plan_versions v,
+  (select g::date as month, row_number() over (order by g) as n from generate_series('2026-08-01'::date, '2027-12-01'::date, interval '1 month') g) m,
+  (values ('r8', false), ('r10', false), ('r12', false), ('r13', false), ('r14', false), ('r16', false), ('r17', false), ('r18', false), ('r19', false), ('r20', false),
+          ('r24', false), ('r25', false), ('r26', false), ('r28', false), ('r29', false), ('r30', false), ('r31', false), ('r33', false), ('r34', false), ('r35', false),
+          ('r36', false), ('r37', false), ('r38', false), ('r46', false), ('r44', true), ('r98', true), ('r99', true), ('r100', true), ('r101', true), ('r102', true),
+          ('r105', true), ('r106', true), ('r109', true), ('r120', true)) k(metric, setting)
+where v.label = 'vSynthetic'
+on conflict (plan_version, month, metric) do nothing;

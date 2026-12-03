@@ -3,7 +3,7 @@
 // Every workbook value is a TARGET (knowledge/lessons/plan-workbook-is-targets-only.md). An actual is Coop's own number for that row, computed by the
 // sheet's formula from GMV and the typed lines (one per itemised sheet row); a row Coop has no number for has no actual row at all.
 import RAW from './plan-sheet.json';
-import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, type ActualCell, type LineSeries, type MonthPhase, type PlanUnit, type Status} from './plan-compute';
+import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, valueNear, type ActualCell, type LineSeries, type MonthPhase, type OverrideId, type PlanUnit, type Status} from './plan-compute';
 
 export type SheetKind = 'header' | 'section' | 'label' | 'spacer' | 'input' | 'formula' | 'check' | 'static';
 /**
@@ -93,7 +93,8 @@ export function judge(dir: SheetDir, target: number | null, actual: number | nul
  * coverage band. A partial or missing base is null, so the cell waits. Coop has no actual event count yet, so rows 61 and 68 wait.
  */
 export function sheetCtx(r: SheetRow, plan: {targets: Record<string, (number | null)[]>}, actuals: Readonly<Record<string, readonly ActualCell[]>>, i: number): JudgeCtx {
-  const coverageTarget = plan.targets.coverage?.find((v) => v !== null) ?? null;
+  // The month's own value: a closed month keeps the setting of the version it closed under (BHR-10: settings can be edited).
+  const coverageTarget = valueNear(plan.targets.coverage, i);
   const coverage = actuals.coverage?.[i]?.value ?? null;
   if (!r.per) return {coverage, coverageTarget};
   let actualBase: number | null = 0, targetBase: number | null = 0;
@@ -135,6 +136,8 @@ export const TYPED_ROW: Readonly<Record<number, string>> = {
   ...Object.fromEntries(Object.entries(LINE_ROW).map(([line, r]) => [r.row, line])),
   9: 'roas', 44: 'opening_inventory', 120: 'opening_customers',
 };
+/** BHR-10: the synced GMV rows an admin may type over on their ACTUAL line (after a warning), and the override each one stores. */
+export const OVERRIDE_ROW: Readonly<Record<number, OverrideId>> = {48: 'gmv_marketplace', 49: 'gmv_website', 50: 'gmv_events'};
 /** The sheet row a typed line (or measure) is entered on. Opening cash is entered under row 90. */
 export const rowOfLine = (id: string): number | undefined => (id === 'opening_cash' ? 90 : Number(Object.entries(TYPED_ROW).find(([, l]) => l === id)?.[0]) || undefined);
 
@@ -169,7 +172,8 @@ export function sheetActuals(plan: Plan, actuals: Readonly<Record<string, readon
 
 /** The sheet's formula per actual row, on a cell reader `g` (metric id, month index). */
 function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Record<number, (i: number) => ActualCell> {
-  const scalar = (id: string): ActualCell => { const v = plan.targets[id]?.find((x) => x !== null) ?? null; return v === null ? GAP : ok(v); };
+  // A one-value setting for month i: that month's own (a closed month keeps the version it closed under; BHR-10 Slice D), else the nearest.
+  const scalar = (id: string, i: number): ActualCell => { const v = valueNear(plan.targets[id], i); return v === null ? GAP : ok(v); };
   const same = (id: string) => (i: number) => g(id, i);
   const growth = (id: string) => (i: number) => (i === 0 ? GAP : f([g(id, i - 1), g(id, i)], ([p, c]) => (p > 0 ? c / p - 1 : null)));
   const shareOf = (cost: (i: number) => ActualCell, gmvIds: string[]) => (i: number) => f([cost(i), ...gmvIds.map((id) => g(id, i))], ([c, ...gs]) => div([c, gs.reduce((t, x) => t + x, 0)]));
@@ -191,12 +195,12 @@ function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Reco
     75: same('ebitda'), 76: same('ebitda_pct'), 77: (i) => f([g('cm2_pct', i)], ([p]) => (p !== 0 ? 1 / p : null)), // negative when CM2 is, as the sheet
     // row 82 (the plug, = row 41) shows its target only
     81: same('ebitda'), 83: same('on_hand'), 84: same('coverage'),
-    85: (i) => f([g('coverage', i), scalar('coverage')], ([c, t]) => (atLeast(c, t) ? 1 : 0)),
+    85: (i) => f([g('coverage', i), scalar('coverage', i)], ([c, t]) => (atLeast(c, t) ? 1 : 0)),
     86: (i) => f([g('ebitda', i), g('cogs', i), g('inv_purchases_paid', i)], ([e, c, b]) => e + c - b),
     87: same('bridge_funding'), 88: same('liability_settlement'), 89: same('freight_onetime'), 90: same('cash'),
     91: (i) => f([g('cash', i)], ([c]) => (c >= 0 ? 1 : 0)),
     94: same('gmv_total'), 95: (i) => f([g('gmv_total', i)], ([m]) => m * 12), 96: same('cac'),
-    113: same('customers'), 114: (i) => f([g('customers', i), scalar('r103')], div), 115: (i) => f([g('gmv_total', i), scalar('r110')], ([m, s]) => div([m * 12, s])),
+    113: same('customers'), 114: (i) => f([g('customers', i), scalar('r103', i)], div), 115: (i) => f([g('gmv_total', i), scalar('r110', i)], ([m, s]) => div([m * 12, s])),
     120: firstMonth('opening_customers'), 121: same('customers'), 122: same('new_customers'), 123: same('repeat_gmv'), 124: same('new_gmv'),
     125: (i) => f([g('repeat_gmv', i), g('gmv_marketplace', i), g('gmv_website', i)], ([r, m, w]) => (r > m + w ? 0 : 1)),
   };
@@ -317,4 +321,77 @@ export function fmtCell(r: SheetRow, v: number | null | undefined, i = 0): strin
   const code = (i === 0 && r.fmtFirst) || r.fmt;
   if (r.unit === 'check' || !code) return fmtSheet(r.unit ?? 'num', v, r.fail);
   return fmtExcel(code, v / unitScale(r.unit!));
+}
+
+/* ---------- BHR-10: a computed cell explains itself instead of taking a number ---------- */
+
+/**
+ * The workbook's formula for the TARGET rows whose actual comes from somewhere else (typed, synced) or that have no actual, in words. Every other
+ * computed target row uses the same formula as its actual (the CALC table). Coop does not recalculate targets yet (BHR-10 Slice E): these are the
+ * workbook's formulas, shown so the reader knows what the number is built from.
+ */
+const TARGET_FORMULA: Readonly<Record<number, string>> = {
+  48: 'last month × (1 + Marketplace GMV growth)', 49: 'last month × (1 + Website GMV growth)', 50: '# events × revenue per event',
+  51: 'Marketplace GMV + Website GMV + Events GMV',
+  52: 'Marketplace GMV × Marketplace COGS %', 53: 'Website GMV × Website COGS %', 54: 'Events GMV × Events COGS %',
+  59: 'Marketplace GMV × take % + Website GMV × take %', 60: '(Marketplace + Website GMV) × fulfilment %', 61: '# events × cost per event',
+  64: 'Marketplace GMV × paid share', 65: 'Website GMV × paid share', 66: 'paid GMV ÷ ROAS', 67: 'paid GMV ÷ ROAS', 68: '# events × marketing per event',
+  69: 'Content & Socials spend', 70: 'Other spend costs', 78: 'ROAS − break-even ROAS', 82: 'inventory purchases',
+};
+/** One line a computed cell is built from, as a button target: the sheet row and the line id typed (or typed over) on it; `once` = first month only. */
+export interface FeedLink {label: string; row: number; line: string; once: boolean}
+export interface ComputedInfo {formula: string; feeds: FeedLink[]}
+const GMV_ROWS = [48, 49, 50];
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** The editable lines behind a set of sheet rows: a whole block is one button (to its first row), the rest one each. */
+function feedLinks(rows: readonly number[]): FeedLink[] {
+  const left = new Set(rows);
+  const out: FeedLink[] = [];
+  const link = (row: number, label: string): FeedLink | null => {
+    const line = TYPED_ROW[row] ?? OVERRIDE_ROW[row];
+    return line ? {label, row, line, once: line === 'opening_inventory' || line === 'opening_customers'} : null;
+  };
+  for (const [g, name] of GROUPS) if (g.every((r) => left.has(r))) { g.forEach((r) => left.delete(r)); const l = link(g[0], capital(name.replace(/^the /, ''))); if (l) out.push(l); }
+  for (const r of [...left].sort((a, b) => a - b)) { const l = link(r, rowName(r)); if (l) out.push(l); }
+  return out;
+}
+/**
+ * What a computed cell says when clicked (owner design 2026-12-03: computed lines are never typed over): the formula in words and the editable
+ * lines that feed it. `line` = the row's actual line or its target line. Null when the cell is not computed (a typed or synced actual, an input target).
+ * Target lines have no feed buttons yet: that waits on target formulas (Slice E), which have not shipped.
+ */
+export function computedInfo(row: number, line: 'actual' | 'target'): ComputedInfo | null {
+  if (line === 'target') {
+    const r = SHEET_ROWS.find((x) => x.row === row);
+    if (!r || (r.kind !== 'formula' && r.kind !== 'check')) return null;
+    const calc = CALC[row];
+    return {formula: TARGET_FORMULA[row] ?? (calc ? namedFormula(calc.from) : 'the plan rows above it'), feeds: []};
+  }
+  if (row === 51) return {formula: TARGET_FORMULA[51], feeds: feedLinks(GMV_ROWS)};
+  const s = actualSource(row);
+  if (s?.kind !== 'calc') return null;
+  const refs = rowRefs(s.from);
+  const gmv = refs.includes(51) ? GMV_ROWS : GMV_ROWS.filter((r) => refs.includes(r));
+  const feeds = feedLinks([...gmv, ...(s.feeds ?? [])]);
+  if (s.opening) feeds.push({label: 'Opening cash', row: 90, line: 'opening_cash', once: true});
+  return {formula: namedFormula(s.from), feeds};
+}
+
+/* ---------- BHR-10 Slice C: CM3 by channel (display rows under CM3, not sheet rows) ---------- */
+
+export interface Cm3Channel {id: 'mp' | 'ev' | 'web'; name: string; sub: string; /** The row-id of its two display lines. */ rowId: string; gmv: number; cogs: number; ad: number}
+/** In the order the rows are shown. Marketplace first (the biggest), Events, Website. */
+export const CM3_CHANNEL_ROWS: readonly Cm3Channel[] = [
+  {id: 'mp', name: 'Marketplace', sub: 'Shopee + Lazada', rowId: 'cm3_marketplace', gmv: 48, cogs: 52, ad: 66},
+  {id: 'ev', name: 'Events', sub: 'POS events', rowId: 'cm3_events', gmv: 50, cogs: 54, ad: 68},
+  {id: 'web', name: 'Website', sub: 'Shopify', rowId: 'cm3_website', gmv: 49, cogs: 53, ad: 67},
+];
+/** The one caption under the three channel rows. */
+export const CM3_CAPTION = "Each channel: its GMV − its COGS − its delivery cost − its own ad spend − its share of Content & Socials and Other (by GMV). Targets split platform fees and fulfilment between Marketplace and Website by GMV; Events carries its events cost. Until the cost lines are typed, the channels wait, like CM3. The three add up to CM3.";
+/** A channel's CM3 line explained on click (the Task 1 popover): its formula in words, and the editable lines an actual uses. Targets have no feed buttons. */
+export function channelInfo(ch: Cm3Channel, line: 'actual' | 'target'): ComputedInfo {
+  const delivery = ch.id === 'ev' ? rowName(61) : `its share of ${rowName(59)} and ${rowName(60)} (by GMV)`;
+  const formula = `${rowName(ch.gmv)} − ${rowName(ch.cogs)} − ${delivery} − ${rowName(ch.ad)} − its share of ${rowName(69)} and ${rowName(70)} (by GMV)${ch.id === 'ev' ? '. Events also carries any rounding, so the three add up to CM3' : ''}`;
+  if (line === 'target') return {formula, feeds: []};
+  return {formula, feeds: feedLinks([ch.gmv, ch.cogs, ...(ch.id === 'ev' ? [61] : [59, 60]), ch.ad, 69, 70])};
 }
