@@ -34,18 +34,41 @@ Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this on
   lines it uses. Pure code in `src/plan-cm3.ts` (display rows, not sheet rows: ids `cm3_marketplace` / `cm3_events` / `cm3_website`).
 - **History and Revert (Slice B):** a "History (n)" button in the header opens a right-hand drawer (overlay, focus trapped, Esc closes
   and returns focus): every logged change newest first, grouped by day, with initials, name (the part of the email before @), time (Manila), the line as the sheet names it and the month, the old value struck then the new one, an "over synced" badge for the three GMV channels, the reason when there is one, "Show in grid" (closes the drawer, scrolls to the cell and marks it for about 2 s) and "Revert". Revert writes the old value back through the same `plan_set_actual` save, expecting the value the cell holds now, so it is a new log entry (nothing is deleted) and a change made meanwhile is refused as stale. A closed month shows "Month closed" instead of Revert; a viewer sees History without Revert. An amber (typed-over) cell's popover now also shows who, when and the value before, plus "Revert to X" and "History (n)" (the drawer filtered to that cell, a chip with a cross clears it). After every save one polite status line appears with "Undo" (the old value written back as a new save); it replaces the old screen-reader-only note. Reads `getPlanLog` in the page's data flow (null when unreadable: no History button, never a wrong log). A typed (pencil) cell whose latest logged entry changed or cleared an existing value (a first fill is normal and unmarked) stays an input but turns amber and carries a small corner marker button ("Changed by NAME: see history") that opens the same popover (who, when, before, Revert to X, History). Only the newest entry per cell offers Revert; older ones say "Superseded", so a revert never silently overwrites a later edit. Target and plan-setting entries and their badges come with Slice D. Pure data in `src/plan-history.ts`, drawer in `components/analyst/plan-history.tsx`.
+- **Targets, drivers and settings as plan versions (Slice D):** the TARGET cells of the sheet's input rows (INPUTS drivers 8-46,
+  the itemised input lines, stock bought, funding, one-time payments) and the one-value settings (rows 44, 45, 118-120 and the
+  market-sizing inputs 98-102, 105, 106, 109) are editable by an admin: a click opens "You are editing a target" / "You are
+  editing a plan setting" (changes the plan, not what happened; saves as a new plan version; green and red judged against it /
+  one value for every month; targets built from it don't follow yet; closed months keep the version they closed under; revert
+  from History) with an optional "Why" (200 characters), then "Edit target" puts the input ON the cell (it never grows). The
+  save is `editTargetsAction` → `plan_edit_targets`, one change per cell, the reason typed or an automatic "Edited <line> for
+  <month> on the grid". The header tag shows the new version at once; the toast offers Undo. A changed target is amber and
+  opens who / before / workbook value / Revert / History. Computed target rows keep the "Computed" popover.
+  History lists target and setting edits with the badges `target · plan vN` / `plan setting · vN`; Revert is a new version with
+  the old value back (newest entry per cell only, never a closed month or a month already over).
+- **Decision: the engine, widened, not a second write path.** `plan_edit_targets` now allows exactly the sheet's input target ids
+  (`input_ids` in the SQL = `INPUT_TARGET_IDS` in `src/plan-compute.ts`, a test keeps them equal) instead of the five BHR-05 ids;
+  the channel GMV and overhead targets are formula rows on the sheet, so they are now `derived_target`, and the Total GMV
+  re-sum is gone. A monthly target is still the current month on and never closed; a setting (`setting_ids`) is written to
+  every month of the new version (closed months keep reading their own version through `plan_month_closes`). `targetLock`
+  opens exactly those ids. A setting is read from the CURRENT month (grid, coverage band per month, customer roll from the
+  newest month), so a closed first month keeping the old value never hides an edit.
+- **Decision: History from the versions, no new log table.** A version IS the change (who, when, why), so the new read-only view
+  `plan_target_changes` (security_invoker, service role only) lists each version's cells that differ from the version before;
+  `getPlanTargetChanges` reads it and `targetHistoryItems` turns it into entries (a setting's months collapse into one).
 - **Decision: an override, not a new kind of line.** Stored in `plan_actuals` under the line's own id (no extra column,
   `plan-sql-single-file.test.ts` still pins that), through the same `plan_set_actual` (month lock, compare-and-set, log row
   in the same transaction; null = Reset, logged `clear`). The RPC whitelist is `gmv_marketplace`, `gmv_website`, `gmv_events` (any other computed id is `invalid_line`); never negative.
 - **Decision: one resolve step.** `resolveActuals` (`src/plan-compute.ts`) is now the only place the page assembles its
   actuals: snapshot → channel overrides → Total GMV re-summed from the channels → margins, cash, stock, customers, CAC. With no override every number is what it was (tests compare against the old pipeline).
 - **Kept:** Close month still needs only the 21 typed lines, and close gating reads the synced GMV, never an override.
-  A GMV override applies on top of a closed month's snapshot. Targets are not editable in this build.
+  A GMV override applies on top of a closed month's snapshot. (Targets: see Slice D above.)
 - **No layout shift (owner):** the entry cell fills the existing cell, focus is an inset outline, Saving is an opacity
   change, and an error shows in an overlay under the cell (also in the input's title), never as a new line.
-- **SQL re-apply needed** on staging (`syxwixxzmytvhwhkwdvw`) and at release on PROD: `supabase/plan_report.sql`
-  (`create or replace function plan_set_actual`; idempotent). Until it is applied, saving an override is refused as
-  "Unknown line."
+- **SQL re-apply needed (owner step at release, not done by the build)** on staging (`syxwixxzmytvhwhkwdvw`) and on PROD:
+  `supabase/plan_report.sql` (`create or replace function plan_set_actual` and `plan_edit_targets`, `create or replace view
+  plan_target_changes`; idempotent). Until it is applied, saving an override is refused as "Unknown line.", a target edit as
+  "That target is calculated by the workbook…" and History lists no target edits.
+
 ## Unreleased — Scan review: the table's column headings stay pinned while you scroll (Dec 3)
 
 Client ask (via the owner): freeze the columns like Excel, so deep in a long page you can still tell a 5 sits

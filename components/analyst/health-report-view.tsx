@@ -1,7 +1,7 @@
 'use client';
 
 import {NativeSelect} from '@/components/ui/native-select';
-import {Fragment, useCallback, useEffect, useMemo, useState, useTransition} from 'react';
+import {Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {Check, ChevronDown, ChevronLeft, ChevronRight, Lock, Rows3, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
@@ -9,17 +9,17 @@ import {HelpTip as InfoTip} from './help-tip';
 import {axisTicks, fmtAxisTick} from '@/src/plan-axis';
 import {PLAN_HELP} from '@/src/plan-help';
 import type {PlanVersionInfo} from '@/src/plan-data';
-import {closeMonthAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
+import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
 import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
-import {fmtLogValue, historyItems, lineName, revertPayload, undoPayload, type CellRef, type HistoryItem} from '@/src/plan-history';
+import {SETTING_CELL, cellName, fmtLogValue, fmtTargetValue, historyItems, lineName, mergeHistory, revertPayload, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
 import type {PlanLogEntry} from '@/src/plan-compute';
 import {
-  METRICS, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
+  METRICS, settingValue, isSettingTarget, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
   GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {SHEET_ROWS, blockOf, rowOfLine} from '@/src/plan-sheet';
+import {SHEET_ROWS, blockOf, rowName, rowOfLine} from '@/src/plan-sheet';
 import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, monthLabel, type Actuals, type Edit} from './plan-sheet-rows';
 
 // Business Health Report: the workbook plan month by month beside the actuals. GMV actuals (BHR-02) come from Coop's readers; a month with
@@ -403,7 +403,7 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null}: {log?: PlanLogEntry[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
   const [lines, setLines] = useState<LineSeries>(savedLines);
@@ -426,7 +426,16 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const items = useMemo(() => (log ? historyItems(log, closes) : null), [log, closes]);
+  const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey)) : null), [log, targetChanges, closes, nowKey]);
+  // The plan the page shows NOW (its version moves with every target save): what a later Undo or Revert expects.
+  const planRef = useRef(plan);
+  useEffect(() => { planRef.current = plan; }, [plan]);
+  /** A target cell's value now (a setting: its current month's), what a Revert expects. */
+  const targetNow = useCallback((cell: CellRef): number | null => {
+    const id = targetOf(cell);
+    if (!id) return null;
+    return cell.month === SETTING_CELL ? settingValue(plan.targets[id], plan.months, nowKey) : (plan.targets[id]?.[plan.months.indexOf(cell.month)] ?? null);
+  }, [plan, nowKey]);
   const queue = useMemo(() => closeQueue(plan.months, closes, today), [plan.months, closes, today]);
   const waiting = closeWaiting(plan.months, closes, today); // the oldest unclosed month: the header Close button starts here
   const fill = queue.find((m) => REQUIRED_COUNT - filledCount(lines, plan.months.indexOf(m)) > 0) ?? null; // the oldest one that still has lines to type: Fill in starts here
@@ -464,20 +473,46 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     } else setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
     return null;
   }, [plan.months, router]);
-  /** Revert one History entry: the old value back through the same save, expecting the value the cell holds now. */
+  /**
+   * BHR-10 Slice D: one target or setting cell saved as a NEW plan version (the engine's editTargetsAction, one change), with the person's reason or an
+   * automatic one. A fresh edit offers Undo: the old value back as another version, expecting whatever version the page shows by then.
+   */
+  const saveTarget = useCallback(async (metric: string, month: string, value: number, why: string, from: 'edit' | 'undo' | 'revert', old: number | null): Promise<string | null> => {
+    const r0 = targetRow(metric), name = r0 ? rowName(r0.row) : metric, setting = isSettingTarget(metric), tag = setting ? null : monthTag(month);
+    const expectedVersion = planRef.current.versionId ?? null;
+    if (expectedVersion === null) return 'There is no plan version stored yet.';
+    const r = await editTargetsAction({changes: [{month, metric, value}], reason: why.trim() || targetReason(from === 'edit' ? 'edit' : 'revert', name, tag), expectedVersion});
+    if (!r.ok) { router.refresh(); return r.error; }
+    const what = setting ? name : `${name} target for ${tag}`;
+    if (from === 'edit' && old !== null) {
+      setToast({text: `${what} saved as a new plan version.`, undo: () => { void saveTarget(metric, month, old, '', 'undo', null).then((err) => { if (err) setToast({text: err}); }); }});
+    } else setToast({text: `${from === 'undo' ? 'Undone' : from === 'revert' ? 'Reverted' : 'Saved'}: ${what} is ${fmtTargetValue(metric, value)}${from === 'edit' ? '' : ' again'}.`});
+    return null;
+  }, [router]);
+  /** Revert one History entry: the old value back through the same save, expecting the value the cell holds now (a target: the version the page shows). */
   const revertItem = useCallback(async (item: HistoryItem) => {
     if (!item.cell) return;
+    if (targetOf(item.cell)) {
+      const p = targetRevertPayload(item, targetNow(item.cell), planRef.current.versionId ?? null, nowKey);
+      if (!p) return;
+      setBusyKey(item.key);
+      const err = await saveTarget(p.changes[0].metric, p.changes[0].month, p.changes[0].value, p.reason, 'revert', null);
+      setBusyKey(null);
+      if (err) setToast({text: err});
+      return;
+    }
     const p = revertPayload(item, lines[item.cell.metric]?.[plan.months.indexOf(item.cell.month)] ?? null);
     if (!p) return;
     setBusyKey(item.key);
     const err = await saveLine(p.month, p.metric, p.pesos, p.expected, 'revert');
     setBusyKey(null);
     if (err) setToast({text: err});
-  }, [lines, plan.months, saveLine]);
+  }, [lines, plan.months, saveLine, saveTarget, targetNow, nowKey]);
   /** Scroll to a cell and mark it for about two seconds, without opening anything (History's "Show in grid"). */
   const showCell = useCallback((cell: CellRef) => {
     setReveal((r) => ({month: cell.month, n: (r?.n ?? 0) + 1}));
-    if (blockOf(rowOfLine(cell.metric) ?? 999) === 'inputs') setInputsOpen(true);
+    const t = targetOf(cell);
+    if (blockOf((t ? targetRow(t)?.row : rowOfLine(cell.metric)) ?? 999) === 'inputs') setInputsOpen(true);
     const go = (tries: number) => requestAnimationFrame(() => {
       const td = document.querySelector<HTMLElement>(`#all-months td[data-cell="${cell.metric}|${cell.month}"]`);
       if (td && td.offsetParent !== null) {
@@ -500,8 +535,13 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     close: async (month) => { const r = await closeMonthAction({month}); if (!r.ok) router.refresh(); return r.ok ? null : r.error; },
     askUnlock: (month) => { setUnlocking(month); setReason(''); setUnlockErr(null); },
     save: (month, metric, pesos, expected) => saveLine(month, metric, pesos, expected, 'edit'),
+    saveTarget: (metric, month, value, why) => {
+      const i = plan.months.indexOf(month);
+      const old = isSettingTarget(metric) ? settingValue(plan.targets[metric], plan.months, nowKey) : (plan.targets[metric]?.[i] ?? null);
+      return saveTarget(metric, month, value, why, 'edit', old);
+    },
     history: items ? {items, open: (cell, from) => setDrawer({cell, from: from ?? null}), revert: (item) => { void revertItem(item); }} : undefined,
-  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan.months, router, saveLine, items, revertItem]);
+  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan, nowKey, router, saveLine, saveTarget, items, revertItem]);
   const fillIn = (month: string) => goCell(month, nextEmptyLine(lines, plan.months.indexOf(month)) ?? REQUIRED_LINE_ORDER[0], true);
   const unlock = () => {
     if (!unlocking) return;
@@ -513,7 +553,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   };
   const actions: HistoryActions = {
     canEdit, busy: busyKey,
-    currentOf: (c) => lines[c.metric]?.[plan.months.indexOf(c.month)] ?? null,
+    currentOf: (c) => (targetOf(c) ? targetNow(c) : lines[c.metric]?.[plan.months.indexOf(c.month)] ?? null),
     show: (item) => { if (!item.cell) return; setDrawer(null); showCell(item.cell); },
     revert: (item) => { void revertItem(item); },
   };
@@ -523,7 +563,8 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   const wi = waiting ? plan.months.indexOf(waiting) : -1;
   const closeBtn = closeAction({waiting, tag: waiting ? monthTag(waiting) : '', blocker: waiting ? blockerOf(edit, actuals, waiting, wi, plan.months) : null, filled: wi >= 0 ? filledCount(lines, wi) : 0, required: REQUIRED_COUNT});
   const cur = versions.find((v) => v.id === plan.versionId) ?? versions[0];
-  const versionTip = cur ? `Every target on this page comes from this version. ${cur.reason ?? 'Initial target'} (${cur.by ?? 'seed'}). All targets are calculated from the plan, so they are not editable here.` : 'Every target on this page comes from this version. All targets are calculated from the plan, so they are not editable here.';
+  const VERSION_HOW = 'An admin can change an input target, driver or setting on the grid: each change saves a new version, and closed months keep the version they closed under. Calculated targets cannot be typed.';
+  const versionTip = cur ? `Every target on this page comes from this version. ${cur.reason ?? 'Initial target'} (${cur.by ?? 'seed'}). ${VERSION_HOW}` : `Every target on this page comes from this version. ${VERSION_HOW}`;
   // Header close button: bring that month into view, then focus its Close button in the grid's Close row (a blocked one stays put and explains itself in its tooltip).
   const goClose = (month: string | null = waiting) => {
     if (!month) return;
@@ -567,7 +608,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
         </div>
       </div>
       <SaveToast text={toast?.text ?? ''} onUndo={toast?.undo} onDone={() => setToast(null)} />
-      {drawer && items && <HistoryDrawer items={items} filter={drawer.cell} filterName={drawer.cell ? `${lineName(drawer.cell.metric) ?? ''} · ${monthTag(drawer.cell.month)}` : null}
+      {drawer && items && <HistoryDrawer items={items} filter={drawer.cell} filterName={drawer.cell ? cellName(drawer.cell) : null}
         returnTo={drawer.from} onClearFilter={() => setDrawer({cell: null, from: drawer.from})} onClose={() => setDrawer(null)} actions={actions} />}
       {linesNotice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{linesNotice}</p>}
       {plan.notice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{plan.notice}</p>}

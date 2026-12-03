@@ -12,6 +12,7 @@ import {dailyRowsToDigests} from './daily-sales-digests';
 import {rollupChannels} from './period-rollup';
 import {phDay} from './custom-range';
 import {fetchAllRows} from './pos-fetch-paginate';
+import {mapTargetChanges, type PlanTargetChange} from './plan-history';
 
 // SERVER-ONLY read seam for the Business Health Report's PLAN (targets only; actuals arrive in BHR-02/03). Service-role, archive project,
 // no dependence on the caller's company context: the page guard (requireHealthReportAccess) decides who may see it, so a Coop Admin works.
@@ -190,4 +191,25 @@ export async function getPlanVersions(limit = 8): Promise<PlanVersionInfo[]> {
   const {data, error} = await sb.from('plan_versions').select('id,label,reason,created_by,created_at').order('id', {ascending: false}).limit(limit);
   if (error) { console.warn(`plan versions read failed: ${error.message}`); return []; }
   return (data ?? []).map((r) => ({id: Number(r.id), label: r.label as string, reason: (r.reason as string | null) ?? null, by: (r.created_by as string | null) ?? null, at: r.created_at as string}));
+}
+
+/**
+ * BHR-10 Slice D: target and setting edits for History, newest version first: the view plan_target_changes (each version against the one before it;
+ * supabase/plan_report.sql). Never cached: it moves with every target save. Mock mode: none. Null when the read failed (the page then shows no
+ * History, never a partial one); [] when the view is not applied yet.
+ */
+export async function getPlanTargetChanges(): Promise<PlanTargetChange[] | null> {
+  const sb = planClient();
+  if (!sb) return [];
+  try {
+    const rows = await fetchAllRows('plan_target_changes', (from, to) => sb.from('plan_target_changes').select('plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value')
+      .order('plan_version', {ascending: false}).order('metric', {ascending: true}).order('month', {ascending: true}).range(from, to));
+    return mapTargetChanges(rows as unknown as Record<string, unknown>[]);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    // Not applied on this database yet: the old plan_edit_targets cannot make an input-target version either, so there is nothing to list.
+    if (/Could not find the table|does not exist/.test(msg)) return [];
+    console.warn(`plan targets: change history read failed: ${msg}`);
+    return null;
+  }
 }
