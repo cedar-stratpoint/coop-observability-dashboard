@@ -346,7 +346,8 @@ describe('BHR-10 Slice C: CM3 by channel under the CM3 row', () => {
     expect(cells('cm3_website', 'actual')[0]).toBe('92.5 30.8% of GMV');
     expect(cells('cm3_events', 'actual')[0]).toBe('42.5 42.5% of GMV');
     expect(cells('cm3_marketplace', 'target')[0]).toBe('185.0 30.8% of GMV');
-    expect(cells('cm3_marketplace', 'actual')[1]).toBe('waiting');
+    expect(cells('cm3_marketplace', 'actual')[1]).toMatch(/^waiting, fill /);
+    expect(trs(html).find((x) => x.attrs.includes('data-channel-row="cm3_marketplace"') && x.attrs.includes('data-line-kind="actual"'))!.inner).toMatch(/title="Waiting: fill /);
   });
   it('is open by default, has a toggle on the CM3 label, one caption, and each cell is a computed button with no input', () => {
     expect(html).toMatch(/data-channels-toggle[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-channels-toggle/);
