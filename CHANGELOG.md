@@ -15,6 +15,11 @@ Peak-end, Aesthetic) across Nichido; a side-by-side audit (artifact 8sN4EVF3MLAs
 the owner ticked 9. Not built (not ticked): Uploads drop bar, Reconcile chip row, Flags side stripes, PO form drop
 zone, Review page numbers.
 
+- **SKU linking: written-in products are a tile, not a list on top** (false floor, Dec 3 owner ask). The full
+  "Written on forms, not in our catalog" list sat above the page's tiles and filled a 1440×900 screen, so the page
+  read as only that list and the Watsons SKU work went unseen. It is now a fifth tile, "Written on forms" (amber,
+  waiting count), whose list opens below the tiles like the others; the page opens on it only when no Watsons SKU
+  is waiting. The tiles now add up to the drawer count, and the subtitle points at the tiles.
 - **Overview leads with "Needs you"** (Von Restorff, Miller): the three queues, named with the drawer's own
   counts (flags that block a commit, pages to review, products to link) and one job each. Only the blocking one
   is tinted. With nothing waiting it is one quiet line.
