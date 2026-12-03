@@ -107,6 +107,18 @@ export default async function Page() {
   );
 }
 
+/** A Needs you card (owner, Dec 3): hovering lifts it 2px, deepens its border and fill in the job's colour
+ *  and lights its chip (`group/job` in TodoChip); pressing settles it. Same strong ease-out and 200ms as
+ *  GL_CARD_LINK. Keyboard focus on the chip gives the card the same state. The blocking card keeps its
+ *  red tint at rest (`--rest`, `--edge`). Touch devices skip the hover and keep the press. */
+const JOB_TILE =
+  'group/job relative flex min-w-0 items-center justify-between gap-3 rounded-xl border px-4 py-3.5 ' +
+  'border-[color-mix(in_oklab,var(--job)_var(--edge),var(--border))] bg-[color-mix(in_oklab,var(--job)_var(--rest),var(--card))] ' +
+  'transition-[border-color,background-color,box-shadow,translate,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ' +
+  'pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-[color-mix(in_oklab,var(--job)_50%,var(--border))] pointer-fine:hover:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] pointer-fine:hover:shadow-[0_10px_28px_-14px_color-mix(in_oklab,var(--job)_55%,transparent)] ' +
+  'has-[:focus-visible]:-translate-y-0.5 has-[:focus-visible]:border-[color-mix(in_oklab,var(--job)_50%,var(--border))] has-[:focus-visible]:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] ' +
+  'active:translate-y-0 active:scale-[0.99] active:duration-100 motion-reduce:translate-y-0 motion-reduce:hover:translate-y-0 motion-reduce:has-[:focus-visible]:translate-y-0 motion-reduce:active:scale-100';
+
 /** "Needs you" (Dec 3 UI/UX laws audit, 02 · Von Restorff, Miller): the queues that need someone, named
  *  with their real counts and one job each, above the sales nobody acts on from here. The counts are the
  *  drawer's own (navBadges), so the two always agree. Only the job that blocks other work (flags that block a
@@ -153,9 +165,12 @@ function NeedsYou({jobs}: {jobs: NavBadges}) {
         {tiles.map((t) => (
           <div
             key={t.key}
-            className="flex min-w-0 items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5"
-            style={t.blocks ? {borderColor: 'color-mix(in oklab, var(--status-crit) 35%, transparent)', background: 'color-mix(in oklab, var(--status-crit) 6%, var(--card))'} : undefined}
+            className={JOB_TILE}
+            style={{'--job': t.tone, '--rest': t.blocks ? '6%' : '0%', '--edge': t.blocks ? '35%' : '0%', '--lit': t.blocks ? '11%' : '6%'} as React.CSSProperties}
           >
+            {/* The whole card opens the job (Fitts): a pointer-only cover link under the chip, which
+                stays the one focusable, labelled link for keyboards and screen readers. */}
+            <Link href={t.href} aria-hidden tabIndex={-1} className="absolute inset-0 rounded-xl" />
             <span className="min-w-0 text-sm font-medium text-pretty tabular-nums">{t.text}</span>
             <TodoChip label={t.label} tone={t.tone} href={t.href} hint={t.hint} />
           </div>
