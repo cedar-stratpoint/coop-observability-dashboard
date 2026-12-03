@@ -53,11 +53,11 @@ describe('itemised overhead: rows 33 to 38 typed in place, row 39 the computed s
     const a = line(html, 'data-sheet-actual', row)!;
     for (const m of months) expect(a.inner, `${id} ${m}`).toMatch(new RegExp(`<input[^>]*data-line="${id}"[^>]*data-month="${m}"`));
   });
-  it('row 39 (total overhead) has no entry cell anywhere: never typed', () => {
+  it('row 39 (total overhead) has no entry cell anywhere: never typed (BHR-10 overrides the total on row 74, in the P&L)', () => {
     const a = line(html, 'data-sheet-actual', 39)!;
     expect(a.attrs).toContain('data-actual-kind="computed"');
     expect(a.inner).not.toContain('<input');
-    expect(html).not.toMatch(/data-line="(overhead|cogs|content_other)"/);
+    expect(html).not.toMatch(/data-line="content_other"/);
   });
   it('row 39 shows the sum of its rows, and waits (never 0) when a row is blank', () => {
     const cells = [...line(html, 'data-sheet-actual', 39)!.inner.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
@@ -137,7 +137,7 @@ describe('BHR-07: every actual line shows one small icon for where it comes from
     expect(cells).toHaveLength(3);
     for (const c of cells) {
       expect(c[0]).toContain('title="Waiting: fill the ad spend lines"');
-      expect(c[1]).toBe('<span class="sr-only">waiting, fill the ad spend lines</span>');
+      expect(c[1]).toContain('<span class="sr-only">waiting, fill the ad spend lines</span>'); // BHR-10: an editor also gets the (empty) entry cell beside it
     }
   });
 });
@@ -185,5 +185,51 @@ describe('typed-once lines on a phone window that starts after the first month',
     const html = win(1);
     expect(line(html, 'data-sheet-actual', 44)!.inner).toMatch(/data-once-jump/);
     expect(line(html, 'data-sheet-actual', 120)!.inner).toMatch(/data-once-jump/);
+  });
+});
+
+// BHR-10: every peso line of the P&L takes a number on its ACTUAL line for an open month. A typed-over cell is amber with an "edited" mark that names
+// its source value; percent rows stay formulas; a closed month and a viewer get no input.
+describe('BHR-10: the P&L peso rows can be typed over', () => {
+  const m4 = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  const p4: PlanData = {...plan, months: m4};
+  const ok = (value: number) => ({value, state: 'ok' as const});
+  const actuals = {gmv_marketplace: m4.map(() => ok(86_300)), gmv_total: m4.map(() => ok(100_000)), cm1: [ok(55_100), ok(70_000), ok(55_100), {value: null, state: 'gap' as const}], cm1_pct: m4.map(() => ok(0.5))};
+  const e4 = (canEdit: boolean): Edit => ({...edit(canEdit), lines: {overhead: [100_000, 100_000, 100_000, null]}, closes: {'2026-08-01': {by: 'a', at: '2026-09-02', planVersion: 1, gmv: {}}},
+    overrides: {cm1: [null, 70_000, null, null]}, sources: {cm1: [55_100, 55_100, 55_100, null], gmv_marketplace: m4.map(() => 86_300), overhead: [100_000, 100_000, 100_000, null]}});
+  const html = (canEdit = true) => renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={actuals} edit={e4(canEdit)} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+  const tds = (h: string, row: number) => [...line(h, 'data-sheet-actual', row)!.inner.matchAll(/<td([^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]}));
+  it.each([48, 49, 50, 51, 55, 56, 62, 71, 72, 74, 75])('row %i: an entry cell in Sep and Oct (open), none in closed Aug or Nov ahead', (row) => {
+    expect(tds(html(), row).map((c) => c.inner.includes('<input'))).toEqual([false, true, true, false]);
+  });
+  it.each([57, 63, 73, 76, 77, 58])('percent row %i stays a formula: no input', (row) => {
+    expect(line(html(), 'data-sheet-actual', row)!.inner).not.toContain('<input');
+  });
+  it('an untouched cell shows the synced or formula value in its input, with no edited mark', () => {
+    const [, sep, oct] = tds(html(), 48);
+    expect(oct.inner).toMatch(/<input[^>]*data-line="gmv_marketplace"[^>]*data-month="2026-10-01"[^>]*value="86.3"/);
+    expect(sep.inner).not.toContain('data-edited-mark');
+    expect(tds(html(), 56)[2].inner).toMatch(/value="55.1"/);
+  });
+  it('a typed-over cell is amber, carries the edited mark and names the formula value it replaced', () => {
+    const sep = tds(html(), 56)[1];
+    expect(sep.attrs).toContain('data-edited="true"');
+    expect(sep.attrs).toContain('bg-[var(--amber-bg)]');
+    expect(sep.inner).toContain('data-edited-mark');
+    expect(sep.inner).toMatch(/value="70"/);
+    expect(sep.attrs).toMatch(/title="Edited · Formula gives ₱55.1k"/);
+    expect(sep.inner).toMatch(/aria-label="CM1, Sep(&#x27;|')26: edited. Formula gives ₱55.1k. Open to reset"/);
+  });
+  it('row 74 shows overhead negative, as the sheet does', () => {
+    expect(tds(html(), 74)[2].inner).toMatch(/value="-100"/);
+  });
+  it('a closed month says so in the tooltip, for an editor', () => {
+    expect(tds(html(), 56)[0].attrs).toContain('title="Aug&#x27;26 is closed. Unlock it to change this."');
+  });
+  it('a viewer gets no input, but still sees which cell was edited', () => {
+    const h = html(false);
+    expect(line(h, 'data-sheet-actual', 56)!.inner).not.toContain('<input');
+    expect(tds(h, 56)[1].attrs).toContain('data-edited="true"');
+    expect(tds(h, 56)[1].attrs).toMatch(/title="Edited · Formula gives ₱55.1k"/);
   });
 });

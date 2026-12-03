@@ -13,7 +13,7 @@ import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
 import {
   METRICS, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
-  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, REQUIRED_COUNT, derivedActuals, applySnapshots, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, withTotals, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
+  GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
 } from '@/src/plan-compute';
 import {SHEET_ROWS, blockOf, rowOfLine} from '@/src/plan-sheet';
 import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, monthLabel, type Actuals, type Edit} from './plan-sheet-rows';
@@ -357,7 +357,8 @@ const HEAD_BTN = 'inline-flex min-h-9 items-center justify-center rounded-full b
 const dateFmt = new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', timeZone: 'Asia/Manila'});
 /** What blocks closing a month, or null: it must have ended, every earlier month must be closed (oldest first), and all three GMV channels must be complete. */
 const earlierOf = (edit: Edit, months: readonly string[], mo: string) => earlierUnclosed(mo, months, edit.closes, edit.today);
-const blockerOf = (edit: Edit, actuals: Actuals, mo: string, i: number, months: readonly string[]) => closeBlocker({month: mo, today: edit.today, tag: monthTag(mo), earlier: ((e) => (e ? monthTag(e) : null))(earlierOf(edit, months, mo)), gmv: {gmv_events: cellOf(actuals, 'gmv_events', i), gmv_website: cellOf(actuals, 'gmv_website', i), gmv_marketplace: cellOf(actuals, 'gmv_marketplace', i)}});
+// Close gating reads the SYNCED GMV (BHR-10: a typed-over channel never makes a month closeable; the close action snapshots the synced GMV too).
+const blockerOf = (edit: Edit, actuals: Actuals, mo: string, i: number, months: readonly string[]) => { const g = edit.gmvSynced ?? actuals; return closeBlocker({month: mo, today: edit.today, tag: monthTag(mo), earlier: ((e) => (e ? monthTag(e) : null))(earlierOf(edit, months, mo)), gmv: {gmv_events: cellOf(g, 'gmv_events', i), gmv_website: cellOf(g, 'gmv_website', i), gmv_marketplace: cellOf(g, 'gmv_marketplace', i)}}); };
 
 /** Per month: Close month (only after the month has ended, with all three GMV channels complete and every typed line filled; what blocks it stays visible under the button), or the lock with who closed it and Unlock. */
 function CloseRow({plan, col, edit, actuals}: {plan: PlanData; col: (i: number) => string; edit: Edit; actuals: Actuals}) {
@@ -411,14 +412,13 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   const [unlockErr, setUnlockErr] = useState<string | null>(null);
   const [unlockPending, startUnlock] = useTransition();
   // Typed lines and the margins computed from them: recalculated here the moment a save succeeds, so the grid never waits on a refresh.
-  // The itemised rows are typed; their totals (overhead row 39, COGS row 55, content and other) are their sums, never typed (withTotals).
-  const summed = useMemo(() => withTotals(lines), [lines]);
-  const actuals = useMemo<Actuals>(() => {
-    const typed: Actuals = {};
-    for (const id of [...LINES.map((l) => l.id), ...MEASURE_LINES.map((l) => l.id), 'overhead', 'cogs', 'content_other']) typed[id] = plan.months.map((_, i): ActualCell => { const v = summed[id]?.[i] ?? null; return v === null ? GAP : {value: v, state: 'ok'}; });
-    const live = applySnapshots(gmv, plan.months, closes); // a closed month's GMV is its snapshot, never live
-    return {...live, ...typed, ...derivedActuals(plan, live, summed)}; // margins, cash, coverage, customers and CAC are derived, never typed
-  }, [gmv, summed, plan, closes]);
+  // One step (resolveActuals): a closed month's GMV is its snapshot; the itemised rows' totals are their sums; the admin's P&L overrides (BHR-10)
+  // replace their line's value and everything below follows; margins, cash, coverage, customers and CAC are derived, never typed.
+  const resolved = useMemo(() => resolveActuals(plan, gmv, lines, closes), [gmv, lines, plan, closes]);
+  const summed = resolved.lines;
+  const actuals: Actuals = resolved.actuals;
+  // After an override is saved or reset, screen readers hear which P&L lines recalculated (the cells themselves update at once).
+  const [savedNote, setSavedNote] = useState('');
   const queue = useMemo(() => closeQueue(plan.months, closes, today), [plan.months, closes, today]);
   const waiting = closeWaiting(plan.months, closes, today); // the oldest unclosed month: the header Close button starts here
   const fill = queue.find((m) => REQUIRED_COUNT - filledCount(lines, plan.months.indexOf(m)) > 0) ?? null; // the oldest one that still has lines to type: Fill in starts here
@@ -440,7 +440,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     go(6);
   }, []);
   const edit = useMemo<Edit>(() => canEdit ? {
-    canEdit: true, lines: summed, closes, today, ring, clearRing,
+    canEdit: true, lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced,
     next: (month, metric, treatFilled) => {
       const nx = nextEmptyLine(lines, plan.months.indexOf(month), metric, treatFilled ? metric : undefined);
       if (!nx) return false;
@@ -454,9 +454,10 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       if (!r.ok) { router.refresh(); return r.error; }
       const i = plan.months.indexOf(month);
       setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
+      if (isOverride(metric)) setSavedNote(overrideSavedText(metric, monthTag(month), pesos === null));
       return null;
     },
-  } : {...NO_EDIT, lines: summed, closes, today}, [canEdit, lines, summed, closes, today, ring, clearRing, goCell, plan.months, router]);
+  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan.months, router]);
   const fillIn = (month: string) => goCell(month, nextEmptyLine(lines, plan.months.indexOf(month)) ?? REQUIRED_LINE_ORDER[0], true);
   const unlock = () => {
     if (!unlocking) return;
@@ -510,6 +511,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
           )}
         </div>
       </div>
+      <p role="status" aria-live="polite" className="sr-only" data-testid="override-saved">{savedNote}</p>
       {linesNotice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{linesNotice}</p>}
       {plan.notice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{plan.notice}</p>}
 
