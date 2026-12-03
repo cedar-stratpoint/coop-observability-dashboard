@@ -86,12 +86,7 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
     <div className={RESTOCK_PAGE}>
       <header className="flex flex-col gap-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-baseline gap-3">
-            <h1 className="font-heading text-3xl font-semibold tracking-tight">Restock</h1>
-            <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              Inventory
-            </Link>
-          </div>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
             <Settings2 className="size-4" /> Restock settings
           </Button>

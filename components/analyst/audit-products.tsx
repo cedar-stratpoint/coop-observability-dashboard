@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {ChevronRight, Search, X} from 'lucide-react';
 import {Card, CardContent} from '@/components/ui/card';
+import {Exception, TableScroll} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
 import {MonthPicker} from '@/components/analyst/audit-pickers';
 import {ALL_STORES, AUDIT_META, AUDIT_STATES, NEEDS_ACTION, openingState, patternState, type AuditState} from '@/src/goldline-audit';
@@ -155,21 +156,20 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
                 )}
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[48rem] text-sm">
+            <TableScroll label="Products by recommendation">
+              <table className="w-full min-w-[40rem] text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                    <th className="w-8 py-2.5 pl-3" aria-label="Expand" />
-                    <th className="py-2.5 pr-3 font-medium">Product</th>
-                    <th className="px-2 py-2.5 font-medium">PO</th>
-                    <th className="w-[38%] px-2 py-2.5 font-medium">Stores by recommendation</th>
-                    <th className="py-2.5 pr-4 pl-2 text-right font-medium">Need a step</th>
+                  <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
+                    <th scope="col" className="w-8 py-2.5 pl-3"><span className="sr-only">Expand</span></th>
+                    <th scope="col" className="py-2.5 pr-3 font-medium">Product</th>
+                    <th scope="col" className="w-[42%] px-2 py-2.5 font-medium">Stores by recommendation</th>
+                    <th scope="col" className="py-2.5 pr-4 pl-2 text-right font-medium">Need a step</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                      <td colSpan={4} className="px-4 py-12 text-center text-sm text-muted-foreground">
                         {searching ? 'No product matches that search.' : `No product is at “${AUDIT_META[state].label}” at any store.`}
                       </td>
                     </tr>
@@ -180,7 +180,7 @@ export function AuditProducts({data}: {data: ProductAuditResult}) {
                   )}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
             <PagerBar
               inset
               page={at + 1}
@@ -217,7 +217,7 @@ function ProductRow({r, open, onToggle, month, onLeave}: {r: ProductAuditRow; op
             <ChevronRight className={cn('size-4 transition-transform duration-200 ease-out', open && 'rotate-90')} />
           </button>
         </td>
-        <td className="py-2.5 pr-3">
+        <th scope="row" className="py-2.5 pr-3 text-left font-normal">
           <button type="button" onClick={onToggle} className="text-left text-foreground">
             <span className="block max-w-[24rem] truncate font-medium" title={r.product}>
               {r.shade ?? r.product}
@@ -228,15 +228,9 @@ function ProductRow({r, open, onToggle, month, onLeave}: {r: ProductAuditRow; op
               {r.retired && ' · retired'}
             </span>
           </button>
-        </td>
-        <td className="px-2 py-2.5">
-          <span
-            className="inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium"
-            style={r.po === 'yes' ? {color: ink('var(--status-good)'), background: tint('var(--status-good)')} : undefined}
-          >
-            {r.po === 'yes' ? 'Active' : <span className="text-muted-foreground">{r.po === 'no' ? 'Inactive' : 'Not known'}</span>}
-          </span>
-        </td>
+          {/* The PO column said "Active" on every row; only the exception is said now (table audit, Dec 3). */}
+          {r.po !== 'yes' && <Exception>{r.po === 'no' ? 'Not on the PO form (phasing out)' : 'PO status not known'}</Exception>}
+        </th>
         <td className="px-2 py-2.5">
           <StackBar counts={r.counts} total={r.stores} />
         </td>
@@ -248,7 +242,7 @@ function ProductRow({r, open, onToggle, month, onLeave}: {r: ProductAuditRow; op
       {open && (
         <tr className="border-b border-border/60 bg-muted/20">
           <td />
-          <td colSpan={4} className="py-3 pr-4">
+          <td colSpan={3} className="py-3 pr-4">
             <div className="flex flex-col gap-3">
               <Link
                 href={`/stock/${encodeURIComponent(r.item_code)}`}

@@ -44,6 +44,7 @@ export function Metric({
   sub,
   valueClassName,
   hint,
+  sentenceCase,
 }: {
   icon?: React.ComponentType<{className?: string}>;
   label: string;
@@ -54,12 +55,14 @@ export function Metric({
   valueClassName?: string;
   /** How the number is computed, behind an ⓘ next to the label. */
   hint?: string;
+  /** Nichido pages label in sentence case ("In stock"), not capitals (Dec 3 UI/UX laws audit, 09). */
+  sentenceCase?: boolean;
 }) {
   return (
     <Card>
       <CardContent className="p-4">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <span className={cn('flex items-center gap-1.5 font-medium text-muted-foreground', sentenceCase ? 'text-xs' : 'text-[11px] uppercase tracking-wide')}>
             {Icon && <Icon className="size-3.5" />}
             {label}
             {hint && <InfoTip text={hint} />}

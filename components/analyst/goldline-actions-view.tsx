@@ -1,14 +1,16 @@
 'use client';
 
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import Link from 'next/link';
-import {AlertTriangle, ArrowRight, CircleSlash, FileWarning, LayoutGrid, PackageX, Rows3, Upload} from 'lucide-react';
+import {AlertTriangle, ArrowRight, CircleSlash, Search, X, FileWarning, LayoutGrid, PackageX, Rows3, Upload} from 'lucide-react';
 import type {Action, ActionKind, Severity} from '@/src/goldline-actions';
 import {Card, CardContent} from '@/components/ui/card';
 import {buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {fmtRange, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
-import {GL_PAGE} from '@/src/goldline-ui';
+import {GL_PAGE, titleName} from '@/src/goldline-ui';
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
+import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 // Action Feed (plan §07h): a prioritized, severity-coded to-do list across stores —
 // reorders, anomalies, dead stock, missing counts — each one tap from its fix.
@@ -21,6 +23,15 @@ const KIND: Record<ActionKind, {label: string; Icon: typeof AlertTriangle}> = {
   reorder: {label: 'Reorder', Icon: PackageX},
   anomaly: {label: 'Anomaly', Icon: AlertTriangle},
   dead: {label: 'Dead stock', Icon: CircleSlash},
+};
+// One colour per job in the table's To do column, so a row of Orders reads as one block and a
+// lone Upload stands out. Red = the count is missing (blocks everything for that store), amber =
+// stock to order, blue = a number to check, grey = slow stock to plan for.
+const JOB_TONE: Record<ActionKind, string> = {
+  gap: 'var(--status-crit)',
+  reorder: 'var(--status-warn)',
+  anomaly: 'var(--sheet-2)',
+  dead: 'var(--muted-foreground)',
 };
 const TONE: Record<Severity, string> = {critical: 'var(--status-crit)', warn: 'var(--status-warn)', info: 'var(--muted-foreground)'};
 type Filter = 'all' | ActionKind;
@@ -220,58 +231,115 @@ export function GoldlineActionsView({
   );
 }
 
-/** The same feed as a table: one row per action, most urgent first. */
+/**
+ * The same feed as a table: one row per action, most urgent first. Table audit (Dec 3): the item
+ * and its reason share one cell, the job is the chip at the end (the Action badge named the problem
+ * beside a button that already named the job), "Urgent" is a small word under the item, and the
+ * list pages 20 at a time with a search, instead of 133 rows on one page.
+ */
 function ActionsTable({actions, showStore}: {actions: FeedAction[]; showStore: boolean}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('gl-actions-table');
+  const q = query.trim().toLowerCase();
+  const found = useMemo(
+    () => (q ? actions.filter((a) => [a.title, a.detail, a.itemCode ?? '', a.storeCode, a.storeName ?? ''].some((t) => t.toLowerCase().includes(q))) : actions),
+    [actions, q],
+  );
+  const pageCount = Math.max(1, Math.ceil(found.length / size));
+  const safePage = Math.min(page, pageCount);
+  const rows = found.slice((safePage - 1) * size, safePage * size);
   return (
-    <Card className="py-0">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[48rem] border-collapse text-sm">
-          <caption className="sr-only">Actions, most urgent first</caption>
-          <thead>
-            <tr className="border-b border-border/70 bg-muted/30 text-left text-xs text-muted-foreground">
-              <th className="h-10 pr-3 pl-4 font-medium">Action</th>
-              <th className="h-10 px-3 font-medium">Item</th>
-              {showStore && <th className="h-10 px-3 font-medium">Store</th>}
-              <th className="h-10 px-3 font-medium">Why</th>
-              <th className="h-10 pr-4 pl-3 text-right font-medium">
-                <span className="sr-only">Next step</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {actions.map((a) => {
-              const k = KIND[a.kind];
-              const tone = TONE[a.severity];
-              return (
-                <tr key={`${a.storeCode}-${a.id}`} className="border-b border-border/40 transition-colors duration-150 last:border-0 hover:bg-muted/30">
-                  <td className="py-2.5 pr-3 pl-4 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-2">
-                      <k.Icon aria-hidden className="size-4 shrink-0" style={{color: a.severity === 'info' ? 'var(--muted-foreground)' : tone}} />
-                      <ToneChip tone={a.severity === 'info' ? null : tone}>{a.severity === 'critical' ? `${k.label} · urgent` : k.label}</ToneChip>
-                    </span>
-                  </td>
-                  <td className="px-3 py-2.5 font-medium">
-                    {a.itemCode ? (
-                      <Link href={`/stock/${encodeURIComponent(a.itemCode)}?store=${encodeURIComponent(a.storeCode)}`} className="underline-offset-4 hover:underline">
-                        {a.title}
-                      </Link>
-                    ) : (
-                      a.title
-                    )}
-                  </td>
-                  {showStore && <td className="px-3 py-2.5 text-xs whitespace-nowrap text-muted-foreground">{a.storeName ? `${a.storeCode} · ${a.storeName}` : `Store ${a.storeCode}`}</td>}
-                  <td className="px-3 py-2.5 text-xs text-muted-foreground">{a.detail}</td>
-                  <td className="py-2 pr-4 pl-3 text-right">
-                    <Link href={a.cta.href} className={cn(buttonVariants({variant: 'outline', size: 'sm'}), 'whitespace-nowrap')}>
-                      {a.cta.label} <ArrowRight className="size-3.5" />
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+    <Card className="gap-0 py-0">
+      <div className="flex items-center justify-end border-b border-border/70 px-4 py-2.5">
+        <div className="relative w-full max-w-xs">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search item or store"
+            aria-label="Search actions by item or store"
+            className="h-8 w-full rounded-md border border-border bg-background pr-7 pl-8 text-sm outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40"
+          />
+          {query && (
+            <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground">
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
       </div>
+      {rows.length === 0 ? (
+        <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+          No action matches “{query.trim()}”.{' '}
+          <button type="button" onClick={() => setQuery('')} className="font-medium text-primary underline-offset-4 hover:underline">
+            Clear search
+          </button>
+        </p>
+      ) : (
+        <TableScroll label="Actions, most urgent first">
+          <table className="w-full min-w-[40rem] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border/70 bg-muted/30 text-left text-xs text-muted-foreground">
+                <th scope="col" className="h-10 pr-3 pl-4 font-medium">What</th>
+                {showStore && <th scope="col" className="h-10 px-3 font-medium">Store</th>}
+                <th scope="col" className="h-10 pr-4 pl-3 font-medium">To do</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((a) => {
+                const tone = TONE[a.severity];
+                return (
+                  <tr key={`${a.storeCode}-${a.id}`} className="border-b border-border/40 transition-colors duration-150 last:border-0 hover:bg-muted/30">
+                    <th scope="row" className="py-2.5 pr-3 pl-4 text-left font-medium">
+                      {a.itemCode ? (
+                        <Link href={`/stock/${encodeURIComponent(a.itemCode)}?store=${encodeURIComponent(a.storeCode)}`} className="underline-offset-4 hover:underline">
+                          {a.title}
+                        </Link>
+                      ) : (
+                        a.title
+                      )}
+                      <span className="block text-xs font-normal text-muted-foreground">{a.detail}</span>
+                      {a.severity === 'critical' && <Exception tone={tone}>Urgent</Exception>}
+                    </th>
+                    {showStore && (
+                      <td className="px-3 py-2.5 text-xs whitespace-nowrap">
+                        {a.storeName ? titleName(a.storeName) : `Store ${a.storeCode}`}
+                        {a.storeName && <span className="block font-mono text-[11px] text-muted-foreground">{a.storeCode}</span>}
+                      </td>
+                    )}
+                    <td className="py-2 pr-4 pl-3">
+                      <TodoChip
+                        label={a.cta.label}
+                        tone={JOB_TONE[a.kind]}
+                        href={a.cta.href}
+                        hint={`${KIND[a.kind].label}: ${a.detail}`}
+                        srSuffix={`${a.title}${a.storeName ? `, ${a.storeName}` : ''}`}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
+      )}
+      <PagerBar
+        page={safePage}
+        pageCount={pageCount}
+        total={found.length}
+        size={size}
+        onPage={setPage}
+        onSize={(n) => {
+          setSize(n);
+          setPage(1);
+        }}
+        noun={found.length === 1 ? 'action' : 'actions'}
+        label="Action pages"
+        className="px-4"
+      />
     </Card>
   );
 }

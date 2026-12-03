@@ -20,13 +20,15 @@ import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
-import {Button} from '@/components/ui/button';
+import {Button, buttonVariants} from '@/components/ui/button';
+import {ClearedState} from '@/components/analyst/cleared-state';
 import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {Modal} from '@/components/analyst/goldline-supply-dialogs';
 import {HOLD_LABEL, monthLabel, num, span} from '@/components/analyst/goldline-restock-inputs';
 import {decideRecommendationsAction, makePurchaseOrdersAction, makeRestockRunAction} from '@/app/stock/actions';
+import {Exception, RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
-import {GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
+import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 
 export type RestockRunViewData = RestockRunData & {
   company: string | null;
@@ -46,6 +48,16 @@ const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: strin
   edited: {label: 'Edited', tone: 'var(--status-warn)'},
   rejected: {label: 'Rejected', tone: 'var(--status-crit)'},
 };
+// A line that needs a second look before it's approved (Dec 3 UI/UX laws audit, 04 · Von Restorff):
+// it gets a filled Check and its reason under the name; every other line gets a quiet Approve, and the
+// store's header approves them all at once (Fitts).
+export function lookReason(l: RunLine): string | null {
+  if (l.state !== 'send') return null;
+  if (l.warehouseShort) return 'Capped: the warehouse is short';
+  if (l.onHand == null) return 'Not counted on the form';
+  if (l.lyUnits.length > 0 && l.lyUnits.every((u) => !u)) return 'No sales last year';
+  return null;
+}
 const pct = (x: number | null) => (x == null ? 'None yet' : `${Math.round(x * 100)}%`);
 const half = (cycle: string) => `${cycle.endsWith('a') ? 'first' : 'second'} half of ${monthLabel(cycle.slice(0, 7), {month: 'long'})}`;
 const stamp = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
@@ -104,6 +116,18 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const selectable = pageRows.filter((l) => l.state === 'send' && l.decision === 'pending');
   const allOnPage = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
+  const byStore = useMemo(() => {
+    const m = new Map<string, {quiet: string[]; check: number}>();
+    for (const l of data.lines) {
+      if (l.state !== 'send' || l.decision !== 'pending') continue;
+      const e = m.get(l.storeCode) ?? {quiet: [], check: 0};
+      if (lookReason(l)) e.check++;
+      else e.quiet.push(l.id);
+      m.set(l.storeCode, e);
+    }
+    return m;
+  }, [data.lines]);
+  const readyUnits = data.lines.reduce((a, l) => (!l.po && (l.decision === 'approved' || l.decision === 'edited') ? a + (l.finalQty ?? l.suggested ?? 0) : a), 0);
   const skipped = run?.skipped;
 
   const decide = (ids: string[], decision: Decision, extra: {qty?: number; remark?: string} = {}, done?: () => void) => {
@@ -165,12 +189,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
     <div className={PAGE}>
       <header className="flex flex-col gap-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-baseline gap-3">
-            <h1 className="font-heading text-3xl font-semibold tracking-tight">Restock</h1>
-            <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              Inventory
-            </Link>
-          </div>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
           <div className="flex flex-wrap items-center gap-2">
             {run && data.canDecide && data.toOrder.lines > 0 && (
               <Button onClick={makeOrders} disabled={pending} title="Puts approved lines on each store's purchase order and ships them from the warehouse.">
@@ -309,16 +328,37 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 )}
               </div>
 
-              {rows.length === 0 ? (
+              {rows.length === 0 && filter === 'to_decide' && counts.decided > 0 ? (
+                // Peak-end (Dec 3 UI/UX laws audit, 04): the last decision lands on its real totals and the one next step.
+                <ClearedState
+                  compact
+                  title={`All ${num(counts.decided)} ${counts.decided === 1 ? 'line' : 'lines'} decided`}
+                  body={
+                    data.toOrder.lines > 0
+                      ? `${num(readyUnits)} ${readyUnits === 1 ? 'unit' : 'units'} to ${num(data.toOrder.stores)} ${data.toOrder.stores === 1 ? 'store' : 'stores'}, ready for their purchase orders.`
+                      : 'Every approved line is on a purchase order.'
+                  }
+                >
+                  {data.toOrder.lines > 0 && data.canDecide ? (
+                    <Button onClick={makeOrders} disabled={pending}>
+                      <ClipboardList className="size-4" /> Make purchase orders
+                    </Button>
+                  ) : (
+                    <Link href="/stock/orders" className={buttonVariants({variant: 'outline'})}>
+                      Open Orders
+                    </Link>
+                  )}
+                </ClearedState>
+              ) : rows.length === 0 ? (
                 <p className="px-6 pt-8 pb-14 text-center text-sm text-muted-foreground">
-                  {filter === 'to_decide' && counts.decided ? 'Every line is decided.' : data.lines.length ? 'Nothing matches this filter.' : 'Every store in this run is covered.'}
+                  {data.lines.length ? 'Nothing matches this filter.' : 'Every store in this run is covered.'}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <TableScroll label="Restock lines">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className={THEAD}>
-                        <th className={cn(TH, 'w-10 pl-6')}>
+                        <th scope="col" className={cn(TH, 'w-10 pl-6')}>
                           {data.canDecide && selectable.length > 0 && (
                             <input
                               type="checkbox"
@@ -338,22 +378,65 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             />
                           )}
                         </th>
-                        {!store && <th className={TH}>Store</th>}
-                        <th className={cn(TH, 'min-w-[16rem]')}>Product</th>
-                        <th className={cn(TH, NUM)}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
-                        <th className={cn(TH, NUM)}>On hand</th>
-                        <th className={cn(TH, NUM)}>Safety</th>
-                        <th className={cn(TH, NUM)}>Send</th>
-                        <th className={cn(TH, DECIDE)}>Decision</th>
+                        <th scope="col" className={cn(TH, 'min-w-[16rem]')}>Product</th>
+                        <th scope="col" className={cn(TH, NUM)}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
+                        <th scope="col" className={cn(TH, NUM)}>On hand</th>
+                        <th scope="col" className={cn(TH, NUM)}>Safety</th>
+                        <th scope="col" className={cn(TH, NUM)}>Send</th>
+                        <th scope="col" className={cn(TH, DECIDE)}>Decision</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {pageRows.map((l) => {
+                      {pageRows.map((l, idx) => {
                         const isOpen = open.has(l.id);
                         const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
+                        // All stores: a store header row opens each store's lines (the Store column repeated
+                        // the name on every row). Lines come ordered by store.
+                        const newStore = idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode;
+                        const storeLines = newStore ? rows.filter((x) => x.storeCode === l.storeCode).length : 0;
+                        const sq = newStore ? byStore.get(l.storeCode) : undefined;
+                        const storeName = l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`;
+                        const reason = lookReason(l);
                         return (
                           <Fragment key={l.id}>
-                            <tr data-kept-id={l.id} className={cn('border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
+                            {newStore && (
+                              <tr className="border-b border-border/50 bg-muted/30">
+                                <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-medium">
+                                  <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                                    <span>
+                                      {store ? (
+                                        storeName
+                                      ) : (
+                                        <button type="button" onClick={() => go({store: l.storeCode})} className="underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
+                                          {storeName}
+                                        </button>
+                                      )}
+                                      <span className="font-normal text-muted-foreground">
+                                        {' '}· {l.storeCode} · {num(storeLines)} {storeLines === 1 ? 'line' : 'lines'}
+                                        {sq && (sq.quiet.length > 0 || sq.check > 0) && (
+                                          <>
+                                            {' '}· {sq.quiet.length > 0 && `${num(sq.quiet.length)} as suggested`}
+                                            {sq.quiet.length > 0 && sq.check > 0 && ', '}
+                                            {sq.check > 0 && `${num(sq.check)} to check`}
+                                          </>
+                                        )}
+                                      </span>
+                                    </span>
+                                    {data.canDecide && sq && sq.quiet.length > 0 && (
+                                      <TodoChip
+                                        label={`Approve ${num(sq.quiet.length)}`}
+                                        tone="var(--status-good)"
+                                        hint={`Sends ${num(sq.quiet.length)} ${sq.quiet.length === 1 ? 'line' : 'lines'} for ${storeName} as Coop suggests.${sq.check ? ` The ${num(sq.check)} to check stay for you to decide.` : ''}`}
+                                        onClick={() => decide(sq.quiet, 'approved')}
+                                        disabled={pending}
+                                        srSuffix={`for ${storeName}`}
+                                      />
+                                    )}
+                                  </span>
+                                </th>
+                              </tr>
+                            )}
+                            <tr data-kept-id={l.id} className={cn('group/row border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
                               <td className={cn(TD, 'pl-6')}>
                                 {canPick && (
                                   <input
@@ -365,14 +448,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   />
                                 )}
                               </td>
-                              {!store && (
-                                <td className={TD}>
-                                  <button type="button" onClick={() => go({store: l.storeCode})} className="text-left underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
-                                    {l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`}
-                                  </button>
-                                </td>
-                              )}
-                              <td className={TD}>
+                              <th scope="row" className={cn(TD, 'text-left font-normal')}>
                                 <button
                                   type="button"
                                   onClick={() => setOpen((s) => toggle(s, l.id))}
@@ -382,6 +458,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   {isOpen ? <ChevronDown className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <ChevronRight className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
                                   <span>
                                     <span className="font-medium">{l.name}</span> <span className="ml-1 font-mono text-[11px] tracking-wide text-muted-foreground">{l.itemCode}</span>
+                                    {reason && l.decision === 'pending' && <Exception tone="var(--status-warn)">{reason}</Exception>}
                                   </span>
                                 </button>
                                 <Link
@@ -390,11 +467,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
                                   aria-label={`${l.name}: a year of sales`}
                                   title="A year of sales"
-                                  className="ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                  className="ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-[color,background-color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100"
                                 >
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
-                              </td>
+                              </th>
                               <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
                                 <span className="text-muted-foreground">{l.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ')} =</span> {l.need == null ? '·' : num(l.need)}
                               </td>
@@ -418,18 +495,29 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   <>
                                     <span className="font-semibold">{num(l.finalQty ?? 0)}</span> <span className="text-xs text-muted-foreground line-through">{num(l.suggested ?? 0)}</span>
                                   </>
+                                ) : canPick ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDialog({line: l, kind: 'edited'})}
+                                    disabled={pending}
+                                    aria-label={`Change the ${num(l.suggested ?? 0)} to send for ${l.name}`}
+                                    title="Change the number"
+                                    className="rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                  >
+                                    {num(l.suggested ?? 0)}
+                                  </button>
                                 ) : (
                                   <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
                                 )}
                               </td>
                               <td className={cn(TD, DECIDE)}>
-                                <DecisionCell line={l} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                                <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                               </td>
                             </tr>
                             {isOpen && (
                               <tr className="border-b border-border/50 bg-muted/25">
                                 <td />
-                                <td colSpan={store ? 6 : 7} className="py-3.5 pr-6 text-xs leading-relaxed text-muted-foreground">
+                                <td colSpan={6} className="py-3.5 pr-6 text-xs leading-relaxed text-muted-foreground">
                                   <Working line={l} months={run.months} lastYear={run.lastYear} />
                                 </td>
                               </tr>
@@ -439,7 +527,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </TableScroll>
               )}
               <PagerBar
                 page={at}
@@ -479,9 +567,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
 // One container and header for Run, Inputs and Hit or miss (Nov 30): the title and the tab bar sit
 // in the same place on all three, so switching tabs never shifts them; `tab-page` fades up
 // everything after the tab bar.
-export const RESTOCK_PAGE = 'tab-page mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
+// The shared Nichido frame (GL_PAGE), so the title doesn't jump as you move through the drawer (Dec 3 UI/UX laws audit, 09).
+export const RESTOCK_PAGE = `tab-page ${GL_PAGE} min-w-0 *:min-w-0`;
 const PAGE = RESTOCK_PAGE;
-const THEAD = 'border-b border-border/70 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const THEAD = 'border-b border-border/70 text-left text-xs whitespace-nowrap text-muted-foreground';
 const TH = 'py-3 pr-4 font-medium';
 const TD = 'py-3.5 pr-4 align-middle';
 // Run table: wider gaps between the number columns, and the decision pinned to the
@@ -503,7 +592,7 @@ function Stat({i, label, value, sub, valueClassName}: {i: number; label: string;
         i === 3 && 'lg:border-r-0',
       )}
     >
-      <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</dt>
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
       <dd className={cn(metricValueClass, 'text-3xl', valueClassName)}>{value}</dd>
       <dd className="text-xs text-muted-foreground">{sub}</dd>
     </div>
@@ -535,15 +624,19 @@ function Banner({children}: {children: React.ReactNode}) {
 
 function DecisionCell({
   line: l,
+  reason,
   canDecide,
   pending,
+  onCheck,
   onApprove,
   onUndo,
   onDialog,
 }: {
   line: RunLine;
+  reason: string | null;
   canDecide: boolean;
   pending: boolean;
+  onCheck: () => void;
   onApprove: () => void;
   onUndo: () => void;
   onDialog: (kind: 'edited' | 'rejected') => void;
@@ -600,15 +693,33 @@ function DecisionCell({
     <span className="flex items-center justify-end gap-1.5 whitespace-nowrap">
       {canDecide ? (
         <>
-          <Button size="sm" variant="outline" onClick={onApprove} disabled={pending}>
-            <Check className="size-3.5" /> Approve
-          </Button>
-          <Button size="icon-sm" variant="ghost" onClick={() => onDialog('edited')} disabled={pending} aria-label={`Edit the number for ${l.name}`} title="Edit the number" className="text-muted-foreground">
-            <Pencil className="size-3.5" />
-          </Button>
-          <Button size="icon-sm" variant="ghost" onClick={() => onDialog('rejected')} disabled={pending} aria-label={`Reject ${l.name}`} title="Reject" className="text-muted-foreground hover:text-[var(--status-crit)]">
-            <X className="size-3.5" />
-          </Button>
+          {reason ? (
+            <TodoChip
+              label="Check"
+              tone="var(--status-warn)"
+              hint={`${reason}. Opens Coop's working for ${l.name}; then approve, change the number or reject it from the ⋯ menu.`}
+              onClick={onCheck}
+              srSuffix={l.name}
+            />
+          ) : (
+            <TodoChip
+              quiet
+              label="Approve"
+              tone="var(--status-good)"
+              hint={`Send ${l.name} as suggested. Use the ⋯ menu to change the number or reject it.`}
+              onClick={onApprove}
+              disabled={pending}
+              srSuffix={l.name}
+            />
+          )}
+          <RowMenu
+            name={l.name}
+            items={[
+              ...(reason ? [{label: 'Approve as suggested', icon: Check, onClick: onApprove, disabled: pending}] : []),
+              {label: 'Change the number…', icon: Pencil, onClick: () => onDialog('edited'), disabled: pending},
+              {label: 'Reject this line…', icon: X, onClick: () => onDialog('rejected'), disabled: pending, danger: true},
+            ]}
+          />
         </>
       ) : (
         <span className="text-xs text-muted-foreground">Waiting for a decision</span>

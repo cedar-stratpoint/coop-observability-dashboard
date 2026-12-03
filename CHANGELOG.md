@@ -8,6 +8,63 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Nichido UI/UX laws pass (Dec 3)
+
+Owner asked to apply the nine UI/UX laws (Hick, Miller, Von Restorff, Fitts, Jakob, Proximity, Doherty,
+Peak-end, Aesthetic) across Nichido; a side-by-side audit (artifact 8sN4EVF3MLAstZYZ3T5pbR) ranked 14 fixes and
+the owner ticked 9. Not built (not ticked): Uploads drop bar, Reconcile chip row, Flags side stripes, PO form drop
+zone, Review page numbers.
+
+- **Overview leads with "Needs you"** (Von Restorff, Miller): the three queues, named with the drawer's own
+  counts (flags that block a commit, pages to review, products to link) and one job each. Only the blocking one
+  is tinted. With nothing waiting it is one quiet line.
+- **Restock run** (Von Restorff, Fitts, Peak-end): a row's Approve is now a quiet outline; a line that needs a
+  look (capped by the warehouse, not counted, no sales last year) gets a filled Check that opens Coop's working,
+  with its reason under the name and Approve in its ⋯ menu. Each store's header row approves its ordinary lines at
+  once ("Approve 26"). Deciding the last line lands on an end card with the units and stores ready, and Make
+  purchase orders. This changes the same-day ask (filled Approve on every row); the owner approved it in the audit.
+  "A big jump" was proposed as a reason too but isn't computable from the run, so it is left out.
+- **Inventory** (Miller, Von Restorff, Proximity): the scans banner is half a line under the title with one
+  amber phrase; the sample-values notice moved into the title's ?; "At selling price" sits under the figure it
+  qualifies. The first product row starts about 110px higher.
+- **All forms** (Von Restorff): the Needs a store group says why once; cards drop the repeated pink badge. A
+  card with a read store gets a quiet Confirm store; one with no store read, or a real second problem (Dates
+  disagree, duplicates), gets the filled Pick the store. FYI flags (Year auto-corrected) don't count.
+- **Store health** (Von Restorff): the tinted card names the stores that sent no form, with Upload forms; the
+  score is an ordinary card that says how many stores it covers; "Forms on time" dropped; the scoring rule moved
+  into the ?.
+- **Same frame on every page** (Jakob, Aesthetic): Store health, Restock (Run, Inputs, Hit or miss), Orders, a
+  PO and the product page use `GL_PAGE`, so the title starts at the same place as the rest of Nichido; sentence
+  case headers and stat labels (`Metric sentenceCase`); the odd "Restock Inventory" / "Orders Restock" subtitles
+  and the gradient rule are gone. The PO paper form keeps its printed capitals.
+- **Product page** (Proximity): the chart names its marks (Pieces sold, Stock on hand, if nothing is ordered);
+  the paragraph explaining it moved into the ?.
+- **Scan page list** (Jakob): pages show the same Review job and green Committed as the Uploads list
+  (`UploadTodo`, now shared).
+- **Skeletons** (Doherty): own `loading.tsx` for All forms, Orders, a PO and SKU activity (they flashed a parent
+  page's skeleton), and a Store health skeleton drawn from the page; Overview, Inventory, Restock and Product
+  skeletons follow their new layouts.
+- `TodoChip` gains `quiet` (outline in the job's ink) for a job that repeats on most rows.
+
+## Unreleased — Nichido tables say less, and only what's unusual (Dec 3)
+
+Owner asked for a UI/UX audit of the Nichido tables with the table-fixes skill (gadirlabs/table-fixes, installed with a Coop overlay). The audit artifact (Bvc6GrW7BfkjCmYmGsnJxH) ranked 12 tables; the owner ticked 10 to build (Scan review rows and Reconcile by store were left out). Decision: change how each table shows its data, never the data. The common fault was the same chip, score or button on every row.
+- **Shared pieces** (`components/analyst/table-parts.tsx`): `TableScroll` (named, keyboard-scrollable box), `TodoChip` (a verb-first job with a dot and a hint), `Exception` (the unusual thing, once, under the name), `RowMenu` (the ⋯ menu; destructive items last and red only inside it; the trigger names the row). Headers get `scope`, each record's name is the row header, headers are sentence case.
+- **Inventory:** 13 columns to 7. Status and Lasts (which said "Out" twice) become one line under the name, only when out, low, not selling or uncounted; Oct, Sep, 3 mo and Trend merge into one Sold cell; Ship by "Now" becomes a **Ship now** chip in To do (opens Record shipment); Need's "+5 by Dec 4" moves under the name.
+- **Uploads · All files:** the file-type badge and Type column merge into the File cell; Uploaded and By merge; "Needs review" is a **Review** chip, Committed a quiet word; the trash on every row moves into ⋯ (same confirm dialog, still no Undo, per the earlier owner decision); rows are real links, not `tr role=button`.
+- **Action feed (Table):** item and reason share one cell, the job is the chip at the end, "Urgent" is a small word; 20 a page with PagerBar and a search (was 133 rows on one page).
+- **Restock run:** a store header row replaces the Store column on every line; Approve stays, Change the number and Reject move into ⋯; the Send number itself opens the change dialog; the year-of-sales icon shows on hover or focus (always on touch).
+- **Stores:** Region (empty for 321 of 326) and Restock ("On · Follow sales" on 301) columns go; a paused or hand-set store gets one line under its name; the restock setting moves into ⋯.
+- **Flags list:** the "Pick the price" chip no longer repeats on rows under a list that already says it; the list is a table to screen readers (ARIA roles, so the leave and fold motion still works); the page shows without the long scan name (in the hover title).
+- **Reconcile by product:** the PO column ("Active" on every row) goes; only a product not on the PO is marked.
+- **Store health:** a store with no count says so once and leaves its cells blank; Missing becomes an **Upload form** job; Late moves under the name.
+- **Hit or miss:** product lines that hit every time fold into one line with Show them; units off shows only where Coop missed.
+- **BA scorecard:** the tag shows only for At risk or Delinquent; no "No flags" line; names in name case.
+- **Jobs are filled buttons, coloured by job** (owner, Dec 3: "make the whole button have a color, not just a small dot", Von Restorff). Every To do chip and Flags to-do pill is now solid in its job's colour with text in the page background colour (over 4.5:1 in both themes): Action feed Upload red, Order amber, Review blue, Plan grey; Ship now and Upload form red; Uploads Review amber; Restock Approve green (was an outline button); Flags keep their kind colours. Flags' Handled stays a quiet green tint, since it is done, not a job.
+- **Job buttons answer the pointer** (owner: "change color on hover, label slightly bolder, aesthetic and smooth"). On hover or keyboard focus the fill moves a step toward the text colour (deeper on light, brighter on dark), a soft halo in the same hue grows around it, and the label goes medium to semibold. Inter is loaded at fixed weights, so the two weights cross-fade in one grid cell (staggered 70ms so the text never dims mid-way) and the button is always the semibold width: nothing shifts. One 220ms strong ease-out; touch skips the hover and keeps the press scale.
+- **Uploads · All files, owner follow-up:** Committed is a green tinted pill again (the quiet grey word read as nothing), and the PDF / XLS tag is back beside each file name (the merge had dropped it; it tells a scan from a sales file at a glance).
+- Not built (owner did not tick): Scan review rows, Reconcile by store. Phone widths were not rendered (checked in code only).
+
 ## Unreleased — Production builds on our GitLab runner too (Dec 3)
 
 GitHub is being retired, and main was still built by Vercel's GitHub integration (main had no `.gitlab-ci.yml`).

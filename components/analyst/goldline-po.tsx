@@ -21,6 +21,7 @@ import {Card, CardContent} from '@/components/ui/card';
 import {fmtDay, peso, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {money, PoStatusChip} from '@/components/analyst/goldline-po-shared';
 import {cn} from '@/lib/utils';
+import {GL_PAGE} from '@/src/goldline-ui';
 
 export type PoViewData = PurchaseOrder & {company: string | null; canEdit: boolean};
 
@@ -102,7 +103,7 @@ export function GoldlinePurchaseOrder({data}: {data: PoViewData}) {
     });
 
   return (
-    <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-5 px-4 py-6 *:min-w-0">
+    <div className={cn(GL_PAGE, 'min-w-0 *:min-w-0')}>
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <nav aria-label="Breadcrumb" className="flex items-baseline gap-2 text-sm text-muted-foreground">
           <Link href={`/stock/orders?month=${data.date.slice(0, 7)}`} className="underline-offset-4 hover:text-foreground hover:underline">
