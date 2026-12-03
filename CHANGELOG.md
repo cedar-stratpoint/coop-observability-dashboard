@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sign-in button shows it is working (Dec 3)
+
+Owner asked for a loading animation on "Continue with Google". The server action and the hop to Google
+take a second or more, and a still button reads as a missed click. On press the label becomes
+"Opening Google…", a thin ring turns around the G, and the button locks so a second press sends nothing
+(`app/signin/google-button.tsx`, `useFormStatus`). It gives itself back if the action returns without
+leaving, and on Back from Google (bfcache `pageshow`), so it never sticks on "Opening Google…". Reduced
+motion: the ring fades in and out instead of turning. Screen readers hear "Opening Google sign-in".
+
 ## Unreleased — Nichido UI/UX laws pass (Dec 3)
 
 Owner asked to apply the nine UI/UX laws (Hick, Miller, Von Restorff, Fitts, Jakob, Proximity, Doherty,
