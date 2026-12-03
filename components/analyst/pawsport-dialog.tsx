@@ -15,10 +15,20 @@ import {ModalShell, useModalExit} from './modal-shell';
 function PetPhoto({src, className, iconClassName, onFail}: {src: string | null; className?: string; iconClassName?: string; onFail?: () => void}) {
   const [failed, setFailed] = useState<string | null>(null);
   const show = src !== null && failed !== src;
+  const img = useRef<HTMLImageElement>(null);
+  // A server-rendered <img> can fail before React hydrates, and then onError never fires: catch that on mount (AC 5).
+  useEffect(() => {
+    const el = img.current;
+    if (el && src && el.complete && el.naturalWidth === 0) {
+      setFailed(src);
+      onFail?.();
+    }
+  }, [src, onFail]);
   return (
     <span className={cn('flex items-center justify-center overflow-hidden bg-[var(--sage)] text-primary', className)}>
       {show ? (
         <img
+          ref={img}
           src={src}
           alt=""
           loading="lazy"
