@@ -12,7 +12,10 @@ const W = 300, GAP = 6, EDGE = 12;
  * right edges aligned (above it when there is no room). On open the first button takes focus; Escape closes and gives focus back to the cell,
  * a click outside or focus leaving it closes it.
  */
-export function CellPopover({anchor, onClose, label, role = 'dialog', children, className}: {anchor: HTMLElement | null; onClose: (refocus: boolean) => void; label: string; role?: 'dialog' | 'alertdialog'; children: React.ReactNode; className?: string}) {
+export function CellPopover({anchor, onClose, label, role = 'dialog', initialFocus = 'button', children, className}: {anchor: HTMLElement | null; onClose: (refocus: boolean) => void; label: string; role?: 'dialog' | 'alertdialog'; /** Selector of the element that takes focus on open (default: the first button; a warning focuses its safe choice). */ initialFocus?: string; children: React.ReactNode; className?: string}) {
+  // The latest onClose, read by the listeners below, so a new function each render never re-binds them.
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
   const pop = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{left: number; top: number} | null>(null);
   const place = useCallback(() => {
@@ -22,19 +25,19 @@ export function CellPopover({anchor, onClose, label, role = 'dialog', children, 
     const below = r.bottom + GAP + h <= window.innerHeight - EDGE || r.top - GAP - h < EDGE;
     setPos({left, top: below ? r.bottom + GAP : r.top - GAP - h});
   }, [anchor]);
-  useLayoutEffect(() => { place(); pop.current?.querySelector<HTMLElement>('button')?.focus({preventScroll: true}); }, [place]);
+  useLayoutEffect(() => { place(); pop.current?.querySelector<HTMLElement>(initialFocus)?.focus({preventScroll: true}); }, [place, initialFocus]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(true); } };
-    const down = (e: PointerEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !anchor?.contains(t)) onClose(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(true); } };
+    const down = (e: PointerEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !anchor?.contains(t)) closeRef.current(false); };
     document.addEventListener('keydown', key);
     document.addEventListener('pointerdown', down);
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('pointerdown', down); window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
-  }, [anchor, onClose, place]);
+  }, [anchor, place]);
   return createPortal(
     <div ref={pop} role={role} aria-label={label} data-cell-popover style={{position: 'fixed', left: pos?.left ?? 0, top: pos?.top ?? 0, maxWidth: `min(${W}px, calc(100vw - ${EDGE * 2}px))`, visibility: pos ? 'visible' : 'hidden'}}
-      onBlur={(e) => { const to = e.relatedTarget as Node | null; if (to && !pop.current?.contains(to) && !anchor?.contains(to)) onClose(false); }}
+      onBlur={(e) => { const to = e.relatedTarget as Node | null; if (to && !pop.current?.contains(to) && !anchor?.contains(to)) closeRef.current(false); }}
       className={cn('z-[70] grid w-max gap-2 rounded-lg border border-border bg-popover px-3.5 py-3 text-left text-[13px] font-normal normal-case leading-snug tracking-normal text-popover-foreground shadow-md', className)}>
       {children}
     </div>, document.body);

@@ -113,22 +113,28 @@ function LineCell({month, metric, saved, edit, display, done}: {month: string; m
 }
 
 /** The full-cell button every clickable cell carries: the padding of the cell moved inside it, so a click, a popover or an input never changes the cell's size. */
-const CELL_BTN = 'block w-full cursor-pointer px-2 py-[5px] text-right font-[inherit] transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:py-[3px]';
+const CELL_BTN = 'w-full cursor-pointer px-2 text-right font-[inherit] transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary';
+/** Same box as the typed-cell input (LineCell), so the value button and the input that replaces it are the same height. */
+const OVERRIDE_BTN = 'flex h-11 items-center justify-end md:h-[26px]';
+/** Same box as a plain computed cell's padding. */
+const COMPUTED_BTN = 'block py-[5px] md:py-[3px]';
 
 /** What a computed cell's popover says (BHR-10). `onFeed` null = a viewer: the formula only, no buttons. */
-export function ComputedBody({info, onFeed}: {info: ComputedInfo; onFeed: ((f: FeedLink) => void) | null}) {
+export function ComputedBody({info, onFeed, canFeed = () => true, onWhy}: {info: ComputedInfo; onFeed: ((f: FeedLink) => void) | null; /** A feed whose cell can't be edited (closed month) shows no button. */ canFeed?: (f: FeedLink) => boolean; /** The cell's own drilldown (a missed Total GMV or cash): "See why". */ onWhy?: () => void}) {
+  const feeds = onFeed ? info.feeds.filter(canFeed) : [];
   return (
     <>
       <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-primary">ƒ</span>Computed · can&apos;t be typed over</div>
       <p className="text-muted-foreground">Coop works this out: <b className="font-semibold text-foreground">{info.formula}</b>. It changes when they change, so the report always adds up.</p>
-      {onFeed && info.feeds.length > 0 && (
+      {onFeed && feeds.length > 0 && (
         <div className="grid gap-1.5">
           <span className="text-[11px] uppercase tracking-[0.07em] text-muted-foreground">Type it in</span>
           <div className="flex flex-wrap gap-1.5">
-            {info.feeds.map((f) => <button key={f.line} type="button" data-feed={f.line} className={POP_BTN} onClick={() => onFeed(f)}>{f.label}</button>)}
+            {feeds.map((f) => <button key={f.line} type="button" data-feed={f.line} className={POP_BTN} onClick={() => onFeed(f)}>{f.label}</button>)}
           </div>
         </div>
       )}
+      {onWhy && <div><button type="button" data-why className={POP_BTN} onClick={onWhy}>See why</button></div>}
     </>
   );
 }
@@ -157,18 +163,20 @@ export function OverrideWarnBody({metric, onGo, onCancel}: {metric: OverrideId; 
  * BHR-10: a computed (ƒ) cell is never typed over. Its value is a button; a click opens "Computed · can't be typed over": the formula in words, and one
  * button per editable line that feeds it (a viewer gets no buttons). A button scrolls to that line's cell and starts its edit flow.
  */
-function ComputedCell({row, line, mo, plan, edit, status, title, className, children}: {row: number; line: 'actual' | 'target'; mo: string; plan: PlanData; edit: Edit; status?: Status; title?: string; className: string; children: React.ReactNode}) {
+function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, className, why, children}: {row: number; line: 'actual' | 'target'; mo: string; plan: PlanData; nowKey: string; edit: Edit; status?: Status; title?: string; className: string; /** A missed Total GMV or cash: the existing drilldown, offered as "See why" in the popover. */ why?: () => void; children: React.ReactNode}) {
   const info = computedInfo(row, line);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const close = (refocus: boolean) => { setOpen(false); if (refocus) anchor?.focus(); };
   if (!info) return <td data-status={status} title={title} className={className}>{children}</td>;
   return (
-    <td data-status={status} data-computed={row} title={title} className={cn(className, 'p-0')}>
-      <button ref={setAnchor} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={CELL_BTN}>{children}</button>
+    <td data-status={status} data-computed={row} title={title} className={cn(className, 'p-0 md:p-0')}>
+      <button ref={setAnchor} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn(CELL_BTN, COMPUTED_BTN)}>{children}</button>
       {open && (
         <CellPopover anchor={anchor} onClose={close} label={`${rowName(row)}, ${monthTag(mo)}: computed`}>
-          <ComputedBody info={info} onFeed={edit.goTo ? (f) => { setOpen(false); edit.goTo?.(f.once ? plan.months[0] : mo, f.line); } : null} />
+          <ComputedBody info={info} onWhy={why ? () => { setOpen(false); why(); } : undefined}
+            onFeed={edit.goTo && edit.canEdit ? (f) => { setOpen(false); edit.goTo?.(f.once ? plan.months[0] : mo, f.line); } : null}
+            canFeed={(f) => { const m = f.once ? plan.months[0] : mo; return monthPhase(m, nowKey) !== 'future' && !edit.closes[m]; }} />
         </CellPopover>
       )}
     </td>
@@ -197,16 +205,16 @@ function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, wa
   const close = (refocus: boolean) => { setPop(null); if (refocus) anchor?.focus(); };
   return (
     <td data-status={status} data-override={metric} data-edited={edited || undefined} title={tip}
-      className={cn(className, 'relative', edited ? EDITED_CELL : cellActual(status), closed && edit.canEdit && 'bg-muted', editable && 'p-0')}>
+      className={cn(className, 'relative', edited ? EDITED_CELL : cellActual(status), closed && edit.canEdit && 'bg-muted', editable && 'p-0 md:p-0')}>
       {!editable ? children
         : typing ? <LineCell month={mo} metric={metric} saved={saved} display={cell.value} edit={edit} done={() => setTyping(false)} />
         : <>
           <button ref={setAnchor} type="button" data-month={mo} data-line={metric} data-flow={edited ? 'edited' : 'warn'} aria-haspopup="dialog" aria-expanded={pop !== null} disabled={pending}
-            aria-label={`${OVERRIDE_LABEL[metric]}, ${monthLabel(mo)}${edited ? ', edited' : ', synced'}`} onClick={() => setPop(edited ? 'edited' : 'warn')} className={cn(CELL_BTN, pending && 'opacity-60')}>
+            aria-label={`${OVERRIDE_LABEL[metric]}, ${monthLabel(mo)}${edited ? ', edited' : ', synced'}`} onClick={() => setPop((p) => (p ? null : edited ? 'edited' : 'warn'))} className={cn(CELL_BTN, OVERRIDE_BTN, pending && 'opacity-60')}>
             {waiting && <span className="sr-only">{waiting}</span>}{children}
           </button>
           {pop === 'warn' && (
-            <CellPopover anchor={anchor} onClose={close} role="alertdialog" label={`${OVERRIDE_LABEL[metric]}, ${tag}: you are typing over a synced number`}>
+            <CellPopover anchor={anchor} onClose={close} role="alertdialog" initialFocus="[data-warn-cancel]" label={`${OVERRIDE_LABEL[metric]}, ${tag}: you are typing over a synced number`}>
               <OverrideWarnBody metric={metric} onGo={() => { setPop(null); setTyping(true); }} onCancel={() => close(true)} />
             </CellPopover>
           )}
@@ -342,7 +350,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
         ) : (
           <tr data-sheet-row={r.row} data-line-kind="target" data-dir={r.dir}>
             <th scope="row" title={r.label.trim()} className={cn(SHEET_LABEL, 'font-semibold')}>{sheetLabel(r)}</th>
-            {plan.months.map((mo, i) => <ComputedCell key={mo} row={r.row} line="target" mo={mo} plan={plan} edit={edit} className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>{fmtCell(r, plan.targets[id]?.[i], i)}</ComputedCell>)}
+            {plan.months.map((mo, i) => <ComputedCell key={mo} row={r.row} line="target" mo={mo} plan={plan} nowKey={nowKey} edit={edit} className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>{fmtCell(r, plan.targets[id]?.[i], i)}</ComputedCell>)}
           </tr>
         );
         // A typed line entered once (the opening balances) takes the first month only.
@@ -364,7 +372,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                   const phase = monthPhase(mo, nowKey);
                   const s = statusAt(i);
                   const click = CLICKABLE.has(id) && s === 'bad';
-                  const cls = cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', cellActual(s), s === 'live' && 'font-normal italic', click && 'cursor-pointer hover:outline hover:outline-2 hover:-outline-offset-2 hover:outline-[var(--status-crit)]', col(i));
+                  const cls = cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', cellActual(s), s === 'live' && 'font-normal italic', col(i));
                   const fill = phase !== 'future' && c.value === null ? stillToFill(src, edit.lines, i) : null;
                   const shown = phase === 'future' ? null : c.value === null ? <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span>
                     : <>{fmtCell(r, c.value, i)}{c.state === 'partial' && <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">partial</span>}</>;
@@ -374,8 +382,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                     <OverrideCell key={mo} row={r} metric={ov} mo={mo} i={i} nowKey={nowKey} edit={edit} status={s} cell={c} title={title} waiting={phase !== 'future' && c.value === null ? (fill ? `waiting, ${fill.full}` : 'waiting') : null}
                       className={cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', s === 'live' && 'font-normal italic', col(i))}>{shown}</OverrideCell>
                   );
-                  if (click) return <td key={mo} data-status={s} title={`${title}. Click to see why`} className={cls} onClick={() => onWhy(id, i)}>{shown}</td>;
-                  return <ComputedCell key={mo} row={r.row} line="actual" mo={mo} plan={plan} edit={edit} status={s} title={title} className={cls}>{shown}</ComputedCell>;
+                  return <ComputedCell key={mo} row={r.row} line="actual" mo={mo} plan={plan} nowKey={nowKey} edit={edit} status={s} title={click ? `${title}. Click for the formula and why` : title} className={cls} why={click ? () => onWhy(id, i) : undefined}>{shown}</ComputedCell>;
                 })}
               </tr>
             ))(actualSource(r.row))}
