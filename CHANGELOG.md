@@ -8,6 +8,25 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Scan review: the table's column headings stay pinned while you scroll (Dec 3)
+
+Client ask (via the owner): freeze the columns like Excel, so deep in a long page you can still tell a 5 sits
+under Drawer. The review table's heading row (Item, Delivery, Stockroom, Drawer, Selling area, Ending, Conf.) now
+pins at the top while rows scroll under it, flush under the pinned confidence bar when that shows (the bar
+publishes its height as `--review-pin`), else under the app header. The table's box clips instead of scrolling
+sideways, and its card clips instead of hiding overflow, since either a scroll box or a hidden box would trap the
+pinned row. The Decision column's heading is a real cell now (its label screen-reader only), so the pinned row
+spans the whole table. Phones keep the card list (no columns to freeze).
+
+## Unreleased — Orders: the empty page draws the trip an order takes (Dec 3)
+
+Owner asked to make the "No purchase orders yet" card more aesthetic, with graphics if needed, keeping Go to
+Restock. The icon and plain numbered list became three small pictures in Coop's own UI language, joined by a
+dashed path: a Restock run card with two lines approved, the white purchase order those two lines become
+(fixed inks, like every document in Coop), and the parcel counted as received. Each keeps its numbered step and
+the same copy underneath; a faint dot grid and a soft green glow sit behind (as on sign-in). Illustrative only,
+no tenant data. Static on arrival. Phones stack the three steps. `components/analyst/orders-empty.tsx`.
+
 ## Unreleased — Sign-in button shows it is working (Dec 3)
 
 Owner asked for a loading animation on "Continue with Google". The server action and the hop to Google
