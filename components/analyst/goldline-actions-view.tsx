@@ -24,6 +24,15 @@ const KIND: Record<ActionKind, {label: string; Icon: typeof AlertTriangle}> = {
   anomaly: {label: 'Anomaly', Icon: AlertTriangle},
   dead: {label: 'Dead stock', Icon: CircleSlash},
 };
+// One colour per job in the table's To do column, so a row of Orders reads as one block and a
+// lone Upload stands out. Red = the count is missing (blocks everything for that store), amber =
+// stock to order, blue = a number to check, grey = slow stock to plan for.
+const JOB_TONE: Record<ActionKind, string> = {
+  gap: 'var(--status-crit)',
+  reorder: 'var(--status-warn)',
+  anomaly: 'var(--sheet-2)',
+  dead: 'var(--muted-foreground)',
+};
 const TONE: Record<Severity, string> = {critical: 'var(--status-crit)', warn: 'var(--status-warn)', info: 'var(--muted-foreground)'};
 type Filter = 'all' | ActionKind;
 type View = 'tiles' | 'table';
@@ -304,7 +313,7 @@ function ActionsTable({actions, showStore}: {actions: FeedAction[]; showStore: b
                     <td className="py-2 pr-4 pl-3">
                       <TodoChip
                         label={a.cta.label}
-                        tone={a.severity === 'info' ? 'var(--muted-foreground)' : tone}
+                        tone={JOB_TONE[a.kind]}
                         href={a.cta.href}
                         hint={`${KIND[a.kind].label}: ${a.detail}`}
                         srSuffix={`${a.title}${a.storeName ? `, ${a.storeName}` : ''}`}

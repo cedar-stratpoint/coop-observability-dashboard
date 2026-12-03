@@ -21,6 +21,7 @@ import {InfoTip} from '@/components/analyst/info-tip';
 import {buttonVariants} from '@/components/ui/button';
 import {PoStatusChip} from '@/components/analyst/goldline-po-shared';
 import {cn} from '@/lib/utils';
+import {GL_PAGE} from '@/src/goldline-ui';
 
 export type OrderDatesViewData = {configured: boolean; dates: PoDate[]; month: string | null};
 export type OrdersOfDayViewData = {date: string; rows: PoListRow[]};
@@ -38,13 +39,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 
 // Lighter table chrome than the default: no tinted header band, roomier rows, so a
 // long list reads calmly (Nov 25 breathe pass).
-const TH = 'border-b border-border/70 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const TH = 'border-b border-border/70 text-left text-xs font-medium whitespace-nowrap text-muted-foreground';
 const ROW = 'group/row relative border-b border-border/50 transition-colors duration-150 last:border-0 hover:bg-muted/35';
 // The whole row opens the link; it stretches over the row.
 const ROW_LINK = 'font-medium after:absolute after:inset-0 focus-visible:underline focus-visible:outline-none';
 const ARROW =
   'inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out hover:bg-muted hover:text-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-35';
-const PAGE = 'mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 *:min-w-0';
+// The shared Nichido frame, so the title stays put as you move through the drawer (Dec 3 UI/UX laws audit, 09).
+const PAGE = `${GL_PAGE} min-w-0 *:min-w-0`;
 const HOW_IT_WORKS =
   "Lines approved on the Restock run ship from the warehouse when the PO is made. When stock arrives, fill in the received section; it counts as delivered in the next form vs. sales check.";
 
@@ -87,16 +89,11 @@ export function GoldlineOrderDates({data}: {data: OrderDatesViewData}) {
     <div className={PAGE}>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex items-baseline gap-3">
-            <h1 className="font-heading text-3xl font-semibold tracking-tight">Orders</h1>
-            <Link href="/stock/restock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              Restock
-            </Link>
-          </div>
-          <p className="text-sm text-muted-foreground text-pretty">
-            Purchase orders by the day they were made, one per store.
-            {hasDates && <InfoTip text={HOW_IT_WORKS} className="ml-1.5" />}
-          </p>
+          <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold tracking-tight">
+            Orders
+            <InfoTip text={HOW_IT_WORKS} />
+          </h1>
+          <p className="text-sm text-muted-foreground text-pretty">Purchase orders by the day they were made, one per store.</p>
         </div>
         {hasDates && (
           <div className="flex items-center gap-1">
@@ -221,7 +218,7 @@ export function GoldlineOrdersOfDay({data}: {data: OrdersOfDayViewData}) {
           <span aria-hidden>/</span>
           <span className="text-foreground">{rowDay(data.date)}</span>
         </nav>
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">{longDay(data.date)}</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">{longDay(data.date)}</h1>
         <p className="text-sm text-muted-foreground">One purchase order per store. Open one to see its lines or fill in what arrived.</p>
       </header>
 

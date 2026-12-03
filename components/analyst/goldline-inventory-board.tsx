@@ -11,7 +11,7 @@ import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, Info, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronsUpDown, Eye, EyeOff, Factory, FileText, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -23,6 +23,7 @@ import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components
 import {NumberDialog, priceSubmit, ShipmentDialog, SupplySettingsDialog, warehouseSubmit, type ShipTarget} from '@/components/analyst/goldline-supply-dialogs';
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
 import {cn} from '@/lib/utils';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE} from '@/src/goldline-ui';
 import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
@@ -218,7 +219,12 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
+            <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold tracking-tight">
+              Inventory
+              <InfoTip
+                text={`Each store's latest committed count, how fast it sells, and when to ship or reorder.${config.isSample ? " Warehouse stock and lead times are sample values until the real figures are gathered: edit them in Supply settings or a product's ⋯ menu." : ''}`}
+              />
+            </h1>
             <p className="text-sm text-muted-foreground">
               {data.count?.latestEnd
                 ? [`Latest count ${fmtDay(data.count.latestEnd)}`, data.count.consultant && `by ${data.count.consultant}`].filter(Boolean).join(' · ')
@@ -230,6 +236,19 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   {' · '}
                   {transitDays} {transitDays === 1 ? 'day' : 'days'} from the warehouse, sent today arrives ~{fmtDay(addDaysIso(today, transitDays))}
                 </span>
+              )}
+              {/* Scans not in yet: half a line, one amber phrase, instead of a tinted banner (Dec 3 UI/UX laws audit, 06 · Miller, Von Restorff). */}
+              {data.pendingReview > 0 && (
+                <>
+                  {' · '}
+                  <Link
+                    href="/uploads?status=needs_review"
+                    title="The numbers here update once these scans are reviewed and committed."
+                    className="font-medium text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))] underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+                  >
+                    {data.pendingReview.toLocaleString('en-US')} {data.pendingReview === 1 ? 'scan' : 'scans'} not in yet
+                  </Link>
+                </>
               )}
             </p>
           </div>
@@ -249,43 +268,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           )}
         </div>
       </header>
-
-      {(data.pendingReview > 0 || config.isSample) && (
-        <div className="flex flex-col gap-3">
-          {data.pendingReview > 0 && (
-            <Link
-              href="/uploads?status=needs_review"
-              className="group flex items-center justify-between gap-4 rounded-xl border border-[var(--b)] bg-[var(--bg)] px-5 py-4 outline-none transition-[background-color,border-color,transform] duration-150 ease-out hover:border-[var(--b-hover)] hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.995]"
-              style={{['--b' as string]: tint('info', 30), ['--bg' as string]: tint('info', 6), ['--b-hover' as string]: tint('info', 50), ['--bg-hover' as string]: tint('info', 11)}}
-            >
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full" style={{background: tint('info', 16), color: toneVar('info')}}>
-                  <Upload aria-hidden className="size-4" />
-                </span>
-                <div className="flex flex-col gap-0.5">
-                  <p className="text-sm font-medium">
-                    {data.pendingReview} {data.pendingReview === 1 ? 'scan is' : 'scans are'} waiting for review
-                  </p>
-                  <p className="text-sm text-muted-foreground">Open them to review. The numbers below update once they&apos;re committed.</p>
-                </div>
-              </div>
-              <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground transition-[color,transform] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-foreground" />
-            </Link>
-          )}
-          {config.isSample && (
-            <p className="flex items-start gap-2.5 px-1 text-sm text-muted-foreground">
-              <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>
-                <span className="font-medium text-foreground">Warehouse stock and lead times are sample values</span> until the real figures are gathered. Edit them in{' '}
-                <button type="button" onClick={() => setSettingsOpen(true)} className="font-medium text-foreground underline underline-offset-4 decoration-border hover:decoration-foreground">
-                  Supply settings
-                </button>{' '}
-                or a product&apos;s ⋯ menu.
-              </span>
-            </p>
-          )}
-        </div>
-      )}
 
       {empty ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center">
@@ -324,6 +306,23 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
             <div className="flex flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">Stock on hand</dt>
               <dd className="font-heading text-lg font-semibold tabular-nums">₱{Math.round(summary.stockValue).toLocaleString('en-US')}</dd>
+              {/* The note sits under the figure it qualifies (Dec 3 UI/UX laws audit, 06 · Proximity). */}
+              <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span>
+                  At selling price
+                  {summary.unpriced ? ` · ${summary.unpriced} ${summary.unpriced === 1 ? 'item' : 'items'} without a price left out` : ''}
+                </span>
+                {summary.formPriced > 0 && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
+                    style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
+                    title="A form picked a different price for these items (“Use ₱150” on the page review). Those stores' stock is valued at the form's price."
+                  >
+                    <Tag className="size-3" aria-hidden />
+                    {summary.formPriced} {summary.formPriced === 1 ? 'item' : 'items'} at a form price
+                  </span>
+                )}
+              </dd>
             </div>
             <div className="flex flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">Delivered in the latest count</dt>
@@ -332,22 +331,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                 <span className="font-sans text-sm font-normal text-muted-foreground">{summary.deliveredUnits.toLocaleString('en-US')} units</span>
               </dd>
             </div>
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 self-end text-xs text-muted-foreground sm:ml-auto">
-              <span>
-                At selling price
-                {summary.unpriced ? ` · ${summary.unpriced} counted item${summary.unpriced === 1 ? '' : 's'} without a price left out` : ''}
-              </span>
-              {summary.formPriced > 0 && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
-                  style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
-                  title="A form picked a different price for these items (“Use ₱150” on the page review). Those stores' stock is valued at the form's price."
-                >
-                  <Tag className="size-3" aria-hidden />
-                  {summary.formPriced} {summary.formPriced === 1 ? 'item' : 'items'} at a form price
-                </span>
-              )}
-            </p>
           </dl>
 
           {data.count && (data.count.sources.length > 0 || data.count.missingPages.length > 0) && (
