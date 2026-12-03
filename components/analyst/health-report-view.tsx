@@ -12,7 +12,7 @@ import {closeMonthAction, savePlanLineAction, syncHealthReport, unlockMonthActio
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
 import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
-import {fmtLogValue, historyItems, lineName, revertPayload, type CellRef, type HistoryItem} from '@/src/plan-history';
+import {fmtLogValue, historyItems, lineName, revertPayload, undoPayload, type CellRef, type HistoryItem} from '@/src/plan-history';
 import type {PlanLogEntry} from '@/src/plan-compute';
 import {
   METRICS, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
@@ -423,7 +423,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   // After an override is saved or reset, screen readers hear which P&L lines recalculated (the cells themselves update at once).
   // The status line after a save (with Undo), and the History drawer (BHR-10).
   const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
-  const [drawer, setDrawer] = useState<{cell: CellRef | null} | null>(null);
+  const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const items = useMemo(() => (log ? historyItems(log, closes) : null), [log, closes]);
   const queue = useMemo(() => closeQueue(plan.months, closes, today), [plan.months, closes, today]);
@@ -459,7 +459,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     const tag = monthTag(month), name = lineName(metric) ?? 'Line';
     if (from === 'edit') {
       const text = isOverride(metric) ? overrideSavedText(metric, tag, pesos === null) : `${name} ${pesos === null ? 'cleared' : 'saved'} for ${tag}.`;
-      setToast({text, undo: () => { void saveLine(month, metric, expected, pesos, 'undo'); }});
+      setToast({text, undo: () => { const u = undoPayload({month, metric, pesos, expected}); void saveLine(u.month, u.metric, u.pesos, u.expected, 'undo').then((err) => { if (err) setToast({text: err}); }); }});
     } else setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
     return null;
   }, [plan.months, router]);
@@ -499,7 +499,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     close: async (month) => { const r = await closeMonthAction({month}); if (!r.ok) router.refresh(); return r.ok ? null : r.error; },
     askUnlock: (month) => { setUnlocking(month); setReason(''); setUnlockErr(null); },
     save: (month, metric, pesos, expected) => saveLine(month, metric, pesos, expected, 'edit'),
-    history: items ? {items, open: (cell) => setDrawer({cell}), revert: (item) => { void revertItem(item); }} : undefined,
+    history: items ? {items, open: (cell, from) => setDrawer({cell, from: from ?? null}), revert: (item) => { void revertItem(item); }} : undefined,
   } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan.months, router, saveLine, items, revertItem]);
   const fillIn = (month: string) => goCell(month, nextEmptyLine(lines, plan.months.indexOf(month)) ?? REQUIRED_LINE_ORDER[0], true);
   const unlock = () => {
@@ -552,7 +552,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
             <InfoTip text={PLAN_HELP.sync(syncedAt ? fmtPh(syncedAt) : null)} label="When was this data read?" />
           </span>
           {items && (
-            <button type="button" data-testid="history-btn" aria-haspopup="dialog" aria-expanded={drawer !== null} onClick={() => setDrawer({cell: null})} className={HEAD_BTN}>
+            <button type="button" data-testid="history-btn" aria-haspopup="dialog" aria-expanded={drawer !== null} onClick={(e) => setDrawer({cell: null, from: e.currentTarget})} className={HEAD_BTN}>
               History{items.length > 0 && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{items.length}</span>}
             </button>
           )}
@@ -567,7 +567,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       </div>
       <SaveToast text={toast?.text ?? ''} onUndo={toast?.undo} onDone={() => setToast(null)} />
       {drawer && items && <HistoryDrawer items={items} filter={drawer.cell} filterName={drawer.cell ? `${lineName(drawer.cell.metric) ?? ''} · ${monthTag(drawer.cell.month)}` : null}
-        onClearFilter={() => setDrawer({cell: null})} onClose={() => setDrawer(null)} actions={actions} />}
+        returnTo={drawer.from} onClearFilter={() => setDrawer({cell: null, from: drawer.from})} onClose={() => setDrawer(null)} actions={actions} />}
       {linesNotice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{linesNotice}</p>}
       {plan.notice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{plan.notice}</p>}
 
