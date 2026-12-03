@@ -12,7 +12,7 @@ import {
 import {fmtPh} from '@/src/crm-compute';
 import {SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, computedInfo, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type ComputedInfo, type FeedLink, type SheetRow} from '@/src/plan-sheet';
 import {CellPopover, POP_BTN, POP_BTN_PRIMARY} from './cell-popover';
-import {fmtLogValue, forCell, type CellRef, type HistoryItem} from '@/src/plan-history';
+import {changedExisting, fmtLogValue, forCell, type CellRef, type HistoryItem} from '@/src/plan-history';
 
 /** The amber "edited" look of a typed-over cell (style-guide --amber-bg, the "review required" tag colour). */
 const EDITED_CELL = 'bg-[var(--amber-bg)] text-[var(--bhr-warn)]';
@@ -192,10 +192,10 @@ function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, classNa
  * reason, then the buttons. `children` are the cell's own buttons (Change / Reset). "Revert to X" writes the latest entry's old value back; a typed
  * cell may revert to empty, a GMV override reverts to a number only (Reset already goes back to the synced value).
  */
-export function EditedBody({history, current, emptyText, intro, busy = false, onRevert, onHistory, children}: {history: HistoryItem[]; current: number | null; /** What an empty "before" is called ("synced value", "empty"). */ emptyText: string; intro?: string; busy?: boolean; onRevert: (item: HistoryItem) => void; onHistory: () => void; children?: React.ReactNode}) {
+export function EditedBody({history, current, kind, emptyText, intro, busy = false, onRevert, onHistory, children}: {history: HistoryItem[]; current: number | null; /** A typed cell may revert to empty; a GMV override only to a number (Reset covers the synced value). */ kind: 'typed' | 'override'; /** What an empty "before" is called ("synced value", "empty"). */ emptyText: string; intro?: string; busy?: boolean; onRevert: (item: HistoryItem) => void; onHistory: () => void; children?: React.ReactNode}) {
   const last = history[0] ?? null;
   const metric = last?.cell?.metric ?? '';
-  const canRevert = !!last && last.revertible && !last.closedMonth && current !== last.oldValue && (last.oldValue !== null || emptyText === 'empty');
+  const canRevert = !!last && last.revertible && !last.closedMonth && current !== last.oldValue && (last.oldValue !== null || kind === 'typed');
   return (
     <>
       {intro && <div className="font-semibold">{intro}</div>}
@@ -253,7 +253,7 @@ function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, wa
           )}
           {pop === 'edited' && (
             <CellPopover anchor={anchor} onClose={close} label={`${OVERRIDE_LABEL[metric]}, ${tag}: edited. ${srcText}`}>
-              <EditedBody history={history} current={saved} emptyText="synced value" intro={`Edited · ${srcText}`} busy={pending}
+              <EditedBody history={history} current={saved} kind="override" emptyText="synced value" intro={`Edited · ${srcText}`} busy={pending}
                 onRevert={(item) => { close(true); edit.history?.revert(item); }} onHistory={() => { setPop(null); edit.history?.open({month: mo, metric}, anchor); }}>
                 <button type="button" className={POP_BTN} onClick={() => { setPop(null); setTyping(true); }}>Change</button>
                 <button type="button" data-reset disabled={pending} className={POP_BTN} onClick={() => { close(true); start(async () => { await edit.save(mo, metric, null, saved); }); }}>Reset</button>
@@ -274,10 +274,10 @@ function TypedCell({metric, mo, i, plan, nowKey, edit, status, col}: {metric: st
   const tgt = editable && edit.ring?.month === mo && edit.ring.metric === metric;
   // BHR-07: every empty typed cell in an open month (past or current, not closed) is waiting for someone to type it, required or not.
   const need = saved === null && phase !== 'future' && !closed;
-  // BHR-10: a typed cell with a logged change is amber and carries a small marker button (inside the cell, over its corner: nothing grows) that opens
+  // BHR-10: a typed cell whose latest logged entry changed or cleared an existing value is amber (a first fill is normal, and stays in History) and carries a small marker button (inside the cell, over its corner: nothing grows) that opens
   // the same edited-cell popover as a GMV override. The input stays an always-on input.
   const history = edit.history ? forCell(edit.history.items, {month: mo, metric}) : [];
-  const edited = editable && history.length > 0;
+  const edited = editable && changedExisting(history[0]);
   const [pop, setPop] = useState(false);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const shade = closed ? 'bg-muted' : edited ? EDITED_CELL : need ? '' : cellActual(status);
@@ -294,7 +294,7 @@ function TypedCell({metric, mo, i, plan, nowKey, edit, status, col}: {metric: st
             className="absolute left-0 top-0 z-[1] flex size-3.5 items-start justify-start rounded-br-md bg-[var(--bhr-warn)]/80 text-[var(--amber-bg)] hover:bg-[var(--bhr-warn)] focus-visible:outline-2 focus-visible:outline-primary max-md:size-5" />
           {pop && (
             <CellPopover anchor={anchor} onClose={(refocus) => { setPop(false); if (refocus) anchor?.focus(); }} label={`${LINE_LABEL[metric] ?? metric}, ${monthTag(mo)}: changed`}>
-              <EditedBody history={history} current={saved} emptyText="empty" intro="Changed"
+              <EditedBody history={history} current={saved} kind="typed" emptyText="empty" intro="Changed"
                 onRevert={(item) => { setPop(false); edit.history?.revert(item); }} onHistory={() => { setPop(false); edit.history?.open({month: mo, metric}, anchor); }} />
             </CellPopover>
           )}
