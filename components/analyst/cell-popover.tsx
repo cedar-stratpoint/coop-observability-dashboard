@@ -20,12 +20,22 @@ export function CellPopover({anchor, onClose, label, role = 'dialog', initialFoc
   const [pos, setPos] = useState<{left: number; top: number} | null>(null);
   const place = useCallback(() => {
     if (!anchor || !pop.current) return;
-    const r = (anchor.closest('td') ?? anchor).getBoundingClientRect(), h = pop.current.offsetHeight, w = pop.current.offsetWidth;
-    const left = Math.min(window.innerWidth - w - EDGE, Math.max(EDGE, r.right - w));
+    const td = anchor.closest('td');
+    // A cell spanning the whole row (a one-value setting) anchors to its own button, not to the full-width cell.
+    const spanning = !!td && td.colSpan > 1;
+    const r = (td && !spanning ? td : anchor).getBoundingClientRect(), h = pop.current.offsetHeight, w = pop.current.offsetWidth;
+    const left = Math.min(window.innerWidth - w - EDGE, Math.max(EDGE, spanning ? r.left : r.right - w));
     const below = r.bottom + GAP + h <= window.innerHeight - EDGE || r.top - GAP - h < EDGE;
     setPos({left, top: below ? r.bottom + GAP : r.top - GAP - h});
   }, [anchor]);
-  useLayoutEffect(() => { place(); pop.current?.querySelector<HTMLElement>(initialFocus)?.focus({preventScroll: true}); }, [place, initialFocus]);
+  useLayoutEffect(() => { place(); }, [place]);
+  // Focus once the panel is placed and visible: it first renders hidden (no position yet), and a browser refuses focus on a hidden element.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!pos || focused.current) return;
+    focused.current = true;
+    pop.current?.querySelector<HTMLElement>(initialFocus)?.focus({preventScroll: true});
+  }, [pos, initialFocus]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(true); } };
     const down = (e: PointerEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !anchor?.contains(t)) closeRef.current(false); };

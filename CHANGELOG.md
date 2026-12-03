@@ -50,8 +50,10 @@ Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this on
   the channel GMV and overhead targets are formula rows on the sheet, so they are now `derived_target`, and the Total GMV
   re-sum is gone. A monthly target is still the current month on and never closed; a setting (`setting_ids`) is written to
   every month of the new version (closed months keep reading their own version through `plan_month_closes`). `targetLock`
-  opens exactly those ids. A setting is read from the CURRENT month (grid, coverage band per month, customer roll from the
-  newest month), so a closed first month keeping the old value never hides an edit.
+  opens exactly those ids. The grid shows a setting's CURRENT month value; everything a setting feeds is read per month
+  (`valueNear`: the customer roll's AOV and repeat rate, the coverage band and check, the market-sizing ratios), so a closed
+  month keeps judging and computing with the version it closed under and an edit never rewrites it. The warning popover now
+  focuses Cancel after a real click (it focused nothing while still hidden), and a setting's popover anchors to its button.
 - **Decision: History from the versions, no new log table.** A version IS the change (who, when, why), so the new read-only view
   `plan_target_changes` (security_invoker, service role only) lists each version's cells that differ from the version before;
   `getPlanTargetChanges` reads it and `targetHistoryItems` turns it into entries (a setting's months collapse into one).

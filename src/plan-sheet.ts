@@ -3,7 +3,7 @@
 // Every workbook value is a TARGET (knowledge/lessons/plan-workbook-is-targets-only.md). An actual is Coop's own number for that row, computed by the
 // sheet's formula from GMV and the typed lines (one per itemised sheet row); a row Coop has no number for has no actual row at all.
 import RAW from './plan-sheet.json';
-import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, type ActualCell, type LineSeries, type MonthPhase, type OverrideId, type PlanUnit, type Status} from './plan-compute';
+import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, valueNear, type ActualCell, type LineSeries, type MonthPhase, type OverrideId, type PlanUnit, type Status} from './plan-compute';
 
 export type SheetKind = 'header' | 'section' | 'label' | 'spacer' | 'input' | 'formula' | 'check' | 'static';
 /**
@@ -94,7 +94,7 @@ export function judge(dir: SheetDir, target: number | null, actual: number | nul
  */
 export function sheetCtx(r: SheetRow, plan: {targets: Record<string, (number | null)[]>}, actuals: Readonly<Record<string, readonly ActualCell[]>>, i: number): JudgeCtx {
   // The month's own value: a closed month keeps the setting of the version it closed under (BHR-10: settings can be edited).
-  const coverageTarget = plan.targets.coverage?.[i] ?? plan.targets.coverage?.find((v) => v !== null) ?? null;
+  const coverageTarget = valueNear(plan.targets.coverage, i);
   const coverage = actuals.coverage?.[i]?.value ?? null;
   if (!r.per) return {coverage, coverageTarget};
   let actualBase: number | null = 0, targetBase: number | null = 0;
@@ -172,7 +172,8 @@ export function sheetActuals(plan: Plan, actuals: Readonly<Record<string, readon
 
 /** The sheet's formula per actual row, on a cell reader `g` (metric id, month index). */
 function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Record<number, (i: number) => ActualCell> {
-  const scalar = (id: string): ActualCell => { const v = plan.targets[id]?.find((x) => x !== null) ?? null; return v === null ? GAP : ok(v); };
+  // A one-value setting for month i: that month's own (a closed month keeps the version it closed under; BHR-10 Slice D), else the nearest.
+  const scalar = (id: string, i: number): ActualCell => { const v = valueNear(plan.targets[id], i); return v === null ? GAP : ok(v); };
   const same = (id: string) => (i: number) => g(id, i);
   const growth = (id: string) => (i: number) => (i === 0 ? GAP : f([g(id, i - 1), g(id, i)], ([p, c]) => (p > 0 ? c / p - 1 : null)));
   const shareOf = (cost: (i: number) => ActualCell, gmvIds: string[]) => (i: number) => f([cost(i), ...gmvIds.map((id) => g(id, i))], ([c, ...gs]) => div([c, gs.reduce((t, x) => t + x, 0)]));
@@ -194,12 +195,12 @@ function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Reco
     75: same('ebitda'), 76: same('ebitda_pct'), 77: (i) => f([g('cm2_pct', i)], ([p]) => (p !== 0 ? 1 / p : null)), // negative when CM2 is, as the sheet
     // row 82 (the plug, = row 41) shows its target only
     81: same('ebitda'), 83: same('on_hand'), 84: same('coverage'),
-    85: (i) => f([g('coverage', i), scalar('coverage')], ([c, t]) => (atLeast(c, t) ? 1 : 0)),
+    85: (i) => f([g('coverage', i), scalar('coverage', i)], ([c, t]) => (atLeast(c, t) ? 1 : 0)),
     86: (i) => f([g('ebitda', i), g('cogs', i), g('inv_purchases_paid', i)], ([e, c, b]) => e + c - b),
     87: same('bridge_funding'), 88: same('liability_settlement'), 89: same('freight_onetime'), 90: same('cash'),
     91: (i) => f([g('cash', i)], ([c]) => (c >= 0 ? 1 : 0)),
     94: same('gmv_total'), 95: (i) => f([g('gmv_total', i)], ([m]) => m * 12), 96: same('cac'),
-    113: same('customers'), 114: (i) => f([g('customers', i), scalar('r103')], div), 115: (i) => f([g('gmv_total', i), scalar('r110')], ([m, s]) => div([m * 12, s])),
+    113: same('customers'), 114: (i) => f([g('customers', i), scalar('r103', i)], div), 115: (i) => f([g('gmv_total', i), scalar('r110', i)], ([m, s]) => div([m * 12, s])),
     120: firstMonth('opening_customers'), 121: same('customers'), 122: same('new_customers'), 123: same('repeat_gmv'), 124: same('new_gmv'),
     125: (i) => f([g('repeat_gmv', i), g('gmv_marketplace', i), g('gmv_website', i)], ([r, m, w]) => (r > m + w ? 0 : 1)),
   };

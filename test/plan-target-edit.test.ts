@@ -5,7 +5,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import SHEET from '../src/plan-sheet.json';
-import {INPUT_TARGET_IDS, SETTING_TARGET_IDS, assumptionsOf, settingValue, targetEditable, targetLock, type ClosedMonth} from '../src/plan-compute';
+import {INPUT_TARGET_IDS, SETTING_TARGET_IDS, assemblePlan, assumptionsAt, derivedActuals, overlayClosedTargets, settingValue, targetEditable, targetLock, type ActualCell, type ClosedMonth} from '../src/plan-compute';
+import {sheetActuals} from '../src/plan-sheet';
 import {SETTING_CELL, mapTargetChanges, mergeHistory, isAutoReason, targetCell, targetHistoryItems, targetRevertPayload, targetReason, type PlanTargetChange} from '../src/plan-history';
 
 const rows = SHEET as {row: number; kind: string; id?: string; unit?: string; single?: boolean}[];
@@ -64,8 +65,11 @@ describe('a setting is read from the current month', () => {
     expect(settingValue([null, null, null], months, '2026-09')).toBeNull();
     expect(settingValue(undefined, months, '2026-09')).toBeNull();
   });
-  it('the customer roll reads its settings from the newest month (a closed first month keeps its old value)', () => {
-    expect(assumptionsOf({targets: {repeat_rate: [0.1, 0.2, 0.2], aov: [400, 450, 450]}})).toEqual({repeatRate: 0.2, aov: 450});
+  it('the customer roll reads each month\'s own settings (a closed month keeps its version\'s); a gap reads the nearest month', () => {
+    const t = {targets: {repeat_rate: [0.1, 0.2, 0.2], aov: [400, null, 450]}};
+    expect(assumptionsAt(t, 0)).toEqual({repeatRate: 0.1, aov: 400});
+    expect(assumptionsAt(t, 1)).toEqual({repeatRate: 0.2, aov: 450});
+    expect(assumptionsAt({targets: {}}, 0)).toEqual({repeatRate: null, aov: null});
   });
 });
 
@@ -135,5 +139,32 @@ describe('mapTargetChanges (the reader\'s rows of plan_target_changes)', () => {
   });
   it('drops a computed target, a bad month, a missing value and an unreadable time', () => {
     expect(mapTargetChanges([{...row, metric: 'gmv_total'}, {...row, month: '2027-01-15'}, {...row, old_value: null}, {...row, created_at: 'x'}])).toEqual([]);
+  });
+});
+
+describe('a setting edit never rewrites a closed month (customers, CAC, coverage check)', () => {
+  const months = ['2026-08-01', '2026-09-01', '2026-10-01'];
+  const rows = (aov: number, cov: number) => months.flatMap((month) => [
+    {month, metric: 'aov', value: aov}, {month, metric: 'repeat_rate', value: 0.1}, {month, metric: 'coverage', value: cov},
+  ]);
+  const ok = (v: number): ActualCell => ({value: v, state: 'ok'});
+  const live = {gmv_marketplace: months.map(() => ok(60000)), gmv_website: months.map(() => ok(40000)), gmv_total: months.map(() => ok(100000))};
+  const lines = {opening_customers: [100, null, null], ad_marketplace: [1000, 1000, 1000], ad_website: [500, 500, 500], event_marketing: [0, 0, 0], content_other: [0, 0, 0]};
+  const closes: Record<string, ClosedMonth> = {'2026-08-01': {by: 'a', at: 'x', planVersion: 1, gmv: {}}};
+  // v1 = AOV 400, coverage 1.5; v2 (newest) = AOV 800, coverage 3. August closed under v1.
+  const v1 = assemblePlan('v1', rows(400, 1.5), 1);
+  const v2 = overlayClosedTargets(assemblePlan('v2', rows(800, 3), 2), closes, rows(400, 1.5).filter((r) => r.month === months[0]).map((r) => ({...r, plan_version: 1})));
+  it('August keeps its customers and CAC from v1; September follows v2', () => {
+    const before = derivedActuals(v1, live, lines), after = derivedActuals(v2, live, lines);
+    expect(after.customers[0]).toEqual(before.customers[0]);
+    expect(after.cac[0]).toEqual(before.cac[0]);
+    expect(after.new_customers[0]).toEqual(before.new_customers[0]);
+    expect(after.new_customers[1].value).not.toBe(before.new_customers[1].value);
+  });
+  it('the coverage check (row 85) of a closed month is judged against its own version\'s target', () => {
+    const cov = {...live, coverage: months.map(() => ok(2))};
+    const a = sheetActuals(v2, cov, lines);
+    expect(a[85][0].value).toBe(1); // 2 months >= v1's 1.5
+    expect(a[85][1].value).toBe(0); // 2 months < v2's 3
   });
 });

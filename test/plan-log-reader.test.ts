@@ -62,5 +62,9 @@ describe('getPlanTargetChanges (BHR-10 Slice D)', () => {
     expect(await getPlanTargetChanges()).toBeNull();
     env.error = {message: "Could not find the table 'public.plan_target_changes' in the schema cache"};
     expect(await getPlanTargetChanges()).toEqual([]);
+    env.error = {message: 'relation "public.plan_target_changes" does not exist'};
+    expect(await getPlanTargetChanges()).toEqual([]);
+    env.error = {message: 'column plan_target_changes.old_value does not exist'}; // schema drift is a failed read, not "no edits"
+    expect(await getPlanTargetChanges()).toBeNull();
   });
 });

@@ -273,7 +273,7 @@ function StockChart({plan, nowKey}: {plan: PlanData; nowKey: string}) {
   const series = stockOrderSeries(plan);
   const vals = series.filter((v): v is number => v !== null);
   if (vals.length === 0) return null;
-  const cov = plan.targets.coverage?.find((v) => v !== null) ?? null;
+  const cov = settingValue(plan.targets.coverage, plan.months, nowKey); // a setting: the current month's value (BHR-10 Slice D)
   const n = plan.months.length, lastClosed = Math.max(0, currentIndex(plan.months, nowKey) - 1);
   const W = 720, H = 220, L = 52, R = 10, T = 14, B = 30;
   const {hi: mx, ticks: yTicks} = axisTicks(0, Math.max(...vals, 1), 3), bw = (W - L - R) / n;
