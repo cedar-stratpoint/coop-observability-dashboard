@@ -239,6 +239,29 @@ describe('BHR-10: click rules', () => {
     expect(oct.attrs).not.toContain('data-edited');
     expect(oct.inner).not.toContain('data-edited-marker');
   });
+  describe('which typed cells count as edited', () => {
+    const sepRent = (o: Record<string, unknown>) => {
+      const items = historyItems([{at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-09-01', metric: 'rent', action: 'edit', oldValue: null, newValue: 6000, reason: null, ...o} as never], {});
+      const h = renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={actuals} edit={{...e4(true), history: {items, open: () => {}, revert: () => {}}}} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+      return [...h.matchAll(/<td([^>]*data-typed="rent"[^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]})).find((c) => c.attrs.includes('data-cell="rent|2026-09-01"'))!;
+    };
+    it('a first fill (nothing before it) is normal: no amber, no marker', () => {
+      const c = sepRent({});
+      expect(c.attrs).not.toContain('data-edited');
+      expect(c.attrs).not.toContain('bg-[var(--amber-bg)]');
+      expect(c.inner).not.toContain('data-edited-marker');
+    });
+    it('a changed value is amber with the marker', () => {
+      const c = sepRent({oldValue: 5000});
+      expect(c.attrs).toContain('data-edited="true"');
+      expect(c.inner).toContain('data-edited-marker');
+    });
+    it('a clear of an existing value is amber too', () => {
+      const c = sepRent({action: 'clear', oldValue: 5000, newValue: null});
+      expect(c.attrs).toContain('bg-[var(--amber-bg)]');
+      expect(c.inner).toContain('data-edited-marker');
+    });
+  });
   it('a closed month says so in the tooltip, for an editor', () => {
     expect(tds(html(), 48)[0].attrs).toContain('title="Aug&#x27;26 is closed. Unlock it to change this."');
   });
