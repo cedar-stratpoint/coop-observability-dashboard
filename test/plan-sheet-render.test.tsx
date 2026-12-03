@@ -9,9 +9,13 @@ vi.mock('@/lib/utils', () => ({cn: (...a: unknown[]) => a.filter((x) => typeof x
 vi.mock('@/src/plan-help', async () => await import('../src/plan-help'));
 vi.mock('@/src/plan-compute', async () => await import('../src/plan-compute'));
 vi.mock('@/src/plan-sheet', async () => await import('../src/plan-sheet'));
-import {SheetRows, sourceTip, type Edit} from '../components/analyst/plan-sheet-rows';
+vi.mock('@/src/plan-cm3', async () => await import('../src/plan-cm3'));
+vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
+vi.mock('@/src/crm-compute', async () => await import('../src/crm-compute'));
+import {ComputedBody, OverrideWarnBody, SheetRows, sourceTip, type Edit} from '../components/analyst/plan-sheet-rows';
+import {historyItems} from '../src/plan-history';
 import {withTotals, type PlanData} from '../src/plan-compute';
-import {SHEET_ROWS, actualKind} from '../src/plan-sheet';
+import {SHEET_ROWS, actualKind, computedInfo} from '../src/plan-sheet';
 
 const months = ['2026-08-01', '2026-09-01', '2026-10-01'];
 const plan: PlanData = {source: 'db', notice: null, label: 'v', months, targets: {r33: [1000, 1000, 1000], overhead: [5000, 5000, 5000]}};
@@ -53,15 +57,15 @@ describe('itemised overhead: rows 33 to 38 typed in place, row 39 the computed s
     const a = line(html, 'data-sheet-actual', row)!;
     for (const m of months) expect(a.inner, `${id} ${m}`).toMatch(new RegExp(`<input[^>]*data-line="${id}"[^>]*data-month="${m}"`));
   });
-  it('row 39 (total overhead) has no entry cell anywhere: never typed', () => {
+  it('row 39 (total overhead) has no entry cell anywhere: never typed (BHR-10 overrides the total on row 74, in the P&L)', () => {
     const a = line(html, 'data-sheet-actual', 39)!;
     expect(a.attrs).toContain('data-actual-kind="computed"');
     expect(a.inner).not.toContain('<input');
-    expect(html).not.toMatch(/data-line="(overhead|cogs|content_other)"/);
+    expect(html).not.toMatch(/data-line="content_other"/);
   });
   it('row 39 shows the sum of its rows, and waits (never 0) when a row is blank', () => {
     const cells = [...line(html, 'data-sheet-actual', 39)!.inner.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
-    expect(cells[0]).toBe('1.4'); // 1,000 + 200 + 50 + 30 + 20 + 100 pesos, in the sheet's thousands with one decimal
+    expect(cells[0]).toContain('>1.4<'); // 1,000 + 200 + 50 + 30 + 20 + 100 pesos, in the sheet's thousands with one decimal
     expect(cells[1]).toContain('waiting'); // Sep: rent blank
     expect(cells[1]).not.toContain('0.0');
     expect(cells[2]).toContain('waiting');
@@ -137,7 +141,7 @@ describe('BHR-07: every actual line shows one small icon for where it comes from
     expect(cells).toHaveLength(3);
     for (const c of cells) {
       expect(c[0]).toContain('title="Waiting: fill the ad spend lines"');
-      expect(c[1]).toBe('<span class="sr-only">waiting, fill the ad spend lines</span>');
+      expect(c[1]).toContain('<span class="sr-only">waiting, fill the ad spend lines</span>'); // BHR-10: an editor also gets the (empty) entry cell beside it
     }
   });
 });
@@ -185,5 +189,172 @@ describe('typed-once lines on a phone window that starts after the first month',
     const html = win(1);
     expect(line(html, 'data-sheet-actual', 44)!.inner).toMatch(/data-once-jump/);
     expect(line(html, 'data-sheet-actual', 120)!.inner).toMatch(/data-once-jump/);
+  });
+});
+
+// BHR-10 (owner design 2026-12-03): the three synced GMV rows (48-50) are clicked, warned, then typed over (amber, with Reset); every computed line
+// (Total GMV, COGS, CM1-CM3, ad spend, overhead, EBITDA, the percent rows) has no input and explains itself on click.
+describe('BHR-10: click rules', () => {
+  const m4 = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01'];
+  const p4: PlanData = {...plan, months: m4};
+  const ok = (value: number) => ({value, state: 'ok' as const});
+  const actuals = {gmv_marketplace: m4.map(() => ok(86_300)), gmv_total: m4.map(() => ok(100_000)), cm1: [ok(55_100), ok(70_000), ok(55_100), {value: null, state: 'gap' as const}], cm1_pct: m4.map(() => ok(0.5))};
+  const e4 = (canEdit: boolean): Edit => ({...edit(canEdit), lines: {overhead: [100_000, 100_000, 100_000, null]}, closes: {'2026-08-01': {by: 'a', at: '2026-09-02', planVersion: 1, gmv: {}}},
+    overrides: {gmv_marketplace: [null, 70_000, null, null]}, sources: {gmv_marketplace: m4.map(() => 86_300)}, goTo: () => {}});
+  const html = (canEdit = true) => renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={actuals} edit={e4(canEdit)} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+  const tds = (h: string, row: number) => [...line(h, 'data-sheet-actual', row)!.inner.matchAll(/<td([^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]}));
+  it.each([48, 49, 50])('row %i (synced): a click-to-warn button in Sep and Oct (open), plain in closed Aug and Nov ahead; never an input until warned', (row) => {
+    const cells = tds(html(), row);
+    expect(cells.map((c) => c.inner.includes('data-flow="warn"') || c.inner.includes('data-flow="edited"'))).toEqual([false, true, true, false]);
+    for (const c of cells) expect(c.inner).not.toContain('<input');
+  });
+  it.each([51, 55, 56, 62, 71, 72, 74, 75, 57, 63, 73, 76, 77, 58])('computed row %i: no input in any month; every cell opens the computed popover', (row) => {
+    const cells = tds(html(), row);
+    expect(cells).toHaveLength(4);
+    for (const c of cells) { expect(c.inner).not.toContain('<input'); expect(c.attrs).toContain(`data-computed="${row}"`); expect(c.inner).toContain('aria-haspopup="dialog"'); }
+  });
+  it('an untouched synced cell is a plain value button with the warn flow', () => {
+    const oct = tds(html(), 48)[2];
+    expect(oct.inner).toMatch(/<button[^>]*data-month="2026-10-01"[^>]*data-line="gmv_marketplace"[^>]*data-flow="warn"/);
+    expect(oct.inner).toContain('86.3');
+    expect(oct.attrs).not.toContain('data-edited');
+  });
+  it('a typed-over cell is amber, flows to its own popover and names the synced value it replaced', () => {
+    const sep = tds(html(), 48)[1];
+    expect(sep.attrs).toContain('data-edited="true"');
+    expect(sep.attrs).toContain('bg-[var(--amber-bg)]');
+    expect(sep.inner).toContain('data-flow="edited"');
+    expect(sep.attrs).toMatch(/title="Edited · Synced value ₱86.3k"/);
+  });
+  it('a typed cell with a logged change stays an input, turns amber and carries a marker button that opens the edited popover', () => {
+    const items = historyItems([{at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-09-01', metric: 'rent', action: 'edit', oldValue: 5000, newValue: 6000, reason: null}], {});
+    const h = renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={actuals} edit={{...e4(true), history: {items, open: () => {}, revert: () => {}}}} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+    const cells = [...h.matchAll(/<td([^>]*data-typed="rent"[^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]}));
+    const sep = cells.find((c) => c.attrs.includes('data-cell="rent|2026-09-01"'))!;
+    expect(sep.attrs).toContain('data-edited="true"');
+    expect(sep.attrs).toContain('bg-[var(--amber-bg)]');
+    expect(sep.inner).toContain('<input');
+    expect(sep.inner).toContain('data-edited-marker');
+    expect(sep.inner).toContain('aria-label="Changed by syl.owner: see history.');
+    const oct = cells.find((c) => c.attrs.includes('data-cell="rent|2026-10-01"'))!;
+    expect(oct.attrs).not.toContain('data-edited');
+    expect(oct.inner).not.toContain('data-edited-marker');
+  });
+  describe('which typed cells count as edited', () => {
+    const sepRent = (o: Record<string, unknown>) => {
+      const items = historyItems([{at: '2026-12-03T06:14:00Z', actor: 'syl.owner@example.com', month: '2026-09-01', metric: 'rent', action: 'edit', oldValue: null, newValue: 6000, reason: null, ...o} as never], {});
+      const h = renderToStaticMarkup(<table><tbody><SheetRows plan={p4} nowKey="2026-10" actuals={actuals} edit={{...e4(true), history: {items, open: () => {}, revert: () => {}}}} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+      return [...h.matchAll(/<td([^>]*data-typed="rent"[^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]})).find((c) => c.attrs.includes('data-cell="rent|2026-09-01"'))!;
+    };
+    it('a first fill (nothing before it) is normal: no amber, no marker', () => {
+      const c = sepRent({});
+      expect(c.attrs).not.toContain('data-edited');
+      expect(c.attrs).not.toContain('bg-[var(--amber-bg)]');
+      expect(c.inner).not.toContain('data-edited-marker');
+    });
+    it('a changed value is amber with the marker', () => {
+      const c = sepRent({oldValue: 5000});
+      expect(c.attrs).toContain('data-edited="true"');
+      expect(c.inner).toContain('data-edited-marker');
+    });
+    it('a clear of an existing value is amber too', () => {
+      const c = sepRent({action: 'clear', oldValue: 5000, newValue: null});
+      expect(c.attrs).toContain('bg-[var(--amber-bg)]');
+      expect(c.inner).toContain('data-edited-marker');
+    });
+  });
+  it('a closed month says so in the tooltip, for an editor', () => {
+    expect(tds(html(), 48)[0].attrs).toContain('title="Aug&#x27;26 is closed. Unlock it to change this."');
+  });
+  it('a viewer gets no button on a synced cell, but still sees which cell was edited', () => {
+    const h = html(false);
+    expect(line(h, 'data-sheet-actual', 48)!.inner).not.toContain('data-flow');
+    expect(tds(h, 48)[1].attrs).toContain('data-edited="true"');
+    expect(tds(h, 48)[1].attrs).toMatch(/title="Edited · Synced value ₱86.3k"/);
+  });
+  it('computed TARGET cells (row 51) open the computed popover too; input targets (row 8) do not', () => {
+    const h = html();
+    expect(line(h, 'data-sheet-row', 51)!.inner).toContain('data-computed="51"');
+    expect(line(h, 'data-sheet-row', 8)!.inner).not.toContain('data-computed');
+    expect(line(h, 'data-sheet-row', 48)!.inner).toContain('data-computed="48"'); // the target of a GMV channel is a formula in the workbook
+  });
+  it('padding is stripped at every breakpoint on a clickable cell, so it never grows on click (computed and override)', () => {
+    for (const row of [48, 56]) for (const c of tds(html(), row).slice(1, 3)) expect(c.attrs, `row ${row}`).toContain('p-0 md:p-0');
+    expect(tds(html(), 48)[2].inner).toContain('h-11 items-center justify-end md:h-[26px]'); // the button is the input's height
+  });
+  it('a missed Total GMV or cash cell is a computed cell too, and its popover offers See why', () => {
+    const info = computedInfo(51, 'actual')!;
+    expect(renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} onWhy={() => {}} />)).toContain('data-why');
+    expect(renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} />)).not.toContain('data-why');
+    const bad = renderToStaticMarkup(<table><tbody><SheetRows plan={{...p4, targets: {...p4.targets, gmv_total: [200_000, 200_000, 200_000, 200_000]}}} nowKey="2026-10" actuals={actuals} edit={e4(true)} col={() => ''} onWhy={() => {}} inputsOpen setInputsOpen={() => {}} /></tbody></table>);
+    const cells = [...line(bad, 'data-sheet-actual', 51)!.inner.matchAll(/<td([^>]*)>/g)].map((m) => m[1]);
+    expect(cells.some((a) => a.includes('data-status="bad"'))).toBe(true);
+    expect(cells.every((a) => a.includes('data-computed="51"'))).toBe(true);
+  });
+  it('a feed whose month is closed shows no button', () => {
+    const info = computedInfo(56, 'actual')!;
+    const w = renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} canFeed={(f) => f.line !== 'gmv_website'} />);
+    expect(w).toContain('data-feed="gmv_marketplace"');
+    expect(w).not.toContain('data-feed="gmv_website"');
+  });
+  it('the warning says what typing over a synced number does, and where the number comes from', () => {
+    const w = renderToStaticMarkup(<OverrideWarnBody metric="gmv_website" onGo={() => {}} onCancel={() => {}} />);
+    expect(w).toContain('You are typing over a synced number');
+    expect(w).toContain('Shopify gross sales (CRM)');
+    expect(w).toContain('Refresh will no longer change it until you reset it.');
+    expect(w).toContain('The Sales pages and Ask Coop still show the synced number.');
+    expect(w).toContain('The lines below it use your number.');
+    expect(w).toContain('Type over it');
+    expect(w).toContain('Cancel');
+    expect(renderToStaticMarkup(<OverrideWarnBody metric="gmv_marketplace" onGo={() => {}} onCancel={() => {}} />)).toContain('Shopee + Lazada');
+    expect(renderToStaticMarkup(<OverrideWarnBody metric="gmv_events" onGo={() => {}} onCancel={() => {}} />)).toContain('POS events');
+  });
+  it('the computed popover: title, formula in words, the closing line, and one button per feeding line (none for a viewer)', () => {
+    const info = computedInfo(56, 'actual')!;
+    const w = renderToStaticMarkup(<ComputedBody info={info} onFeed={() => {}} />);
+    expect(w).toContain('Computed · can&#x27;t be typed over');
+    expect(w).toContain(info.formula);
+    expect(w).toContain('It changes when they change, so the report always adds up.');
+    for (const f of info.feeds) expect(w).toContain(`data-feed="${f.line}"`);
+    const v = renderToStaticMarkup(<ComputedBody info={info} onFeed={null} />);
+    expect(v).not.toContain('<button');
+    expect(v).toContain(info.formula);
+  });
+});
+
+describe('BHR-10 Slice C: CM3 by channel under the CM3 row', () => {
+  const ok = (v: number) => ({value: v, state: 'ok' as const});
+  const gmvs = {gmv_marketplace: [ok(600000), ok(1)], gmv_website: [ok(300000), ok(1)], gmv_events: [ok(100000), ok(1)]};
+  // Aug fully typed (₱): COGS 300/150/40k, fees 40k, fulfilment 20k, events cost 10k, ads 60/30/5k, content 20k, other 5k. Sep: nothing typed.
+  const typed = withTotals({marketplace_cogs: [300000, null], website_cogs: [150000, null], events_cogs: [40000, null], platform_fees: [40000, null], fulfilment: [20000, null], event_costs: [10000, null],
+    ad_marketplace: [60000, null], ad_website: [30000, null], event_marketing: [5000, null], content_socials: [20000, null], other_spend: [5000, null]});
+  const p: PlanData = {source: 'db', notice: null, label: 'v', months: months.slice(0, 2), targets: {gmv_marketplace: [600000, 1], gmv_website: [300000, 1], gmv_events: [100000, 1],
+    r52: [300000, 0], r53: [150000, 0], r54: [40000, 0], platform_fees: [40000, 0], fulfilment: [20000, 0], event_costs: [10000, 0], ad_marketplace: [60000, 0], ad_website: [30000, 0], event_marketing: [5000, 0], r69: [20000, 0], r70: [5000, 0]}};
+  const html = renderToStaticMarkup(
+    <table><tbody><SheetRows plan={p} nowKey="2026-11" actuals={gmvs} edit={{...edit(true), lines: typed}} col={() => ''} onWhy={() => {}} inputsOpen={false} setInputsOpen={() => {}} /></tbody></table>,
+  );
+  const cells = (id: string, kind: string) => { const t = trs(html).find((x) => x.attrs.includes(`data-channel-row="${id}"`) && x.attrs.includes(`data-line-kind="${kind}"`))!; return [...t.inner.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()); };
+  it('three channels, each a target line and an actual line, after CM3 and before CM3 Margin %', () => {
+    const order = trs(html).map((t) => /data-(?:sheet-row|sheet-actual|channel-row)="([^"]+)"/.exec(t.attrs)?.[1]);
+    const at = (x: string) => order.indexOf(x);
+    expect(order.filter((x) => x?.startsWith('cm3_'))).toEqual(['cm3_marketplace', 'cm3_marketplace', 'cm3_events', 'cm3_events', 'cm3_website', 'cm3_website']);
+    expect(at('cm3_marketplace')).toBeGreaterThan(at('72'));
+    expect(order.lastIndexOf('cm3_website')).toBeLessThan(at('73'));
+  });
+  it('shows value and "x% of GMV"; Aug adds up to CM3 (185 + 92.5 + 42.5 = 320), a month with nothing typed waits', () => {
+    expect(cells('cm3_marketplace', 'actual')[0]).toBe('185.0 30.8% of GMV');
+    expect(cells('cm3_website', 'actual')[0]).toBe('92.5 30.8% of GMV');
+    expect(cells('cm3_events', 'actual')[0]).toBe('42.5 42.5% of GMV');
+    expect(cells('cm3_marketplace', 'target')[0]).toBe('185.0 30.8% of GMV');
+    expect(cells('cm3_marketplace', 'actual')[1]).toMatch(/^waiting, fill /);
+    expect(trs(html).find((x) => x.attrs.includes('data-channel-row="cm3_marketplace"') && x.attrs.includes('data-line-kind="actual"'))!.inner).toMatch(/title="Waiting: fill /);
+  });
+  it('is open by default, has a toggle on the CM3 label, one caption, and each cell is a computed button with no input', () => {
+    expect(html).toMatch(/data-channels-toggle[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-channels-toggle/);
+    expect(html.match(/data-channel-caption/g)).toHaveLength(1);
+    expect(html).toContain('The three add up to CM3');
+    const t = trs(html).find((x) => x.attrs.includes('data-channel-row="cm3_events"') && x.attrs.includes('data-line-kind="actual"'))!;
+    expect(t.inner).not.toContain('<input');
+    expect(t.inner).toContain('aria-haspopup="dialog"');
   });
 });
