@@ -8,6 +8,32 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — every P&L peso line is editable (BHR-10)
+
+Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this one first. Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-10-pnl-all-editable.md`, plan
+`knowledge/tasks/2026-12-03-bhr-10-pnl-all-editable.md`.
+
+- **What:** on `/health-report`, an admin can type over any peso line of the Monthly P&L on its ACTUAL line for an open
+  month: the ⚡ GMV lines (48-51) and the ƒ lines COGS (55), CM1 (56), CM2 (62), total ad spend (71), CM3 (72), overhead
+  (74, shown negative, stored as the positive total) and EBITDA (75). The cell shows the synced or formula value until
+  typed over; a typed-over cell is amber with an edited dot whose popover says what it replaced ("Edited · Formula gives
+  ₱55.1k") and holds Reset. Percent rows stay formulas. A closed month, a month ahead and a viewer get no input.
+- **Decision: an override, not a new kind of line.** Stored in `plan_actuals` under the line's own id (no extra column,
+  `plan-sql-single-file.test.ts` still pins that), through the same `plan_set_actual` (month lock, compare-and-set, log row
+  in the same transaction; null = Reset, logged `clear`). Only CM1, CM2, CM3 and EBITDA may be negative.
+- **Decision: one resolve step.** `resolveActuals` (`src/plan-compute.ts`) is now the only place the page assembles its
+  actuals: snapshot → channel overrides → Total GMV re-summed (unless overridden) → COGS / overhead / ad-spend overrides →
+  a CHAINED CM1 → CM2 → CM3 → EBITDA ladder (each level takes its override, the next works from it) → cash, stock,
+  customers, CAC. With no override every number is what it was (tests compare against the old pipeline).
+- **Kept:** Close month still needs only the 21 typed lines, and close gating reads the synced GMV, never an override.
+  A GMV override applies on top of a closed month's snapshot. Row 39 (overhead in INPUTS) shows the edited total but
+  stays read-only; targets are not editable in this build.
+- **No layout shift (owner):** the entry cell fills the existing cell, focus is an inset outline, Saving is an opacity
+  change, and an error shows in an overlay under the cell (also in the input's title), never as a new line.
+- **SQL re-apply needed** on staging (`syxwixxzmytvhwhkwdvw`) and at release on PROD: `supabase/plan_report.sql`
+  (`create or replace function plan_set_actual`; idempotent). Until it is applied, saving an override is refused as
+  "Unknown line."
 ## Unreleased — Scan review: the table's column headings stay pinned while you scroll (Dec 3)
 
 Client ask (via the owner): freeze the columns like Excel, so deep in a long page you can still tell a 5 sits
