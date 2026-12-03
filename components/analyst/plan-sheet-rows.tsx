@@ -88,7 +88,7 @@ function LineCell({month, metric, saved, edit, display, flip = false}: {month: s
   const label = `${LINE_LABEL[metric] ?? metric}, ${monthLabel(month)}, ${lineUnitWords(metric)}`;
   return (
     <>
-      <input inputMode="decimal" value={text} aria-label={label} aria-invalid={err ? true : undefined} disabled={pending} data-line={metric} data-month={month}
+      <input inputMode="decimal" value={text} aria-label={label} aria-invalid={err ? true : undefined} title={err ?? undefined} disabled={pending} data-line={metric} data-month={month}
         onChange={(e) => setText(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={() => { if (isTgt) edit.clearRing(); commit(); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
@@ -101,7 +101,8 @@ function LineCell({month, metric, saved, edit, display, flip = false}: {month: s
           if (e.key === 'Escape') { setText(show); setErr(null); }
         }}
         className={cn('block h-11 w-[72px] rounded-none border-0 bg-transparent px-2 text-right text-base font-semibold tabular-nums transition-colors hover:bg-accent focus-visible:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:h-[26px] md:text-[12.5px]', over && 'ml-auto text-inherit', pending && 'opacity-60', err && 'outline outline-2 -outline-offset-2 outline-[var(--status-crit)]')} />
-      {err && <span role="alert" className="mt-0.5 block max-w-[170px] whitespace-normal text-right text-[10.5px] leading-tight text-[var(--status-crit)]">{err}</span>}
+      {/* An overlay under the cell, never a new line in it: the row keeps its height while an error shows (owner, BHR-10). */}
+      {err && <span role="alert" className="pointer-events-none absolute right-0 top-full z-20 mt-0.5 block w-max max-w-[200px] whitespace-normal rounded-md border border-border bg-popover px-2 py-1 text-right text-[10.5px] font-normal leading-tight text-[var(--status-crit)] shadow-md">{err}</span>}
     </>
   );
 }
