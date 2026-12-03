@@ -8,6 +8,27 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — PawSport photo + pet card (RET-20)
+
+Owner 2026-12-03: Syl should recognise the customer's pet without opening Shopify. Story
+`knowledge/product_docs/domain-features/customers-feature-brief/stories/RET-20-pawsport-photo-modal.md`, plan
+`knowledge/tasks/2026-12-03-ret20-pawsport-photo-modal.md`.
+
+- **What:** a small round pet photo (paw icon on sage when there is none, or it fails to load) beside every PawSport: the
+  Website CRM cell (the whole cell is now a button), the customer profile header (photo + the line + a **View PawSport**
+  button) and the Event leads chip (now a button). All three open one pet card (`components/analyst/pawsport-dialog.tsx`):
+  photo, name, type · breed · "one word", birthday, fur parent, Instagram link, joined via + date; empty fields "—".
+  Unknown / Unavailable cells are unchanged and not clickable.
+- **No new read:** the PawSport query already fetched the whole `custom.pet_passport` JSON; `src/pawsport.ts` now keeps
+  `photoUrl`, `breed`, `oneWord`, `birthday`, `furparent`, `socialMedia` (as `instagram`, no leading @).
+- **Decisions:** a simple card, not the storefront's passport art (owner's pick, ~½ day instead of canvas + art files).
+  The photo is a plain `<img loading="lazy" referrerPolicy="no-referrer">`, not `next/image` (28px thumbnails need no
+  optimizer or `remotePatterns`). CSP `img-src` allows exactly `https://cdn.shopify.com` (no wildcard), and the parser
+  drops any photo URL on another host, so the browser never even requests one. Inside the profile drawer the card pauses
+  the drawer's Escape and Tab trap (same as Log contact), so Escape closes the card first.
+- **Ask Coop unchanged:** chat rows still carry only the number + "name (type)" line; a test pins that no photo URL,
+  birthday, breed, one word, fur parent or Instagram reaches the model.
+
 ## Unreleased — Production and staging build on our GitLab runner, not on Vercel (Dec 3)
 
 Cloud Cost Audit follow-up, and a step to retiring GitHub. Main was still built by Vercel's GitHub integration (it had no `.gitlab-ci.yml`), and every build cost Vercel build time (~$0.036 each, ~24 a day across staging and production).

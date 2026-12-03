@@ -42,6 +42,7 @@ import {addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
 import {BoughtCell, BoughtHelp} from './lead-capture';
+import {PawsportCardButton} from './pawsport-dialog';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 
 
@@ -65,16 +66,18 @@ function HandChip({lead}: {lead: SpinLead}) {
   );
 }
 
-/** RET-18 P1: a small chip on a lead who holds a PawSport (same email or mobile as the Shopify holder). */
+/** RET-18 P1: a small chip on a lead who holds a PawSport (same email or mobile as the Shopify holder). RET-20: it opens the pet card. */
 function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
   if (!badge) return null;
   return (
-    <span
-      className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-accent px-1.5 align-middle text-[10.5px] font-medium leading-5 text-accent-foreground"
+    <PawsportCardButton
+      badge={badge}
       title={pawsportLine(badge)}
+      label={`View PawSport ${badge.number ?? '(no number)'}`}
+      className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-accent px-1.5 align-middle text-[10.5px] font-medium leading-5 text-accent-foreground transition-colors duration-150 hover:bg-[var(--sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       PawSport
-    </span>
+    </PawsportCardButton>
   );
 }
 
