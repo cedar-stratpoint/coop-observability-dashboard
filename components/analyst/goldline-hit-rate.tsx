@@ -96,12 +96,7 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
   return (
     <div className={RESTOCK_PAGE}>
       <header className="flex flex-col gap-6">
-        <div className="flex items-baseline gap-3">
-          <h1 className="font-heading text-3xl font-semibold tracking-tight">Restock</h1>
-          <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-            Inventory
-          </Link>
-        </div>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
         {data.nav}
         <p className="max-w-[70ch] text-sm text-muted-foreground text-pretty">
           Every line approved as is on the Restock run is a hit for Coop&apos;s number; every line edited or rejected is a miss. Lines waiting for a decision, held or covered

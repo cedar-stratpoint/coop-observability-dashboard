@@ -50,7 +50,7 @@ function statusOf(f: TriageForm): FormStatus {
  *  which of pages 1 to 5 came through, and one clear state. Click opens it to review. */
 /** The shared inner of a form card: store line, period, BA, page coverage, version/flags.
  *  The wrapper (a Link to review, or the needs-a-store picker) is chosen by FormCard. */
-function CardBody({form, s}: {form: TriageForm; s: FormStatus}) {
+function CardBody({form, s, hideStatus = false}: {form: TriageForm; s: FormStatus; hideStatus?: boolean}) {
   const dupPages = new Set(form.duplicates.map((d) => d.page));
   const received = INVENTORY_PAGES.filter((p) => form.present.includes(p)).length;
   const unreadable = !form.storeCode;
@@ -77,10 +77,12 @@ function CardBody({form, s}: {form: TriageForm; s: FormStatus}) {
             ) : null}
           </div>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={tint(s.tone)}>
-          <span aria-hidden className="size-1.5 rounded-full" style={{background: TONE_VAR[s.tone]}} />
-          {s.label}
-        </span>
+        {!hideStatus && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={tint(s.tone)}>
+            <span aria-hidden className="size-1.5 rounded-full" style={{background: TONE_VAR[s.tone]}} />
+            {s.label}
+          </span>
+        )}
       </div>
 
       {/* Page coverage: pages 1 to 5 in one tray (the same tray as the view tabs and pager).
@@ -134,7 +136,7 @@ function CardBody({form, s}: {form: TriageForm; s: FormStatus}) {
 
 /** The single-tap store picker for a "needs a store" form: search the registry and pick;
  *  the chosen store is stamped onto the form's pages so it leaves "needs a store". */
-function StorePicker({company, form, stores}: {company: string; form: TriageForm; stores: StoreOption[]}) {
+function StorePicker({company, form, stores, loud}: {company: string; form: TriageForm; stores: StoreOption[]; loud: boolean}) {
   const router = useRouter();
   const shared = useContext(OpenPicker);
   const [localOpen, setLocalOpen] = useState(false);
@@ -161,13 +163,19 @@ function StorePicker({company, form, stores}: {company: string; form: TriageForm
 
   if (!open) {
     return (
+      // Quiet when Coop read a store to confirm; filled only when the store can't be read at all or
+      // the form has a second problem, so those stand out of the group (Dec 3 UI/UX laws audit, 07).
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="group inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-[transform,border-color,background-color] duration-150 ease-out hover:border-[color:var(--status-crit)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[color:var(--status-crit)]/35 motion-reduce:transition-none"
-        style={{...tint('crit'), borderColor: 'color-mix(in oklab, var(--status-crit) 28%, transparent)'}}
+        className={cn(
+          'group inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-[transform,border-color,background-color] duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-3 motion-reduce:transition-none',
+          loud
+            ? 'border-transparent bg-[var(--status-crit)] text-background hover:bg-[color-mix(in_oklab,var(--status-crit)_80%,var(--foreground))] focus-visible:ring-[color:var(--status-crit)]/35'
+            : 'border-border bg-transparent text-foreground hover:border-foreground/25 hover:bg-muted focus-visible:ring-ring/40',
+        )}
       >
-        <MapPin className="size-3.5 transition-transform duration-150 ease-out group-hover:-rotate-6 motion-reduce:transition-none" /> Confirm store
+        <MapPin className="size-3.5 transition-transform duration-150 ease-out group-hover:-rotate-6 motion-reduce:transition-none" /> {loud ? 'Pick the store' : 'Confirm store'}
       </button>
     );
   }
@@ -382,9 +390,16 @@ function FormCard({form, stores, canEdit, company, baScope}: {form: TriageForm; 
   if (needsStore && canEdit && stores.length > 0) {
     return (
       <div className="flex h-full flex-col gap-3.5 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5" style={{viewTransitionName: vtName('form', form.key)}}>
-        <CardBody form={form} s={s} />
+        <CardBody form={form} s={s} hideStatus />
         <div className="mt-auto flex flex-col">
-          <StorePicker company={company} form={form} stores={stores} />
+          <StorePicker
+            company={company}
+            form={form}
+            stores={stores}
+            // Loud only when there's nothing to confirm (no store read at all) or a second real problem;
+            // an FYI like "Year auto-corrected" (info tone) doesn't count.
+            loud={(!form.storeCode && !form.storeName) || form.flags.some((fl) => fl !== 'unknown-store' && fl !== 'store-unmatched' && fl !== 'incomplete' && flagTone(fl) !== 'info')}
+          />
         </div>
       </div>
     );
@@ -618,7 +633,12 @@ export function TriageBoard({
 
           {needsStore.length > 0 && (!activeFilter || activeFilter === 'needs-store') && (
             <section className="flex flex-col gap-3">
-              <GroupHeading title="Needs a store" count={needsStore.length} tone="crit" />
+              <GroupHeading
+                title="Needs a store"
+                count={needsStore.length}
+                tone="crit"
+                note="Coop couldn't match the store on page 1. Confirm it to file the pages."
+              />
               <FormGrid>
                 {needsStore.map((f) => (
                   <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} baScope={baScope} />
@@ -680,9 +700,10 @@ function FormGrid({children}: {children: React.ReactNode}) {
 
 /** A store (or triage bucket) heading above its cards: the store name once, its code, and
  *  how many forms sit under it — so repeated periods of one store read as one store. */
-function GroupHeading({title, code, count, countLabel = 'form', tone, onEditStore, linked}: {title: string; code?: string; count: number; countLabel?: string; tone?: Tone; onEditStore?: () => void; linked?: boolean}) {
+function GroupHeading({title, code, count, countLabel = 'form', tone, onEditStore, linked, note}: {title: string; code?: string; count: number; countLabel?: string; tone?: Tone; onEditStore?: () => void; linked?: boolean; note?: string}) {
   return (
     <div className="flex items-center justify-between gap-3" style={{viewTransitionName: vtName('group', code ?? title)}}>
+      <div className="flex min-w-0 flex-col gap-1">
       <h3 className="flex min-w-0 items-center gap-2">
         {tone === 'crit' && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: TONE_VAR.crit}} />}
         <span className={cn('truncate text-sm font-semibold tracking-tight', tone === 'crit' && 'text-[color:var(--status-crit)]')}>{title}</span>
@@ -691,6 +712,8 @@ function GroupHeading({title, code, count, countLabel = 'form', tone, onEditStor
           {count} {count === 1 ? countLabel.replace(/s$/, '') : countLabel.endsWith('s') ? countLabel : `${countLabel}s`}
         </span>
       </h3>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </div>
       <div className="flex shrink-0 items-center gap-3">
         {onEditStore &&
           (linked ? (

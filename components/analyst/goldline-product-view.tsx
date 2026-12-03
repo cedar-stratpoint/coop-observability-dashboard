@@ -16,7 +16,8 @@ import {Card, CardContent} from '@/components/ui/card';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {cn} from '@/lib/utils';
 import {cameFromListPath, ReturnLink} from '@/components/analyst/back-nav';
-import {GL_TILES_MOBILE} from '@/src/goldline-ui';
+import {GL_PAGE, GL_TILES_MOBILE} from '@/src/goldline-ui';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {restockItemHref} from '@/src/goldline-restock-item';
 
 type Status = ItemMovement['status'];
@@ -42,7 +43,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
   const status = single ? MOVEMENT_STATUS[single.status] : null;
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6">
+    <div className={GL_PAGE}>
       <header className="flex flex-col gap-3">
         <BackToList backHref={backHref} />
         <div className="flex flex-col gap-2">
@@ -64,7 +65,6 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
             </Link>
           </div>
         </div>
-        <div className="h-0.5 w-24 rounded-full bg-gradient-to-r from-primary to-transparent" aria-hidden />
       </header>
 
       {data.stores.length === 0 ? (
@@ -81,9 +81,9 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
           <section aria-label="Summary" className={cn("grid grid-cols-2 gap-4 lg:grid-cols-4", GL_TILES_MOBILE)}>
             {single ? (
               <>
-                <Metric label="On the shelf now" value={num(single.onHand)} sub={single.latestEnd ? `counted ${fmtDay(single.latestEnd)}` : 'not counted'}
+                <Metric sentenceCase label="On the shelf now" value={num(single.onHand)} sub={single.latestEnd ? `counted ${fmtDay(single.latestEnd)}` : 'not counted'}
                   valueClassName={single.onHand === 0 ? 'text-[var(--status-crit)]' : undefined} />
-                <Metric label="Status" value={single.deadStock ? 'Not moving' : status!.label}
+                <Metric sentenceCase label="Status" value={single.deadStock ? 'Not moving' : status!.label}
                   sub={
                     single.missingFromLatest
                       ? "not on the store's latest count"
@@ -94,19 +94,19 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
                           : 'needs 2 counts'
                   }
                   valueClassName={TONE_TEXT[single.status]} />
-                <Metric label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)}
+                <Metric sentenceCase label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)}
                   sub={data.soldLastMonth ? `${data.soldLastMonth.label} · ${sourceName(single.source)}` : '—'} />
-                <Metric label="Suggested order" value={single.suggestedOrder ? String(single.suggestedOrder) : '—'} sub="tops up to 2 cycles of cover"
+                <Metric sentenceCase label="Suggested order" value={single.suggestedOrder ? String(single.suggestedOrder) : '—'} sub="tops up to 2 cycles of cover"
                   valueClassName={single.suggestedOrder ? 'text-[var(--status-good)]' : undefined} />
               </>
             ) : (
               <>
-                <Metric label="On the shelf now" value={num(totals.onHand)} sub={`sum of ${totals.storesCounted} ${totals.storesCounted === 1 ? 'store' : 'stores'}' latest counts`} />
-                <Metric label="Stores needing it" value={`${totals.needing} of ${data.stores.length}`}
+                <Metric sentenceCase label="On the shelf now" value={num(totals.onHand)} sub={`sum of ${totals.storesCounted} ${totals.storesCounted === 1 ? 'store' : 'stores'}' latest counts`} />
+                <Metric sentenceCase label="Stores needing it" value={`${totals.needing} of ${data.stores.length}`}
                   sub={totals.needing ? [totals.out && `${totals.out} out`, totals.reorder && `${totals.reorder} to reorder`].filter(Boolean).join(' · ') : 'all covered'}
                   valueClassName={totals.out ? 'text-[var(--status-crit)]' : totals.reorder ? 'text-[var(--status-warn)]' : undefined} />
-                <Metric label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)} sub={data.soldLastMonth ? `${data.soldLastMonth.label} · all stores` : '—'} />
-                <Metric label="Suggested order" value={totals.suggestedOrder ? String(totals.suggestedOrder) : '—'} sub="each store's order, added up"
+                <Metric sentenceCase label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)} sub={data.soldLastMonth ? `${data.soldLastMonth.label} · all stores` : '—'} />
+                <Metric sentenceCase label="Suggested order" value={totals.suggestedOrder ? String(totals.suggestedOrder) : '—'} sub="each store's order, added up"
                   valueClassName={totals.suggestedOrder ? 'text-[var(--status-good)]' : undefined} />
               </>
             )}
@@ -115,8 +115,13 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
           <Card>
             <CardContent className="flex flex-col gap-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <h2 className="font-heading text-base font-semibold">
+                <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
                   Sales and stock, month by month{single ? '' : ' · all stores'}
+                  {hasSales && (
+                    <InfoTip
+                      text={`Bars are pieces sold: solid is real${data.soldTable[0]?.partial ? ` (${data.soldTable[0].label.split(' ')[0]} so far)` : ''}, dashed is the forecast (recent pace, shaped by last year once there's a year of history). The blue line is stock on hand: a delivery lifts it, and the dotted part shows it running down if nothing is ordered.${single ? '' : ' Each month adds up every store; stores on different count days still line up.'}`}
+                    />
+                  )}
                 </h2>
                 <label className={cn('inline-flex items-center gap-2 text-xs', data.hasLastYear ? 'cursor-pointer text-foreground' : 'cursor-not-allowed text-muted-foreground')}
                   title={data.hasLastYear ? undefined : 'Needs a year of counts'}>
@@ -127,18 +132,12 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
               </div>
               {hasSales ? (
                 <>
-                  <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
-                    Bars are pieces sold: solid is real{data.soldTable[0]?.partial ? ` (${data.soldTable[0].label.split(' ')[0]} so far)` : ''}, dashed is the
-                    forecast (recent pace, shaped by last year once there&apos;s a year of history). The blue line is stock on hand: a delivery lifts it, and the
-                    dotted part shows it running down if nothing is ordered.
-                    {!single && ' Each month adds up every store; stores on different count days still line up.'}
-                  </p>
                   <div className="-mx-1 overflow-x-auto px-1">
                     <div className="min-w-[36rem]">
-                      <StockSalesChart data={chart} vsLastYear={vsLastYear && data.hasLastYear} lastCountedWeeksAgo={data.lastCountedWeeksAgo} />
+                      <StockSalesChart directLabels data={chart} vsLastYear={vsLastYear && data.hasLastYear} lastCountedWeeksAgo={data.lastCountedWeeksAgo} />
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground tabular-nums">
                     {single ? (
                       single.status === 'out' ? (
                         <span className="font-semibold text-[var(--status-crit)]">Out of stock now</span>
@@ -233,7 +232,7 @@ function CountsCard({lines}: {lines: CountLine[]}) {
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+              <tr className="border-y border-border bg-muted/40 text-left text-xs font-medium whitespace-nowrap text-muted-foreground">
                 <th className="py-2 pr-3 pl-4 font-medium">When</th>
                 <th className="py-2 pr-3 text-right font-medium">Back room</th>
                 <th className="py-2 pr-3 text-right font-medium">Drawer</th>
@@ -285,7 +284,7 @@ function StoresCard({rows, item, lastMonth}: {rows: ProductViewData['storeRows']
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+              <tr className="border-y border-border bg-muted/40 text-left text-xs font-medium whitespace-nowrap text-muted-foreground">
                 <th className="py-2 pr-3 pl-4 font-medium">Store</th>
                 <th className="py-2 pr-3 text-right font-medium">On hand</th>
                 <th className="py-2 pr-3 text-right font-medium">Sold{lastMonth ? ` ${lastMonth.split(' ')[0]}` : ''}</th>
@@ -340,7 +339,7 @@ function SoldCard({rows, source, mixed}: {rows: ProductViewData['soldTable']; so
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+              <tr className="border-y border-border bg-muted/40 text-left text-xs font-medium whitespace-nowrap text-muted-foreground">
                 <th className="py-2 pr-3 pl-4 font-medium">Month</th>
                 <th className="py-2 pr-4 text-right font-medium">Pieces sold</th>
               </tr>

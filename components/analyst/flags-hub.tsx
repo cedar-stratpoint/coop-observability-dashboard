@@ -132,15 +132,17 @@ function IconChip({kind, tone, size = 'md'}: {kind: string | null; tone: FlagTon
   );
 }
 
-/** What to do next, as a small pill in the kind's color: a dot carries the color, the words
- *  carry the meaning (so color is never the only cue). */
+/** What to do next, as a pill filled in the kind's color so each job reads at a glance and the
+ *  odd one out stands out; the words carry the meaning. Handled stays a quiet green tint: it is
+ *  done, not a job. */
 function TodoPill({meta, className}: {meta: FlagMeta; className?: string}) {
+  const done = meta.tone === 'good';
   return (
     <span
-      className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.6875rem] leading-4 font-medium whitespace-nowrap', className)}
-      style={{color: toneInk(meta.tone), background: toneBg(meta.tone, meta.tone === 'neutral' ? 10 : 13)}}
+      className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.6875rem] leading-4 font-medium whitespace-nowrap', !done && 'text-background', className)}
+      style={done ? {color: toneInk(meta.tone), background: toneBg(meta.tone, 13)} : {background: TONE[meta.tone]}}
     >
-      <span aria-hidden className="size-1.5 rounded-full" style={{background: TONE[meta.tone]}} />
+      {done && <span aria-hidden className="size-1.5 rounded-full" style={{background: TONE[meta.tone]}} />}
       {meta.todo}
     </span>
   );
