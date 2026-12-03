@@ -174,7 +174,8 @@ function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Reco
   const growth = (id: string) => (i: number) => (i === 0 ? GAP : f([g(id, i - 1), g(id, i)], ([p, c]) => (p > 0 ? c / p - 1 : null)));
   const shareOf = (cost: (i: number) => ActualCell, gmvIds: string[]) => (i: number) => f([cost(i), ...gmvIds.map((id) => g(id, i))], ([c, ...gs]) => div([c, gs.reduce((t, x) => t + x, 0)]));
   const firstMonth = (id: string) => (i: number) => (i === 0 ? g(id, 0) : GAP);
-  const ads = (i: number) => f(['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'].map((id) => g(id, i)), (v) => v.reduce((t, x) => t + x, 0));
+  // Row 71 = the four marketing lines; an override of total ad spend (`ads`, BHR-10) wins when the reader carries one.
+  const ads = (i: number) => { const o = g('ads', i); return o.value !== null ? o : f(['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'].map((id) => g(id, i)), (v) => v.reduce((t, x) => t + x, 0)); };
   return {
     8: growth('gmv_marketplace'), 9: same('roas'), 12: growth('gmv_website'),
     24: shareOf(same('marketplace_cogs'), ['gmv_marketplace']), 25: shareOf(same('website_cogs'), ['gmv_website']), 26: shareOf(same('events_cogs'), ['gmv_events']),
