@@ -110,6 +110,23 @@ describe('recomputeActuals: the page pipeline in one step', () => {
   });
 });
 
+describe('recompute: the actuals read the recomputed targets', () => {
+  // A stored version holds its formula targets too; recomputed from its inputs they are the same (the workbook equality gate).
+  const stored = {months, targets: {...plan.targets, ...T}};
+  const actualAt = (lines: ReturnType<typeof recompute>, row: number, m: number) => lines.actual[row][m].value as number;
+  it('with no edits, every actual row equals the page pipeline on the stored version', () => {
+    expect(recompute({plan: stored, gmv, raw}).actual).toEqual(recomputeActuals(stored, gmv, raw, {}).rows);
+  });
+  it('an edit reaches the actuals that read the plan: AOV moves new customers, a COGS % moves coverage', () => {
+    const base = recompute({plan: stored, gmv, raw});
+    const aov = recompute({plan: stored, gmv, raw, edits: {aov: Object.fromEntries(months.map((_, i) => [i, 2_000]))}});
+    expect(actualAt(aov, 122, 1)).not.toBeCloseTo(actualAt(base, 122, 1), 3);
+    expect(actualAt(aov, 122, 1)).toBeCloseTo(actualAt(aov, 124, 1) / 2_000, 6); // new customers = new GMV ÷ the edited AOV
+    const cogs = recompute({plan: stored, gmv, raw, edits: {r24: {0: 0.4}}});
+    expect(actualAt(cogs, 84, 2)).toBeLessThan(actualAt(base, 84, 2)); // stock ÷ next month's planned COGS, now higher
+  });
+});
+
 /* ---------- breakdown ---------- */
 const L = recompute({plan, gmv, raw});
 const ops = (b: Breakdown | null) => b?.operands.map((o) => [o.op, o.line, o.side, o.month, o.kind]);
