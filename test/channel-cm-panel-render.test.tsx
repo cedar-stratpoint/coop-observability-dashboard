@@ -61,4 +61,23 @@ describe('ChannelCmPanel', () => {
   it('partial and so far say so in the subtitle', () => {
     expect(panel(w(BASE, [48]), w(BASE), true)).toMatch(/data-testid="cm-panel-sub"[^>]*>Shopee \+ Lazada · Nov so far · partial: some Nov figures are not complete yet</);
   });
+  it('Website: GMV says it is Shopify gross, and one line says CM starts from GMV while the card\'s net and margin start from net revenue', () => {
+    const html = renderToStaticMarkup(<ChannelCmPanel channel="gmv_website" month="2026-11-01" current={false} actual={w(BASE).web} target={w(BASE).web} onClose={() => {}} onOpenPnl={() => {}} />);
+    expect(lines(html)[0][1]).toBe('GMV (Shopify gross, before discounts) 300.0 100.0%');
+    expect(html).toContain('CM lines start from GMV, like the P&amp;L. The card&#x27;s net and margin start from net revenue.');
+    expect(panel()).not.toContain('data-testid="cm-basis"');
+  });
+  it('Events: fees with no online GMV to split them by show as "(+ unsplit fees)" on its delivery line', () => {
+    const rows = {...BASE, 48: 0, 49: 0, 52: 0, 53: 0, 66: 0, 67: 0, 56: 60e3, 62: -10e3};
+    const html = renderToStaticMarkup(<ChannelCmPanel channel="gmv_events" month="2026-11-01" current={false} actual={w(rows).ev} target={w(rows).ev} onClose={() => {}} onOpenPnl={() => {}} />);
+    expect(lines(html)[3]).toEqual(['delivery', '− events cost (+ unsplit fees) 70.0 70.0%']);
+  });
+  it('float noise never reads −0.0 or turns red', () => {
+    const e = w(BASE).ev;
+    const noisy = {...e, cm3: {...e.cm3, value: -1.5e-11}, productCost: {...e.productCost, value: -1.5e-11}};
+    const html = renderToStaticMarkup(<ChannelCmPanel channel="gmv_events" month="2026-11-01" current={false} actual={noisy} target={noisy} onClose={() => {}} onOpenPnl={() => {}} />);
+    expect(html).not.toContain('−0.0');
+    expect(/<tr data-cm-line="cm3".*?<\/tr>/.exec(html)![0]).not.toContain('status-crit');
+    expect(html).not.toContain('−₱0k');
+  });
 });

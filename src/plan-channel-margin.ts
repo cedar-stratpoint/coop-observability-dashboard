@@ -1,7 +1,7 @@
 // BHR-12: each channel's net revenue and gross margin per month, for the Health Report's channel cards and their "See all months" table.
 // Pure, no I/O. Gross margin = (net revenue − that channel's typed COGS) ÷ net revenue × 100. No net or no COGS = a gap ("waiting"), never 0.
 import {GAP, fmtPlan, monthTag, type ActualCell, type LineId} from './plan-compute';
-import {pctOfGmv, type ChannelWaterfall} from './plan-cm3';
+import {pctOfGmv, shown, type ChannelWaterfall} from './plan-cm3';
 
 export type ChannelId = 'gmv_events' | 'gmv_website' | 'gmv_marketplace';
 export const CHANNEL_NAME: Readonly<Record<ChannelId, string>> = {gmv_events: 'Events', gmv_website: 'Website', gmv_marketplace: 'Marketplace'};
@@ -55,8 +55,8 @@ export function channelMonthRows(i: {months: readonly string[]; nowKey: string; 
 export interface Cm3Line {value: string; neg: boolean; note: string; negNote: boolean; target: string}
 /** Red below zero; "partial" like the margin line; waiting when the waterfall has no CM3 yet. */
 export function cm3Line(a: ChannelWaterfall, t: ChannelWaterfall): Cm3Line {
-  const v = a.cm3.value, pct = pctOfGmv(v, a.gmv.value);
-  return {value: v === null ? '—' : fmtPlan('php', v), neg: v !== null && v < 0, note: v === null ? '' : a.cm3.partial ? 'partial' : pct === null ? '' : fmtMarginPct(pct), negNote: !a.cm3.partial && pct !== null && pct < 0, target: fmtPlan('php', t.cm3.value)};
+  const v = shown(a.cm3.value), pct = pctOfGmv(v, a.gmv.value);
+  return {value: v === null ? '—' : fmtPlan('php', v), neg: v !== null && v < 0, note: v === null ? '' : a.cm3.partial ? 'partial' : pct === null ? '' : `${fmtMarginPct(pct)} of GMV`, negNote: !a.cm3.partial && pct !== null && pct < 0, target: fmtPlan('php', shown(t.cm3.value))};
 }
 
 /** What each channel's net revenue is, for the table's tip. Website's net is not frozen at close: a closed month reads it live. */

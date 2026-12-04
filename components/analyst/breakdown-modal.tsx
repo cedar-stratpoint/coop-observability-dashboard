@@ -2,6 +2,7 @@
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {focusInto} from './dialog-focus';
 import {ChevronRight, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
@@ -443,13 +444,14 @@ export function DialogShell({onClose, canClose = () => true, labelledBy, testId,
     if (!mounted) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    focusInto(panel.current, document.activeElement); // runs after the content's own effects (children first), so BHR-11's field keeps its focus
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (canRef.current()) closeRef.current(true); return; }
       if (e.key !== 'Tab' || !panel.current) return;
       const els = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
       if (!els.length) return;
       const first = els[0], last = els[els.length - 1], at = document.activeElement;
-      if (!panel.current.contains(at)) { e.preventDefault(); first.focus(); }
+      if (!panel.current.contains(at) || at === panel.current) { e.preventDefault(); (e.shiftKey && at === panel.current ? last : first).focus(); }
       else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
     };
@@ -460,8 +462,8 @@ export function DialogShell({onClose, canClose = () => true, labelledBy, testId,
   return createPortal(
     <div data-breakdown-scrim className="fixed inset-0 z-[78] grid place-items-center overscroll-contain bg-foreground/40 p-4 max-[600px]:place-items-end max-[600px]:p-0"
       onMouseDown={(e) => { if (e.target === e.currentTarget && canClose()) onClose(true); }}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelledBy} data-testid={testId}
-        className="max-h-[min(88vh,800px)] w-[min(600px,100%)] overflow-auto rounded-2xl border border-border bg-card px-[18px] py-4 text-card-foreground shadow-2xl animate-in fade-in zoom-in-[0.985] slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-[600px]:max-h-[92vh] max-[600px]:w-full max-[600px]:rounded-b-none max-[600px]:border-b-0 max-[600px]:px-4 max-[600px]:pb-[calc(16px+env(safe-area-inset-bottom,0px))] max-[600px]:pt-3.5 max-[600px]:zoom-in-100 max-[600px]:slide-in-from-bottom-6">
+      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelledBy} data-testid={testId} tabIndex={-1}
+        className="max-h-[min(88vh,800px)] w-[min(600px,100%)] overflow-auto rounded-2xl outline-none border border-border bg-card px-[18px] py-4 text-card-foreground shadow-2xl animate-in fade-in zoom-in-[0.985] slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-[600px]:max-h-[92vh] max-[600px]:w-full max-[600px]:rounded-b-none max-[600px]:border-b-0 max-[600px]:px-4 max-[600px]:pb-[calc(16px+env(safe-area-inset-bottom,0px))] max-[600px]:pt-3.5 max-[600px]:zoom-in-100 max-[600px]:slide-in-from-bottom-6">
         {children}
       </div>
     </div>, document.body);
