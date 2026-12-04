@@ -8,6 +8,47 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — every P&L field editable through its breakdown (BHR-11)
+
+Owner and Syl 2026-12-04: "whatever the user edits, the workbook still works" / every number in the P&L should be editable.
+Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-11-every-pnl-field-editable.md`, spec
+`knowledge/tasks/2026-12-04-bhr-11-every-target-editable.md`, plan `knowledge/tasks/2026-12-04-bhr-11-implementation-plan.md`.
+
+- **Decision: replaces BHR-10's "computed = not editable".** On `/health-report` every number (target, actual, setting,
+  computed or typed) opens one breakdown modal. Formulas are never broken: a save writes INPUTS only (the driver or typed line
+  that has to change), and the server works every formula target out again with the workbook's formulas
+  (`src/plan-save.ts` → `recomputeTargets`), never trusting a number from the browser. The old "Computed · can't be typed over"
+  popover, the BHR-10 override/target warning popovers and the inline target input are gone.
+- **What each cell does:**
+  - Input target / setting: the line itself is the input ("An input: every line built from it is worked out again"), with the
+    lines that change shown live.
+  - Single-driver target (e.g. Marketplace GMV): type a result, the modal says "Coop changes growth …: a → b".
+  - Multi-driver target (e.g. CM1): type a result, pick which line should change (radio list, first working one preselected,
+    "Not possible: …" reasons, "closest" for inexact results, "show in grid" per option).
+  - Computed actual (CM1 actual etc.): type a result, pick which typed input line changes (actual lines only, never plan drivers).
+  - Cash actual: shows its parts (opening cash, EBITDA, stock purchases, bridge funding, liability settlement, one-time freight)
+    and the typed ones can be edited.
+  - Synced GMV actual: typing over it stops Refresh changing it; emptying it goes back to the synced value.
+  - Viewers and closed months see the same modal read-only ("Month closed"). A cell never changes size (the modal is an
+    overlay; bottom sheet under 600px). INPUTS is open by default.
+- **Save = "Save as new plan version"** (targets: ONE `editTargetsAction` with the inputs, a setting writes every open month;
+  actuals: `savePlanLineAction` per part). A typed result is stored as `meta` on the version / log row so History can say what
+  you typed and what Coop changed. Undo toast after a save; History lists each version once with "Coop changed …" and Revert
+  puts every input of that entry back as a new version.
+- **Closed months:** never written. The recompute chains through the closed months' own values; a setting edit writes every open
+  month of the new version.
+- **Rulings:** target edits are allowed in past open months too (BHR-10 only allowed current + future; one-line rule change if the
+  owner wants past targets frozen); a plan-setting edit writes every open month.
+- **Known limits:** the solver's worst option takes about 0.65 s on the real workbook; the 10k restock plug means some results come
+  back as "closest" rather than exact; `PLUG_MONTHS` / `STEPPED_FROM` are tied to the vSept26 workbook layout, with no runtime
+  guard; BHR-10 stepped-driver versions lose Revert; Save label is "Save as new plan version"; no reason field any more (an
+  automatic reason is logged; typed results go in `meta`); CM3-by-channel cells open CM3's breakdown; the red-cell "See why"
+  drilldown was removed.
+- **SQL re-apply needed (staging, then PROD, BEFORE deploying this code):** `supabase/plan_report.sql` as ONE script. It adds
+  `meta jsonb` to `plan_versions` and `plan_actuals_log`, drops and recreates `plan_edit_targets` and `plan_set_actual` with
+  `p_meta default null` (the deployed pre-BHR-11 app keeps working against it), and the view `plan_target_changes` gains `meta`.
+  Without it History reads fail (History hidden) and formula-target writes are refused.
+
 ### Health Report: Lazada's part of Marketplace net is before vouchers (BHR-12 follow-up, 2026-12-04)
 - A read-only check of 25 real Lazada orders showed Lazada's `order.price` (what Coop counts) equals the item prices before seller and platform vouchers (₱9,420 vs ₱7,203 paid). The Marketplace net tip and the data catalog now say so instead of "already net". Numbers unchanged. Owner picked option A (2026-12-04): a later slice makes Lazada net = before vouchers minus seller vouchers.
 
