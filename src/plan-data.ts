@@ -4,6 +4,7 @@ import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
 import {assemblePlan, overlayClosedTargets, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
 import {eventsCells, marketplaceCells, totalCells, websiteCells, websiteNetCells} from './plan-gmv';
+import {readPins} from './plan-model';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
 import {getCrmOrdersForPlan} from './crm-data';
@@ -32,7 +33,7 @@ export function emptyPlan(notice: string): PlanData {
 
 /** The newest plan version and its targets, read now (no cache). */
 async function readNewestPlan(sb: NonNullable<ReturnType<typeof planClient>>): Promise<PlanData> {
-  const v = await sb.from('plan_versions').select('id,label').order('id', {ascending: false}).limit(1);
+  const v = await sb.from('plan_versions').select('id,label,meta').order('id', {ascending: false}).limit(1);
   if (v.error) {
     // 42P01 / PGRST205: the SQL was never applied here. Say so instead of crashing the page.
     if (v.error.code === '42P01' || v.error.code === 'PGRST205') return emptyPlan('The plan tables are not applied on this database yet (supabase/plan_report.sql). No targets are shown.');
@@ -42,7 +43,8 @@ async function readNewestPlan(sb: NonNullable<ReturnType<typeof planClient>>): P
   if (!version) return emptyPlan('No plan targets are loaded on this database yet (run scripts/seed-plan-from-workbook.mjs). No targets are shown.');
   const rows = await fetchAllRows('plan_targets', (from, to) =>
     sb.from('plan_targets').select('month,metric,value').eq('plan_version', version.id).order('month', {ascending: true}).order('metric', {ascending: true}).range(from, to));
-  return assemblePlan(version.label as string, rows as unknown as PlanTargetRow[], Number(version.id));
+  const pins = readPins((version.meta as {pins?: unknown} | null)?.pins);
+  return {...assemblePlan(version.label as string, rows as unknown as PlanTargetRow[], Number(version.id)), ...(Object.keys(pins).length ? {pins} : {})};
 }
 
 const readPlan = unstable_cache(

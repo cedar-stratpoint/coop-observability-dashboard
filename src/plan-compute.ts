@@ -125,6 +125,8 @@ export interface PlanData {
   versionId?: number | null;
   months: string[];
   targets: Record<string, (number | null)[]>;
+  /** BHR-11 follow-up: the stepped-driver months typed over in this version (plan_versions.meta.pins; src/plan-model.ts Pins). None = no month typed over. */
+  pins?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 /** The plan months (Aug 2026 to Dec 2027, 17 of them): the page layout when no target is stored yet (mock mode, a fresh database). Dates only, no figure. */

@@ -6,10 +6,10 @@
 // its closed values, as the page shows them. No figure lives here.
 import {INPUT_TARGET_IDS, isSettingTarget, readTypedMeta, type ClosedMonth, type TypedMeta} from './plan-compute';
 import {SHEET_ROWS, SHEET_TARGET_IDS, TYPED_ROW, OVERRIDE_ROW, sheetRow, targetId} from './plan-sheet';
-import {isTargetInput, lineLabel, recomputeTargets, type TargetEdits} from './plan-model';
+import {isTargetInput, lineLabel, recomputeTargets, steppedSeries, type Pins, type TargetEdits} from './plan-model';
 
 type Series = (number | null)[];
-type Plan = {months: readonly string[]; targets: Record<string, Series>};
+type Plan = {months: readonly string[]; targets: Record<string, Series>; pins?: Pins};
 /** One target cell as plan_edit_targets takes it: 'YYYY-MM-01', a sheet target id, the value (pesos for money, a ratio for a %). */
 export interface TargetChange {month: string; metric: string; value: number}
 
@@ -29,7 +29,7 @@ const same = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6 * Math.m
 
 export type TargetSaveCode = 'invalid_month' | 'month_closed' | 'derived_target' | 'calculated_target' | 'unknown_target' | 'invalid_change' | 'no_value';
 export type TargetSave =
-  | {ok: true; writes: TargetChange[]; edits: TargetEdits; before: Record<string, Series>; after: Record<string, Series>}
+  | {ok: true; writes: TargetChange[]; edits: TargetEdits; before: Record<string, Series>; after: Record<string, Series>; /** The stepped-driver months typed over after the save (the new version's meta.pins). */ pins: Pins}
   | {ok: false; code: TargetSaveCode; /** The line a 'no_value' refusal is about. */ line?: string};
 
 /**
@@ -69,7 +69,7 @@ export function planTargetSave(plan: Plan, closes: Readonly<Record<string, Close
       if (stored === null || !same(a, stored)) writes.push({month: months[i], metric: id, value: a});
     }
   }
-  return {ok: true, writes, edits, before, after};
+  return {ok: true, writes, edits, before, after, pins: steppedSeries(plan, edits).pins};
 }
 const ROW_OF = new Map<string, number>(SHEET_ROWS.filter((r) => r.unit).map((r) => [targetId(r), r.row]));
 

@@ -12,7 +12,7 @@ import {readWorkbook} from '../scripts/plan-workbook.mjs';
 import {resolveActuals} from '../src/plan-compute';
 import {N, each, gmv, inputs, months, planFixture, raw, rep} from './support/plan-fixture';
 import {SHEET_ROWS, SHEET_TARGET_IDS, isSingle, sheetActuals, targetId, unitScale} from '../src/plan-sheet';
-import {PLUG_MONTHS, STEPPED_FROM, breakdown, isTargetInput, recompute, recomputeActuals, recomputeTargets, type Breakdown, type Operand, type TargetEdits} from '../src/plan-model';
+import {PLUG_MONTHS, STEPPED_FROM, breakdown, isTargetInput, readPins, recompute, recomputeActuals, recomputeTargets, steppedSeries, type Breakdown, type Operand, type Pins, type TargetEdits} from '../src/plan-model';
 
 const close = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
 const plan = planFixture();
@@ -88,17 +88,56 @@ describe('recomputeTargets: the workbook formulas from the inputs', () => {
     const W = recomputeTargets(base, {roas: {3: 9, 6: 2}});
     expect([W.roas[2], W.roas[3], W.roas[5], W.roas[6], W.roas[9]].map((v) => +(v as number).toFixed(6))).toEqual([B.roas[2], 9, 9.5, 2, 2]);
   });
-  it('a saved version reloads as saved: recomputing it with no edits gives its values back, and a later edit keeps an earlier one', () => {
-    const base = {months, targets: recomputeTargets({months, targets: {...inputs(), r24: each((i) => 0.3 - 0.01 * Math.min(i, 4))}})};
-    const save = (plan: typeof base, edits: TargetEdits) => ({months, targets: recomputeTargets(plan, edits)}); // the stored version: every value as worked out
-    const v1 = save(base, {r24: {5: 0.2}});
-    for (const id of Object.keys(v1.targets)) expect(recomputeTargets(v1)[id], id).toEqual(v1.targets[id]);
-    expect(v1.targets.r24.slice(0, 5)).toEqual(base.targets.r24.slice(0, 5));
-    const v2 = save(v1, {r24: {7: 0.15}});
-    expect(v2.targets.r24[5]).toBe(0.2); // month 5's value holds through a later edit
-    expect(v2.targets.r24[6]).toBe(v1.targets.r24[6]);
-    expect(v2.targets.r24[7]).toBe(0.15);
-    for (const id of Object.keys(v2.targets)) expect(recomputeTargets(v2)[id], id).toEqual(v2.targets[id]);
+  describe('a version keeps the months typed over (meta.pins): later saves never move them', () => {
+    const base = {months, targets: recomputeTargets({months, targets: {...inputs(), r24: each((i) => 0.3 - 0.01 * Math.min(i, 8))}})}; // uneven steps: −1pt a month to month 8, then flat
+    type V = {months: string[]; targets: Record<string, (number | null)[]>; pins?: Pins};
+    /** The stored version a save makes: every value as worked out, and the months typed over after it (what editTargetsAction stores as meta.pins). */
+    const save = (plan: V, edits: TargetEdits): V => ({months, targets: recomputeTargets(plan, edits), pins: steppedSeries(plan, edits).pins});
+    const sameSeries = (a: (number | null)[], b: (number | null)[]) => a.length === b.length && a.every((v, i) => (v === null ? b[i] === null : b[i] !== null && close(v, b[i] as number)));
+    const reloadsAsSaved = (v: V) => { const r = recomputeTargets(v); for (const id of Object.keys(v.targets)) expect(sameSeries(r[id], v.targets[id]), id).toBe(true); };
+    it('a saved version reloads as saved, and its typed month is a pin with the step it had', () => {
+      const v1 = save(base, {r24: {5: 0.2}});
+      reloadsAsSaved(v1);
+      expect(v1.pins).toEqual({r24: {[months[5]]: expect.closeTo(-0.01, 9)}});
+      expect(v1.targets.r24.slice(0, 5)).toEqual(base.targets.r24.slice(0, 5));
+      expect(close(v1.targets.r24[6] as number, 0.19)).toBe(true); // the month after steps on from it
+    });
+    it('v1 types month 7, v2 types month 5: month 7 keeps its value, months 5 and 6 move, the months after 7 step on from it', () => {
+      const v1 = save(base, {r24: {7: 0.2}});
+      const v2 = save(v1, {r24: {5: 0.1}});
+      expect(v2.targets.r24[5]).toBe(0.1);
+      expect(close(v2.targets.r24[6] as number, 0.1 + ((base.targets.r24[6] as number) - (base.targets.r24[5] as number)))).toBe(true);
+      for (let i = 7; i < N; i++) expect(close(v2.targets.r24[i] as number, v1.targets.r24[i] as number), `month ${i}`).toBe(true);
+      expect(Object.keys(v2.pins!.r24).sort()).toEqual([months[5], months[7]]);
+      reloadsAsSaved(v2);
+    });
+    it('pins carry across saves that do not touch them', () => {
+      const v1 = save(base, {r24: {7: 0.2}});
+      const v2 = save(v1, {r8: {3: 0.3}});
+      expect(v2.pins).toEqual(v1.pins);
+      const v3 = save(v2, {r24: {2: 0.5}});
+      expect(close(v3.targets.r24[7] as number, 0.2)).toBe(true);
+    });
+    it('Revert / Undo puts the month back on its step: the pin is dropped, and an earlier edit moves that month again', () => {
+      const v1 = save(base, {r24: {7: 0.2}});
+      const undone = save(v1, {r24: {7: base.targets.r24[7]}}); // Undo: the typed month's old value
+      expect(undone.pins).toEqual({});
+      expect(sameSeries(undone.targets.r24, base.targets.r24)).toBe(true);
+      const reverted = save(v1, {r24: Object.fromEntries(months.map((_, i) => [i, base.targets.r24[i]]).slice(7))}); // History Revert: every month it moved
+      expect(reverted.pins).toEqual({});
+      const later = save(undone, {r24: {5: 0.1}});
+      expect(later.targets.r24[7]).not.toBe(base.targets.r24[7]); // no pin any more: month 7 follows month 5 again
+    });
+    it('a version with no pin meta (an import, a version saved before this) behaves as before: an earlier edit moves every later month', () => {
+      const v1 = {months, targets: recomputeTargets(base, {r24: {7: 0.2}})}; // stored without pins
+      const v2 = save(v1, {r24: {5: 0.1}});
+      const shift = 0.1 - (v1.targets.r24[5] as number);
+      for (let i = 5; i < N; i++) expect(close(v2.targets.r24[i] as number, (v1.targets.r24[i] as number) + shift), `month ${i}`).toBe(true);
+    });
+    it('readPins keeps only stepped drivers, plan months and finite steps', () => {
+      expect(readPins({r24: {'2027-01-01': -0.01, '2027-13-01': 1, x: 2}, r8: {'2027-01-01': 1}, roas: {'2027-02-01': 'a'}})).toEqual({r24: {'2027-01-01': -0.01}});
+      for (const bad of [null, [], 'x', 3]) expect(readPins(bad)).toEqual({});
+    });
   });
   it('row 46: the buffer months in the first month, then Website GMV ÷ Total GMV', () => {
     expect(T.r46[0]).toBe(0.1);
@@ -307,10 +346,20 @@ describe.skipIf(!hasWb)("the real workbook: an edited input ripples exactly as t
   ];
   // Coop sums its totals to whole centavos (withTotals), so after an edit a line can sit a few centavos off the workbook's unrounded float (seen: under ₱0.02).
   const CENTAVOS = 0.05;
-  it.each(scenarios)('%s: every value row, every month, equals the re-evaluated workbook', async (_name, cells, toEdits) => {
+  type Wb = {months: string[]; targets: Record<string, (number | null)[]>};
+  /** BHR-11 follow-up: a scenario saved in two steps. The first save is stored with its pins and is the base of the second (as two plan versions). */
+  const twoSaves = (first: (wb: Wb) => TargetEdits) => (wb: Wb, second: TargetEdits): Record<string, (number | null)[]> => {
+    const base = {months: wb.months, targets: wb.targets}, e1 = first(wb);
+    const v1 = {months: wb.months, targets: recomputeTargets(base, e1), pins: steppedSeries(base, e1).pins};
+    return recomputeTargets(v1, second);
+  };
+  it.each([...scenarios.map((x) => [...x, null] as const), [
+    "Apr'27 ROAS typed over in one version, then Nov'26 ROAS in the next: Apr'27 stays typed (as in Excel)", {'!F9': (v: number) => v + 0.4, '!K9': (v: number) => v - 0.3},
+    (wb: Wb) => ({roas: {3: (wb.targets.roas[3] as number) + 0.4}}), twoSaves((wb) => ({roas: {8: (wb.targets.roas[8] as number) - 0.3}})),
+  ] as const])('%s: every value row, every month, equals the re-evaluated workbook', async (_name, cells, toEdits, via) => {
     const wb = await readWorkbook(WORKBOOK);
-    const ev = edited(cells);
-    const got = recomputeTargets({months: wb.months, targets: wb.targets}, toEdits(wb));
+    const ev = edited(cells as Record<string, (v: number) => number>);
+    const got = via ? via(wb, toEdits(wb)) : recomputeTargets({months: wb.months, targets: wb.targets}, toEdits(wb));
     const bad: string[] = [];
     for (const r of SHEET_ROWS.filter((x) => x.unit)) {
       const id = targetId(r);
