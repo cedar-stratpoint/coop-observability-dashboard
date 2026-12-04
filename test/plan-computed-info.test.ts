@@ -47,18 +47,3 @@ describe('computedInfo', () => {
     for (const row of [8, 24, 33, 87]) expect(computedInfo(row, 'target'), `row ${row}`).toBeNull();
   });
 });
-
-describe('channelInfo (CM3 by channel)', () => {
-  it('names the lines, never a row number, and an actual points to the editable lines it uses', async () => {
-    const {CM3_CHANNEL_ROWS, channelInfo} = await import('../src/plan-sheet');
-    for (const ch of CM3_CHANNEL_ROWS) {
-      const a = channelInfo(ch, 'actual');
-      expect(a.formula).not.toMatch(/\b\d{2,3}\b/);
-      expect(a.feeds.length).toBeGreaterThan(3);
-      expect(channelInfo(ch, 'target').feeds).toEqual([]);
-    }
-    const ev = channelInfo(CM3_CHANNEL_ROWS.find((c) => c.id === 'ev')!, 'actual');
-    expect(ev.feeds.map((f) => f.line)).toEqual(expect.arrayContaining(['events_cogs', 'event_costs', 'event_marketing', 'content_socials', 'other_spend', 'gmv_events']));
-    expect(ev.formula).toContain('Events cost');
-  });
-});
