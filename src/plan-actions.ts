@@ -167,7 +167,10 @@ export async function editTargetsAction(input: {changes: Array<{month: string; m
   const save = planTargetSave(loaded.plan, loaded.closes, changes.map((c) => ({month: c.month, metric: c.metric, value: c.value})));
   if (!save.ok) return save.code === 'no_value' ? {ok: false, error: `That change leaves ${save.line} with no value (it would divide by zero), so it was not saved.`} : refused(save.code);
   if (save.writes.length === 0) return {ok: true, unchanged: true}; // nothing moves: no new version
-  const meta = typed ? typedOutcome(typed, loaded.plan.months, save) : null;
+  // The version's meta: what the person typed, and the stepped-driver months typed over so far (worked out here from the edits and the base
+  // version's pins, never taken from the browser; src/plan-model.ts steppedSeries). Neither: no meta, the RPC called as before.
+  const pins = Object.keys(save.pins).length ? {pins: save.pins} : null;
+  const meta = typed || pins ? {...(typed ? typedOutcome(typed, loaded.plan.months, save) : {}), ...pins} : null;
   const {error} = await sb.rpc('plan_edit_targets', {p_changes: save.writes, p_reason: reason, p_by: editor.email, p_expected_version: input.expectedVersion, ...(meta ? {p_meta: meta} : {})});
   if (error) {
     if (!RPC_ERRORS[error.message?.trim() ?? '']) console.error('editTargetsAction', error.message);

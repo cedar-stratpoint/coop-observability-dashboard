@@ -62,7 +62,7 @@ describe('planTargetSave', () => {
   it('refuses a formula cell, Total GMV, an unknown target, a month outside the plan and a target left with no value', () => {
     expect(planTargetSave(stored(), {}, [{month: months[2], metric: 'cm1', value: 1}])).toEqual({ok: false, code: 'derived_target'});
     expect(planTargetSave(stored(), {}, [{month: months[2], metric: 'gmv_marketplace', value: 1}])).toEqual({ok: false, code: 'derived_target'});
-    expect(planTargetSave(stored(), {}, [{month: months[2], metric: 'r10', value: 1}])).toEqual({ok: false, code: 'derived_target'}); // stepped after month 0
+    expect(planTargetSave(stored(), {}, [{month: months[2], metric: 'r46', value: 1}])).toEqual({ok: false, code: 'derived_target'}); // the website share after month 0
     expect(planTargetSave(stored(), {}, [{month: months[2], metric: 'gmv_total', value: 1}])).toEqual({ok: false, code: 'calculated_target'});
     expect(planTargetSave(stored(), {}, [{month: months[2], metric: 'nope', value: 1}])).toEqual({ok: false, code: 'unknown_target'});
     expect(planTargetSave(stored(), {}, [{month: '2031-01-01', metric: 'r8', value: 1}])).toEqual({ok: false, code: 'invalid_month'});
@@ -73,7 +73,8 @@ describe('planTargetSave', () => {
     expect(isInputCell('gmv_marketplace', months[0], months)).toBe(true);
     expect(isInputCell('gmv_marketplace', months[1], months)).toBe(false);
     expect(isInputCell('r10', months[0], months)).toBe(true);
-    expect(isInputCell('r10', months[1], months)).toBe(false);
+    expect(isInputCell('r10', months[1], months)).toBe(true); // a stepped driver can be typed over in any month
+    expect(isInputCell('r46', months[1], months)).toBe(false);
     expect(isInputCell('inv_purchases', '2027-01-01', months)).toBe(false); // the restock plug's buffer month
     expect(isInputCell('r8', '2031-01-01', months)).toBe(false);
   });
@@ -138,6 +139,12 @@ describe('History: one entry per save', () => {
     expect(items).toHaveLength(1);
     expect(items[0].adjusted).toBe('Also changed 1 more input');
     expect(targetRevertPayload(items[0], () => 0.321, 9, '2026-12')).toEqual({changes: [{month: '2026-10-01', metric: 'r28', value: 0.35}, {month: '2026-12-01', metric: 'aov', value: 400}], expectedVersion: 9, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
+  });
+  it('a stepped driver typed over in one month names that month only; its later months follow, and Revert writes every one back', () => {
+    const items = targetHistoryItems([ch({metric: 'r24', month: '2026-09-01', oldValue: 0.3, newValue: 0.25}), ch({metric: 'r24', month: '2026-10-01', oldValue: 0.29, newValue: 0.24}), ch({metric: 'r24', month: '2026-11-01', oldValue: 0.28, newValue: 0.23})], {}, '2026-12', PM);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({what: "Marketplace COGS target · Sep'26", oldText: '30.0%', newText: '25.0%', adjusted: null, cell: targetCell('r24', '2026-09-01'), revertible: true});
+    expect(items[0].revertChanges?.map((c) => [c.month, c.value])).toEqual([['2026-09-01', 0.3], ['2026-10-01', 0.29], ['2026-11-01', 0.28]]);
   });
   it('a plan version saved for a typed ACTUAL (Coop changed a plan setting) names the typed actual, with no before', () => {
     const [it0] = targetHistoryItems([ch({metric: 'aov', month: '2026-10-01', oldValue: 400, newValue: 450, meta: {line: 122, side: 'actual', month: '2026-10-01', value: 30}})], {}, '2026-12', PM);

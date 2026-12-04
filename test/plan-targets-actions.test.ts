@@ -124,8 +124,31 @@ describe('BHR-11: the server works the targets out; the client sends inputs only
     expect(updateTag).toHaveBeenCalledWith('plan-report');
     expect(revalidatePath).toHaveBeenCalledWith('/health-report');
   });
-  it('a formula month of a driver is refused (row 24 steps month over month after its first month)', async () => {
-    const r = await editTargetsAction({...edit, changes: [{month: JAN, metric: 'r24', value: 0.2}]});
+  it('a stepped driver is typed over in a later month: that month and the months after it move, never an earlier one', async () => {
+    expect(await editTargetsAction({...edit, changes: [{month: JAN, metric: 'r24', value: 0.2}]})).toEqual({ok: true});
+    const c = sent().p_changes;
+    expect(c).toContainEqual({month: JAN, metric: 'r24', value: 0.2});
+    expect(c.filter((x) => x.metric === 'r24').map((x) => x.month)).toEqual(months.slice(5)); // the fixture's step is 0: every later month follows
+    // Before Jan'27 only Dec'26's forward coverage moves: it reads next month's COGS, as the workbook's does.
+    expect(c.filter((x) => x.month < JAN).map((x) => [x.month, x.metric])).toEqual([[months[4], 'r84']]);
+  });
+  it('the version stores the months typed over (meta.pins, worked out on the server); the next save keeps them where they are', async () => {
+    expect((await editTargetsAction({...edit, changes: [{month: months[7], metric: 'r24', value: 0.2}]})).ok).toBe(true);
+    const pins = (sent().p_meta as {pins: Record<string, Record<string, number>>}).pins;
+    expect(Object.keys(pins)).toEqual(['r24']);
+    expect(Object.keys(pins.r24)).toEqual([months[7]]);
+    expect(sent().p_meta).not.toHaveProperty('line'); // nothing typed into a result: pins only
+    // The next version as the RPC stores it: the writes on top, with that meta. Typing an earlier month leaves month 7 alone.
+    const v = stored();
+    for (const c of sent().p_changes) v.targets[c.metric][months.indexOf(c.month)] = c.value;
+    loaded.value = {plan: {...v, versionId: 5, pins}, closes: {}};
+    rpc.mockClear();
+    expect((await editTargetsAction({...edit, expectedVersion: 5, changes: [{month: JAN, metric: 'r24', value: 0.25}]})).ok).toBe(true);
+    expect(sent().p_changes.some((c) => c.metric === 'r24' && c.month >= months[7])).toBe(false);
+    expect(Object.keys((sent().p_meta as {pins: Record<string, Record<string, number>>}).pins.r24).sort()).toEqual([JAN, months[7]]);
+  });
+  it('a formula cell is still refused (the website share after its first month)', async () => {
+    const r = await editTargetsAction({...edit, changes: [{month: JAN, metric: 'r46', value: 0.2}]});
     expect(r).toEqual({ok: false, error: expect.stringMatching(/calculated/)});
     expect(rpc).not.toHaveBeenCalled();
   });
