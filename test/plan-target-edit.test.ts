@@ -6,7 +6,7 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import SHEET from '../src/plan-sheet.json';
 import {INPUT_TARGET_IDS, SETTING_TARGET_IDS, assemblePlan, assumptionsAt, derivedActuals, overlayClosedTargets, settingValue, targetEditable, targetLock, type ActualCell, type ClosedMonth} from '../src/plan-compute';
-import {sheetActuals} from '../src/plan-sheet';
+import {SHEET_TARGET_IDS, sheetActuals} from '../src/plan-sheet';
 import {SETTING_CELL, mapTargetChanges, mergeHistory, isAutoReason, targetCell, targetHistoryItems, targetRevertPayload, targetReason, type PlanTargetChange} from '../src/plan-history';
 
 const rows = SHEET as {row: number; kind: string; id?: string; unit?: string; single?: boolean}[];
@@ -32,10 +32,10 @@ describe('which targets may be typed', () => {
     }
     expect(targetLock('nope')).toEqual({locked: true, reason: expect.stringMatching(/cannot be changed/i)});
   });
-  it('targetEditable: a monthly target from the current month on and never in a closed month; a setting whatever the month', () => {
+  it('targetEditable: a monthly target in every month that is not closed (past ones too, BHR-11); a setting whatever the month', () => {
     const closes: Record<string, ClosedMonth> = {'2027-01-01': {by: 'a', at: 'x', planVersion: 1, gmv: {}}};
     expect(targetEditable('2026-12-01', 'r8', '2026-12', {})).toBe(true);
-    expect(targetEditable('2026-11-01', 'r8', '2026-12', {})).toBe(false);
+    expect(targetEditable('2026-11-01', 'r8', '2026-12', {})).toBe(true);
     expect(targetEditable('2027-01-01', 'r8', '2026-12', closes)).toBe(false);
     expect(targetEditable('2026-08-01', 'coverage', '2026-12', closes)).toBe(true);
     expect(targetEditable('2027-03-01', 'cm1', '2026-12', {})).toBe(false);
@@ -49,7 +49,8 @@ describe('the SQL allowlist equals the TS one', () => {
     expect(m, name).not.toBeNull();
     return [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
   };
-  it('input_ids', () => expect(list('input_ids')).toEqual([...INPUT_TARGET_IDS]));
+  // BHR-11: the server action recomputes every formula target and writes those that moved, so the RPC takes any sheet target (it is the only writer).
+  it('target_ids: every sheet target, the ones recomputeTargets works out', () => expect(list('target_ids')).toEqual([...SHEET_TARGET_IDS]));
   it('setting_ids', () => expect(list('setting_ids')).toEqual([...SETTING_TARGET_IDS]));
 });
 
@@ -96,10 +97,10 @@ describe('History entries from plan versions', () => {
   it('the seed label keeps its name in the badge', () => {
     expect(targetHistoryItems([ch({label: 'vSept26'})], {}, '2026-12')[0].badge).toBe('target · plan vSept26');
   });
-  it('a closed month says so; a month already over cannot be reverted; only the newest entry per cell is not superseded', () => {
+  it('a closed month says so; a month already over can be reverted (BHR-11); only the newest entry per cell is not superseded', () => {
     const closes = {'2027-01-01': {by: 'a', at: 'x', planVersion: 1, gmv: {}}};
     expect(targetHistoryItems([ch({})], closes, '2026-12')[0].closedMonth).toBe(true);
-    expect(targetHistoryItems([ch({month: '2026-11-01'})], {}, '2026-12')[0].revertible).toBe(false);
+    expect(targetHistoryItems([ch({month: '2026-11-01'})], {}, '2026-12')[0].revertible).toBe(true);
     const items = targetHistoryItems([ch({planVersion: 4, label: 'v4 x', at: '2026-12-03T03:00:00Z', oldValue: 0.08, newValue: 0.1}), ch({})], {}, '2026-12');
     expect(items.map((i) => [i.badge, i.superseded])).toEqual([['target · plan v4', false], ['target · plan v3', true]]);
   });
@@ -122,18 +123,18 @@ describe('History entries from plan versions', () => {
 describe('targetRevertPayload', () => {
   const [item] = targetHistoryItems([ch({})], {}, '2026-12');
   it('a new version putting the old value back, expecting the version the page shows, with an automatic reason', () => {
-    expect(targetRevertPayload(item, 0.08, 7, '2026-12')).toEqual({changes: [{month: '2027-01-01', metric: 'r8', value: 0.05}], expectedVersion: 7, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
+    expect(targetRevertPayload(item, () => 0.08, 7, '2026-12')).toEqual({changes: [{month: '2027-01-01', metric: 'r8', value: 0.05}], expectedVersion: 7, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
   });
   it('a setting is sent with the current month (the engine writes every month)', () => {
     const [s] = targetHistoryItems([ch({metric: 'aov', month: '2026-08-01', oldValue: 400, newValue: 450})], {}, '2026-12');
-    expect(targetRevertPayload(s, 450, 7, '2026-12')?.changes).toEqual([{month: '2026-12-01', metric: 'aov', value: 400}]);
+    expect(targetRevertPayload(s, () => 450, 7, '2026-12')?.changes).toEqual([{month: '2026-12-01', metric: 'aov', value: 400}]);
   });
   it('null when superseded, closed, not revertible, already at the old value, or no version is known', () => {
-    expect(targetRevertPayload({...item, superseded: true}, 0.08, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload({...item, closedMonth: true}, 0.08, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload({...item, revertible: false}, 0.08, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload(item, 0.05, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload(item, 0.08, null, '2026-12')).toBeNull();
+    expect(targetRevertPayload({...item, superseded: true}, () => 0.08, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload({...item, closedMonth: true}, () => 0.08, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload({...item, revertible: false}, () => 0.08, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload(item, () => 0.05, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload(item, () => 0.08, null, '2026-12')).toBeNull();
   });
 });
 
