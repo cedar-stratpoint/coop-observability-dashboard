@@ -1,6 +1,6 @@
-// BHR-10 Slice C: CM3 split by channel. Targets and actuals add up to CM3; a missing input waits; nothing is invented.
+// BHR-10 Slice C / BHR-13: CM1-CM3 split by channel. Targets and actuals add up to the sheet totals; a missing input waits; nothing is invented.
 import {describe, expect, it} from 'vitest';
-import {cm3ByChannel, type Cm3Get} from '../src/plan-cm3';
+import {CM_LINES, cm3ByChannel, cmMonths, cmWaterfall, pctOfGmv, type Cm3Get} from '../src/plan-cm3';
 
 const get = (rows: Record<number, number | null>, partial: number[] = []): Cm3Get => (row) => ({value: rows[row] ?? null, partial: partial.includes(row)});
 // Marketplace 600, Website 300, Events 100 (G = 1000). COGS 300/150/40, delivery: fees 40 + fulfilment 20 (mp+web), events cost 10, ads 60/30/5, content 20, other 5.
@@ -49,5 +49,56 @@ describe('cm3ByChannel, CM3 row', () => {
   });
   it('without typed cost lines the channels wait, like CM3 itself (no estimate)', () => {
     expect(cm3ByChannel(get({48: 600, 49: 300, 50: 100, 56: 510, 62: 450, 71: 140, 72: 310}))).toBeNull();
+  });
+});
+
+describe('cmWaterfall (BHR-13): GMV → CM1 → CM2 → CM3 per channel', () => {
+  const TOTALS = {56: 510, 62: 440, 72: 320};
+  const v = (w: ReturnType<typeof cmWaterfall>, c: 'mp' | 'ev' | 'web') => Object.fromEntries(CM_LINES.map((l) => [l, w[c][l].value]));
+  it('each line per channel, and each channel adds down: CM1 = GMV − cost, CM2 = CM1 − delivery, CM3 = CM2 − ads − shared', () => {
+    const w = cmWaterfall(get({...BASE, ...TOTALS}));
+    expect(v(w, 'mp')).toEqual({gmv: 600, productCost: 300, cm1: 300, delivery: 40, cm2: 260, ownAds: 60, shared: 15, cm3: 185});
+    expect(v(w, 'web')).toEqual({gmv: 300, productCost: 150, cm1: 150, delivery: 20, cm2: 130, ownAds: 30, shared: 7.5, cm3: 92.5});
+    expect(v(w, 'ev')).toEqual({gmv: 100, productCost: 40, cm1: 60, delivery: 10, cm2: 50, ownAds: 5, shared: 2.5, cm3: 42.5});
+  });
+  it('per-channel CM1, CM2 and CM3 add up to the sheet totals; a residual goes to Events and its waterfall still adds down', () => {
+    const totals = {56: 511, 62: 439, 72: 320.5};
+    const w = cmWaterfall(get({...BASE, ...totals}));
+    for (const [line, row] of [['cm1', 56], ['cm2', 62], ['cm3', 72]] as const) expect(w.mp[line].value! + w.ev[line].value! + w.web[line].value!, line).toBeCloseTo(totals[row], 9);
+    const e = w.ev;
+    expect(e.gmv.value! - e.productCost.value!).toBeCloseTo(e.cm1.value!, 9);
+    expect(e.cm1.value! - e.delivery.value!).toBeCloseTo(e.cm2.value!, 9);
+    expect(e.cm2.value! - e.ownAds.value! - e.shared.value!).toBeCloseTo(e.cm3.value!, 9);
+    expect(cm3ByChannel(get({...BASE, ...totals}))!.ev).toBeCloseTo(e.cm3.value!, 9);
+  });
+  it('a missing line waits (null, never 0) and names the rows it waits for; lines above it still show', () => {
+    const w = cmWaterfall(get({...BASE, 66: null}));
+    expect(w.mp.cm2.value).toBe(260);
+    expect(w.mp.ownAds).toMatchObject({value: null, missing: [66]});
+    expect(w.mp.cm3).toMatchObject({value: null, missing: [66]});
+    expect(w.web.cm3.value).toBe(92.5);
+    const noFees = cmWaterfall(get({...BASE, 59: null, 60: null}));
+    expect(noFees.mp.delivery.missing).toEqual([59, 60]);
+    expect(noFees.ev.cm2.value).toBe(50); // Events' delivery is its own events cost
+  });
+  it('a partial input marks every line built from it partial', () => {
+    const w = cmWaterfall(get(BASE, [52]));
+    expect(w.mp.cm1.partial).toBe(true);
+    expect(w.mp.cm3.partial).toBe(true);
+    expect(w.web.cm1.partial).toBe(false);
+  });
+  it('cmMonths reads actuals from the sheet lines and targets from the plan target lines', () => {
+    const ok = (x: number) => ({value: x, state: 'ok' as const});
+    const sheet = Object.fromEntries(Object.entries(BASE).map(([r, x]) => [r, [ok(x)]]));
+    const targets = {gmv_marketplace: [600], gmv_website: [300], gmv_events: [100], r52: [300], r53: [150], r54: [40], platform_fees: [40], fulfilment: [20], event_costs: [10], ad_marketplace: [60], ad_website: [30], event_marketing: [5], r69: [20], r70: [5]};
+    const [m] = cmMonths({months: ['2026-08-01'], targets}, sheet);
+    expect(m.actual.mp.cm3.value).toBeCloseTo(185, 9);
+    expect(m.target.mp.cm3.value).toBeCloseTo(185, 9);
+    expect(m.target.ev.cm2.value).toBe(50);
+  });
+  it('pctOfGmv: no GMV, no share', () => {
+    expect(pctOfGmv(30, 100)).toBe(30);
+    expect(pctOfGmv(30, 0)).toBeNull();
+    expect(pctOfGmv(null, 100)).toBeNull();
   });
 });
