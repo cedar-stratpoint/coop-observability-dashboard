@@ -65,12 +65,12 @@ export function fmtValue(line: ModelLine, v: number | null | undefined, i = 0): 
 export function cellName(c: Cell, months: readonly string[]): string {
   if (c.line === 'opening_cash') return 'Opening cash';
   if (c.month === null) return `${lineLabel(c.line)} (plan setting)`;
-  return `${lineLabel(c.line)} ${c.side} · ${monthTag(months[c.month])}`;
+  return `${lineLabel(c.line, c.month)} ${c.side} · ${monthTag(months[c.month])}`;
 }
 /** A part as an option or a "Coop changes" line names it (the mockup's optLabel). */
 export function partName(p: Cell, months: readonly string[]): string {
   if (p.line === 'opening_cash') return 'Opening cash';
-  if (p.side === 'target') return p.month === null ? `${lineLabel(p.line)} (plan setting)` : `${lineLabel(p.line)}, ${monthTag(months[p.month])}`;
+  if (p.side === 'target') return p.month === null ? `${lineLabel(p.line)} (plan setting)` : `${lineLabel(p.line, p.month)}, ${monthTag(months[p.month])}`;
   return `${lineLabel(p.line)} actual${OVERRIDE_ROW[p.line] ? ' (type over synced)' : ''}`;
 }
 /** The line id an actual part is saved under (a typed line, a synced GMV override, opening cash). */

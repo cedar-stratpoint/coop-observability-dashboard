@@ -364,7 +364,7 @@ export function optionParts(inputs: ModelInputs, line: ModelLine, month: number,
  */
 export function option(inputs: ModelInputs, line: ModelLine, month: number, side: Side, value: number, part: Part, lines: ModelLines = recompute(inputs)): SolveOption {
   const kind = part.side === 'target' ? 'input' : part.line !== 'opening_cash' && OVERRIDE_ROW[part.line] ? 'synced' : 'typed';
-  const base = {part, label: lineLabel(part.line), kind, current: read(lines, part.line, part.month ?? month, part.side)} as const;
+  const base = {part, label: lineLabel(part.line, part.month), kind, current: read(lines, part.line, part.month ?? month, part.side)} as const;
   const none = {value: null, achieved: null, exact: false};
   if (part.month !== null && isClosed(inputs, part.month)) return {...base, ...none, disabled: `${monthName(inputs.plan.months, part.month)} is closed`};
   const r = solveFor(inputs, line, month, side, value, part, lines);

@@ -15,7 +15,8 @@ import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
 import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
 import type {TargetChange} from '@/src/plan-save';
 import {lineLabel, type ModelInputs} from '@/src/plan-model';
-import {actualKey, cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type ActualSave, type Cell, type DraftEntry} from '@/src/plan-breakdown';
+import {actualKey, cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type Cell, type DraftEntry} from '@/src/plan-breakdown';
+import {writeParts} from '@/src/plan-write';
 import {BreakdownModal, freshState, type ModalState, type SaveRequest} from './breakdown-modal';
 import type {PlanLogEntry, TypedMeta} from '@/src/plan-compute';
 import {
@@ -555,32 +556,11 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     for (const el of els) el.classList.add('bhr-flash');
     setTimeout(() => els.forEach((el) => el.classList.remove('bhr-flash')), 1600);
   });
-  /**
-   * Writes a draft: the target parts as ONE plan version, then each actual part as a line save. The typed meta rides on the write that carries the
-   * changed part (an actual typed cell solved through a plan setting goes with the version). Says what was saved before any failure, so a second write
-   * that fails never hides a version already made.
-   */
-  const writeDraft = async (draft: DraftEntry[], why: string, typed: TypedMeta | null): Promise<{err: string | null; targets: TargetChange[]; actuals: ActualSave[]; savedTargets: boolean; savedActuals: ActualSave[]}> => {
-    const {targets, actuals} = savePayload(draft, inputs, nowKey);
-    const out = {err: null as string | null, targets, actuals, savedTargets: false, savedActuals: [] as ActualSave[]};
-    const typedOnActual = typed && typed.side === 'actual' && actuals.length > 0 ? typed : undefined;
-    if (targets.length) {
-      out.err = await saveTargets(targets, why, typed && !typedOnActual ? typed : undefined);
-      if (out.err) return out;
-      out.savedTargets = true;
-    }
-    for (const [k, a] of actuals.entries()) {
-      const e = await saveLine(a.month, a.metric, a.amountPhp, a.expected, 'modal', k === 0 ? typedOnActual : undefined);
-      if (e) { out.err = e; break; }
-      out.savedActuals.push(a);
-    }
-    if (out.err && (out.savedTargets || out.savedActuals.length)) {
-      const failed = actuals[out.savedActuals.length];
-      const done = [out.savedTargets ? 'Plan version saved' : '', out.savedActuals.length ? `${out.savedActuals.length} actual line${out.savedActuals.length > 1 ? 's' : ''} saved` : ''].filter(Boolean).join(', ');
-      out.err = `${done}; ${lineName(failed.metric) ?? 'a line'} actual for ${monthTag(failed.month)} not saved: ${out.err}`;
-    }
-    return out;
-  };
+  /** Writes a draft through src/plan-write.ts (targets as one version, then the actual lines; what saved is told if a later write fails). */
+  const writeDraft = (draft: DraftEntry[], why: string, typed: TypedMeta | null) => writeParts({...savePayload(draft, inputs, nowKey), reason: why, typed}, {
+    saveTargets: (changes, reason, t) => saveTargets(changes, reason, t),
+    saveLine: (a, t) => saveLine(a.month, a.metric, a.amountPhp, a.expected, 'modal', t),
+  });
   const saveModal = async (req: SaveRequest): Promise<string | null> => {
     const nowIdx = nowIndex(plan.months, nowKey), focusName = breakdownCellName(req.focus, plan.months);
     const tag = req.focus.month === null ? null : monthTag(plan.months[req.focus.month]);
