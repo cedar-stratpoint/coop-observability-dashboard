@@ -2,7 +2,7 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
-import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
+import {assemblePlan, overlayClosedTargets, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
 import {eventsCells, marketplaceCells, totalCells, websiteCells, websiteNetCells} from './plan-gmv';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
@@ -30,22 +30,23 @@ export function emptyPlan(notice: string): PlanData {
   return {...assemblePlan('No targets loaded', [], null, PLAN_MONTHS), source: 'seed', notice};
 }
 
+/** The newest plan version and its targets, read now (no cache). */
+async function readNewestPlan(sb: NonNullable<ReturnType<typeof planClient>>): Promise<PlanData> {
+  const v = await sb.from('plan_versions').select('id,label').order('id', {ascending: false}).limit(1);
+  if (v.error) {
+    // 42P01 / PGRST205: the SQL was never applied here. Say so instead of crashing the page.
+    if (v.error.code === '42P01' || v.error.code === 'PGRST205') return emptyPlan('The plan tables are not applied on this database yet (supabase/plan_report.sql). No targets are shown.');
+    throw new Error(`plan_versions read failed: ${v.error.message}`);
+  }
+  const version = v.data?.[0];
+  if (!version) return emptyPlan('No plan targets are loaded on this database yet (run scripts/seed-plan-from-workbook.mjs). No targets are shown.');
+  const rows = await fetchAllRows('plan_targets', (from, to) =>
+    sb.from('plan_targets').select('month,metric,value').eq('plan_version', version.id).order('month', {ascending: true}).order('metric', {ascending: true}).range(from, to));
+  return assemblePlan(version.label as string, rows as unknown as PlanTargetRow[], Number(version.id));
+}
+
 const readPlan = unstable_cache(
-  async (): Promise<PlanData> => {
-    const sb = createClient(url as string, serviceKey as string, {auth: {persistSession: false}});
-    const v = await sb.from('plan_versions').select('id,label').order('id', {ascending: false}).limit(1);
-    if (v.error) {
-      // 42P01 / PGRST205: the SQL was never applied here. Say so instead of crashing the page.
-      if (v.error.code === '42P01' || v.error.code === 'PGRST205') return emptyPlan('The plan tables are not applied on this database yet (supabase/plan_report.sql). No targets are shown.');
-      throw new Error(`plan_versions read failed: ${v.error.message}`);
-    }
-    const version = v.data?.[0];
-    if (!version) return emptyPlan('No plan targets are loaded on this database yet (run scripts/seed-plan-from-workbook.mjs). No targets are shown.');
-    const rows = await fetchAllRows('plan_targets', (from, to) =>
-      sb.from('plan_targets').select('month,metric,value').eq('plan_version', version.id).order('month', {ascending: true}).order('metric', {ascending: true}).range(from, to));
-    const plan = assemblePlan(version.label as string, rows as unknown as PlanTargetRow[], Number(version.id));
-    return plan;
-  },
+  async (): Promise<PlanData> => readNewestPlan(createClient(url as string, serviceKey as string, {auth: {persistSession: false}})),
   ['plan-report'],
   {revalidate: 60, tags: [PLAN_TAG]},
 );
@@ -146,7 +147,7 @@ export async function getPlanLog(months: readonly string[]): Promise<PlanLogEntr
   const sb = planClient();
   if (!sb || months.length === 0) return [];
   try {
-    const rows = await fetchAllRows('plan_actuals_log', (from, to) => sb.from('plan_actuals_log').select('at,actor,month,metric,action,old_value,new_value,reason').order('at', {ascending: false}).order('id', {ascending: false}).range(from, to));
+    const rows = await fetchAllRows('plan_actuals_log', (from, to) => sb.from('plan_actuals_log').select('at,actor,month,metric,action,old_value,new_value,reason,meta').order('at', {ascending: false}).order('id', {ascending: false}).range(from, to));
     return mapPlanLog(rows, months);
   } catch (error) {
     console.warn(`plan actuals: change log read failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -188,6 +189,28 @@ export async function getClosedTargets(closes: Readonly<Record<string, ClosedMon
   }
 }
 
+/**
+ * BHR-11: the plan a target save works from, read NOW (never the minute-cached page read): the newest version with the closed months overlaid
+ * (each closed month holds the version it closed under, as the page shows it), and the closes. Null when anything could not be read (the save then
+ * refuses: it never recomputes from a plan it could not see whole) or there is no stored version.
+ */
+export async function getPlanForSave(): Promise<{plan: PlanData; closes: Record<string, ClosedMonth>} | null> {
+  const sb = planClient();
+  if (!sb) return null;
+  try {
+    const plan = await readNewestPlan(sb);
+    if (plan.versionId === null) return null;
+    const closes = await getMonthCloses();
+    if (!closes) return null;
+    const closed = await getClosedTargets(closes);
+    if (!closed) return null;
+    return {plan: overlayClosedTargets(plan, closes, closed), closes};
+  } catch (error) {
+    console.warn(`plan save: plan read failed: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
 export interface PlanVersionInfo {id: number; label: string; reason: string | null; by: string | null; at: string}
 /** The newest plan versions (who, when, why), newest first. Empty when unreadable. */
 export async function getPlanVersions(limit = 8): Promise<PlanVersionInfo[]> {
@@ -207,7 +230,7 @@ export async function getPlanTargetChanges(): Promise<PlanTargetChange[] | null>
   const sb = planClient();
   if (!sb) return [];
   try {
-    const rows = await fetchAllRows('plan_target_changes', (from, to) => sb.from('plan_target_changes').select('plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value')
+    const rows = await fetchAllRows('plan_target_changes', (from, to) => sb.from('plan_target_changes').select('plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value,meta')
       .order('plan_version', {ascending: false}).order('metric', {ascending: true}).order('month', {ascending: true}).range(from, to));
     return mapTargetChanges(rows as unknown as Record<string, unknown>[]);
   } catch (error) {
