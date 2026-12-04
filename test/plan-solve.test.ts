@@ -7,8 +7,9 @@ import {existsSync} from 'node:fs';
 import {readWorkbook} from '../scripts/plan-workbook.mjs';
 import {SHEET_ROWS} from '../src/plan-sheet';
 import {recompute, type ModelInputs, type ModelLine, type ModelLines, type Side} from '../src/plan-model';
-import {invalidReason, option, optionParts, options, partsOf, solveFor, tolerance, withPart, type Part, type SolveOption} from '../src/plan-solve';
+import {invalidReason, isSingleDriver, option, optionParts, options, partsOf, solveFor, tolerance, withPart, type Part, type SolveOption} from '../src/plan-solve';
 import {gmv, months, planFixture, raw} from './support/plan-fixture';
+import {planTargetSave} from '../src/plan-save';
 
 const inputs: ModelInputs = {plan: planFixture(), gmv, raw};
 const L = recompute(inputs);
@@ -70,11 +71,34 @@ describe('solveFor: the part value whose recompute gives the value typed', () =>
 });
 
 describe('options: the parts that move a cell, in the mockup order', () => {
-  it('CM1 target: COGS % first (Marketplace, Website, Events), then the growth drivers, as the mockup lists them', () => {
+  it('CM1 target: COGS % first (Marketplace, Website, Events), then the growth drivers, as the mockup lists them, all in the cell\'s month', () => {
     const o = options(inputs, 56, 1, 'target', 110_000);
-    expect(o.slice(0, 5).map((x) => [x.part.line, x.part.month])).toEqual([[24, 0], [25, 0], [26, 0], [8, 1], [12, 1]]);
+    expect(o.slice(0, 5).map((x) => [x.part.line, x.part.month])).toEqual([[24, 1], [25, 1], [26, 1], [8, 1], [12, 1]]);
     expect(o.every((x) => x.part.side === 'target' && x.kind === 'input')).toBe(true);
     expect(new Set(o.map((x) => `${x.part.line}@${x.part.month}`)).size).toBe(o.length);
+  });
+  it("a later month's CM1 target (Jan'27): that month's own drivers first; saving the first option moves that month and later, never earlier", () => {
+    const m = 5, cm1 = L.target[56][m] as number;
+    const o = options(inputs, 56, m, 'target', cm1 + 5_000);
+    const first = o.find((x) => !x.disabled && x.value !== null)!;
+    expect(first.part).toEqual(t(24, m)); // Marketplace COGS %, Jan'27 (not the base month's, which moved every month)
+    const firstOther = o.findIndex((x) => x.part.month !== m);
+    expect(firstOther).toBeGreaterThan(0);
+    expect(o.slice(firstOther).every((x) => x.part.month !== m)).toBe(true); // every same-month part comes before any other month's
+    const save = planTargetSave({months, targets: L.targets}, {}, [{month: months[m], metric: 'r24', value: first.value as number}]);
+    expect(save.ok).toBe(true);
+    if (!save.ok) return;
+    expect(Math.abs((save.after.cm1[m] as number) - (cm1 + 5_000))).toBeLessThanOrEqual(tol(56, cm1));
+    // Before Jan'27 only Dec'26's forward coverage moves (it reads next month's COGS, as the workbook's does).
+    expect(save.writes.filter((w) => w.month < months[m]).map((w) => w.metric)).toEqual(['r84']);
+    expect(save.after.r24.slice(m)).toEqual(save.after.r24.slice(m).map(() => first.value)); // later months follow (the fixture's step is 0)
+  });
+  it('a single-driver target in a later month changes that month\'s driver (ROAS for ad spend, COGS % for COGS)', () => {
+    expect(optionParts(inputs, 66, 6, 'target')[0]).toEqual(t(9, 6));
+    expect(optionParts(inputs, 52, 6, 'target')[0]).toEqual(t(24, 6));
+    expect(optionParts(inputs, 48, 6, 'target')[0]).toEqual(t(8, 6));
+    expect(isSingleDriver(52, 'target', t(24, 6))).toBe(true);
+    expect(isSingleDriver(82, 'target', optionParts(inputs, 82, 7, 'target')[0])).toBe(false); // a plug month has no purchases input: a pick list
   });
   it('cash actual: bridge funding, stock bought, opening cash, settlement and freight first; COGS has no effect on it', () => {
     const o = options(inputs, 90, 3, 'actual', 2_000_000);
@@ -106,11 +130,11 @@ describe('options: an impossible part is disabled with the reason', () => {
     expect(o.filter((x) => x.part.month === 1).every((x) => x.disabled === 'Sep is closed' && x.value === null)).toBe(true);
   });
   it('a negative %, a share over 100%', () => {
-    expect(find(options(inputs, 52, 1, 'target', -1_000), t(24, 0))?.disabled).toBe('needs a negative %');
-    expect(find(options(inputs, 52, 1, 'target', 200_000), t(24, 0))?.disabled).toBe('needs over 100%');
+    expect(find(options(inputs, 52, 1, 'target', -1_000), t(24, 1))?.disabled).toBe('needs a negative %');
+    expect(find(options(inputs, 52, 1, 'target', 200_000), t(24, 1))?.disabled).toBe('needs over 100%');
   });
   it('a ROAS of 0 or less, growth of −100% or lower', () => {
-    expect(find(options(inputs, 66, 2, 'target', -5_000), t(9, 0))?.disabled).toBe('needs a ROAS of 0 or less');
+    expect(find(options(inputs, 66, 2, 'target', -5_000), t(9, 2))?.disabled).toBe('needs a ROAS of 0 or less');
     expect(find(options(inputs, 48, 2, 'target', -10_000), t(8, 2))?.disabled).toBe('needs growth of −100% or lower');
   });
   it('a negative amount on a line that cannot be negative; opening cash may go negative (an overdraft)', () => {
