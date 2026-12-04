@@ -39,7 +39,7 @@ export const PLUG_MONTHS: Readonly<Record<string, 'buffer' | 'coverage'>> = {
   '2027-01': 'buffer', '2027-03': 'coverage', '2027-04': 'coverage', '2027-05': 'coverage', '2027-06': 'coverage', '2027-07': 'coverage',
   '2027-08': 'coverage', '2027-09': 'coverage', '2027-10': 'coverage',
 };
-const PLUG_ROUND = 10_000; // MROUND(…, 10) in ₱'000 = to the nearest ₱10k
+export const PLUG_ROUND = 10_000; // MROUND(…, 10) in ₱'000 = to the nearest ₱10k
 const plugAt = (months: readonly string[], i: number): 'buffer' | 'coverage' | null => PLUG_MONTHS[months[i]?.slice(0, 7) ?? ''] ?? null;
 /**
  * True when a plan version's target `id` in month `i` is an INPUT (typed, never recomputed): the sheet's input rows (INPUT_TARGET_IDS) in the
@@ -196,11 +196,15 @@ export interface ModelLines {
 }
 export interface ModelInputs {plan: Plan; edits?: TargetEdits; gmv?: Readonly<Record<string, ActualCell[]>>; raw?: LineSeries; closes?: Readonly<Record<string, ClosedMonth>>}
 /** recompute(inputs) -> all lines: the targets from the version's inputs (plus `edits`), the actuals from GMV and the typed lines. */
-export function recompute({plan, edits = {}, gmv = {}, raw = {}, closes = {}}: ModelInputs): ModelLines {
-  const targets = recomputeTargets(plan, edits);
+export function recompute(inputs: ModelInputs): ModelLines {
+  return recomputeWith(inputs, recomputeTargets(inputs.plan, inputs.edits ?? {}));
+}
+/** recompute() with the targets already worked out (recomputeTargets of the same plan and edits): a change to an actual never moves a target. */
+export function recomputeWith({plan, gmv = {}, raw = {}, closes = {}}: ModelInputs, targets: Record<string, Series>): ModelLines {
   const g: Record<string, ActualCell[]> = {};
   for (const id of ['gmv_events', 'gmv_website', 'gmv_marketplace', 'gmv_total']) g[id] = plan.months.map((_, i) => gmv[id]?.[i] ?? {value: null, state: 'gap'});
-  const {rows, resolved} = recomputeActuals(plan, g, raw, closes);
+  // The actuals read plan values too (next month's planned COGS for coverage, the repeat rate and AOV): the recomputed ones, so an edit reaches them.
+  const {rows, resolved} = recomputeActuals({months: plan.months, targets: {...plan.targets, ...targets}}, g, raw, closes);
   const target: Record<number, Series> = {};
   for (const r of SHEET_ROWS) if (r.unit) target[r.row] = targets[sheetTargetId(r)];
   return {months: plan.months, targets, target, actual: rows, openingCash: resolved.lines.opening_cash?.[0] ?? null, steps: driverSteps(plan)};

@@ -1,0 +1,325 @@
+// BHR-11: the solver. Type a RESULT into a computed cell and Coop works out the one part (an input, typed or synced cell feeding it, possibly several
+// formulas down) that gives it, so the formulas are never broken. One generic mechanism, no inverse formulas: set the part to x, recompute the whole
+// model (src/plan-model.ts), read the cell, and solve f(x) = value — a secant (exact in one step for the many lines that are linear in the part), then
+// a bracketed bisection for what is not smooth (the restock plug rounds to ₱10k). options() lists the parts that feed a cell, in the approved mockup's
+// order (knowledge/tasks/2026-12-04-bhr-11-mockup.html, its PREF / candidates / valid), each with the value it needs or why it can't. Pure, no I/O.
+import {OVERRIDE_ROW, TYPED_ROW, sheetRow, targetId} from './plan-sheet';
+import {PLUG_ROUND, breakdown, lineLabel, recompute, recomputeTargets, recomputeWith, type ModelInputs, type ModelLine, type ModelLines, type OperandKind, type Side} from './plan-model';
+
+/** An editable part of the model: an input target, a typed actual or a synced actual GMV (overridden). month null = a one-value plan setting. */
+export interface Part {line: ModelLine; side: Side; month: number | null}
+export interface Solved {
+  /** The part's new value. */
+  value: number;
+  /** What the cell then shows: `value` asked for, unless the cell can't land on it exactly (exact false). */
+  achieved: number;
+  exact: boolean;
+}
+/** solveFor's answer: a value, `flat` (the part does not move the cell), or null (no finite value reaches it). */
+export type SolveResult = Solved | {flat: true} | null;
+export interface SolveOption {
+  part: Part;
+  label: string;
+  kind: OperandKind;
+  /** The part's value now. */
+  current: number | null;
+  /** The value it needs (null when it can't). */
+  value: number | null;
+  /** What the cell would show with it, and whether that is exactly the value typed (the ₱10k-rounded restock plug may not be). */
+  achieved: number | null;
+  exact: boolean;
+  /** Why this part can't be used (the option is shown disabled), or null. */
+  disabled: string | null;
+}
+
+const MON = 'JanFebMarAprMayJunJulAugSepOctNovDec';
+const monthName = (months: readonly string[], i: number): string => { const m = +(months[i]?.slice(5, 7) ?? 0); return m ? MON.slice(m * 3 - 3, m * 3) : 'that month'; };
+const unitOf = (line: ModelLine): string => (line === 'opening_cash' ? 'php' : sheetRow(line)?.unit ?? 'php');
+const isMoney = (line: ModelLine): boolean => ['php', 'peso', 'mn'].includes(unitOf(line));
+
+/* ---------- reading and writing the model ---------- */
+
+/** The cell's value in a recomputed model (a one-value setting reads its month's value). */
+function read(lines: ModelLines, line: ModelLine, month: number, side: Side): number | null {
+  if (line === 'opening_cash') return lines.openingCash;
+  const v = side === 'target' ? lines.target[line]?.[month] : lines.actual[line]?.[month]?.value;
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+/**
+ * The cell as a function of the part: a target needs only the targets recomputed; an actual changed by an actual part keeps the targets as they are
+ * (a change to an actual never moves a target), so they are worked out once. The targets are the slow part of a recompute.
+ */
+function cellOf(inputs: ModelInputs, line: ModelLine, month: number, side: Side, part: Part): (x: number) => number | null {
+  if (side === 'target' && line !== 'opening_cash') {
+    const id = targetId(sheetRow(line)!);
+    return (x) => { const e = withPart(inputs, part, x); const v = recomputeTargets(e.plan, e.edits)[id]?.[month]; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
+  }
+  if (part.side === 'actual') {
+    const targets = recomputeTargets(inputs.plan, inputs.edits);
+    return (x) => read(recomputeWith(withPart(inputs, part, x), targets), line, month, side);
+  }
+  return (x) => read(recompute(withPart(inputs, part, x)), line, month, side);
+}
+/** The part's own value now. */
+export function partValue(inputs: ModelInputs, part: Part): number | null {
+  const lines = recompute(inputs);
+  return read(lines, part.line, part.month ?? 0, part.side);
+}
+const isClosed = (inputs: ModelInputs, i: number): boolean => !!inputs.closes?.[inputs.plan.months[i]];
+
+/**
+ * The model's inputs with one part set to x: an input target is an edit (a plan setting: every open month, as the engine writes a setting), a typed
+ * actual is its typed line, a synced GMV actual is its override, opening cash is the typed opening balance. Never mutates `inputs`.
+ */
+export function withPart(inputs: ModelInputs, part: Part, x: number): ModelInputs {
+  const {line, side, month} = part;
+  if (side === 'target') {
+    if (line === 'opening_cash') throw new Error('opening cash has no target');
+    const id = targetId(sheetRow(line)!);
+    const cells: Record<number, number | null> = {...(inputs.edits?.[id] ?? {})};
+    if (month === null) inputs.plan.months.forEach((_, i) => { if (!isClosed(inputs, i)) cells[i] = x; });
+    else cells[month] = x;
+    return {...inputs, edits: {...(inputs.edits ?? {}), [id]: cells}};
+  }
+  const key = line === 'opening_cash' ? 'opening_cash' : TYPED_ROW[line] ?? OVERRIDE_ROW[line];
+  if (!key) throw new Error(`actual row ${line} is not typed or synced`);
+  const at = month ?? 0;
+  const series = [...(inputs.raw?.[key] ?? [])];
+  while (series.length <= at) series.push(null);
+  series[at] = x;
+  return {...inputs, raw: {...(inputs.raw ?? {}), [key]: series}};
+}
+
+/* ---------- the parts that feed a cell ---------- */
+
+const EDITABLE: ReadonlySet<OperandKind> = new Set(['input', 'typed', 'synced']);
+const keyOf = (p: Part): string => `${p.side}|${p.line}|${p.month}`;
+
+/**
+ * Every editable part a cell is built from, found by walking its breakdown down through the computed operands (CM1 → Total COGS → Marketplace COGS
+ * → Marketplace COGS %). An actual cell stops at plan lines: only the plan settings it reads count (an actual is never solved by changing the plan's
+ * drivers). An input, typed or synced cell is its own one part. Unordered; see options().
+ */
+export function partsOf(line: ModelLine, month: number, side: Side, lines: ModelLines): Part[] {
+  const n = lines.months.length;
+  const out = new Map<string, Part>();
+  const seen = new Set<string>();
+  const walk = (l: ModelLine, m: number, s: Side) => {
+    const k = `${s}|${l}|${m}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    const b = breakdown(l, m, s, lines);
+    if (!b) return;
+    for (const o of b.operands) {
+      if (o.kind === 'constant' || o.line === null || o.side === null) continue;
+      if (o.month !== null && (o.month < 0 || o.month >= n)) continue; // the plug reads COGS past the plan's end: a blank cell, nothing to edit
+      if (EDITABLE.has(o.kind)) { const p: Part = {line: o.line, side: o.side, month: o.month}; out.set(keyOf(p), p); continue; }
+      if (o.side === 'target' && side === 'actual') continue;
+      if (o.line === l && o.side === s && o.month === m) continue;
+      walk(o.line, o.month ?? m, o.side);
+    }
+  };
+  walk(line, month, side);
+  return [...out.values()];
+}
+
+/* ---------- the mockup's order ---------- */
+
+const OH = [33, 34, 35, 36, 37, 38];
+const GROWTH = [8, 12, 17];
+const CM2_DRIVERS = [24, 28, 30, 31, 25, 26, ...GROWTH];
+const EBITDA_DRIVERS = [24, 9, ...OH, 28, 30, ...GROWTH];
+/** Target lines: the parts a person reaches for first (the mockup's PREF, in sheet rows). */
+const PREF: Readonly<Record<number, readonly number[]>> = {
+  48: [8], 49: [12], 50: [17], 52: [24], 53: [25], 54: [26], 59: [28], 60: [30], 61: [31], 64: [10], 65: [14], 66: [9], 67: [13], 68: [18], 69: [20], 70: [19],
+  82: [41], 83: [41], 84: [41],
+  51: [...GROWTH, 16], 94: [...GROWTH, 16], 95: [...GROWTH, 16],
+  55: [24, 25, 26, ...GROWTH], 56: [24, 25, 26, ...GROWTH], 57: [24, 25, 26, ...GROWTH],
+  58: [28, 29], 62: CM2_DRIVERS, 63: CM2_DRIVERS, 77: CM2_DRIVERS,
+  71: [9, 13, 10, 14, 18, 20, 19], 72: [24, 9, 28, 30, 13, 20, 19, ...GROWTH], 73: [24, 9, 28, 30, 13, 20, 19, ...GROWTH],
+  39: OH, 74: OH, 75: EBITDA_DRIVERS, 76: EBITDA_DRIVERS, 81: EBITDA_DRIVERS, 78: [9, 13, 10, 14, 20, 19],
+  86: [41, 24, 9, 33, 8], 90: [87, 41, 88, 89, 24, 9, 33, 8],
+};
+/** Every other target part: the drivers in sheet order (the mockup's TD), then the GMV seeds, then the plan settings (SIN). */
+const TARGET_ORDER: readonly ModelLine[] = [8, 9, 10, 12, 13, 14, 16, 17, 18, 19, 20, 24, 25, 26, 28, 29, 30, 31, ...OH, 41, 87, 88, 89, 48, 49, 46, 44, 45, 98, 99, 100, 101, 102, 105, 106, 109, 118, 119, 120];
+/** Actual parts (the mockup's candidates): cash moves first, then the openings, the typed lines (typed first, synced last), then the settings. */
+const ACTUAL_ORDER: readonly ModelLine[] = [87, 41, 'opening_cash', 88, 89, 44, 120, 52, 53, 54, 59, 60, 61, 66, 67, 68, 69, 70, ...OH, 48, 49, 50, 9, 118, 119];
+
+const byRank = (a: number[], b: number[]): number => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
+/**
+ * The mockup's order. Each line's part nearest the cell's month comes first (a stepped driver's is its last typed month): the preferred ones in
+ * their PREF order, then the rest in the side's order (settings last); then the same lines' other months, nearest first.
+ */
+function ordered(parts: readonly Part[], line: ModelLine, month: number, side: Side): Part[] {
+  const dist = (p: Part) => (p.month === null ? 1_000 : Math.abs(month - p.month) + (p.month > month ? 0.5 : 0));
+  const nearest = new Map<string, number>();
+  for (const p of parts) { const k = `${p.side}|${p.line}`; nearest.set(k, Math.min(nearest.get(k) ?? Infinity, dist(p))); }
+  const rank = (p: Part): number[] => {
+    const order = p.side === 'actual' ? ACTUAL_ORDER : TARGET_ORDER;
+    const pos = order.indexOf(p.line);
+    const at = pos < 0 ? order.length + (typeof p.line === 'number' ? p.line : 0) : pos;
+    const own = p.side === side ? 0 : 1;
+    if (dist(p) > (nearest.get(`${p.side}|${p.line}`) as number)) return [2, dist(p), own, at];
+    const pref = side === 'target' && typeof line === 'number' && p.side === 'target' ? (PREF[line] ?? []).indexOf(p.line as number) : -1;
+    return pref >= 0 ? [0, pref, 0, 0] : [1, own, at, 0];
+  };
+  return parts.map((p) => ({p, r: rank(p)})).sort((a, b) => byRank(a.r, b.r)).map((x) => x.p);
+}
+
+/* ---------- what a part may be ---------- */
+
+const PCT_SETTINGS: ReadonlySet<number> = new Set([99, 100, 101, 102, 109, 118]);
+const SHARES: ReadonlySet<number> = new Set([10, 14, 24, 25, 26, 28, 29, 30]);
+/** Why x can't be this part's value (the mockup's valid()), or null. Opening cash may be negative (an overdraft). */
+export function invalidReason(part: Part, x: number): string | null {
+  const {line, side} = part;
+  if (!Number.isFinite(x)) return "can't reach it";
+  if (line === 'opening_cash') return null;
+  if (side === 'target' && part.month === null) {
+    if (PCT_SETTINGS.has(line)) return x < 0 ? 'needs a negative %' : x > 1 ? 'needs over 100%' : null;
+    if (line === 44 || line === 120) return x < 0 ? 'needs a negative amount' : null;
+    return x <= 0 ? 'needs zero or less' : null;
+  }
+  if (line === 9 || line === 13) return x <= 0 ? 'needs a ROAS of 0 or less' : null;
+  if (side === 'actual') return x < 0 ? 'needs a negative amount' : null;
+  if (line === 8 || line === 12) return x <= -1 ? 'needs growth of −100% or lower' : null;
+  if (SHARES.has(line)) return x < 0 ? 'needs a negative %' : x > 1 ? 'needs over 100%' : null;
+  if (line === 16) {
+    if (x < 0) return 'needs fewer than 0 events';
+    if (Math.abs(x - Math.round(x)) > 0.005) return `needs ${x.toFixed(1)} events, not a whole number`;
+    return null;
+  }
+  return x < 0 ? 'needs a negative amount' : null;
+}
+
+/* ---------- solving ---------- */
+
+/** A first step for the secant: 5% of the value, or one unit-sized nudge from zero. */
+function firstStep(part: Part, x0: number): number {
+  if (Math.abs(x0) > 1e-9) return Math.abs(x0) * 0.05;
+  const u = unitOf(part.line);
+  return u === 'pct' ? 0.01 : u === 'x' || u === 'months' || u === 'num' ? 0.1 : u === 'count' || u === 'mn' ? 1 : 1_000;
+}
+/**
+ * How close counts as exact: a millionth of the value (₱1 in ₱1M, far below the ₱'000 the sheet shows). Totals are summed to whole centavos, so a
+ * money cell is never asked for better than ₱0.02 (ARR, 12 × a rounded MRR, steps by more than a centavo).
+ */
+export const tolerance = (line: ModelLine, goal: number): number => Math.max(isMoney(line) ? 0.02 : 1e-6, 1e-6 * Math.abs(goal));
+
+/** Solves f(x) = goal from x0: secant first, then a bracketed bisection. */
+function solveScalar(f: (x: number) => number | null, x0: number, step: number, goal: number, tol: number): (Solved & {jump?: number}) | {flat: true} | null {
+  const y0 = f(x0);
+  if (y0 === null) return null;
+  let best = {x: x0, y: y0};
+  const keep = (x: number, y: number) => { if (Math.abs(y - goal) < Math.abs(best.y - goal)) best = {x, y}; };
+  if (Math.abs(y0 - goal) <= tol) return {value: x0, achieved: y0, exact: true};
+  const samples: {x: number; y: number}[] = [{x: x0, y: y0}];
+  // A first point that moves the cell: a bigger nudge each time, either way (the plug is flat between its ₱10k steps).
+  let p1: {x: number; y: number} | null = null;
+  for (const k of [1, -1, 10, -10, 100, -100, 1_000, -1_000]) {
+    const x = x0 + k * step, y = f(x);
+    if (y === null) continue;
+    samples.push({x, y});
+    keep(x, y);
+    if (y !== y0) { p1 = {x, y}; break; }
+  }
+  if (!p1) return {flat: true};
+  // Secant: exact in one step when the cell is linear in the part.
+  let a = {x: x0, y: y0}, b = p1;
+  for (let i = 0; i < 20 && Math.abs(b.y - goal) > tol && b.y !== a.y; i++) {
+    const x = b.x - ((b.y - goal) * (b.x - a.x)) / (b.y - a.y);
+    if (!Number.isFinite(x)) break;
+    const y = f(x);
+    if (y === null) break;
+    samples.push({x, y});
+    keep(x, y);
+    if (y === b.y) break; // a flat step (the plug): bisect instead
+    a = b;
+    b = {x, y};
+  }
+  if (Math.abs(best.y - goal) <= tol) return {value: best.x, achieved: best.y, exact: true};
+  // Bisection between neighbouring points either side of the goal, stepping out from x0 both ways for more. Each such pair holds a root or a jump
+  // (the plug's ₱10k step, a pole where a ROAS crosses 0): a root wins; past a jump, keep stepping out a while for a root beyond it (ad spend
+  // = paid GMV ÷ ROAS reaches a negative value only past ROAS 0), else land on the smallest jump's nearer side.
+  const side = (y: number) => Math.sign(y - goal);
+  const all = [...samples];
+  const tried = new Set<string>();
+  let jump: (Solved & {jump: number}) | null = null;
+  const bisect = (): Solved | null => {
+    all.sort((p, q) => p.x - q.x);
+    for (let k = 0; k + 1 < all.length; k++) {
+      let lo = all[k], hi = all[k + 1];
+      const key = `${lo.x}|${hi.x}`;
+      if (side(lo.y) * side(hi.y) >= 0 || tried.has(key)) continue;
+      tried.add(key);
+      for (let i = 0; i < 200 && Math.abs(hi.x - lo.x) > 1e-7 * Math.max(step, Math.abs(lo.x)); i++) {
+        const x = (lo.x + hi.x) / 2, y = f(x);
+        if (y === null) break;
+        if (Math.abs(y - goal) <= tol) return {value: x, achieved: y, exact: true};
+        if (side(y) === side(lo.y)) lo = {x, y}; else hi = {x, y};
+      }
+      const near = Math.abs(lo.y - goal) <= Math.abs(hi.y - goal) ? lo : hi, size = Math.abs(hi.y - lo.y);
+      if (!jump || size < jump.jump) jump = {value: near.x, achieved: near.y, exact: false, jump: size};
+    }
+    return null;
+  };
+  for (let d = step, i = 0, past = 0; i < 40 && past < 8; i++, d *= 2) {
+    const root = bisect();
+    if (root) return root;
+    if (jump) past++;
+    for (const x of [x0 + d, x0 - d]) { const y = f(x); if (y !== null) all.push({x, y}); }
+  }
+  return bisect() ?? jump;
+}
+
+/**
+ * The value `part` needs so that the cell (line, month, side) shows `value`, every formula recomputed. Exact for every cell that is continuous in
+ * the part (within a centavo on money lines); the restock plug (row 41's plug months, and the stock and cash after them) rounds to ₱10k, so there
+ * `exact` may be false and `achieved` is the nearest the cell gets. `flat` = the part does not move the cell; null = no finite value reaches it.
+ */
+export function solveFor(inputs: ModelInputs, line: ModelLine, month: number, side: Side, value: number, part: Part): SolveResult {
+  if (!Number.isFinite(value)) return null;
+  const f = cellOf(inputs, line, month, side, part);
+  const x0 = partValue(inputs, part) ?? 0;
+  const r = solveScalar(f, x0, firstStep(part, x0), value, tolerance(line, value));
+  if (!r || 'flat' in r) return r;
+  // Off the value only by the restock plug's ₱10k step (a money cell that jumps over it): usable, flagged inexact. Any other jump can't be landed.
+  if (!r.exact && !(isMoney(line) && (r.jump ?? Infinity) <= PLUG_ROUND + 2 * tolerance(line, value))) return null;
+  // A count of events is whole: take the nearest whole number when it lands within half a hundredth.
+  if (part.line === 16 && part.side === 'target' && Math.abs(r.value - Math.round(r.value)) < 0.005) {
+    const x = Math.round(r.value), y = f(x);
+    if (y !== null) return {value: x, achieved: y, exact: Math.abs(y - value) <= tolerance(line, value)};
+  }
+  return {value: r.value, achieved: r.achieved, exact: r.exact};
+}
+
+/**
+ * The parts a cell is built from, in the mockup's order (the part a person reaches for first), not yet solved: cheap, so a caller can solve the few
+ * it shows first (option()) and the rest on "Show more". [] for a check row or no cell. `lines` = recompute(inputs), when the caller has it.
+ */
+export function optionParts(inputs: ModelInputs, line: ModelLine, month: number, side: Side, lines: ModelLines = recompute(inputs)): Part[] {
+  if (typeof line === 'number' && sheetRow(line)?.unit === 'check') return [];
+  return ordered(partsOf(line, month, side, lines), line, month, side);
+}
+
+/**
+ * One part as an option for making the cell show `value`: the value it needs, or why it can't: its month is closed, no finite value reaches it, it
+ * does not move the cell, or it would need an impossible value (a negative amount or %, a share over 100%, a ROAS of 0 or less, growth of −100% or
+ * lower, a part-event; opening cash may go negative).
+ */
+export function option(inputs: ModelInputs, line: ModelLine, month: number, side: Side, value: number, part: Part, lines: ModelLines = recompute(inputs)): SolveOption {
+  const kind = part.side === 'target' ? 'input' : part.line !== 'opening_cash' && OVERRIDE_ROW[part.line] ? 'synced' : 'typed';
+  const base = {part, label: lineLabel(part.line), kind, current: read(lines, part.line, part.month ?? month, part.side)} as const;
+  const none = {value: null, achieved: null, exact: false};
+  if (part.month !== null && isClosed(inputs, part.month)) return {...base, ...none, disabled: `${monthName(inputs.plan.months, part.month)} is closed`};
+  const r = solveFor(inputs, line, month, side, value, part);
+  if (r === null) return {...base, ...none, disabled: "can't reach it"};
+  if ('flat' in r) return {...base, ...none, disabled: `doesn't move it in ${monthName(inputs.plan.months, part.month ?? month)}`};
+  return {...base, value: r.value, achieved: r.achieved, exact: r.exact, disabled: invalidReason(part, r.value)};
+}
+
+/** Every option for making the cell show `value`, in the mockup's order (optionParts, each solved by option()). A plug-heavy cell takes ~1-3 s. */
+export function options(inputs: ModelInputs, line: ModelLine, month: number, side: Side, value: number): SolveOption[] {
+  const lines = recompute(inputs);
+  return optionParts(inputs, line, month, side, lines).map((p) => option(inputs, line, month, side, value, p, lines));
+}
