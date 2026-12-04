@@ -241,7 +241,11 @@ const LABEL: Readonly<Record<number, string>> = {
   113: 'Active customers', 114: 'Customer penetration', 115: 'Revenue penetration of SAM', 118: 'Repeat purchase rate', 119: 'AOV', 120: 'Opening customer base',
   121: 'Active base, start of month', 122: 'New customers', 123: 'Repeat GMV', 124: 'New GMV',
 };
-export const lineLabel = (line: ModelLine): string => (line === 'opening_cash' ? 'Opening cash' : LABEL[line] ?? rowName(line));
+/**
+ * A line's short name. `month` matters for row 46 only: its first month is the batch stock-up buffer (an input, in months); from the second month on the
+ * row is the website share of GMV (Website GMV ÷ Total GMV), as the workbook has it.
+ */
+export const lineLabel = (line: ModelLine, month?: number | null): string => (line === 'opening_cash' ? 'Opening cash' : line === 46 && month != null && month > 0 ? 'Website share of GMV' : LABEL[line] ?? rowName(line));
 
 /** The mockup's formula wording, targets and shared rows (FORMULA). */
 const FORMULA: Readonly<Record<number, string>> = {
@@ -410,7 +414,7 @@ function hasLine(line: ModelLine, side: Side): boolean {
 export function breakdown(line: ModelLine, month: number, side: Side, lines: ModelLines): Breakdown | null {
   if (!hasLine(line, side)) return null;
   const n = lines.months.length;
-  const label = lineLabel(line);
+  const label = lineLabel(line, month);
   const single = typeof line === 'number' && side === 'target' && isSingle(sheetRow(line)!);
   const result = valueOf(lines, line, side, single ? null : month, month);
   const self = kindOf(line, side, month, lines.months);
@@ -425,7 +429,7 @@ export function breakdown(line: ModelLine, month: number, side: Side, lines: Mod
     const m = p.at === undefined ? month : p.at;
     const one = typeof p.line === 'number' && s === 'target' && isSingle(sheetRow(p.line)!);
     const mm = one ? null : m;
-    return {op: p.op, ...after, line: p.line, side: s, month: mm, value: valueOf(lines, p.line, s, mm, month), kind: kindOf(p.line, s, mm, lines.months), label: lineLabel(p.line)};
+    return {op: p.op, ...after, line: p.line, side: s, month: mm, value: valueOf(lines, p.line, s, mm, month), kind: kindOf(p.line, s, mm, lines.months), label: lineLabel(p.line, mm)};
   });
   const text = (side === 'actual' ? AFORMULA(shortMonth(lines.months[0]))[line as number] : TFORMULA(lines.months, month)[line as number]) ?? FORMULA[line as number] ?? computedInfo(line as number, side)?.formula ?? null;
   const note = side === 'actual' && (line === 8 || line === 12) && month === 0 ? "Growth compares with last month's GMV, and this is the plan's first month, so there is nothing to compare with."
