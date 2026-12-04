@@ -5,7 +5,7 @@ import {HelpTip} from './help-tip';
 import {fmtPlan, monthTag, type ActualCell} from '@/src/plan-compute';
 import {CHANNEL_COGS, NET_HELP, channelMonthRows, fmtMarginPct, type ChannelId} from '@/src/plan-channel-margin';
 
-// BHR-12: one channel's months under the channel cards (Total GMV › Show channels › See all months). Month · GMV (gross) · Target · Net revenue ·
+// BHR-12: one channel's months under the channel cards (Total GMV › Show channels › See all months). Month · GMV · Target · Net revenue ·
 // Product cost · Gross margin, newest first, the current month "so far". A month with no figure reads "waiting", never ₱0.
 const NAME: Record<ChannelId, string> = {gmv_events: 'Events', gmv_website: 'Website', gmv_marketplace: 'Marketplace'};
 const COGS_NAME: Record<ChannelId, string> = {gmv_events: 'Events COGS', gmv_website: 'Website COGS', gmv_marketplace: 'Marketplace COGS'};
@@ -31,7 +31,7 @@ export function ChannelMonthsTable({channel, months, nowKey, gmv, targets, net, 
           <thead>
             <tr className="text-xs text-muted-foreground">
               <th scope="col" className="px-2.5 py-2 text-left font-medium">Month</th>
-              <th scope="col" className="px-2.5 py-2 text-right font-medium">GMV (gross)</th>
+              <th scope="col" className="px-2.5 py-2 text-right font-medium">GMV</th>
               <th scope="col" className="px-2.5 py-2 text-right font-medium">Target</th>
               <th scope="col" className="px-2.5 py-2 text-right font-medium">Net revenue</th>
               <th scope="col" className="px-2.5 py-2 text-right font-medium">Product cost</th>
