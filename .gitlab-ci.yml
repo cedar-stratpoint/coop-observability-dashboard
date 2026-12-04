@@ -10,10 +10,10 @@
 #
 # Setup (GitLab project, Settings > CI/CD > Variables): COOP_VERCEL_TOKEN (masked, protected),
 # VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
-# branches so the protected token reaches them. Deploy jobs need a runner with the tag "coop-deploy". Re-run a missed deploy with Build > Pipelines > Run pipeline.
+# branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
 #
 # Both jobs deploy prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output, so Vercel bills no
-# build time. Both run on Mac shell runners tagged coop-deploy (Dave M5 today), macOS arm64 (image: is ignored);
+# build time. Both are pinned to Lance's Mac (tag lance-macbook-stratty), a macOS arm64 shell runner (image: is ignored);
 # scripts/ci/add-linux-natives.mjs detects the host and makes the output linux x64 (it also handles linux arm64 Docker).
 # VERCEL_ENV is the environment vercel pull reads (pull has no --prod); DEPLOY_ARGS is the build and deploy target.
 
@@ -104,11 +104,11 @@ stages:
 
 deploy:staging:
   extends: .vercel_deploy
-  # Deploys run only on Mac shell runners tagged coop-deploy (Dave M5 today; add the tag to another Mac
-  # runner in GitLab to share the load). Not plain "coop": Rick's M4 runs Docker, which was down for #75370.
-  # If no coop-deploy runner is online the job waits (pending) instead of failing.
+  # Pinned to Lance's Mac (shell runner) while prebuilt staging is on trial. Three runners carry "coop"
+  # (Lance MacBook M4, Rick's M4 with Docker, Dave M5) and GitLab hands the job to whichever polls first;
+  # Rick's Docker was down for #75370. If this Mac is offline the job waits (pending) instead of failing.
   tags:
-    - coop-deploy
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
@@ -128,9 +128,9 @@ deploy:staging:
 
 deploy:production:
   extends: .vercel_deploy
-  # Same coop-deploy runners as staging. If none is online the release waits (pending) instead of failing.
+  # Same Mac as staging. If it is offline the release waits (pending) instead of failing.
   tags:
-    - coop-deploy
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   variables:
