@@ -8,6 +8,34 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — CM1, CM2 and CM3 per channel on the cards, click a month for its breakdown (BHR-13)
+
+Syl 2026-12-04: "CM3 ng website, CM3 ng marketplace, CM3 ng events", to see which channel makes cash negative, and "gawin mong CM1, CM2,
+CM3" for the all-months table. Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-13-channel-cm-breakdown.md`,
+plan `knowledge/tasks/2026-12-04-bhr-13-implementation-plan.md`.
+
+- **Decision: the per-channel CM numbers live on the channel cards, not in the worksheet.** The BHR-10 Slice C "By channel" toggle,
+  the CM3 · Marketplace / Events / Website rows, their caption and their ⓘ text are removed from the All months worksheet (it matches
+  the workbook's own rows again); the toggle's remembered state (`coop.health-report.cm3-by-channel`) is no longer read or written.
+- **Cards:** each past-month box on the Events / Website / Marketplace cards keeps its lines and adds "CM3 ₱x · y% · target ₱z"
+  (red below zero; "partial" / "waiting" like the margin line, never ₱0). The whole box is a button that opens the month's CM panel.
+- **Panel (read-only, viewers too):** "<Channel> · <Mon ’YY>": GMV − product cost = CM1 − delivery (Events: events cost; Marketplace and
+  Website: their share of platform fees + fulfilment by GMV) = CM2 − own ad spend − share of Content & Socials + Other (by GMV) = CM3,
+  in ₱'000 and % of GMV, plus the CM3 target. A missing line says "waiting, fill …". "Open in the P&L ›" closes it and scrolls to the
+  worksheet's CM3 actual for that month (lit up and focused). Same overlay as the BHR-11 modal (`DialogShell`, shared): bottom sheet
+  under 600px, focus trapped, Esc returns focus.
+- **See all months:** Month · GMV (target under it) · CM1 · CM2 · CM3 (CM3 target under it), each CM as ₱ and %. Net revenue and Product
+  cost left the table (owner OK 2026-12-04: net stays on the card, product cost is inside CM1). Five columns fit a 390px phone. Every row
+  (the current month "so far" too) opens the same panel.
+- **One computation:** `src/plan-cm3.ts` `cmWaterfall` over the worksheet's own lines (`sheetActuals`) feeds cards, table and panel;
+  per-channel CM1, CM2 and CM3 add up to the worksheet's rows 56, 62 and 72 (any residual goes to Events, as before). `cm3ByChannel`
+  now reads from it. No number already on the page changed.
+- **Review fixes (same day):** a sub-centavo residual is float noise, not a residual, so a month with no events shows exactly 0
+  (never "−₱0k" in red); fees with no Marketplace or Website GMV to split them by show on Events as "events cost (+ unsplit fees)".
+  The Website panel labels GMV "Shopify gross, before discounts" and says CM lines start from GMV like the P&L while the card's net
+  and margin start from net revenue; the card's CM3 % reads "of GMV". The shared dialog takes focus when it opens (BHR-11's own field
+  focus is kept).
+
 ## Unreleased — every P&L field editable through its breakdown (BHR-11)
 
 Owner and Syl 2026-12-04: "whatever the user edits, the workbook still works" / every number in the P&L should be editable.
