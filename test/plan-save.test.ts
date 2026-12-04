@@ -85,6 +85,7 @@ describe('what the person typed (meta)', () => {
     expect(cleanTyped({line: 56, side: 'target', month: months[3], value: 60_000, before: 1, achieved: 2}, 'target')).toEqual({line: 56, side: 'target', month: months[3], value: 60_000});
     expect(cleanTyped({line: 'opening_cash', side: 'actual', month: months[0], value: -5}, 'actual')).toEqual({line: 'opening_cash', side: 'actual', month: months[0], value: -5});
     expect(cleanTyped({line: 56, side: 'actual', month: months[3], value: 1}, 'target')).toBe('bad');
+    expect(cleanTyped({line: 56, side: 'actual', month: months[3], value: 1}, 'any')).toEqual({line: 56, side: 'actual', month: months[3], value: 1}); // a target save may carry an actual typed through a setting
     expect(cleanTyped({line: 'opening_cash', side: 'target', month: months[0], value: 1}, 'target')).toBe('bad');
     expect(cleanTyped({line: 2, side: 'target', month: months[0], value: 1}, 'target')).toBe('bad'); // no value row
     expect(cleanTyped({line: 56, side: 'target', month: '2026-13-01', value: 1}, 'target')).toBe('bad');
@@ -137,6 +138,14 @@ describe('History: one entry per save', () => {
     expect(items).toHaveLength(1);
     expect(items[0].adjusted).toBe('Also changed 1 more input');
     expect(targetRevertPayload(items[0], () => 0.321, 9, '2026-12')).toEqual({changes: [{month: '2026-10-01', metric: 'r28', value: 0.35}, {month: '2026-12-01', metric: 'aov', value: 400}], expectedVersion: 9, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
+  });
+  it('a plan version saved for a typed ACTUAL (Coop changed a plan setting) names the typed actual, with no before', () => {
+    const [it0] = targetHistoryItems([ch({metric: 'aov', month: '2026-10-01', oldValue: 400, newValue: 450, meta: {line: 122, side: 'actual', month: '2026-10-01', value: 30}})], {}, '2026-12', PM);
+    expect(it0).toMatchObject({what: "New customers actual · Oct'26", oldText: null, adjusted: expect.stringMatching(/^Coop changed /)});
+  });
+  it('typedOutcome leaves an actual typed cell as sent (its value is read at page time)', () => {
+    const t = {line: 122, side: 'actual' as const, month: '2026-10-01', value: 30};
+    expect(typedOutcome(t, PM, {before: {}, after: {}})).toEqual(t);
   });
   it('Revert is offered while ANY input differs from its old value, not only the first (BHR-11 Task 4)', () => {
     const [it0] = targetHistoryItems([ch({}), ch({metric: 'r29', oldValue: 0.035, newValue: 0.04})], {}, '2026-12', PM);

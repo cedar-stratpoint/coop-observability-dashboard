@@ -66,7 +66,7 @@ describe('editTargetsAction', () => {
     ['a formula target sent as a number (CM1): the client never sends computed numbers', {...edit, changes: [{month: JAN, metric: 'cm1', value: 1}]}],
     ['NaN', {...edit, changes: [{month: JAN, metric: 'r8', value: NaN}]}],
     ['a string value', {...edit, changes: [{month: JAN, metric: 'r8', value: '1' as unknown as number}]}],
-    ['an unreadable typed cell', {...edit, typed: {line: 56, side: 'actual', month: JAN, value: 1}}],
+    ['an unreadable typed cell', {...edit, typed: {line: 56, side: 'sideways', month: JAN, value: 1}}], ['a typed cell with no value row', {...edit, typed: {line: 2, side: 'actual', month: JAN, value: 1}}],
     ['a missing version', {...edit, expectedVersion: undefined as unknown as number}],
   ])('rejects %s before the RPC', async (_n, input) => { expect((await editTargetsAction(input)).ok).toBe(false); expect(rpc).not.toHaveBeenCalled(); });
   it.each([

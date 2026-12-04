@@ -132,8 +132,8 @@ export async function unlockMonthAction(input: {month: string; reason: string}):
  * itself (getPlanForSave: newest, closed months overlaid), applies the change(s) and works every formula target out again with the workbook's formulas
  * (src/plan-save.ts planTargetSave), then writes the inputs plus every target that moved, in open months only, through ONE plan_edit_targets call =
  * one new version (lock + expected-version check in the RPC). Every month that is not closed can be changed, past ones too (BHR-11); a setting is
- * written to every open month. A closed month is never written. `typed` (optional) = the computed target the person typed ({line, side 'target',
- * month, value}); the server adds what that cell held before and holds now, and stores it on the version for History. Reason required (the grid
+ * written to every open month. A closed month is never written. `typed` (optional) = the computed cell the person typed ({line, side, month,
+ * value}; an actual side only when the part Coop changed for it is a plan setting); for a target the server adds what that cell held before and holds now, and stores it on the version for History. Reason required (the grid
  * sends the person's or an automatic one). A change that moves nothing returns ok without a new version.
  */
 export async function editTargetsAction(input: {changes: Array<{month: string; metric: string; value: number}>; reason: string; expectedVersion: number; typed?: unknown}): Promise<ActionResult> {
@@ -153,7 +153,8 @@ export async function editTargetsAction(input: {changes: Array<{month: string; m
     if (typeof c.value !== 'number' || !Number.isFinite(c.value) || Math.abs(c.value) > 1e12) return {ok: false, error: rpcMessage('invalid_change')};
   }
   if (typeof input.expectedVersion !== 'number' || !Number.isInteger(input.expectedVersion)) return {ok: false, error: 'Unreadable plan version. Refresh the page.'};
-  const typed = cleanTyped(input.typed, 'target');
+  // Usually the typed target; an ACTUAL typed in the modal whose part Coop changed was a plan setting arrives here too (History keeps it).
+  const typed = cleanTyped(input.typed, 'any');
   if (typed === 'bad') return {ok: false, error: TYPED_BAD};
   const sb = planClient();
   if (!sb) return {ok: false, error: 'Demo mode: no database is connected, so nothing was saved.'};

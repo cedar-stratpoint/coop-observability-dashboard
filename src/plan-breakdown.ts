@@ -101,16 +101,22 @@ type Series = (number | null)[];
  * on a version whose stored formula targets disagree with its inputs (a BHR-10 version, rounded workbook drivers): the modal never shows a number
  * the grid does not. `baseTargets` = recomputeTargets(page.plan).
  */
-export function displayLines(page: ModelInputs, baseTargets: Record<string, Series>, at: ModelInputs = page): ModelLines {
+export function displayLines(page: ModelInputs, baseTargets: Record<string, Series>, at: ModelInputs = page, written = false): ModelLines {
   const now = at === page ? baseTargets : recomputeTargets(at.plan, at.edits ?? {});
   const stored = page.plan.targets;
+  const closed = (i: number) => !!page.closes?.[page.plan.months[i]];
   const shown: Record<string, Series> = {};
-  for (const [id, series] of Object.entries(now)) shown[id] = series.map((v, i) => { const st = stored[id]?.[i], b = baseTargets[id]?.[i]; return v === null || st == null || b == null ? v : st + (v - b); });
+  // A closed month is never written: it keeps its stored value whatever the draft (recomputeTargets reads forward: coverage and the plug read later COGS).
+  // `written`: what a target save writes on a STALE version (src/plan-save.ts rewrites every open formula target to its recompute), not stored + delta.
+  for (const [id, series] of Object.entries(now)) series.forEach((v, i) => {
+    const st = stored[id]?.[i], b = baseTargets[id]?.[i];
+    (shown[id] ??= [])[i] = st != null && closed(i) ? st : written || v === null || st == null || b == null ? v : st + (v - b);
+  });
   return recomputeWith(at, shown);
 }
-/** True when some stored formula target is off its recompute by more than rounding: a save then rewrites those targets too (src/plan-save.ts). */
+/** True when some stored formula target of an OPEN month is off its recompute by more than rounding: a target save then rewrites it too (src/plan-save.ts). */
 export function storedStale(page: ModelInputs, baseTargets: Record<string, Series>): boolean {
-  return Object.entries(baseTargets).some(([id, s]) => s.some((b, i) => { const st = page.plan.targets[id]?.[i]; return b !== null && st != null && Math.abs(st - b) > Math.max(1, 1e-4 * Math.abs(b)); }));
+  return Object.entries(baseTargets).some(([id, s]) => s.some((b, i) => { const st = page.plan.targets[id]?.[i]; return !page.closes?.[page.plan.months[i]] && b !== null && st != null && Math.abs(st - b) > Math.max(1, 1e-4 * Math.abs(b)); }));
 }
 
 /* ---------- the draft ---------- */
