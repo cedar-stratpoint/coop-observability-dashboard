@@ -26,7 +26,7 @@ const FEES = [59, 60]; // platform fees + fulfilment: Marketplace and Website, b
 const GMV_ROWS = IDS.map((c) => CM3_CHANNELS[c].gmv);
 
 /** One line of the waterfall: its value (null = waiting), whether an input was partial, and the sheet rows still empty that it needs. */
-export interface CmValue {value: number | null; partial: boolean; missing: readonly number[]}
+export interface CmValue {value: number | null; partial: boolean; missing: readonly number[]; /** Events only: this line took a residual (e.g. platform fees with no Marketplace or Website GMV to split them by). */ absorbed?: boolean}
 export const CM_LINES = ['gmv', 'productCost', 'cm1', 'delivery', 'cm2', 'ownAds', 'shared', 'cm3'] as const;
 export type CmLine = (typeof CM_LINES)[number];
 /** One channel's month: GMV → − product cost → CM1 → − delivery → CM2 → − own ads → − shared spend → CM3. */
@@ -38,6 +38,8 @@ const combine = (parts: readonly CmValue[], fn: (v: number[]) => number): CmValu
   const partial = parts.some((p) => p.partial);
   return parts.some((p) => p.value === null) ? {value: null, partial, missing} : {value: fn(parts.map((p) => p.value as number)), partial, missing: []};
 };
+/** Below this (pesos) a subtotal's difference from the sheet total is float noise, not a residual. */
+const RESIDUAL_EPS = 0.005;
 const GAP_V: CmValue = {value: null, partial: false, missing: []};
 const sum = (v: number[]) => v.reduce((t, x) => t + x, 0);
 
@@ -61,9 +63,10 @@ export function cmWaterfall(get: Cm3Get): CmWaterfalls {
   const settle = (level: 'cm1' | 'cm2' | 'cm3', total: number, line: 'productCost' | 'delivery' | 'shared') => {
     const t = read(total);
     if (t.value === null || IDS.some((c) => out[c][level].value === null)) return;
-    const r = t.value - sum(IDS.map((c) => out[c][level].value as number));
+    let r = t.value - sum(IDS.map((c) => out[c][level].value as number));
+    if (Math.abs(r) < RESIDUAL_EPS) r = 0; // float noise (a sub-centavo residual) is not a residual: a month with no events stays exactly 0
     const ev = out.ev;
-    if (r !== 0) ev[line] = {...ev[line], value: (ev[line].value as number) - r};
+    if (r !== 0) ev[line] = {...ev[line], value: (ev[line].value as number) - r, absorbed: true};
     ev[level] = {...ev[level], value: (ev[level].value as number) + r, partial: ev[level].partial || t.partial};
   };
   settle('cm1', 56, 'productCost');
@@ -91,11 +94,13 @@ export function cmMonths(plan: {months: readonly string[]; targets: Readonly<Rec
 }
 
 /** x as a share of GMV, in percent (52 = 52%); null when either is missing or GMV is not above zero. */
+/** A peso figure for display: anything under half a peso is 0, so float noise never reads "−₱0k" or turns red. */
+export const shown = (v: number | null): number | null => (v === null ? null : Math.abs(v) < 0.5 ? 0 : v);
 export const pctOfGmv = (v: number | null, gmv: number | null): number | null => (v === null || gmv === null || gmv <= 0 ? null : (v / gmv) * 100);
 
-/** What a waiting line waits for, in words: "fill Marketplace COGS", "Events GMV not in yet". Typed rows to fill first, then synced GMV. */
+/** What a waiting line waits for, in words: "fill Marketplace COGS", "Events GMV not in yet, or type it". Typed rows to fill first, then synced GMV (an admin can type over it). */
 export function waitingFor(missing: readonly number[]): string {
   const typed = missing.filter((r) => TYPED_ROW[r]);
   const synced = missing.filter((r) => !TYPED_ROW[r]);
-  return [typed.length ? `fill ${feedNames(typed)}` : '', synced.length ? `${synced.map(rowName).join(', ')} not in yet` : ''].filter(Boolean).join('; ') || 'waiting';
+  return [typed.length ? `fill ${feedNames(typed)}` : '', synced.length ? `${synced.map(rowName).join(', ')} not in yet, or type it` : ''].filter(Boolean).join('; ') || 'waiting';
 }

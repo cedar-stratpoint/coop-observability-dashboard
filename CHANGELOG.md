@@ -30,6 +30,11 @@ plan `knowledge/tasks/2026-12-04-bhr-13-implementation-plan.md`.
 - **One computation:** `src/plan-cm3.ts` `cmWaterfall` over the worksheet's own lines (`sheetActuals`) feeds cards, table and panel;
   per-channel CM1, CM2 and CM3 add up to the worksheet's rows 56, 62 and 72 (any residual goes to Events, as before). `cm3ByChannel`
   now reads from it. No number already on the page changed.
+- **Review fixes (same day):** a sub-centavo residual is float noise, not a residual, so a month with no events shows exactly 0
+  (never "−₱0k" in red); fees with no Marketplace or Website GMV to split them by show on Events as "events cost (+ unsplit fees)".
+  The Website panel labels GMV "Shopify gross, before discounts" and says CM lines start from GMV like the P&L while the card's net
+  and margin start from net revenue; the card's CM3 % reads "of GMV". The shared dialog takes focus when it opens (BHR-11's own field
+  focus is kept).
 
 ## Unreleased — every P&L field editable through its breakdown (BHR-11)
 

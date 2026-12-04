@@ -106,8 +106,8 @@ describe('cm3Line: the CM3 line in a channel card month box (BHR-13)', () => {
   const mp = (rows: Record<number, number | null>, part = false) => cmWaterfall((r) => ({value: ({...base, ...rows} as Record<number, number | null>)[r] ?? null, partial: part && r === 48})).mp;
   const plan = mp({48: 100_000, 52: 40_000, 66: 50_000});
   it('₱, % of GMV and the target; red below zero', () => {
-    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 20_000}), plan)).toEqual({value: '₱40k', neg: false, note: '40.0%', negNote: false, target: '₱10k'});
-    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 90_000}), plan)).toEqual({value: '−₱30k', neg: true, note: '−30.0%', negNote: true, target: '₱10k'});
+    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 20_000}), plan)).toEqual({value: '₱40k', neg: false, note: '40.0% of GMV', negNote: false, target: '₱10k'});
+    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 90_000}), plan)).toEqual({value: '−₱30k', neg: true, note: '−30.0% of GMV', negNote: true, target: '₱10k'});
   });
   it('partial says partial; a missing line waits (never ₱0)', () => {
     expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 20_000}, true), plan).note).toBe('partial');

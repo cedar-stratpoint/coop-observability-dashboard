@@ -5,7 +5,7 @@ import {cn} from '@/lib/utils';
 import {DialogShell} from './breakdown-modal';
 import {fmtPlan} from '@/src/plan-compute';
 import {CHANNEL_NAME, fmtMarginPct, monthText, type ChannelId} from '@/src/plan-channel-margin';
-import {pctOfGmv, waitingFor, type ChannelWaterfall, type CmLine, type CmValue} from '@/src/plan-cm3';
+import {pctOfGmv, shown, waitingFor, type ChannelWaterfall, type CmLine, type CmValue} from '@/src/plan-cm3';
 
 // BHR-13: one channel's month from GMV down to CM3 (Syl, 2026-12-04: "click a month" to see which line makes CM3 negative). Opened from a channel
 // card's month box or a row of its "See all months" table; read-only for everyone (viewers too). The lines are src/plan-cm3.ts's waterfall, the
@@ -14,13 +14,13 @@ import {pctOfGmv, waitingFor, type ChannelWaterfall, type CmLine, type CmValue} 
 const CHANNEL_SUB: Record<ChannelId, string> = {gmv_events: 'POS events', gmv_website: 'Shopify', gmv_marketplace: 'Shopee + Lazada'};
 
 type Row = {line: CmLine; label: React.ReactNode; total?: boolean};
-const rows = (ch: ChannelId): Row[] => {
+const rows = (ch: ChannelId, w: ChannelWaterfall): Row[] => {
   const name = CHANNEL_NAME[ch];
   return [
-    {line: 'gmv', label: 'GMV'},
+    {line: 'gmv', label: ch === 'gmv_website' ? <>GMV <span className="text-muted-foreground">(Shopify gross, before discounts)</span></> : 'GMV'},
     {line: 'productCost', label: <>− product cost <span className="text-muted-foreground">({name} COGS)</span></>},
     {line: 'cm1', label: 'CM1 · gross profit', total: true},
-    {line: 'delivery', label: ch === 'gmv_events' ? '− events cost' : <>− platform fees + fulfilment <span className="text-muted-foreground">(share by GMV)</span></>},
+    {line: 'delivery', label: ch === 'gmv_events' ? (w.delivery.absorbed ? <>− events cost <span className="text-muted-foreground">(+ unsplit fees)</span></> : '− events cost') : <>− platform fees + fulfilment <span className="text-muted-foreground">(share by GMV)</span></>},
     {line: 'cm2', label: 'CM2 · after delivery', total: true},
     {line: 'ownAds', label: `− ${name} ad spend`},
     {line: 'shared', label: <>− Content &amp; Socials + Other <span className="text-muted-foreground">(share by GMV)</span></>},
@@ -28,8 +28,8 @@ const rows = (ch: ChannelId): Row[] => {
   ];
 };
 /** ₱'000 like the worksheet, minus sign not brackets: 143.0, −29.3. */
-export const fmtK = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v / 1000).toLocaleString('en-US', {minimumFractionDigits: 1, maximumFractionDigits: 1})}`;
-const neg = (v: number | null) => v !== null && v < 0;
+export const fmtK = (raw: number) => { const v = shown(raw) as number; return `${v < 0 ? '−' : ''}${Math.abs(v / 1000).toLocaleString('en-US', {minimumFractionDigits: 1, maximumFractionDigits: 1})}`; };
+const neg = (v: number | null) => (shown(v) ?? 0) < 0;
 
 /** The waterfall lines as a table (also used by tests): label, ₱'000, % of GMV; a waiting line says what to fill in one cell. */
 export function CmWaterfallTable({channel, w}: {channel: ChannelId; w: ChannelWaterfall}) {
@@ -46,9 +46,9 @@ export function CmWaterfallTable({channel, w}: {channel: ChannelId; w: ChannelWa
         </tr>
       </thead>
       <tbody>
-        {rows(channel).map((r) => {
+        {rows(channel, w).map((r) => {
           const v = w[r.line];
-          const pct = r.line === 'gmv' ? (v.value !== null && v.value > 0 ? 100 : null) : pctOfGmv(v.value, gmv);
+          const pct = r.line === 'gmv' ? (v.value !== null && v.value > 0 ? 100 : null) : pctOfGmv(shown(v.value), gmv);
           return (
             <tr key={r.line} data-cm-line={r.line} className={cn('border-t border-border', r.total && 'font-semibold')}>
               <th scope="row" className={cn('py-1.5 pr-2 text-left', r.total ? 'font-semibold' : 'pl-2.5 font-normal')}>{r.label}</th>
@@ -71,7 +71,7 @@ export function ChannelCmPanel({channel, month, current, actual, target, onClose
   const partial = actual.gmv.partial || actual.cm3.partial;
   const tag = monthText(month);
   const sub = [CHANNEL_SUB[channel], current ? `${tag.split(' ')[0]} so far` : '', partial ? `partial: some ${tag.split(' ')[0]} figures are not complete yet` : ''].filter(Boolean).join(' · ');
-  const t = target.cm3.value;
+  const t = shown(target.cm3.value);
   return (
     <DialogShell onClose={onClose} labelledBy="cm-title" testId="cm-panel">
       <div className="flex items-start justify-between gap-3">
@@ -87,6 +87,7 @@ export function ChannelCmPanel({channel, month, current, actual, target, onClose
         <button type="button" onClick={onOpenPnl} data-testid="cm-open-pnl" className="inline-flex min-h-11 items-center rounded-md px-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary">Open in the P&amp;L ›</button>
       </div>
       <p className="mt-1 text-xs leading-snug text-muted-foreground">Platform fees, fulfilment, Content &amp; Socials and Other are one typed number each, so each channel takes a share by its GMV (Events carries its own events cost). The three channels add up to the P&amp;L&apos;s CM1, CM2 and CM3.</p>
+      {channel === 'gmv_website' && <p className="mt-1 text-xs leading-snug text-muted-foreground" data-testid="cm-basis">CM lines start from GMV, like the P&amp;L. The card&apos;s net and margin start from net revenue.</p>}
     </DialogShell>
   );
 }
