@@ -12,11 +12,14 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   ariaLabel,
+  touch = false,
 }: {
   options: readonly {value: T; label: string}[];
   value: T;
   onChange: (value: T) => void;
   ariaLabel?: string;
+  /** 44px tall buttons, for a control people tap on a phone. */
+  touch?: boolean;
 }) {
   return (
     <div role="group" aria-label={ariaLabel} className="inline-flex rounded-md border p-0.5 text-xs">
@@ -28,6 +31,7 @@ export function SegmentedControl<T extends string>({
           aria-pressed={value === opt.value}
           className={cn(
             'rounded-[5px] px-2.5 py-1 font-medium transition-colors duration-150 ease-out active:scale-[0.97]',
+            touch && 'min-h-11 px-4',
             value === opt.value ? 'bg-muted text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
           )}
         >
