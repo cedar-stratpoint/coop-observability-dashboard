@@ -2,27 +2,33 @@
 //   PLAN_WORKBOOK="/path/Business Plan.xlsx" npx vitest run test/plan-model.test.ts
 // and proves recomputing a version's targets from its inputs gives every stored target (the loader's own read of the workbook).
 import {describe, expect, it} from 'vitest';
-import {existsSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {makeEvaluator, type Audit} from './support/xlsx-eval';
 // @ts-expect-error plain .mjs shared with the private loader
 import {readWorkbook} from '../scripts/plan-workbook.mjs';
 import {INPUT_TARGET_IDS, LINES, resolveActuals, type ActualCell, type LineSeries} from '../src/plan-compute';
-import {SHEET_ROWS, SHEET_TARGET_IDS, sheetActuals, targetId} from '../src/plan-sheet';
-import {breakdown, isTargetInput, recompute, recomputeActuals, recomputeTargets, type Breakdown} from '../src/plan-model';
+import {SHEET_ROWS, SHEET_TARGET_IDS, isSingle, sheetActuals, targetId, unitScale} from '../src/plan-sheet';
+import {PLUG_MONTHS, STEPPED_FROM, breakdown, isTargetInput, recompute, recomputeActuals, recomputeTargets, type Breakdown, type Operand, type TargetEdits} from '../src/plan-model';
 
 const close = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
-const N = 4;
-const months = Array.from({length: N}, (_, i) => `2026-${String(8 + i).padStart(2, '0')}-01`);
+// Aug'26 to May'27: covers the restock plug's buffer month (Jan'27) and coverage months (Mar'27 on).
+const N = 10;
+const months = Array.from({length: N}, (_, i) => new Date(Date.UTC(2026, 7 + i, 1)).toISOString().slice(0, 10));
 const rep = (v: number) => months.map(() => v);
+const each = (f: (i: number) => number | null) => months.map((_, i) => f(i));
 /** A small synthetic plan version: input targets only. */
 function inputs(): Record<string, (number | null)[]> {
   const t: Record<string, (number | null)[]> = {};
   for (const id of INPUT_TARGET_IDS) t[id] = rep(0);
   Object.assign(t, {
-    gmv_marketplace: [100_000, null, null, null], gmv_website: [20_000, null, null, null],
-    r8: rep(0.1), r12: rep(0.2), roas: rep(4), r13: rep(5), r10: rep(0.5), r14: rep(0.4), r16: rep(2), r17: rep(10_000), r18: rep(500), r19: [null, 3_000, 3_000, 3_000], r20: rep(2_000),
+    gmv_marketplace: each((i) => (i ? null : 100_000)), gmv_website: each((i) => (i ? null : 20_000)),
+    r8: rep(0.1), r12: rep(0.2), roas: rep(4), r13: rep(5), r10: rep(0.5), r14: rep(0.4), r16: rep(2), r17: rep(10_000), r18: rep(500), r19: each((i) => (i ? 3_000 : null)), r20: rep(2_000),
     r24: rep(0.3), r25: rep(0.35), r26: rep(0.4), r28: rep(0.2), r29: rep(0.05), r30: rep(0.07), r31: rep(4_000),
     r33: rep(50_000), r34: rep(10_000), r35: rep(5_000), r36: rep(2_000), r37: rep(1_000), r38: rep(3_000), inv_purchases: rep(40_000),
-    r44: rep(80_000), coverage: rep(2), r46: rep(0.1), bridge_funding: [100_000, 0, 0, 0], liability_settlement: rep(0), freight_onetime: [0, 5_000, 0, 0],
+    r44: rep(80_000), coverage: rep(2), r46: rep(0.1), bridge_funding: each((i) => (i ? 0 : 100_000)), liability_settlement: rep(0), freight_onetime: each((i) => (i === 1 ? 5_000 : 0)),
     r98: rep(1_000_000), r99: rep(0.5), r100: rep(0.2), r101: rep(0.5), r102: rep(0.4), r105: rep(10), r106: rep(30), r109: rep(0.1),
     repeat_rate: rep(0.2), aov: rep(1_000), r120: rep(10),
   });
@@ -34,7 +40,7 @@ const T = recomputeTargets(plan);
 describe('recomputeTargets: the workbook formulas from the inputs', () => {
   it('returns a series for every sheet value row, and leaves every input cell as given', () => {
     expect(Object.keys(T).sort()).toEqual([...SHEET_TARGET_IDS].sort());
-    for (const id of SHEET_TARGET_IDS) for (let i = 0; i < N; i++) if (isTargetInput(id, i)) expect(T[id][i], `${id} ${i}`).toBe(plan.targets[id]?.[i] ?? null);
+    for (const id of SHEET_TARGET_IDS) for (let i = 0; i < N; i++) if (isTargetInput(id, i, months)) expect(T[id][i], `${id} ${i}`).toBe(plan.targets[id]?.[i] ?? null);
   });
   it('the GMV chain: growth, events = # events × revenue per event, total', () => {
     expect(T.gmv_marketplace[0]).toBe(100_000);
@@ -60,7 +66,7 @@ describe('recomputeTargets: the workbook formulas from the inputs', () => {
     expect(close(T.cash[0] as number, (T.ebitda[0] as number) + cogs(0) - 40_000 + 100_000)).toBe(true);
     expect(close(T.r83[0] as number, 80_000 + 40_000 - cogs(0))).toBe(true);
     expect(close(T.r84[1] as number, (T.r83[1] as number) / cogs(2))).toBe(true);
-    expect(close(T.r84[3] as number, (T.r83[3] as number) / (cogs(3) * 1.1))).toBe(true);
+    expect(close(T.r84[N - 1] as number, (T.r83[N - 1] as number) / (cogs(N - 1) * 1.1))).toBe(true);
   });
   it('the market-sizing statics and the customer roll', () => {
     expect(close(T.r103[0] as number, 1_000_000 * 0.5 * 0.8 * 0.5 * 0.4)).toBe(true);
@@ -72,17 +78,42 @@ describe('recomputeTargets: the workbook formulas from the inputs', () => {
     expect(close(T.customers[1] as number, 10 + 118)).toBe(true);
   });
   it('ignores stored formula targets: only the inputs move the result', () => {
-    const junk = {months, targets: {...inputs(), cm1: rep(1), cash: rep(-5), gmv_marketplace: [100_000, 1, 1, 1]}};
+    const junk = {months, targets: {...inputs(), cm1: rep(1), cash: rep(-5), gmv_marketplace: each((i) => (i ? 1 : 100_000)), r46: each((i) => (i ? 9 : 0.1)), inv_purchases: each((i) => (PLUG_MONTHS[months[i].slice(0, 7)] ? 1 : 40_000))}};
     expect(recomputeTargets(junk)).toEqual(T);
   });
-  it('an edited input moves every line built from it, in that month and later', () => {
-    const p = {months, targets: {...inputs(), r24: [0.3, 0.25, 0.3, 0.3]}};
-    const U = recomputeTargets(p);
-    expect(U.r52[0]).toBe(T.r52[0]);
-    expect(U.r52[1]).toBeLessThan(T.r52[1] as number);
+  it('an edited input moves every line built from it: a stepped driver carries the edit into every later month', () => {
+    const U = recomputeTargets(plan, {r24: {0: 0.25}});
+    expect(U.r24.every((v) => close(v as number, 0.25))).toBe(true); // later months are last month + the plan's step (0 here)
+    expect(U.r52.every((v, i) => (v as number) < (T.r52[i] as number))).toBe(true);
     expect(U.cm1[1]).toBeGreaterThan(T.cm1[1] as number);
-    expect(U.cash[3]).toBe(T.cash[3]); // cash adds COGS back (EBITDA + COGS − stock bought), so a COGS % does not move it
+    expect(U.cash[3]).toBe(T.cash[3]); // cash adds COGS back (EBITDA + COGS − stock bought), so a COGS % does not move it outside the plug
     expect(U.r83[3]).toBeGreaterThan(T.r83[3] as number); // stock on hand is a running balance: less COGS, more stock from then on
+  });
+  it("a stepped driver keeps the base version's steps (the workbook's =C9+0.2 … =L9)", () => {
+    const base = {months, targets: {...inputs(), roas: each((i) => 4 + 0.25 * Math.min(i, 5))}};
+    const U = recomputeTargets(base, {roas: {0: 5}});
+    U.roas.forEach((v, i) => expect(close(v as number, 5 + 0.25 * Math.min(i, 5)), `month ${i}`).toBe(true));
+    expect(recomputeTargets(base, {roas: {3: 99}})).toEqual(recomputeTargets(base)); // a formula month is never typed over
+    for (const [id, from] of Object.entries(STEPPED_FROM)) {
+      expect(isTargetInput(id, from - 1, months), id).toBe(true);
+      expect(isTargetInput(id, from, months), id).toBe(false);
+    }
+  });
+  it('row 46: the buffer months in the first month, then Website GMV ÷ Total GMV', () => {
+    expect(T.r46[0]).toBe(0.1);
+    for (let i = 1; i < N; i++) expect(close(T.r46[i] as number, (T.gmv_website[i] as number) / (T.gmv_total[i] as number))).toBe(true);
+    expect(close(recomputeTargets(plan, {gmv_website: {0: 40_000}}).r46[2] as number, (40_000 * 1.44) / (121_000 + 40_000 * 1.44 + 20_000))).toBe(true);
+  });
+  it("row 41: the restock plug in its months (buffer in Jan'27, coverage from Mar'27), typed elsewhere", () => {
+    const cogs = (i: number) => T.cogs[i] as number, mround = (x: number) => Math.round(Math.max(0, x) / 10_000) * 10_000;
+    expect(T.inv_purchases[5]).toBe(mround(0.1 * cogs(7) + cogs(5) + cogs(6) - (T.r83[4] as number)));
+    for (const i of [7, 8]) expect(T.inv_purchases[i], `month ${i}`).toBe(mround(2 * cogs(i + 1) - (T.r83[i - 1] as number) + cogs(i)));
+    for (const i of [0, 4, 6]) expect(T.inv_purchases[i]).toBe(40_000);
+    expect(months.map((_, i) => isTargetInput('inv_purchases', i, months))).toEqual([true, true, true, true, true, false, true, false, false, false]);
+    const U = recomputeTargets(plan, {coverage: Object.fromEntries(months.map((_, i) => [i, 3]))});
+    expect(U.inv_purchases[7]).toBeGreaterThan(T.inv_purchases[7] as number); // a higher coverage target orders more stock
+    expect(U.inv_purchases[4]).toBe(40_000);
+    expect(U.r82).toEqual(U.inv_purchases);
   });
 });
 
@@ -105,7 +136,50 @@ describe('recomputeActuals: the page pipeline in one step', () => {
 const L = recompute({plan, gmv, raw});
 const ops = (b: Breakdown | null) => b?.operands.map((o) => [o.op, o.line, o.side, o.month, o.kind]);
 
+/** Evaluates a breakdown's operands as the arithmetic they spell (op before, `after` closing). Null = not arithmetic (a check row). */
+function evalOperands(o: readonly Operand[]): number | null {
+  const tr: Record<string, string> = {'': '', '=': '', '+': '+', '−': '-', '×': '*', '÷': '/', '(': '(', '÷ (': '/ (', '− (': '- (', ') ×': ') *', ') ÷': ') /', '× (1 +': '* (1 +', '× (1 −': '* (1 -', 'max(0,': 'Math.max(0,'};
+  let expr = '';
+  for (const x of o) {
+    if (!(x.op in tr)) return null;
+    expr += `${tr[x.op]} (${x.value})${x.after ?? ''} `;
+  }
+  return Function(`"use strict"; return (${expr});`)() as number;
+}
+
 describe('breakdown: a cell as its operands, in the mockup order', () => {
+  it('every computed cell on both sides: its operands, evaluated with their ops, give its result', () => {
+    const CHECKS = new Set([85, 91, 125]); // pass / fail rows: compared, not arithmetic
+    let n = 0;
+    const bad: string[] = [];
+    for (const r of SHEET_ROWS.filter((x) => x.unit)) for (const side of ['target', 'actual'] as const) for (let m = 0; m < N; m++) {
+      const b = breakdown(r.row, m, side, L);
+      if (!b || b.formulaText === null || b.result === null || CHECKS.has(r.row)) continue;
+      if (b.operands.some((o) => o.value === null)) continue;
+      const opens = b.operands.reduce((t, o) => t + (o.op.match(/\(/g)?.length ?? 0) - (o.op.match(/\)/g)?.length ?? 0) - (o.after?.match(/\)/g)?.length ?? 0), 0);
+      if (opens !== 0) bad.push(`${side} row ${r.row} month ${m}: brackets do not balance`);
+      const got = evalOperands(b.operands);
+      // Row 41's plug rounds to ₱10k; totals are summed to whole centavos (withTotals), so a sum may sit a centavo off its parts.
+      const tol = r.row === 41 ? 5_000 : 0.01;
+      if (got === null || !(Math.abs(got - b.result) <= Math.max(tol, 1e-6 * Math.abs(b.result)))) bad.push(`${side} row ${r.row} month ${m}: ${got} vs ${b.result}`);
+      n++;
+    }
+    expect(bad).toEqual([]);
+    expect(n).toBeGreaterThan(800);
+  });
+  it('the stepped drivers, the website share and the plug explain themselves on the target side', () => {
+    expect(ops(breakdown(24, 0, 'target', L))).toEqual([['', 24, 'target', 0, 'input']]);
+    const s = breakdown(24, 2, 'target', L)!;
+    expect(s.formulaText).toBe('last month + monthly step');
+    expect(ops(s)).toEqual([['', 24, 'target', 1, 'computed'], ['+', null, null, null, 'constant']]);
+    expect(ops(breakdown(46, 1, 'target', L))).toEqual([['', 49, 'target', 1, 'computed'], ['÷', 51, 'target', 1, 'computed']]);
+    const p = breakdown(41, 7, 'target', L)!;
+    expect(p.formulaText).toMatch(/^max\(0, coverage target/);
+    expect(ops(p)).toEqual([['max(0,', 45, 'target', null, 'input'], ['×', 55, 'target', 8, 'computed'], ['−', 83, 'target', 6, 'computed'], ['+', 55, 'target', 7, 'computed']]);
+    expect(p.operands[3].after).toBe(')');
+    expect(ops(breakdown(41, 5, 'target', L))![0]).toEqual(['max(0,', 46, 'target', 0, 'input']);
+    expect(ops(breakdown(41, 4, 'target', L))).toEqual([['', 41, 'target', 4, 'input']]);
+  });
   it('CM1 target = Total GMV − Total COGS, both computed, valued, with the result', () => {
     const b = breakdown(56, 1, 'target', L)!;
     expect(b.formulaText).toBe('Total GMV − Total COGS');
@@ -177,6 +251,52 @@ describe.skipIf(!hasWb)('the real workbook: recomputing a version from its store
         const g = got[id][i];
         const same = want === null ? g === null : g !== null && close(g, want);
         if (!same) bad.push(`row ${r.row} (${id}) month ${i}`); // no figure printed: the repo is public
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe.skipIf(!hasWb)("the real workbook: an edited input ripples exactly as the workbook's own formulas do", () => {
+  // The workbook's formula graph (scripts/extract-workbook-audit.py + test/support/xlsx-eval) with the same inputs changed, re-evaluated.
+  const audit: Audit = hasWb ? (() => {
+    const out = path.join(mkdtempSync(path.join(tmpdir(), 'plan-model-')), 'audit.json');
+    execFileSync('python3', ['-I', path.resolve(__dirname, '../scripts/extract-workbook-audit.py'), WORKBOOK as string, out], {stdio: 'pipe'});
+    return JSON.parse(readFileSync(out, 'utf8')) as Audit;
+  })() : {source: '', sheet: '', months: [], rows: []};
+  const COLS = 'CDEFGHIJKLMNOPQRS'.split('');
+  /** Changes input cells (sheet units) in a copy of the audit and returns its evaluator. */
+  const edited = (cells: Record<string, (v: number) => number>) => {
+    const a: Audit = JSON.parse(JSON.stringify(audit));
+    for (const [ref, f] of Object.entries(cells)) {
+      const [, c, r] = /^([A-Z]+)(\d+)$/.exec(ref)!;
+      const cell = a.rows.find((x) => x.row === Number(r))!.cells.find((x) => x.c === c)!;
+      expect(cell.f, `${ref} is an input`).toBeFalsy();
+      cell.v = f(cell.v as number);
+    }
+    return makeEvaluator(a);
+  };
+  const scenarios: [string, Record<string, (v: number) => number>, (wb: {targets: Record<string, (number | null)[]>}) => TargetEdits][] = [
+    ['Aug Marketplace COGS % and ROAS up', {C24: (v) => v + 0.02, C9: (v) => v + 0.5}, (wb) => ({r24: {0: (wb.targets.r24[0] as number) + 0.02}, roas: {0: (wb.targets.roas[0] as number) + 0.5}})],
+    ['coverage target and stock-up buffer up', {C45: (v) => v + 0.5, C46: (v) => v + 0.5}, (wb) => ({coverage: Object.fromEntries(wb.targets.coverage.map((v, i) => [i, (v as number) + 0.5])), r46: {0: (wb.targets.r46[0] as number) + 0.5}})],
+    ['Aug Marketplace and Website GMV up 10%', {C48: (v) => v * 1.1, C49: (v) => v * 1.1}, (wb) => ({gmv_marketplace: {0: (wb.targets.gmv_marketplace[0] as number) * 1.1}, gmv_website: {0: (wb.targets.gmv_website[0] as number) * 1.1}})],
+    ['Sep fulfilment % (its last typed month) up', {D30: (v) => v + 0.01}, (wb) => ({r30: {1: (wb.targets.r30[1] as number) + 0.01}})],
+  ];
+  // Coop sums its totals to whole centavos (withTotals), so after an edit a line can sit a few centavos off the workbook's unrounded float (seen: under ₱0.02).
+  const CENTAVOS = 0.05;
+  it.each(scenarios)('%s: every value row, every month, equals the re-evaluated workbook', async (_name, cells, toEdits) => {
+    const wb = await readWorkbook(WORKBOOK);
+    const ev = edited(cells);
+    const got = recomputeTargets({months: wb.months, targets: wb.targets}, toEdits(wb));
+    const bad: string[] = [];
+    for (const r of SHEET_ROWS.filter((x) => x.unit)) {
+      const id = targetId(r);
+      COLS.forEach((c, i) => {
+        const raw = ev.cellValue(`${isSingle(r) ? 'C' : c}${r.row}`);
+        const want = r.unit === 'check' ? (String(raw).startsWith('OK') ? 1 : 0) : typeof raw === 'number' ? raw * unitScale(r.unit!) : null;
+        if (r.row === 19 && i === 0) return; // a blank input: the stored target is no value, the model reads it as 0 (as Excel does)
+        const g = got[id][i];
+        if (want === null ? g !== null : g === null || !(close(g, want) || Math.abs(g - want) <= CENTAVOS)) bad.push(`row ${r.row} (${id}) month ${i}`); // no figure printed
       });
     }
     expect(bad).toEqual([]);
