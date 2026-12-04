@@ -3,6 +3,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 // The plan's computed targets are never written from the browser. BHR-10 Slice D / BHR-11: the sheet's INPUT targets (drivers, input lines, settings) are
 // edited through the breakdown modal and the server works every target built from them out again; test/plan-target-edit.test.ts covers the open side. The action enforces the lock before the RPC.
 const session = vi.hoisted(() => ({email: 'a@x.com' as string | null}));
+const saved = vi.hoisted(() => ({closes: {} as Record<string, unknown>}));
 const rpc = vi.hoisted(() => vi.fn(async () => ({error: null as null | {message: string}})));
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({revalidatePath: vi.fn(), updateTag: vi.fn(), unstable_cache: (f: unknown) => f}));
@@ -12,7 +13,7 @@ vi.mock('@/src/company', async () => ({...(await vi.importActual<typeof import('
 // BHR-11: the action works the targets out from the stored version itself: a small synthetic one (test/support/plan-fixture.ts) stands in for it.
 vi.mock('../src/plan-data', async () => {
   const {planFixture} = await import('./support/plan-fixture');
-  return {planClient: () => ({rpc}), getGmvActuals: vi.fn(), PLAN_TAG: 'plan-report', getPlanForSave: async () => ({plan: {...planFixture(), versionId: 1}, closes: {}})};
+  return {planClient: () => ({rpc}), getGmvActuals: vi.fn(), PLAN_TAG: 'plan-report', getPlanForSave: async () => ({plan: {...planFixture(), versionId: 1}, closes: saved.closes})};
 });
 
 import {editTargetsAction} from '../src/plan-actions';
@@ -57,6 +58,19 @@ describe('editTargetsAction passes an input target (a sheet r-id or a setting) t
     expect(name).toBe('plan_edit_targets');
     expect(args).toMatchObject({p_reason: 'why', p_by: 'a@x.com', p_expected_version: 1});
     expect(args.p_changes).toContainEqual({month, metric, value: 1});
+  });
+});
+
+describe('editTargetsAction: a change that moves nothing writes no version and says so (BHR-11 final review)', () => {
+  beforeEach(() => { session.email = 'a@x.com'; rpc.mockClear(); });
+  it('a setting edited when every month is closed: {ok, unchanged}, no RPC', async () => {
+    const {months} = await import('./support/plan-fixture');
+    saved.closes = Object.fromEntries(months.map((m) => [m, {month: m, versionId: 1}]));
+    try {
+      const r = await editTargetsAction({changes: [{month: months[0], metric: 'aov', value: 9}], reason: 'why', expectedVersion: 1});
+      expect(r).toEqual({ok: true, unchanged: true});
+      expect(rpc).not.toHaveBeenCalled();
+    } finally { saved.closes = {}; }
   });
 });
 

@@ -134,9 +134,10 @@ export async function unlockMonthAction(input: {month: string; reason: string}):
  * one new version (lock + expected-version check in the RPC). Every month that is not closed can be changed, past ones too (BHR-11); a setting is
  * written to every open month. A closed month is never written. `typed` (optional) = the computed cell the person typed ({line, side, month,
  * value}; an actual side only when the part Coop changed for it is a plan setting); for a target the server adds what that cell held before and holds now, and stores it on the version for History. Reason required (the grid
- * sends the person's or an automatic one). A change that moves nothing returns ok without a new version.
+ * sends the person's or an automatic one). A change that moves nothing (the same value, or a setting when every month is closed) writes no version
+ * and returns `{ok: true, unchanged: true}`, so the page says "Nothing changed" instead of "Saved as a new plan version".
  */
-export async function editTargetsAction(input: {changes: Array<{month: string; metric: string; value: number}>; reason: string; expectedVersion: number; typed?: unknown}): Promise<ActionResult> {
+export async function editTargetsAction(input: {changes: Array<{month: string; metric: string; value: number}>; reason: string; expectedVersion: number; typed?: unknown}): Promise<ActionResult | {ok: true; unchanged: true}> {
   const editor = await planEditor();
   if (!editor) return {ok: false, error: NOT_ALLOWED};
   const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
@@ -165,7 +166,7 @@ export async function editTargetsAction(input: {changes: Array<{month: string; m
   if (loaded.plan.versionId !== input.expectedVersion) return refused('stale_version');
   const save = planTargetSave(loaded.plan, loaded.closes, changes.map((c) => ({month: c.month, metric: c.metric, value: c.value})));
   if (!save.ok) return save.code === 'no_value' ? {ok: false, error: `That change leaves ${save.line} with no value (it would divide by zero), so it was not saved.`} : refused(save.code);
-  if (save.writes.length === 0) return {ok: true}; // nothing moves: no new version
+  if (save.writes.length === 0) return {ok: true, unchanged: true}; // nothing moves: no new version
   const meta = typed ? typedOutcome(typed, loaded.plan.months, save) : null;
   const {error} = await sb.rpc('plan_edit_targets', {p_changes: save.writes, p_reason: reason, p_by: editor.email, p_expected_version: input.expectedVersion, ...(meta ? {p_meta: meta} : {})});
   if (error) {

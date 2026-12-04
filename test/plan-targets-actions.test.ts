@@ -140,8 +140,8 @@ describe('BHR-11: the server works the targets out; the client sends inputs only
     expect(r).toEqual({ok: false, error: expect.stringMatching(/Marketplace ad spend with no value/)});
     expect(rpc).not.toHaveBeenCalled();
   });
-  it('a change that moves nothing makes no version', async () => {
-    expect(await editTargetsAction({...edit, changes: [{month: JAN, metric: 'r8', value: 0.1}]})).toEqual({ok: true});
+  it('a change that moves nothing makes no version, and says so (the page shows "Nothing changed", no Undo)', async () => {
+    expect(await editTargetsAction({...edit, changes: [{month: JAN, metric: 'r8', value: 0.1}]})).toEqual({ok: true, unchanged: true});
     expect(rpc).not.toHaveBeenCalled();
   });
   it('the plan cannot be read: nothing is saved', async () => {
