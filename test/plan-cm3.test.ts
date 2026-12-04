@@ -1,6 +1,6 @@
 // BHR-10 Slice C / BHR-13: CM1-CM3 split by channel. Targets and actuals add up to the sheet totals; a missing input waits; nothing is invented.
 import {describe, expect, it} from 'vitest';
-import {CM_LINES, cm3ByChannel, cmMonths, cmWaterfall, pctOfGmv, waitingFor, type Cm3Get} from '../src/plan-cm3';
+import {CM_LINES, cm3ByChannel, cmMonths, cmWaterfall, pctOfGmv, shown, waitingFor, type Cm3Get} from '../src/plan-cm3';
 
 const get = (rows: Record<number, number | null>, partial: number[] = []): Cm3Get => (row) => ({value: rows[row] ?? null, partial: partial.includes(row)});
 // Marketplace 600, Website 300, Events 100 (G = 1000). COGS 300/150/40, delivery: fees 40 + fulfilment 20 (mp+web), events cost 10, ads 60/30/5, content 20, other 5.
@@ -99,7 +99,31 @@ describe('cmWaterfall (BHR-13): GMV → CM1 → CM2 → CM3 per channel', () => 
   it('waitingFor names the lines to fill, by name, never a row number', () => {
     expect(waitingFor([52])).toBe('fill Marketplace COGS');
     expect(waitingFor([59, 60])).toBe('fill Platform fees and Fulfilment + payment');
-    expect(waitingFor([50, 54])).toBe('fill Events COGS; Events GMV not in yet');
+    expect(waitingFor([50, 54])).toBe('fill Events COGS; Events GMV not in yet, or type it');
+  });
+  it('a month with no events: float noise is not a residual, every Events line is exactly 0 (never −0)', () => {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let k = 0; k < 500; k++) {
+      const m = 50_000 + rnd() * 150_000, w = 10_000 + rnd() * 60_000;
+      const rows: Record<number, number> = {48: m, 49: w, 50: 0, 52: m * 0.31, 53: w * 0.29, 54: 0, 59: (m + w) * 0.13, 60: (m + w) * 0.047, 61: 0, 66: m * 0.21, 67: w * 0.17, 68: 0, 69: 6_123.45, 70: 1_234.56};
+      const cogs = rows[52] + rows[53], cm1 = m + w - cogs, cm2 = cm1 - rows[59] - rows[60] - rows[61], cm3 = cm2 - rows[66] - rows[67] - rows[68] - rows[69] - rows[70];
+      const e = cmWaterfall(get({...rows, 56: cm1, 62: cm2, 72: cm3})).ev;
+      for (const l of CM_LINES) expect(Object.is(e[l].value, 0) || e[l].value === 0, `${k} ${l} ${e[l].value}`).toBe(true);
+      expect(e.delivery.absorbed).toBeFalsy();
+    }
+  });
+  it('fees with no online GMV land in Events delivery, flagged absorbed', () => {
+    const rows = {...BASE, 48: 0, 49: 0, 52: 0, 53: 0, 66: 0, 67: 0};
+    const cm1 = 100 - 40, cm2 = cm1 - 40 - 20 - 10;
+    const w = cmWaterfall(get({...rows, 56: cm1, 62: cm2}));
+    expect(w.ev.delivery).toMatchObject({value: 70, absorbed: true});
+    expect(w.ev.cm2.value).toBe(cm2);
+  });
+  it('shown: under half a peso is 0', () => {
+    expect(shown(-1.5e-11)).toBe(0);
+    expect(shown(-3)).toBe(-3);
+    expect(shown(null)).toBeNull();
   });
   it('pctOfGmv: no GMV, no share', () => {
     expect(pctOfGmv(30, 100)).toBe(30);

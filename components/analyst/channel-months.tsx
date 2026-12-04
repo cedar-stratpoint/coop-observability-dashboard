@@ -4,7 +4,7 @@ import {cn} from '@/lib/utils';
 import {HelpTip} from './help-tip';
 import {fmtPlan, type ActualCell} from '@/src/plan-compute';
 import {CHANNEL_NAME, channelMonthRows, fmtMarginPct, monthText, type ChannelId} from '@/src/plan-channel-margin';
-import {pctOfGmv, type ChannelWaterfall, type CmValue} from '@/src/plan-cm3';
+import {pctOfGmv, shown, type ChannelWaterfall, type CmValue} from '@/src/plan-cm3';
 
 // BHR-12 / BHR-13: one channel's months under the channel cards (Total GMV › Show channels › See all months). Month · GMV (target under it) · CM1 ·
 // CM2 · CM3 (CM3 target under it), each CM with ₱ and % of GMV, newest first, the current month "so far". Five columns so CM3 shows on a phone.
@@ -13,17 +13,18 @@ import {pctOfGmv, type ChannelWaterfall, type CmValue} from '@/src/plan-cm3';
 const CM_HELP = 'CM1 = GMV − product cost (the channel\'s COGS). CM2 = CM1 − delivery (Events: its events cost; Marketplace and Website: their share of platform fees and fulfilment, by GMV). CM3 = CM2 − the channel\'s own ad spend − its share of Content & Socials and Other (by GMV). The three channels add up to the P&L\'s CM1, CM2 and CM3. Tap a month for its breakdown.';
 const Waiting = () => <span className="text-muted-foreground">waiting</span>;
 const money = (c: ActualCell) => (c.value === null ? <Waiting /> : fmtPlan('php', c.value));
-const CELL = 'whitespace-nowrap px-2.5 py-2 text-right align-top max-sm:px-1.5';
+const CELL = 'relative whitespace-nowrap px-2.5 py-2 text-right align-top max-sm:px-1.5';
 const sub = 'block text-[11.5px] font-normal text-muted-foreground';
 
 /** One CM cell: ₱ (red below zero) and % of GMV under it; `target` adds the plan's figure after the % (CM3). */
 function CmCell({v, w, target}: {v: CmValue; w: ChannelWaterfall; target?: number | null}) {
-  const t = target === undefined ? null : <> · <span className="sr-only">target </span>{fmtPlan('php', target)}</>;
-  if (v.value === null) return <td className={CELL}><Waiting />{target !== undefined && <span className={sub}>target {fmtPlan('php', target)}</span>}</td>;
-  const pct = pctOfGmv(v.value, w.gmv.value);
+  const t = target === undefined ? null : <> · <span className="sr-only">target </span>{fmtPlan('php', shown(target))}</>;
+  const value = shown(v.value);
+  if (value === null) return <td className={CELL}><Waiting />{target !== undefined && <span className={sub}>target {fmtPlan('php', target)}</span>}</td>;
+  const pct = pctOfGmv(value, w.gmv.value);
   return (
     <td className={CELL}>
-      <span className={cn('font-semibold', v.value < 0 && 'text-[var(--status-crit)]')}>{fmtPlan('php', v.value)}</span>
+      <span className={cn('font-semibold', value < 0 && 'text-[var(--status-crit)]')}>{fmtPlan('php', value)}</span>
       <span className={sub}>{v.partial ? 'partial' : pct === null ? '—' : fmtMarginPct(pct)}{t}</span>
     </td>
   );
