@@ -8,6 +8,9 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+### Health Report: Lazada's part of Marketplace net is before vouchers (BHR-12 follow-up, 2026-12-04)
+- A read-only check of 25 real Lazada orders showed Lazada's `order.price` (what Coop counts) equals the item prices before seller and platform vouchers (₱9,420 vs ₱7,203 paid). The Marketplace net tip and the data catalog now say so instead of "already net". Numbers unchanged. Owner picked option A (2026-12-04): a later slice makes Lazada net = before vouchers minus seller vouchers.
+
 ## Unreleased — Sales › Compare channels: Gross | Net switch on Revenue (SALES-GN-01, BHR-12 Slice B)
 
 Owner 2026-12-04 approved the mockup. Story
