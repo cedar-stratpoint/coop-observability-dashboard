@@ -36,6 +36,22 @@ export interface ModalState {
   /** A save is in flight: nothing closes the modal (Cancel, ✕, Escape, the scrim) until it answers, so a failure is shown here, never lost. */
   saving?: boolean;
 }
+export const SAVE_THREW = 'Could not reach Coop. Nothing may have saved; check History.';
+/**
+ * One save: `saving` on while it runs and ALWAYS off after (try/finally), so a save that throws (a network drop, a deploy, a 500 from a
+ * server action) never leaves the modal stuck open; the person reads why in the modal. setState after the modal closed is a no-op.
+ */
+export async function runSave(save: () => Promise<string | null>, setState: (f: (s: ModalState) => ModalState) => void, setErr: (e: string | null) => void): Promise<void> {
+  setState((s) => ({...s, saving: true})); setErr(null);
+  try {
+    const err = await save();
+    if (err) setErr(err);
+  } catch {
+    setErr(SAVE_THREW);
+  } finally {
+    setState((s) => ({...s, saving: false}));
+  }
+}
 /** Whether the modal may close now: never while a save is in flight. */
 export const closeAllowed = (s: ModalState): boolean => !s.saving;
 /** After a save: close the modal only if it is still the one that started the save (another cell's modal opened meanwhile stays open). */
@@ -203,11 +219,8 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const save = async () => {
     if (!canSave || pending) return;
-    setState((s) => ({...s, saving: true})); setSaveErr(null);
     const typed = goal !== null && picked ? typedMeta(top, goal, months, nowIdx) : null;
-    const err = await onSave({draft: final, typed, base, next: fLines, changes, focus: top});
-    setState((s) => ({...s, saving: false})); // a no-op once the save closed the modal
-    if (err) setSaveErr(err);
+    await runSave(() => onSave({draft: final, typed, base, next: fLines, changes, focus: top}), setState, setSaveErr);
   };
 
   const set = (f: (s: ModalState) => ModalState) => setState(f);
