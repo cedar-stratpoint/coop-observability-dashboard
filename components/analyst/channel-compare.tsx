@@ -21,6 +21,8 @@ import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} from './playbook';
 import {InfoTip} from './info-tip';
+import {GROSS_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
+import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
@@ -57,7 +59,9 @@ function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp):
   const f = (figs ?? []).find((x) => re.test(x.label) && (!exclude || !exclude.test(x.label)));
   return f ? f.value : null;
 }
-type ChannelMetrics = Record<Metric, number | null>;
+// gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and a custom range's Website (line items) carry it. The stamped
+// digest comparison has no gross, so Shopee, Lazada and the week's Website read "—" in Gross.
+type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null};
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
 // shopee/lazada: summed from the digest's per-day series; undefined when the row
@@ -130,24 +134,34 @@ const fmt = (m: Metric, n: number) => {
 
 // ── comparison chart ─────────────────────────────────────────────────────────────
 function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metrics: Record<Channel, ChannelMetrics | null>; channels: Channel[]; metric: Metric; setMetric: (m: Metric) => void; custom?: CustomView | null}) {
+  // Revenue's Gross | Net switch (SALES-GN-01): Net is today's number and the default.
+  const [basis, setBasis] = useState<RevenueBasis>('net');
+  const isGross = metric === 'revenue' && basis === 'gross';
   // Ad-spend / ROAS: show every channel with a value of 0 when it has no spend
   // (rather than dropping it), so the comparison reads at a glance. Not under a
   // custom range: no channel has per-day ad data, so a 0 there would be false.
   const isAdMetric = metric === 'adSpend' || metric === 'roas';
+  const net = (c: Channel) => metrics[c]?.revenue ?? null;
   const rows = channels
     .map((c) => {
-      const raw = metrics[c]?.[metric] ?? null;
+      const m = metrics[c];
+      const raw = metric === 'revenue' ? (m ? revenueFor(m, basis) : null) : (m?.[metric] ?? null);
       return {c, value: raw == null && isAdMetric && !custom ? 0 : raw};
     })
-    .filter((r): r is {c: Channel; value: number} => r.value != null);
-  const max = Math.max(1, ...rows.map((r) => r.value));
+    // In Gross a channel with sales but no gross keeps its column and reads "—".
+    .filter((r): r is {c: Channel; value: number | null} => r.value != null || (isGross && net(r.c) != null));
+  const max = Math.max(1, ...rows.map((r) => r.value ?? 0));
+  const grossNotes = grossGapNotes(
+    channels.filter((c) => net(c) != null).map((c) => ({channel: c, revenue: net(c), gross: metrics[c]?.gross})),
+    custom ? {} : {website: 'not in the weekly digest; pick dates to see it'},
+  );
 
   return (
     <Card>
       <CardContent className="p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-            Compare channels <InfoTip text={METRIC_HINTS[metric]} />
+            Compare channels <InfoTip text={isGross ? GROSS_HINT : METRIC_HINTS[metric]} />
           </div>
           <div className="max-md:-mx-1 max-md:overflow-x-auto max-md:px-1">
           <div
@@ -179,6 +193,11 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
           </div>
           </div>
         </div>
+        {metric === 'revenue' && (
+          <div className="mb-3 flex justify-end">
+            <RevenueBasisSwitch value={basis} onChange={setBasis} notes={grossNotes} />
+          </div>
+        )}
         {rows.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             {custom ? (isAdMetric ? 'Ad spend and ROAS are only reported for the full period.' : noSalesOnDays(channels, custom)) : 'No data for this metric in the selected channels.'}
@@ -201,14 +220,20 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
               const meta = CH[c];
               return (
                 <div key={c} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-                  <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(metric, value)}</div>
-                  <div
-                    className="w-full max-w-[112px] rounded-t-xl shadow-sm transition-all"
-                    style={{
-                      height: Math.max(6, (value / max) * 130),
-                      backgroundImage: `linear-gradient(180deg, ${meta.accent} 0%, color-mix(in oklab, ${meta.accent} 72%, white) 100%)`,
-                    }}
-                  />
+                  {value === null ? (
+                    <div className="text-[15px] font-semibold text-muted-foreground" aria-label={`${meta.label}: no gross figure`}>—</div>
+                  ) : (
+                    <>
+                      <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(metric, value)}</div>
+                      <div
+                        className="w-full max-w-[112px] rounded-t-xl shadow-sm transition-all"
+                        style={{
+                          height: Math.max(6, (value / max) * 130),
+                          backgroundImage: `linear-gradient(180deg, ${meta.accent} 0%, color-mix(in oklab, ${meta.accent} 72%, white) 100%)`,
+                        }}
+                      />
+                    </>
+                  )}
                 </div>
               );
             })}

@@ -17,12 +17,15 @@ export function SegmentedControl<T extends string>({
   onChange,
   ariaLabel,
   tint = false,
+  touch = false,
 }: {
   options: readonly SegmentOption<T>[];
   value: T;
   onChange: (value: T) => void;
   ariaLabel?: string;
   tint?: boolean;
+  /** 44px tall buttons, for a control people tap on a phone. */
+  touch?: boolean;
 }) {
   const hasHints = options.some((o) => o.hint);
   const group = (
@@ -38,6 +41,7 @@ export function SegmentedControl<T extends string>({
             aria-pressed={on}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-[5px] px-2.5 py-1 font-medium whitespace-nowrap transition-[color,background-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100',
+              touch && 'min-h-11 px-4',
               on ? 'bg-muted text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
             )}
             style={tinted ? {background: `color-mix(in oklab, ${opt.dot} 16%, var(--card))`, boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${opt.dot} 45%, transparent)`} : undefined}
