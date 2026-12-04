@@ -83,6 +83,9 @@ revoke all on public.plan_versions, public.plan_targets, public.plan_actuals, pu
 -- opening_cash (the bank balance at the start of the first plan month; the workbook has no such cell) is the one value that may be negative and is only accepted for the first plan month; derived cash starts from it.
 -- opening_inventory (workbook row 44, pesos) and opening_customers (row 120, a count) are also first-month-only and never negative; typed by an admin (the workbook's opening values are plan assumptions, BHR-06).
 -- ROAS and opening cash are not required to close a month (plan_close_month counts the 21 lines), but a close locks them and an unlock logs them. CREATE OR REPLACE makes re-running this file safe. Errors are plain message codes the action maps to words.
+-- BHR-10 overrides (owner design 2026-12-03): the three SYNCED GMV channels may be typed over for a month: gmv_marketplace, gmv_website, gmv_events (rows 48-50).
+-- The metric id says it is an override (no extra column); the app applies it over the synced value. Same month lock, compare-and-set and log; p_amount null clears it
+-- (Reset, logged 'clear'). Never negative. Computed lines (Total GMV, COGS, CM1-CM3, ad spend, overhead, EBITDA) are never typed over. Overrides never count towards a close.
 create or replace function public.plan_set_actual(p_month date, p_metric text, p_amount numeric, p_expected numeric, p_by text)
 returns jsonb
 language plpgsql
@@ -94,7 +97,8 @@ declare
   had boolean;
   ts  timestamptz := now();
 begin
-  if p_metric is null or p_metric not in ('salaries','rent','accounting','tech','growth_consultant','rnd','marketplace_cogs','website_cogs','events_cogs','content_socials','other_spend','platform_fees','fulfilment','event_costs','ad_marketplace','ad_website','event_marketing','roas','bridge_funding','liability_settlement','freight_onetime','inv_purchases_paid','opening_cash','opening_inventory','opening_customers') then
+  if p_metric is null or p_metric not in ('salaries','rent','accounting','tech','growth_consultant','rnd','marketplace_cogs','website_cogs','events_cogs','content_socials','other_spend','platform_fees','fulfilment','event_costs','ad_marketplace','ad_website','event_marketing','roas','bridge_funding','liability_settlement','freight_onetime','inv_purchases_paid','opening_cash','opening_inventory','opening_customers',
+                                                 'gmv_marketplace','gmv_website','gmv_events') then
     raise exception 'invalid_line';
   end if;
   if p_month is null or p_month <> date_trunc('month', p_month)::date then raise exception 'invalid_month'; end if;
@@ -192,12 +196,15 @@ grant execute on function public.plan_unlock_month(date, text, text) to service_
 
 
 -- ---------------------------------------------------------------------------------------------------------------------------------
--- BHR-05: change future-month targets as a NEW plan version. Append-only: the newest version is copied, the edited cells replaced, and the
+-- BHR-05 / BHR-10 Slice D: change input targets as a NEW plan version. Append-only: the newest version is copied, the edited cells replaced, and the
 -- result inserted as a new version (who, when, reason). Old versions and their targets are never touched, so a closed month keeps being judged
 -- against the version recorded at its close. p_changes is a json array of {month, metric, value} (pesos for money, a ratio for percentages).
 -- Rules, all raised as plain codes: a reason is required; the caller must have seen the newest version (p_expected_version, else
--- 'stale_version'); a closed month and a month before the current Manila month are rejected; Total GMV is calculated, never typed (it is
--- re-summed from the three channels for every month touched); an unknown cell is rejected. One global advisory lock serialises two editors.
+-- 'stale_version'); only the sheet's INPUT targets may be typed (input_ids, the same list as INPUT_TARGET_IDS in src/plan-compute.ts; a computed
+-- target is 'derived_target', Total GMV 'calculated_target'); a monthly target only from the current Manila month on and never in a closed month;
+-- a setting (setting_ids: one value for the whole plan, stored in every month) is written to EVERY month of the new version, whatever the month
+-- sent (closed months still read the version they closed under); an unknown cell is rejected. Targets built from an input are NOT recalculated
+-- (the workbook's target formulas are a later slice). One global advisory lock serialises two editors.
 create or replace function public.plan_edit_targets(p_changes jsonb, p_reason text, p_by text, p_expected_version bigint)
 returns jsonb
 language plpgsql
@@ -205,6 +212,8 @@ security definer
 set search_path = public
 as $$
 declare
+  input_ids constant text[] := array['r8','roas','r10','r12','r13','r14','r16','r17','r18','r19','r20','r24','r25','r26','r28','r29','r30','r31','r33','r34','r35','r36','r37','r38','inv_purchases','r44','coverage','r46','bridge_funding','liability_settlement','freight_onetime','r98','r99','r100','r101','r102','r105','r106','r109','repeat_rate','aov','r120'];
+  setting_ids constant text[] := array['r44','coverage','r98','r99','r100','r101','r102','r105','r106','r109','repeat_rate','aov','r120'];
   cur_ver bigint;
   new_ver bigint;
   ts timestamptz := now();
@@ -214,7 +223,6 @@ declare
   mt text;
   val numeric;
   n int := 0;
-  touched date[] := '{}';
 begin
   if p_reason is null or btrim(p_reason) = '' then raise exception 'reason_required'; end if;
   if p_changes is null or jsonb_typeof(p_changes) <> 'array' or jsonb_array_length(p_changes) = 0 then raise exception 'no_changes'; end if;
@@ -232,16 +240,19 @@ begin
     begin m := (c->>'month')::date; exception when others then raise exception 'invalid_month'; end;
     if m is null or m <> date_trunc('month', m)::date then raise exception 'invalid_month'; end if;
     if mt = 'gmv_total' then raise exception 'calculated_target'; end if;
-    -- Only workbook INPUT targets may be typed. Every derived or cost-line target (CM, EBITDA, cash, coverage, customers, CAC, the cost lines) is a workbook formula result: never typed.
-    if mt not in ('gmv_events','gmv_website','gmv_marketplace','overhead','roas') then
+    if mt is null or not (mt = any (input_ids)) then
       if exists (select 1 from plan_targets where plan_version = cur_ver and metric = mt) then raise exception 'derived_target'; end if;
+      raise exception 'unknown_target';
     end if;
-    if exists (select 1 from plan_month_closes where month = m) then raise exception 'month_closed'; end if;
-    if m < this_month then raise exception 'past_month'; end if;
-    if not exists (select 1 from plan_targets where plan_version = cur_ver and month = m and metric = mt) then raise exception 'unknown_target'; end if;
+    if mt = any (setting_ids) then
+      if not exists (select 1 from plan_targets where plan_version = cur_ver and metric = mt) then raise exception 'unknown_target'; end if;
+    else
+      if exists (select 1 from plan_month_closes where month = m) then raise exception 'month_closed'; end if;
+      if m < this_month then raise exception 'past_month'; end if;
+      if not exists (select 1 from plan_targets where plan_version = cur_ver and month = m and metric = mt) then raise exception 'unknown_target'; end if;
+    end if;
     if abs(val) > 1e12 then raise exception 'invalid_change'; end if;
     n := n + 1;
-    touched := touched || m;
   end loop;
 
   new_ver := nextval(pg_get_serial_sequence('public.plan_versions', 'id'));
@@ -252,15 +263,23 @@ begin
     select new_ver, month, metric, value, note from plan_targets where plan_version = cur_ver;
   for c in select * from jsonb_array_elements(p_changes) loop
     update plan_targets set value = (c->>'value')::numeric
-      where plan_version = new_ver and month = (c->>'month')::date and metric = c->>'metric';
+      where plan_version = new_ver and metric = c->>'metric' and (c->>'metric' = any (setting_ids) or month = (c->>'month')::date);
   end loop;
-  -- Total GMV is the sum of its three channels, re-summed for each month touched.
-  update plan_targets t set value = s.total
-    from (select month, sum(value) as total from plan_targets
-          where plan_version = new_ver and metric in ('gmv_events','gmv_website','gmv_marketplace') and month = any (touched) group by month) s
-    where t.plan_version = new_ver and t.metric = 'gmv_total' and t.month = s.month;
   return jsonb_build_object('plan_version', new_ver, 'changes', n, 'created_at', ts);
 end;
 $$;
 revoke all on function public.plan_edit_targets(jsonb, text, text, bigint) from public, anon, authenticated;
 grant execute on function public.plan_edit_targets(jsonb, text, text, bigint) to service_role;
+
+-- BHR-10 Slice D: what each plan version changed, for the History drawer. One row per target cell whose value differs from the version just before
+-- it (a version IS the change: who, when, why). Read-only, derived, nothing stored. security_invoker: it reads with the caller's rights, so the RLS
+-- on plan_versions / plan_targets (no policies) still keeps everyone but the service role out.
+create or replace view public.plan_target_changes with (security_invoker = true) as
+select v.id as plan_version, v.label, v.reason, v.created_by, v.created_at, t.month, t.metric, p.value as old_value, t.value as new_value
+from public.plan_versions v
+cross join lateral (select max(w.id) as id from public.plan_versions w where w.id < v.id) prev
+join public.plan_targets t on t.plan_version = v.id
+join public.plan_targets p on p.plan_version = prev.id and p.month = t.month and p.metric = t.metric
+where p.value is distinct from t.value;
+revoke all on public.plan_target_changes from public, anon, authenticated;
+grant select on public.plan_target_changes to service_role;
