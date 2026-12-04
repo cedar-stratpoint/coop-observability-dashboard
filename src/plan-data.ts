@@ -3,7 +3,7 @@ import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
 import {assemblePlan, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
-import {eventsCells, marketplaceCells, totalCells, websiteCells} from './plan-gmv';
+import {eventsCells, marketplaceCells, totalCells, websiteCells, websiteNetCells} from './plan-gmv';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
 import {getCrmOrdersForPlan} from './crm-data';
@@ -79,9 +79,12 @@ export async function getGmvActuals(months: readonly string[], nowKey: string, o
   return (await getGmvActualsSynced(months, nowKey, opts)).gmv;
 }
 
-/** getGmvActuals plus when the Website orders were last read from the CRM Worker (BHR-09: they sync on Refresh). Null = not read. */
-export async function getGmvActualsSynced(months: readonly string[], nowKey: string, opts?: {fresh?: boolean}): Promise<{gmv: GmvActuals; webSyncedAt: string | null}> {
-  if (usingPlanMock() || months.length === 0) return {gmv: noGmvActuals(months), webSyncedAt: null};
+/**
+ * getGmvActuals plus when the Website orders were last read from the CRM Worker (BHR-09: they sync on Refresh; null = not read) and the Website
+ * NET revenue by month (BHR-12: Σ totalPrice from the SAME CRM read, no extra fetch; never snapshotted at close, so a closed month reads it live).
+ */
+export async function getGmvActualsSynced(months: readonly string[], nowKey: string, opts?: {fresh?: boolean}): Promise<{gmv: GmvActuals; webSyncedAt: string | null; webNet: ActualCell[]}> {
+  if (usingPlanMock() || months.length === 0) return {gmv: noGmvActuals(months), webSyncedAt: null, webNet: months.map(() => GAP)};
   const today = phDay(Date.now());
   const fromDay = `${months[0].slice(0, 7)}-01`;
   const [orders, events, digests, daily, crm] = await Promise.all([
@@ -101,7 +104,7 @@ export async function getGmvActualsSynced(months: readonly string[], nowKey: str
   const gmv_events = eventsCells(months, nowKey, pos);
   const gmv_website = websiteCells(months, nowKey, crm);
   const gmv_marketplace = marketplaceCells(months, nowKey, buckets);
-  return {gmv: {gmv_events, gmv_website, gmv_marketplace, gmv_total: totalCells([gmv_events, gmv_website, gmv_marketplace])}, webSyncedAt: crm?.syncedAt ?? null};
+  return {gmv: {gmv_events, gmv_website, gmv_marketplace, gmv_total: totalCells([gmv_events, gmv_website, gmv_marketplace])}, webSyncedAt: crm?.syncedAt ?? null, webNet: websiteNetCells(months, nowKey, crm)};
 }
 
 // ---- BHR-03: typed monthly lines ------------------------------------------------------------------------------------------------
