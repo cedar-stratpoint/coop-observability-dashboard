@@ -2,6 +2,7 @@
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {focusInto} from './dialog-focus';
 import {ChevronRight, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
@@ -428,27 +429,29 @@ const lineOfKey = (k: string): Cell['line'] => { const l = k.split('|')[1]; retu
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
 
 /**
- * The overlay: a centred dialog, a bottom sheet under 600px. Focus is trapped inside; Escape, the scrim and Cancel close it and give focus back to
- * the cell (the caller's onClose), except while a save is in flight (closeAllowed). The page behind does not scroll while it is open.
+ * The overlay: a centred dialog, a bottom sheet under 600px. Focus is trapped inside; Escape and the scrim close it and give focus back to the opener
+ * (the caller's onClose), except while `canClose` says no (a save in flight). The page behind does not scroll while it is open. Shared by the BHR-11
+ * breakdown modal and the BHR-13 channel CM panel.
  */
-export function BreakdownModal(props: BreakdownProps) {
+export function DialogShell({onClose, canClose = () => true, labelledBy, testId, children}: {onClose: (refocus: boolean) => void; canClose?: () => boolean; labelledBy: string; testId: string; children: React.ReactNode}) {
   const panel = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(props.onClose);
-  const stateRef = useRef(props.state);
-  useEffect(() => { closeRef.current = props.onClose; stateRef.current = props.state; });
+  const closeRef = useRef(onClose);
+  const canRef = useRef(canClose);
+  useEffect(() => { closeRef.current = onClose; canRef.current = canClose; });
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
     if (!mounted) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    focusInto(panel.current, document.activeElement); // runs after the content's own effects (children first), so BHR-11's field keeps its focus
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (closeAllowed(stateRef.current)) closeRef.current(true); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (canRef.current()) closeRef.current(true); return; }
       if (e.key !== 'Tab' || !panel.current) return;
       const els = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
       if (!els.length) return;
       const first = els[0], last = els[els.length - 1], at = document.activeElement;
-      if (!panel.current.contains(at)) { e.preventDefault(); first.focus(); }
+      if (!panel.current.contains(at) || at === panel.current) { e.preventDefault(); (e.shiftKey && at === panel.current ? last : first).focus(); }
       else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
     };
@@ -458,10 +461,15 @@ export function BreakdownModal(props: BreakdownProps) {
   if (!mounted) return null;
   return createPortal(
     <div data-breakdown-scrim className="fixed inset-0 z-[78] grid place-items-center overscroll-contain bg-foreground/40 p-4 max-[600px]:place-items-end max-[600px]:p-0"
-      onMouseDown={(e) => { if (e.target === e.currentTarget && closeAllowed(props.state)) props.onClose(true); }}>
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="bm-title" data-testid="breakdown-modal"
-        className="max-h-[min(88vh,800px)] w-[min(600px,100%)] overflow-auto rounded-2xl border border-border bg-card px-[18px] py-4 text-card-foreground shadow-2xl animate-in fade-in zoom-in-[0.985] slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-[600px]:max-h-[92vh] max-[600px]:w-full max-[600px]:rounded-b-none max-[600px]:border-b-0 max-[600px]:px-4 max-[600px]:pb-[calc(16px+env(safe-area-inset-bottom,0px))] max-[600px]:pt-3.5 max-[600px]:zoom-in-100 max-[600px]:slide-in-from-bottom-6">
-        <BreakdownPanel {...props} />
+      onMouseDown={(e) => { if (e.target === e.currentTarget && canClose()) onClose(true); }}>
+      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelledBy} data-testid={testId} tabIndex={-1}
+        className="max-h-[min(88vh,800px)] w-[min(600px,100%)] overflow-auto rounded-2xl outline-none border border-border bg-card px-[18px] py-4 text-card-foreground shadow-2xl animate-in fade-in zoom-in-[0.985] slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-[600px]:max-h-[92vh] max-[600px]:w-full max-[600px]:rounded-b-none max-[600px]:border-b-0 max-[600px]:px-4 max-[600px]:pb-[calc(16px+env(safe-area-inset-bottom,0px))] max-[600px]:pt-3.5 max-[600px]:zoom-in-100 max-[600px]:slide-in-from-bottom-6">
+        {children}
       </div>
     </div>, document.body);
+}
+
+/** The BHR-11 breakdown modal: the panel in the shared overlay; nothing closes it while its save is in flight (closeAllowed). */
+export function BreakdownModal(props: BreakdownProps) {
+  return <DialogShell onClose={props.onClose} canClose={() => closeAllowed(props.state)} labelledBy="bm-title" testId="breakdown-modal"><BreakdownPanel {...props} /></DialogShell>;
 }

@@ -1,7 +1,8 @@
 // BHR-12: each channel's net revenue and gross margin per month. Synthetic numbers only.
 import {describe, expect, it} from 'vitest';
-import {CHANNEL_COGS, channelMarginCells, channelMonthRows, channelNetCells, fmtMarginPct} from '../src/plan-channel-margin';
+import {CHANNEL_COGS, channelMarginCells, channelMonthRows, channelNetCells, cm3Line, fmtMarginPct} from '../src/plan-channel-margin';
 import {GAP, PLAN_MONTHS, resolveActuals, type ActualCell} from '../src/plan-compute';
+import {cmWaterfall} from '../src/plan-cm3';
 
 const ok = (value: number): ActualCell => ({value, state: 'ok'});
 const partial = (value: number): ActualCell => ({value, state: 'partial', note: 'Some Shopee or Lazada days are missing.'});
@@ -74,26 +75,42 @@ describe('A5 negative: with no COGS typed nothing that exists moves', () => {
   });
 });
 
-describe('channelMonthRows: the See all months table, newest first', () => {
+describe('channelMonthRows: the See all months table, newest first (BHR-13: with the CM waterfall)', () => {
   const months = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01'];
-  const rows = channelMonthRows({
-    months, nowKey: '2026-10',
-    gmv: [ok(100), partial(50), ok(20), GAP, GAP],
-    targets: [90, 60, 80, 100, null],
-    net: [ok(100), partial(50), ok(20), GAP, GAP],
-    cogs: [40, 30, null, null, null],
-  });
-  it('runs from the current month back to the first, never into the future', () => {
+  // Per month: a Marketplace-only fixture with GMV = row 48, COGS row 52 (Oct: COGS not typed); the other channels zero.
+  const base = {49: 0, 50: 0, 53: 0, 54: 0, 59: 0, 60: 0, 61: 0, 66: 0, 67: 0, 68: 0, 69: 0, 70: 0};
+  const at = (gmv: number | null, cogs: number | null, part = false) => cmWaterfall((r) => ({value: ({...base, 48: gmv, 52: cogs} as Record<number, number | null>)[r] ?? null, partial: part && r === 48}));
+  const cm = [at(100, 40), at(50, 20, true), at(20, null), at(null, null), at(null, null)].map((w) => ({actual: w.mp, target: w.mp}));
+  const rows = channelMonthRows({months, nowKey: '2026-10', gmv: [ok(100), partial(50), ok(20), GAP, GAP], targets: [90, 60, 80, 100, null], cm});
+  it('runs from the current month back to the first, never into the future, each with its plan index', () => {
     expect(rows.map((r) => r.month)).toEqual(['2026-10-01', '2026-09-01', '2026-08-01']);
     expect(rows.map((r) => r.current)).toEqual([true, false, false]);
+    expect(rows.map((r) => r.index)).toEqual([2, 1, 0]);
   });
-  it('carries cost and margin per month; missing COGS leaves both waiting (null)', () => {
-    expect(rows[2]).toMatchObject({cost: 40, target: 90, margin: {value: 60, state: 'ok'}});
-    expect(rows[0]).toMatchObject({cost: null, margin: GAP});
+  it('carries the channel\'s CM1 and CM3 per month; missing COGS leaves them waiting (null), never 0', () => {
+    expect(rows[2]).toMatchObject({target: 90});
+    expect(rows[2].actual.cm1.value).toBe(60);
+    expect(rows[2].actual.cm3.value).toBe(60);
+    expect(rows[0].actual.cm1.value).toBeNull();
+    expect(rows[0].actual.cm1.missing).toEqual([52]);
   });
-  it('a partial month is flagged, and so is its margin', () => {
+  it('a partial month is flagged', () => {
     expect(rows[1].partial).toBe(true);
-    expect(rows[1].margin).toMatchObject({value: 40, state: 'partial'});
+    expect(rows[1].actual.cm1.partial).toBe(true);
     expect(rows[2].partial).toBe(false);
+  });
+});
+
+describe('cm3Line: the CM3 line in a channel card month box (BHR-13)', () => {
+  const base = {49: 0, 50: 0, 53: 0, 54: 0, 59: 0, 60: 0, 61: 0, 67: 0, 68: 0, 69: 0, 70: 0};
+  const mp = (rows: Record<number, number | null>, part = false) => cmWaterfall((r) => ({value: ({...base, ...rows} as Record<number, number | null>)[r] ?? null, partial: part && r === 48})).mp;
+  const plan = mp({48: 100_000, 52: 40_000, 66: 50_000});
+  it('₱, % of GMV and the target; red below zero', () => {
+    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 20_000}), plan)).toEqual({value: '₱40k', neg: false, note: '40.0% of GMV', negNote: false, target: '₱10k'});
+    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 90_000}), plan)).toEqual({value: '−₱30k', neg: true, note: '−30.0% of GMV', negNote: true, target: '₱10k'});
+  });
+  it('partial says partial; a missing line waits (never ₱0)', () => {
+    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: 20_000}, true), plan).note).toBe('partial');
+    expect(cm3Line(mp({48: 100_000, 52: 40_000, 66: null}), plan)).toMatchObject({value: '—', note: ''});
   });
 });
