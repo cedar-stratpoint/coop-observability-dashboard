@@ -12,7 +12,7 @@ vi.mock('@/src/plan-model', async () => await import('../src/plan-model'));
 vi.mock('@/src/plan-solve', async () => await import('../src/plan-solve'));
 vi.mock('@/src/plan-breakdown', async () => await import('../src/plan-breakdown'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
-import {BreakdownPanel, freshState, solveSig, type BreakdownProps, type ModalState} from '../components/analyst/breakdown-modal';
+import {BreakdownPanel, closeAllowed, closeIfSaved, freshState, solveSig, type BreakdownProps, type ModalState} from '../components/analyst/breakdown-modal';
 import {recompute, recomputeTargets, type ModelInputs} from '../src/plan-model';
 import {option, optionParts} from '../src/plan-solve';
 import {applyDraft, cellKey, changedLines, displayLines, storedStale, fmtValue, groupChanges, inputText, nowIndex, parseInput, savePayload, undoDraft, valueAt, type Cell} from '../src/plan-breakdown';
@@ -248,5 +248,31 @@ describe('single-driver target that its driver cannot reach', () => {
     expect(h).not.toContain('data-coop-changes');
     expect(h).toContain('<fieldset');
     expect(text(h)).toMatch(/GMV growth, Oct'26 can't reach .*Pick another line/);
+  });
+});
+
+describe('a save in flight keeps the modal open (BHR-11 final review)', () => {
+  const c = t(24, 0);
+  const drafted = {draft: {[cellKey(c)]: {cell: c, value: 0.25}}, texts: {[cellKey(c)]: '25'}};
+  it('while saving: Saving… shows, Save, Cancel and ✕ are disabled', () => {
+    const h = html(props(c, {}, {...drafted, saving: true}));
+    expect(h).toMatch(/<button[^>]*data-modal-save[^>]*disabled=""[^>]*>Saving…</);
+    expect(h).toMatch(/<button[^>]*data-modal-cancel[^>]*disabled=""/);
+    expect(h).toMatch(/<button[^>]*aria-label="Close"[^>]*disabled=""/);
+  });
+  it('not saving: Cancel and ✕ are enabled', () => {
+    const h = html(props(c, {}, drafted));
+    expect(h).not.toMatch(/<button[^>]*data-modal-cancel[^>]*disabled=""/);
+    expect(h).not.toMatch(/<button[^>]*aria-label="Close"[^>]*disabled=""/);
+  });
+  it('Escape and the scrim ask closeAllowed: no while saving', () => {
+    expect(closeAllowed({...freshState(c), saving: true})).toBe(false);
+    expect(closeAllowed(freshState(c))).toBe(true);
+  });
+  it('a save that answers closes only the modal that started it', () => {
+    const first = {id: 1, key: 'a'}, other = {id: 2, key: 'b'};
+    expect(closeIfSaved(first, 1)).toBeNull();
+    expect(closeIfSaved(other, 1)).toBe(other); // another cell's modal opened meanwhile: it stays open
+    expect(closeIfSaved(null, 1)).toBeNull();
   });
 });
