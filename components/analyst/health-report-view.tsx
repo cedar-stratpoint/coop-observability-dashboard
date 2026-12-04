@@ -543,7 +543,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   }, [lightUp, plan.months]);
 
   // BHR-11: the breakdown modal. One at a time; its state lives here so "show in grid" can park it and "Back to edit" bring it back.
-  const inputs = useMemo<ModelInputs>(() => ({plan: {months: plan.months, targets: plan.targets}, gmv, raw: lines, closes}), [plan.months, plan.targets, gmv, lines, closes]);
+  const inputs = useMemo<ModelInputs>(() => ({plan: {months: plan.months, targets: plan.targets, pins: plan.pins}, gmv, raw: lines, closes}), [plan.months, plan.targets, plan.pins, gmv, lines, closes]);
   // `id` tells one opening from the next, so a save that answers late closes only the modal that started it.
   const [modal, setModal] = useState<{id: number; state: ModalState; from: HTMLElement | null; key: string} | null>(null);
   const modalSeq = useRef(0);
