@@ -236,7 +236,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   const items = history?.of(top) ?? [];
   const last = items[0];
   const histRef = history?.cellRef(top) ?? null;
-  const operandName = (o: Operand) => o.line === null ? o.label : lineLabel(o.line);
+  const operandName = (o: Operand) => o.line === null ? o.label : lineLabel(o.line, o.month);
   const operandSmall = (o: Operand) => {
     const bits: string[] = [];
     if (o.side && o.side !== top.side) bits.push(o.side);
@@ -280,13 +280,13 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
       {state.stack.length > 1 && (
         <nav aria-label="Breakdown path" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
           {state.stack.map((c, i) => i < state.stack.length - 1
-            ? <span key={cellKey(c)} className="inline-flex items-center gap-1.5"><button type="button" data-crumb className={LINK} onClick={() => crumb(i)}>{lineLabel(c.line)}{c.month === null ? '' : ` · ${monthTag(months[c.month])}`}</button><ChevronRight aria-hidden className="size-3" /></span>
-            : <span key={cellKey(c)}>{lineLabel(c.line)}</span>)}
+            ? <span key={cellKey(c)} className="inline-flex items-center gap-1.5"><button type="button" data-crumb className={LINK} onClick={() => crumb(i)}>{lineLabel(c.line, c.month)}{c.month === null ? '' : ` · ${monthTag(months[c.month])}`}</button><ChevronRight aria-hidden className="size-3" /></span>
+            : <span key={cellKey(c)}>{lineLabel(c.line, c.month)}</span>)}
         </nav>
       )}
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-start gap-2.5">
         <div className="min-w-0">
-          <h2 id="bm-title" className="font-serif text-[22px] font-normal leading-tight">{lineLabel(top.line)}</h2>
+          <h2 id="bm-title" className="font-serif text-[22px] font-normal leading-tight">{lineLabel(top.line, top.month)}</h2>
           <div className="mt-0.5 text-[12.5px] text-muted-foreground">
             {top.month === null ? 'Plan setting · all months' : `${monthTag(months[top.month])} · ${top.side}`}
             {monthClosed && <span data-month-closed className="ml-1.5 rounded-md bg-muted px-1.5 py-px text-[10.5px] font-semibold">Month closed</span>}
@@ -307,7 +307,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
       )}
 
       {b && (computed
-        ? b.formulaText && <p className="text-muted-foreground">{lineLabel(top.line)} = <b className="font-semibold text-foreground">{b.formulaText}</b></p>
+        ? b.formulaText && <p className="text-muted-foreground">{lineLabel(top.line, top.month)} = <b className="font-semibold text-foreground">{b.formulaText}</b></p>
         : <p className="text-muted-foreground">{kind === 'synced' ? 'A synced number. You can type over it.' : kind === 'typed' ? 'A number you type.' : 'An input: every line built from it is worked out again.'}</p>)}
 
       {!b ? <p className="rounded-lg bg-muted/60 px-3 py-2 text-muted-foreground">This line has no breakdown.</p>
@@ -367,7 +367,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
           <ul className="mt-1 grid">
             {grouped.here.slice(0, 10).map((c) => (
               <li key={cellKey(c.cell)} className={cn('flex justify-between gap-2.5 border-b border-dashed border-border py-1 tabular-nums', sameCell(c.cell, top) && 'font-semibold')}>
-                <span className="min-w-0 truncate">{lineLabel(c.cell.line)}{c.cell.side === 'actual' && c.cell.line !== 'opening_cash' ? ' actual' : ''}</span>
+                <span className="min-w-0 truncate">{lineLabel(c.cell.line, c.cell.month)}{c.cell.side === 'actual' && c.cell.line !== 'opening_cash' ? ' actual' : ''}</span>
                 <span className="whitespace-nowrap"><s className="text-muted-foreground">{c.before}</s> → <b className="font-semibold">{c.after}</b></span>
               </li>
             ))}
