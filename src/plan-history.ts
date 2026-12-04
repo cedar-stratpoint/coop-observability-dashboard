@@ -252,12 +252,14 @@ export const mergeHistory = (a: readonly HistoryItem[], b: readonly HistoryItem[
 /**
  * The edit that reverts a target entry: a NEW version with the entry's inputs back at their old values (BHR-11: the server works every formula target
  * out again from them), expecting the version the page shows (a version saved meanwhile is refused as stale). A setting is sent with the current
- * month: the engine writes it to every open month. Null when it cannot be reverted, or its first input already holds the old value.
+ * month: the engine writes it to every open month. Null when it cannot be reverted, or every input already holds its old value
+ * (`currentOf`: an input cell's value now).
  */
-export function targetRevertPayload(item: HistoryItem, current: number | null, versionId: number | null, nowKey: string): {changes: TargetChange[]; reason: string; expectedVersion: number} | null {
+export function targetRevertPayload(item: HistoryItem, currentOf: (c: TargetChange) => number | null, versionId: number | null, nowKey: string): {changes: TargetChange[]; reason: string; expectedVersion: number} | null {
   const metric = targetOf(item.cell);
-  if (!metric || !item.cell || !item.revertible || item.superseded || item.closedMonth || item.oldValue === null || current === item.oldValue || versionId === null) return null;
+  if (!metric || !item.cell || !item.revertible || item.superseded || item.closedMonth || item.oldValue === null || versionId === null) return null;
   const changes = item.revertChanges?.length ? item.revertChanges : [{month: item.cell.month === SETTING_CELL ? `${nowKey}-01` : item.cell.month, metric, value: item.oldValue}];
+  if (changes.every((c) => currentOf(c) === c.value)) return null; // every input already holds its old value: nothing to revert
   const r = TARGET_ROW.get(metric);
   return {changes, expectedVersion: versionId, reason: targetReason('revert', r ? rowName(r.row) : metric, item.cell.month === SETTING_CELL ? null : monthTag(item.cell.month))};
 }

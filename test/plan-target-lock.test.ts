@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
-// The plan's computed targets are never typed. BHR-10 Slice D (owner, 2026-12-03): the sheet's INPUT targets (drivers, input lines, settings) ARE editable behind a
-// warning that says the targets built from them don't follow yet; test/plan-target-edit.test.ts covers the open side. The action enforces the lock before the RPC.
+// The plan's computed targets are never written from the browser. BHR-10 Slice D / BHR-11: the sheet's INPUT targets (drivers, input lines, settings) are
+// edited through the breakdown modal and the server works every target built from them out again; test/plan-target-edit.test.ts covers the open side. The action enforces the lock before the RPC.
 const session = vi.hoisted(() => ({email: 'a@x.com' as string | null}));
 const rpc = vi.hoisted(() => vi.fn(async () => ({error: null as null | {message: string}})));
 vi.mock('server-only', () => ({}));

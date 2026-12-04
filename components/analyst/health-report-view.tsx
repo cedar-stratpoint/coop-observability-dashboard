@@ -13,13 +13,17 @@ import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthRepor
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
 import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
-import {SETTING_CELL, cellName, fmtLogValue, fmtTargetValue, historyItems, lineName, mergeHistory, revertPayload, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
-import type {PlanLogEntry} from '@/src/plan-compute';
+import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
+import type {TargetChange} from '@/src/plan-save';
+import {lineLabel, type ModelInputs} from '@/src/plan-model';
+import {cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type Cell, type DraftEntry} from '@/src/plan-breakdown';
+import {BreakdownModal, freshState, type ModalState, type SaveRequest} from './breakdown-modal';
+import type {PlanLogEntry, TypedMeta} from '@/src/plan-compute';
 import {
-  METRICS, settingValue, isSettingTarget, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
+  METRICS, INPUT_TARGET_IDS, settingValue, isSettingTarget, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
   GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, GAP, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {SHEET_ROWS, blockOf, rowName, rowOfLine} from '@/src/plan-sheet';
+import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, blockOf, rowOfLine, sheetRow, targetId} from '@/src/plan-sheet';
 import {CHANNEL_COGS, NET_HELP, channelMarginCells, channelNetCells, fmtMarginPct, type ChannelId} from '@/src/plan-channel-margin';
 import {ChannelMonthsTable} from './channel-months';
 import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, monthLabel, type Actuals, type Edit} from './plan-sheet-rows';
@@ -419,8 +423,8 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
   const [lines, setLines] = useState<LineSeries>(savedLines);
   useEffect(() => { setLines(savedLines); }, [savedLines]);
-  // The INPUTS — DRIVERS block (rows 5 to 46) starts collapsed; Fill in and Enter open it when the next line to type lives there.
-  const [inputsOpen, setInputsOpen] = useState(false);
+  // BHR-11 (owner): the INPUTS — DRIVERS block (rows 5 to 46) starts OPEN ("mas nakakalito" closed); its Hide toggle stays.
+  const [inputsOpen, setInputsOpen] = useState(true);
   const router = useRouter();
   const [unlocking, setUnlocking] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -439,14 +443,14 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     return [id, {net, margin: channelMarginCells(net, summed[CHANNEL_COGS[id]]), netTip: id === 'gmv_website' ? NET_HELP.gmv_website : undefined}];
   })) as Record<ChannelId, {net: ActualCell[]; margin: ActualCell[]; netTip?: string}>, [actuals, summed, webNet, plan.months]);
   // The status line after a save (with Undo), and the History drawer (BHR-10).
-  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+  const [toast, setToast] = useState<{text: string; undo?: () => void; label?: string; ms?: number} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)) : null), [log, targetChanges, closes, nowKey, plan.months]);
   // The plan the page shows NOW (its version moves with every target save): what a later Undo or Revert expects.
   const planRef = useRef(plan);
   useEffect(() => { planRef.current = plan; }, [plan]);
-  /** A target cell's value now (a setting: its current month's), what a Revert expects. */
+  /** A target cell's value now (a setting: its current month's), what the drawer's Revert compares. */
   const targetNow = useCallback((cell: CellRef): number | null => {
     const id = targetOf(cell);
     if (!id) return null;
@@ -466,55 +470,46 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
       const el = document.querySelector<HTMLElement>(`#all-months [data-month="${month}"][data-line="${metric}"]`); // an input, or the button of a consolidated line
       if (el && el.offsetParent !== null) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const start = () => { el.focus({preventScroll: smooth}); if (el.dataset.flow) el.click(); }; // a synced or edited GMV cell opens its popover: the edit flow starts there
-        if (smooth) { el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'center'}); setTimeout(start, reduce ? 0 : 350); } else el.focus();
+        const start = () => { el.focus({preventScroll: smooth}); if (el.dataset.flow) el.click(); }; // a typed or synced cell opens its breakdown modal: the edit flow starts there
+        if (smooth) { el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'center'}); setTimeout(start, reduce ? 0 : 350); } else start();
       } else if (tries > 0) go(tries - 1);
       else document.getElementById('all-months')?.scrollIntoView({behavior: 'smooth', block: 'start'});
     });
     go(6);
   }, []);
   /**
-   * Every save of a line goes through here (a typed cell, an override, Reset, Undo, Revert): the same action, the same stale check, then the grid takes the
-   * number at once and the status line says what happened. A fresh edit offers Undo (= the old value written back as a new save); an Undo or a Revert does not.
+   * Every save of a line goes through here (the modal's actual parts, Undo, Revert): the same action, the same stale check, then the grid takes the
+   * number at once. `from` 'modal' leaves the status line to the modal's save; an Undo or a Revert says what it did.
    */
-  const saveLine = useCallback(async (month: string, metric: string, pesos: number | null, expected: number | null, from: 'edit' | 'undo' | 'revert'): Promise<string | null> => {
-    const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected});
+  const saveLine = useCallback(async (month: string, metric: string, pesos: number | null, expected: number | null, from: 'modal' | 'undo' | 'revert', typed?: TypedMeta): Promise<string | null> => {
+    const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected, ...(typed ? {typed} : {})});
     if (!r.ok) { router.refresh(); return r.error; }
     const i = plan.months.indexOf(month);
     setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
     const tag = monthTag(month), name = lineName(metric) ?? 'Line';
-    if (from === 'edit') {
-      const text = isOverride(metric) ? overrideSavedText(metric, tag, pesos === null) : `${name} ${pesos === null ? 'cleared' : 'saved'} for ${tag}.`;
-      setToast({text, undo: () => { const u = undoPayload({month, metric, pesos, expected}); void saveLine(u.month, u.metric, u.pesos, u.expected, 'undo').then((err) => { if (err) setToast({text: err}); }); }});
-    } else setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
+    if (from !== 'modal') setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
     return null;
   }, [plan.months, router]);
-  /**
-   * BHR-10 Slice D: one target or setting cell saved as a NEW plan version (the engine's editTargetsAction, one change), with the person's reason or an
-   * automatic one. A fresh edit offers Undo: the old value back as another version, expecting whatever version the page shows by then.
-   */
-  const saveTarget = useCallback(async (metric: string, month: string, value: number, why: string, from: 'edit' | 'undo' | 'revert', old: number | null): Promise<string | null> => {
-    const r0 = targetRow(metric), name = r0 ? rowName(r0.row) : metric, setting = isSettingTarget(metric), tag = setting ? null : monthTag(month);
+  /** BHR-11: input target changes saved as ONE new plan version (the server works every formula target out again), expecting the version the page shows. */
+  const saveTargets = useCallback(async (changes: TargetChange[], reason: string, typed?: TypedMeta): Promise<string | null> => {
     const expectedVersion = planRef.current.versionId ?? null;
     if (expectedVersion === null) return 'There is no plan version stored yet.';
-    const r = await editTargetsAction({changes: [{month, metric, value}], reason: why.trim() || targetReason(from === 'edit' ? 'edit' : 'revert', name, tag), expectedVersion});
+    const r = await editTargetsAction({changes, reason, expectedVersion, ...(typed ? {typed} : {})});
     if (!r.ok) { router.refresh(); return r.error; }
-    const what = setting ? name : `${name} target for ${tag}`;
-    if (from === 'edit' && old !== null) {
-      setToast({text: `${what} saved as a new plan version.`, undo: () => { void saveTarget(metric, month, old, '', 'undo', null).then((err) => { if (err) setToast({text: err}); }); }});
-    } else setToast({text: `${from === 'undo' ? 'Undone' : from === 'revert' ? 'Reverted' : 'Saved'}: ${what} is ${fmtTargetValue(metric, value)}${from === 'edit' ? '' : ' again'}.`});
     return null;
   }, [router]);
-  /** Revert one History entry: the old value back through the same save, expecting the value the cell holds now (a target: the version the page shows). */
+  /** A target change's input cell value now (a setting: the current month's), what a Revert checks. */
+  const changeNow = useCallback((c: TargetChange): number | null => (isSettingTarget(c.metric) ? settingValue(plan.targets[c.metric], plan.months, nowKey) : (plan.targets[c.metric]?.[plan.months.indexOf(c.month)] ?? null)), [plan, nowKey]);
+  /** Revert one History entry: the old value(s) back through the same save. A target entry sends EVERY input it changed (a new version). */
   const revertItem = useCallback(async (item: HistoryItem) => {
     if (!item.cell) return;
     if (targetOf(item.cell)) {
-      const p = targetRevertPayload(item, targetNow(item.cell), planRef.current.versionId ?? null, nowKey);
+      const p = targetRevertPayload(item, changeNow, planRef.current.versionId ?? null, nowKey);
       if (!p) return;
       setBusyKey(item.key);
-      const err = await saveTarget(p.changes[0].metric, p.changes[0].month, p.changes[0].value, p.reason, 'revert', null);
+      const err = await saveTargets(p.changes, p.reason);
       setBusyKey(null);
-      if (err) setToast({text: err});
+      setToast({text: err ?? `Reverted: ${item.what} is ${item.oldText ?? 'empty'} again.`});
       return;
     }
     const p = revertPayload(item, lines[item.cell.metric]?.[plan.months.indexOf(item.cell.month)] ?? null);
@@ -523,25 +518,99 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     const err = await saveLine(p.month, p.metric, p.pesos, p.expected, 'revert');
     setBusyKey(null);
     if (err) setToast({text: err});
-  }, [lines, plan.months, saveLine, saveTarget, targetNow, nowKey]);
-  /** Scroll to a cell and mark it for about two seconds, without opening anything (History's "Show in grid"). */
-  const showCell = useCallback((cell: CellRef) => {
-    setReveal((r) => ({month: cell.month, n: (r?.n ?? 0) + 1}));
-    const t = targetOf(cell);
-    if (blockOf((t ? targetRow(t)?.row : rowOfLine(cell.metric)) ?? 999) === 'inputs') setInputsOpen(true);
+  }, [lines, plan.months, saveLine, saveTargets, changeNow, nowKey]);
+  /** Scroll to a grid cell (the td) and mark it for about two seconds, opening the INPUTS block and the phone window first. */
+  const lightUp = useCallback((month: string, row: number | null, selector: string, ms = 2000) => {
+    setReveal((r) => ({month, n: (r?.n ?? 0) + 1}));
+    if (row !== null && blockOf(row) === 'inputs') setInputsOpen(true);
     const go = (tries: number) => requestAnimationFrame(() => {
-      const td = document.querySelector<HTMLElement>(`#all-months td[data-cell="${cell.metric}|${cell.month}"]`);
+      const td = document.querySelector<HTMLElement>(`#all-months td${selector}`);
       if (td && td.offsetParent !== null) {
         td.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center', inline: 'center'});
         td.classList.add('bhr-flash');
-        setTimeout(() => td.classList.remove('bhr-flash'), 2000);
+        setTimeout(() => td.classList.remove('bhr-flash'), ms);
       } else if (tries > 0) go(tries - 1);
     });
     go(6);
   }, []);
+  /** History's "Show in grid": the entry's cell. */
+  const showCell = useCallback((cell: CellRef) => {
+    const t = targetOf(cell);
+    lightUp(cell.month === SETTING_CELL ? plan.months[0] : cell.month, (t ? targetRow(t)?.row : rowOfLine(cell.metric)) ?? null, `[data-cell="${cell.metric}|${cell.month}"]`);
+  }, [lightUp, plan.months]);
+
+  // BHR-11: the breakdown modal. One at a time; its state lives here so "show in grid" can park it and "Back to edit" bring it back.
+  const inputs = useMemo<ModelInputs>(() => ({plan: {months: plan.months, targets: plan.targets}, gmv, raw: lines, closes}), [plan.months, plan.targets, gmv, lines, closes]);
+  const [modal, setModal] = useState<{state: ModalState; from: HTMLElement | null; key: string} | null>(null);
+  const setModalState = useCallback((f: ModalState | ((s: ModalState) => ModalState)) => setModal((m) => (m ? {...m, state: typeof f === 'function' ? f(m.state) : f} : m)), []);
+  /** Focus back on a cell's button: the one that opened the modal, or (after a re-render) the one now carrying that cell. */
+  const focusCell = (from: HTMLElement | null, key: string) => {
+    const el = from?.isConnected ? from : document.querySelector<HTMLElement>(`#all-months td[data-mcell="${key}"] button`);
+    el?.focus({preventScroll: true});
+  };
+  const openCell = useCallback((cell: Cell, from: HTMLElement) => { setRing(null); setModal({state: freshState(cell), from, key: cellKey(cell)}); }, []);
+  const closeModal = (refocus: boolean) => { const m = modal; setModal(null); if (refocus && m) requestAnimationFrame(() => focusCell(m.from, m.key)); };
+  /** Light up every cell a save changed (the parts and the lines that moved) for a moment. */
+  const flash = (cells: readonly Cell[]) => requestAnimationFrame(() => {
+    const els = cells.map((c) => document.querySelector<HTMLElement>(`#all-months td[data-mcell="${cellKey(c)}"]`)).filter((x): x is HTMLElement => !!x);
+    for (const el of els) el.classList.add('bhr-flash');
+    setTimeout(() => els.forEach((el) => el.classList.remove('bhr-flash')), 1600);
+  });
+  /** Writes a draft: the target parts as one plan version, then each actual part as a line save. Null = saved. */
+  const writeDraft = async (draft: DraftEntry[], why: string, typed: TypedMeta | null): Promise<string | null> => {
+    const {targets, actuals} = savePayload(draft, inputs, nowKey);
+    if (targets.length) { const err = await saveTargets(targets, why, typed?.side === 'target' ? typed : undefined); if (err) return err; }
+    for (const a of actuals) { const err = await saveLine(a.month, a.metric, a.amountPhp, a.expected, 'modal', typed?.side === 'actual' ? typed : undefined); if (err) return err; }
+    return null;
+  };
+  const saveModal = async (req: SaveRequest): Promise<string | null> => {
+    const nowIdx = nowIndex(plan.months, nowKey), focusName = breakdownCellName(req.focus, plan.months);
+    const err = await writeDraft(req.draft, targetReason('edit', lineLabel(req.focus.line), req.focus.month === null ? null : monthTag(plan.months[req.focus.month])), req.typed);
+    if (err) return err;
+    const m = modal;
+    setModal(null);
+    requestAnimationFrame(() => focusCell(m?.from ?? null, cellKey(req.focus)));
+    flash([...req.draft.map((d) => d.cell), ...req.changes.map((c) => c.cell)]);
+    const plan2 = req.draft.some((d) => d.cell.side === 'target');
+    const what = `${req.typed ? `${focusName} → ${fmtValue(req.focus.line, req.typed.value, req.focus.month ?? nowIdx)} · Coop changed ` : ''}${draftText(req.draft, req.base, req.next, plan.months, nowIdx)}.${plan2 ? ' Saved as a new plan version.' : ''}`;
+    // Undo: the parts back (targets from the model before the save, actual lines expecting what was just written), as a new save.
+    const back = undoDraft(req.draft, req.base, inputs, nowIdx);
+    const written = savePayload(req.draft, inputs, nowKey);
+    setToast({text: what, undo: () => { void (async () => {
+      const t = savePayload(back, inputs, nowKey).targets;
+      let e: string | null = t.length ? await saveTargets(t, targetReason('revert', lineLabel(req.focus.line), req.focus.month === null ? null : monthTag(plan.months[req.focus.month]))) : null;
+      for (const a of written.actuals) { if (e) break; const u = undoPayload({month: a.month, metric: a.metric, pesos: a.amountPhp, expected: a.expected}); e = await saveLine(u.month, u.metric, u.pesos, u.expected, 'modal'); }
+      setToast({text: e ?? `Undone: ${focusName} is back to ${fmtValue(req.focus.line, valueAt(req.base, req.focus, nowIdx), req.focus.month ?? nowIdx)}.`});
+      if (!e) flash([...req.draft.map((d) => d.cell), ...req.changes.map((c) => c.cell)]);
+    })(); }});
+    // Fill in: a typed line saved from its own modal moves on to the next empty line of the month, as Enter did.
+    const self = req.draft.length === 1 && sameCell(req.draft[0].cell, req.focus) && req.focus.side === 'actual' && req.focus.line !== 'opening_cash' ? TYPED_ROW[req.focus.line] : undefined;
+    if (self && req.focus.month !== null) edit.next(plan.months[req.focus.month], self, true);
+    return null;
+  };
+  /** "show in grid": park the modal, light the part's cell up, and offer "Back to edit". */
+  const locate = (p: Cell) => {
+    const m = modal;
+    if (!m) return;
+    setModal(null);
+    lightUp(p.month === null ? plan.months[0] : plan.months[p.month], p.line === 'opening_cash' ? 90 : p.line, `[data-mcell="${cellKey(p)}"]`, 4000);
+    setToast({text: `${partName(p, plan.months)} is highlighted in the grid.`, label: 'Back to edit', ms: 12000, undo: () => setModal(m)});
+  };
+  /** A model cell's History cell (input targets, typed and synced lines, opening cash); null for a computed cell. */
+  const historyCell = useCallback((c: Cell): CellRef | null => {
+    if (c.line === 'opening_cash') return {month: plan.months[0], metric: 'opening_cash'};
+    if (c.side === 'actual') { const k = TYPED_ROW[c.line] ?? OVERRIDE_ROW[c.line]; return k && c.month !== null ? {month: plan.months[c.month], metric: k} : null; }
+    const id = targetId(sheetRow(c.line)!);
+    if (c.month === null) return isSettingTarget(id) ? targetCell(id, plan.months[0]) : null;
+    return INPUT_TARGET_IDS.includes(id) || (c.month === 0 && (id === 'gmv_marketplace' || id === 'gmv_website')) ? targetCell(id, plan.months[c.month]) : null;
+  }, [plan.months]);
+  const modalHistory = items ? {
+    of: (c: Cell) => { const r = historyCell(c); return r ? forCell(items, r) : []; }, cellRef: historyCell,
+    revert: (item: HistoryItem) => { setModal(null); void revertItem(item); },
+    open: (cell: CellRef) => { const m = modal; setModal(null); setDrawer({cell, from: m?.from ?? null}); },
+  } : null;
   const edit = useMemo<Edit>(() => canEdit ? {
-    canEdit: true, notify: (text) => setToast({text}), lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced,
-    goTo: (month, metric) => goCell(month, metric, true),
+    canEdit: true, lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced, openCell,
     next: (month, metric, treatFilled) => {
       const nx = nextEmptyLine(lines, plan.months.indexOf(month), metric, treatFilled ? metric : undefined);
       if (!nx) return false;
@@ -550,14 +619,9 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     },
     close: async (month) => { const r = await closeMonthAction({month}); if (!r.ok) router.refresh(); return r.ok ? null : r.error; },
     askUnlock: (month) => { setUnlocking(month); setReason(''); setUnlockErr(null); },
-    save: (month, metric, pesos, expected) => saveLine(month, metric, pesos, expected, 'edit'),
-    saveTarget: (metric, month, value, why) => {
-      const i = plan.months.indexOf(month);
-      const old = isSettingTarget(metric) ? settingValue(plan.targets[metric], plan.months, nowKey) : (plan.targets[metric]?.[i] ?? null);
-      return saveTarget(metric, month, value, why, 'edit', old);
-    },
+    save: (month, metric, pesos, expected) => saveLine(month, metric, pesos, expected, 'modal'),
     history: items ? {items, open: (cell, from) => setDrawer({cell, from: from ?? null}), revert: (item) => { void revertItem(item); }} : undefined,
-  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan, nowKey, router, saveLine, saveTarget, items, revertItem]);
+  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced, openCell}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan, router, saveLine, items, revertItem, openCell]);
   const fillIn = (month: string) => goCell(month, nextEmptyLine(lines, plan.months.indexOf(month)) ?? REQUIRED_LINE_ORDER[0], true);
   const unlock = () => {
     if (!unlocking) return;
@@ -579,7 +643,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   const wi = waiting ? plan.months.indexOf(waiting) : -1;
   const closeBtn = closeAction({waiting, tag: waiting ? monthTag(waiting) : '', blocker: waiting ? blockerOf(edit, actuals, waiting, wi, plan.months) : null, filled: wi >= 0 ? filledCount(lines, wi) : 0, required: REQUIRED_COUNT});
   const cur = versions.find((v) => v.id === plan.versionId) ?? versions[0];
-  const VERSION_HOW = 'An admin can change an input target, driver or setting on the grid: each change saves a new version, and closed months keep the version they closed under. Calculated targets cannot be typed.';
+  const VERSION_HOW = 'An admin can change any target on the grid through its breakdown: a save writes the inputs as a new version and every target built from them is worked out again. Closed months keep the version they closed under.';
   const versionTip = cur ? `Every target on this page comes from this version. ${cur.reason ?? 'Initial target'} (${cur.by ?? 'seed'}). ${VERSION_HOW}` : `Every target on this page comes from this version. ${VERSION_HOW}`;
   // Header close button: bring that month into view, then focus its Close button in the grid's Close row (a blocked one stays put and explains itself in its tooltip).
   const goClose = (month: string | null = waiting) => {
@@ -623,7 +687,9 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
           )}
         </div>
       </div>
-      <SaveToast text={toast?.text ?? ''} onUndo={toast?.undo} onDone={() => setToast(null)} />
+      <SaveToast text={toast?.text ?? ''} onUndo={toast?.undo} undoLabel={toast?.label} ms={toast?.ms} onDone={() => setToast(null)} />
+      {modal && <BreakdownModal inputs={inputs} nowKey={nowKey} canEdit={canEdit} canEditTargets={canEdit && plan.versionId != null} state={modal.state} setState={setModalState}
+        onClose={closeModal} onSave={saveModal} onLocate={canEdit ? locate : undefined} history={modalHistory} />}
       {drawer && items && <HistoryDrawer items={items} filter={drawer.cell} filterName={drawer.cell ? cellName(drawer.cell) : null}
         returnTo={drawer.from} onClearFilter={() => setDrawer({cell: null, from: drawer.from})} onClose={() => setDrawer(null)} actions={actions} />}
       {linesNotice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{linesNotice}</p>}
