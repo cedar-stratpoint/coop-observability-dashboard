@@ -134,8 +134,12 @@ const PREF: Readonly<Record<number, readonly number[]>> = {
   39: OH, 74: OH, 75: EBITDA_DRIVERS, 76: EBITDA_DRIVERS, 81: EBITDA_DRIVERS, 78: [9, 13, 10, 14, 20, 19],
   86: [41, 24, 9, 33, 8], 90: [87, 41, 88, 89, 24, 9, 33, 8],
 };
-/** True when a target cell has ONE driver a person reaches for (its GMV growth, its COGS %, ...): the modal says "Coop changes X" instead of a pick list. */
-export const isSingleDriver = (line: ModelLine, side: Side): boolean => side === 'target' && typeof line === 'number' && PREF[line]?.length === 1;
+/**
+ * True when a target cell has ONE driver a person reaches for (its GMV growth, its COGS %, ...) and it heads the options (`first`, optionParts()[0]):
+ * the modal says "Coop changes X" instead of a pick list. A restock-plug month has no purchases input of its own, so it gets the pick list.
+ */
+export const isSingleDriver = (line: ModelLine, side: Side, first?: Part): boolean =>
+  side === 'target' && typeof line === 'number' && PREF[line]?.length === 1 && (first === undefined || (first.side === 'target' && first.line === PREF[line][0]));
 /** Every other target part: the drivers in sheet order (the mockup's TD), then the GMV seeds, then the plan settings (SIN). */
 const TARGET_ORDER: readonly ModelLine[] = [8, 9, 10, 12, 13, 14, 16, 17, 18, 19, 20, 24, 25, 26, 28, 29, 30, 31, ...OH, 41, 87, 88, 89, 48, 49, 46, 44, 45, 98, 99, 100, 101, 102, 105, 106, 109, 118, 119, 120];
 /** Actual parts (the mockup's candidates): cash moves first, then the openings, the typed lines (typed first, synced last), then the settings. */
@@ -143,8 +147,10 @@ const ACTUAL_ORDER: readonly ModelLine[] = [87, 41, 'opening_cash', 88, 89, 44, 
 
 const byRank = (a: number[], b: number[]): number => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
 /**
- * The mockup's order. Each line's part nearest the cell's month comes first (a stepped driver's is its last typed month): the preferred ones in
- * their PREF order, then the rest in the side's order (settings last); then the same lines' other months, nearest first.
+ * The mockup's order. On a target cell, the parts in the cell's own month come first (that month's drivers: a target edit changes its own month
+ * and, through the chains, the months after it, never an earlier one), then every other part. Within each, each line's part nearest the cell's
+ * month comes first: the preferred ones in their PREF order, then the rest in the side's order (settings last); then the same lines' other months,
+ * nearest first.
  */
 function ordered(parts: readonly Part[], line: ModelLine, month: number, side: Side): Part[] {
   const dist = (p: Part) => (p.month === null ? 1_000 : Math.abs(month - p.month) + (p.month > month ? 0.5 : 0));
@@ -155,9 +161,10 @@ function ordered(parts: readonly Part[], line: ModelLine, month: number, side: S
     const pos = order.indexOf(p.line);
     const at = pos < 0 ? order.length + (typeof p.line === 'number' ? p.line : 0) : pos;
     const own = p.side === side ? 0 : 1;
-    if (dist(p) > (nearest.get(`${p.side}|${p.line}`) as number)) return [2, dist(p), own, at];
+    const tier = side === 'target' && p.month !== month ? 1 : 0;
+    if (dist(p) > (nearest.get(`${p.side}|${p.line}`) as number)) return [tier, 2, dist(p), own, at];
     const pref = side === 'target' && typeof line === 'number' && p.side === 'target' ? (PREF[line] ?? []).indexOf(p.line as number) : -1;
-    return pref >= 0 ? [0, pref, 0, 0] : [1, own, at, 0];
+    return pref >= 0 ? [tier, 0, pref, 0, 0] : [tier, 1, own, at, 0];
   };
   return parts.map((p) => ({p, r: rank(p)})).sort((a, b) => byRank(a.r, b.r)).map((x) => x.p);
 }

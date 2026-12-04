@@ -74,11 +74,31 @@ describe('recomputeTargets: the workbook formulas from the inputs', () => {
     const base = {months, targets: {...inputs(), roas: each((i) => 4 + 0.25 * Math.min(i, 5))}};
     const U = recomputeTargets(base, {roas: {0: 5}});
     U.roas.forEach((v, i) => expect(close(v as number, 5 + 0.25 * Math.min(i, 5)), `month ${i}`).toBe(true));
-    expect(recomputeTargets(base, {roas: {3: 99}})).toEqual(recomputeTargets(base)); // a formula month is never typed over
-    for (const [id, from] of Object.entries(STEPPED_FROM)) {
-      expect(isTargetInput(id, from - 1, months), id).toBe(true);
-      expect(isTargetInput(id, from, months), id).toBe(false);
-    }
+    for (const id of Object.keys(STEPPED_FROM)) months.forEach((_, i) => expect(isTargetInput(id, i, months), `${id} month ${i}`).toBe(true));
+    expect(recomputeTargets(base, {r46: {3: 99}})).toEqual(recomputeTargets(base)); // a formula month is never typed over
+  });
+  it('a stepped driver typed over in a later month: that month takes the value, later months step on from it, earlier months never move', () => {
+    const base = {months, targets: {...inputs(), roas: each((i) => 4 + 0.25 * Math.min(i, 5))}};
+    const B = recomputeTargets(base);
+    const U = recomputeTargets(base, {roas: {3: 9}});
+    U.roas.forEach((v, i) => expect(close(v as number, i < 3 ? (B.roas[i] as number) : 9 + 0.25 * (Math.min(i, 5) - 3)), `month ${i}`).toBe(true));
+    for (const id of ['ad_marketplace', 'cm3', 'ebitda']) for (let i = 0; i < 3; i++) expect(U[id][i], `${id} month ${i}`).toBe(B[id][i]);
+    expect(U.ad_marketplace[3]).toBeLessThan(B.ad_marketplace[3] as number);
+    // A second month typed over in the same edit: each holds, each steps on.
+    const W = recomputeTargets(base, {roas: {3: 9, 6: 2}});
+    expect([W.roas[2], W.roas[3], W.roas[5], W.roas[6], W.roas[9]].map((v) => +(v as number).toFixed(6))).toEqual([B.roas[2], 9, 9.5, 2, 2]);
+  });
+  it('a saved version reloads as saved: recomputing it with no edits gives its values back, and a later edit keeps an earlier one', () => {
+    const base = {months, targets: recomputeTargets({months, targets: {...inputs(), r24: each((i) => 0.3 - 0.01 * Math.min(i, 4))}})};
+    const save = (plan: typeof base, edits: TargetEdits) => ({months, targets: recomputeTargets(plan, edits)}); // the stored version: every value as worked out
+    const v1 = save(base, {r24: {5: 0.2}});
+    for (const id of Object.keys(v1.targets)) expect(recomputeTargets(v1)[id], id).toEqual(v1.targets[id]);
+    expect(v1.targets.r24.slice(0, 5)).toEqual(base.targets.r24.slice(0, 5));
+    const v2 = save(v1, {r24: {7: 0.15}});
+    expect(v2.targets.r24[5]).toBe(0.2); // month 5's value holds through a later edit
+    expect(v2.targets.r24[6]).toBe(v1.targets.r24[6]);
+    expect(v2.targets.r24[7]).toBe(0.15);
+    for (const id of Object.keys(v2.targets)) expect(recomputeTargets(v2)[id], id).toEqual(v2.targets[id]);
   });
   it('row 46: the buffer months in the first month, then Website GMV ÷ Total GMV', () => {
     expect(T.r46[0]).toBe(0.1);
@@ -164,9 +184,7 @@ describe('breakdown: a cell as its operands, in the mockup order', () => {
   });
   it('the stepped drivers, the website share and the plug explain themselves on the target side', () => {
     expect(ops(breakdown(24, 0, 'target', L))).toEqual([['', 24, 'target', 0, 'input']]);
-    const s = breakdown(24, 2, 'target', L)!;
-    expect(s.formulaText).toBe('last month + monthly step');
-    expect(ops(s)).toEqual([['', 24, 'target', 1, 'computed'], ['+', null, null, null, 'constant']]);
+    expect(ops(breakdown(24, 2, 'target', L))).toEqual([['', 24, 'target', 2, 'input']]); // typed over in any month; later months step on from it
     expect(ops(breakdown(46, 1, 'target', L))).toEqual([['', 49, 'target', 1, 'computed'], ['÷', 51, 'target', 1, 'computed']]);
     const p = breakdown(41, 7, 'target', L)!;
     expect(p.formulaText).toMatch(/^max\(0, coverage target/);
@@ -260,13 +278,20 @@ describe.skipIf(!hasWb)("the real workbook: an edited input ripples exactly as t
     return JSON.parse(readFileSync(out, 'utf8')) as Audit;
   })() : {source: '', sheet: '', months: [], rows: []};
   const COLS = 'CDEFGHIJKLMNOPQRS'.split('');
-  /** Changes input cells (sheet units) in a copy of the audit and returns its evaluator. */
+  /**
+   * Changes input cells (sheet units) in a copy of the audit and returns its evaluator. A ref marked `!` (BHR-11 follow-up) is a stepped driver's
+   * formula cell typed over, as a person does in Excel: its formula is replaced by the value.
+   */
   const edited = (cells: Record<string, (v: number) => number>) => {
     const a: Audit = JSON.parse(JSON.stringify(audit));
-    for (const [ref, f] of Object.entries(cells)) {
+    for (const [key, f] of Object.entries(cells)) {
+      const over = key.startsWith('!'), ref = over ? key.slice(1) : key;
       const [, c, r] = /^([A-Z]+)(\d+)$/.exec(ref)!;
       const cell = a.rows.find((x) => x.row === Number(r))!.cells.find((x) => x.c === c)!;
-      expect(cell.f, `${ref} is an input`).toBeFalsy();
+      if (over) {
+        expect(cell.f, `${ref} is a formula`).toBeTruthy();
+        cell.f = null;
+      } else expect(cell.f, `${ref} is an input`).toBeFalsy();
       cell.v = f(cell.v as number);
     }
     return makeEvaluator(a);
@@ -276,6 +301,9 @@ describe.skipIf(!hasWb)("the real workbook: an edited input ripples exactly as t
     ['coverage target and stock-up buffer up', {C45: (v) => v + 0.5, C46: (v) => v + 0.5}, (wb) => ({coverage: Object.fromEntries(wb.targets.coverage.map((v, i) => [i, (v as number) + 0.5])), r46: {0: (wb.targets.r46[0] as number) + 0.5}})],
     ['Aug Marketplace and Website GMV up 10%', {C48: (v) => v * 1.1, C49: (v) => v * 1.1}, (wb) => ({gmv_marketplace: {0: (wb.targets.gmv_marketplace[0] as number) * 1.1}, gmv_website: {0: (wb.targets.gmv_website[0] as number) * 1.1}})],
     ['Sep fulfilment % (its last typed month) up', {D30: (v) => v + 0.01}, (wb) => ({r30: {1: (wb.targets.r30[1] as number) + 0.01}})],
+    // BHR-11 follow-up: a stepped driver typed over in a later month (its formula replaced by a value), the months after it stepping on from it.
+    ["Jan'27 Marketplace COGS % typed over (a stepped driver's later month)", {'!H24': (v) => v - 0.03}, (wb) => ({r24: {5: (wb.targets.r24[5] as number) - 0.03}})],
+    ["Nov'26 and Apr'27 Marketplace ROAS typed over, May'27 fulfilment %", {'!F9': (v) => v + 0.4, '!K9': (v) => v - 0.3, '!L30': (v) => v + 0.02}, (wb) => ({roas: {3: (wb.targets.roas[3] as number) + 0.4, 8: (wb.targets.roas[8] as number) - 0.3}, r30: {9: (wb.targets.r30[9] as number) + 0.02}})],
   ];
   // Coop sums its totals to whole centavos (withTotals), so after an edit a line can sit a few centavos off the workbook's unrounded float (seen: under ₱0.02).
   const CENTAVOS = 0.05;

@@ -3,7 +3,7 @@
 // the grid makes with the entry's old value, so it is logged as a new entry and nothing is deleted.
 import {INPUT_TARGET_IDS, PLAN_MONTHS, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, readTypedMeta, type PlanLogEntry, type TypedMeta} from './plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, fmtCell, isSingle, rowName, sheetRow, targetId, type SheetRow} from './plan-sheet';
-import {lineLabel} from './plan-model';
+import {STEPPED_FROM, lineLabel} from './plan-model';
 import {isInputCell, isInputTargetId, type TargetChange} from './plan-save';
 
 /** A grid cell: one line of one month. */
@@ -203,7 +203,9 @@ export function cellName(cell: CellRef): string {
  * are the cells the workbook types in that month (src/plan-save.ts isInputCell); a version from before BHR-11 that only changed a stepped driver's
  * formula month falls back to its input-row cells. Revert writes every input of the version back (`revertChanges`, a setting once) and the server
  * works the formulas out again; offered on the newest entry for those cells only (a later version changed none of them), never when one of them is in
- * a closed month. `months` = the plan months (which months a row is typed in depends on them).
+ * a closed month. `months` = the plan months (which months a row is typed in depends on them). A stepped driver is an input in every month, but the
+ * months after the one typed only step on from it: the entry names the version's earliest month of each stepped row, and Revert still writes every
+ * month of it back (exact even when one save typed over two months of the row).
  */
 export function targetHistoryItems(changes: readonly PlanTargetChange[], closes: Readonly<Record<string, unknown>>, nowKey: string, months: readonly string[] = PLAN_MONTHS): HistoryItem[] {
   // A version the workbook loader made (created_by 'seed') is an import, not an edit: it is not listed and has no Revert, so a re-import cannot flood History.
@@ -219,7 +221,8 @@ export function targetHistoryItems(changes: readonly PlanTargetChange[], closes:
     const settingsSeen = new Set<string>();
     inputs = inputs.filter((c) => !isSettingTarget(c.metric) || (!settingsSeen.has(c.metric) && !!settingsSeen.add(c.metric))); // a setting's months collapse
     if (!inputs.length) continue;
-    const first = inputs[0];
+    const named = inputs.filter((c, k) => !(c.metric in STEPPED_FROM) || inputs.findIndex((d) => d.metric === c.metric) === k); // sorted: the earliest month
+    const first = named[0];
     const setting = isSettingTarget(first.metric);
     const cell = targetCell(first.metric, first.month);
     const keys = inputs.map((c) => { const k = targetCell(c.metric, c.month); return `${k.metric}|${k.month}`; });
@@ -230,7 +233,7 @@ export function targetHistoryItems(changes: readonly PlanTargetChange[], closes:
     const t = Date.parse(first.at);
     const nameOf = (c: PlanTargetChange) => { const n = rowName(TARGET_ROW.get(c.metric)!.row); return isSettingTarget(c.metric) ? n : `${n} target · ${monthTag(c.month)}`; };
     const ver = first.label.split(' ')[0] || `v${v}`;
-    const more = inputs.length > 1 ? `, and ${inputs.length - 1} more input${inputs.length > 2 ? 's' : ''}` : '';
+    const more = named.length > 1 ? `, and ${named.length - 1} more input${named.length > 2 ? 's' : ''}` : '';
     const change = `${fmtTargetValue(first.metric, first.oldValue)} → ${fmtTargetValue(first.metric, first.newValue)}`;
     const meta = first.meta ?? null;
     const shown = meta
