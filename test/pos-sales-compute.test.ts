@@ -2,6 +2,7 @@ import {describe, it, expect} from 'vitest';
 import {
   boundsFromMax,
   bundleSalesSummary,
+  computeGross,
   computeKpis,
   eventRollups,
   effectiveEventId,
@@ -476,13 +477,35 @@ describe('offlineChannelFacts', () => {
   });
 });
 
+describe('computeGross (SALES-GN-01)', () => {
+  it('sums subtotal (before discount) of non-voided orders', () => {
+    const orders = [
+      order({id: '1', created_at: NOW.toISOString(), subtotal: 500, discount: 50, total: 450}),
+      order({id: '2', created_at: NOW.toISOString(), subtotal: 300, discount: 0, total: 300}),
+      order({id: '3', created_at: NOW.toISOString(), subtotal: 900, discount: 100, total: 800, status: 'voided'}),
+    ];
+    expect(computeGross(orders)).toBe(800);
+    expect(computeKpis(orders).revenue).toBe(750); // net is unchanged
+  });
+  it('is 0 for no orders', () => {
+    expect(computeGross([])).toBe(0);
+  });
+});
+
 describe('offlineCompareMetrics', () => {
   it('builds compare-chart metrics with AOV, null adSpend/roas', () => {
     const orders = [
       order({id: '1', created_at: NOW.toISOString(), total: 400, items: [{product_id: 'A', name: 'A', qty: 2, unit_price: 200, line_total: 400}]}),
       order({id: '2', created_at: NOW.toISOString(), total: 200, items: [{product_id: 'B', name: 'B', qty: 1, unit_price: 200, line_total: 200}]}),
     ];
-    expect(offlineCompareMetrics(orders)).toEqual({revenue: 600, orders: 2, aov: 300, units: 3, adSpend: null, roas: null});
+    expect(offlineCompareMetrics(orders)).toEqual({revenue: 600, orders: 2, aov: 300, units: 3, adSpend: null, roas: null, gross: 200});
+  });
+  it('gross is the summed subtotal; revenue (net) stays the summed total', () => {
+    const orders = [
+      order({id: '1', created_at: NOW.toISOString(), subtotal: 500, discount: 50, total: 450}),
+      order({id: '2', created_at: NOW.toISOString(), subtotal: 300, discount: null, total: 300}),
+    ];
+    expect(offlineCompareMetrics(orders)).toMatchObject({revenue: 750, gross: 800});
   });
   it('returns null when there are no orders', () => {
     expect(offlineCompareMetrics([])).toBeNull();
