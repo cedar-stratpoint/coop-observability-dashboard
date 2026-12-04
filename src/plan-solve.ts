@@ -188,9 +188,15 @@ export function invalidReason(part: Part, x: number): string | null {
 
 /* ---------- solving ---------- */
 
-/** A first step for the secant: 5% of the value, or one unit-sized nudge from zero. */
-function firstStep(part: Part, x0: number): number {
+/**
+ * A first step for the secant: 5% of the part's value; from zero (a month with no stock bought), 5% of the line's typical size in the other months;
+ * else one unit-sized nudge.
+ */
+function firstStep(part: Part, x0: number, lines: ModelLines): number {
   if (Math.abs(x0) > 1e-9) return Math.abs(x0) * 0.05;
+  const series = part.line === 'opening_cash' ? [] : part.side === 'target' ? lines.target[part.line] ?? [] : (lines.actual[part.line] ?? []).map((c) => c.value);
+  const sizes = series.filter((v): v is number => typeof v === 'number' && v !== 0).map(Math.abs);
+  if (sizes.length) return 0.05 * (sizes.reduce((t, v) => t + v, 0) / sizes.length);
   const u = unitOf(part.line);
   return u === 'pct' ? 0.01 : u === 'x' || u === 'months' || u === 'num' ? 0.1 : u === 'count' || u === 'mn' ? 1 : 1_000;
 }
@@ -201,7 +207,7 @@ function firstStep(part: Part, x0: number): number {
 export const tolerance = (line: ModelLine, goal: number): number => Math.max(isMoney(line) ? 0.02 : 1e-6, 1e-6 * Math.abs(goal));
 
 /**
- * Solves f(x) = goal from x0: secant first, then a bracketed bisection. A jump `landable` by the caller (the restock plug's ₱10k step on a money
+ * Solves f(x) = goal from x0: secant first, then a bracketed search (false position with halvings). A jump `landable` by the caller (the restock plug's ₱10k step on a money
  * cell) is landed on its nearer side as soon as it is bracketed, unless `pole` (paid GMV ÷ ROAS: a root may lie past the pole); past any other
  * jump the search steps out a while longer for a root beyond it.
  */
@@ -221,23 +227,23 @@ function solveScalar(cell: (x: number) => number | null, x0: number, step: numbe
     if (y !== y0) { p1 = {x, y}; break; }
   }
   if (!p1) return {flat: true};
-  // Secant: exact in one step when the cell is linear in the part. A flat step (the plug) or a miss that does not shrink hands over to bisection.
+  // Secant: exact in one step when the cell is linear in the part; on a jagged cell (the plug) it wanders into roots too, until a flat step or a
+  // stray far out hands over to the bracketed search.
   let a = {x: x0, y: y0}, b = p1;
-  for (let i = 0; i < 20 && b.y !== a.y; i++) {
+  for (let i = 0; i < 12 && b.y !== a.y; i++) {
     const x = b.x - ((b.y - goal) * (b.x - a.x)) / (b.y - a.y);
-    if (!Number.isFinite(x)) break;
+    if (!Number.isFinite(x) || (i > 0 && Math.abs(x - x0) > 1_000 * step)) break; // far values are stepped out to in order (a linear cell lands at once)
     const y = f(x);
     if (y === null) break;
     all.push({x, y});
     if (Math.abs(y - goal) <= tol) return {value: x, achieved: y, exact: true};
-    if (y === b.y || Math.abs(y - goal) > 0.5 * Math.abs(b.y - goal)) break;
+    if (y === b.y) break;
     a = b;
     b = {x, y};
   }
-  // Bisection between neighbouring points either side of the goal, stepping out from x0 both ways for more. Each such pair holds a root or a jump.
-  // A jump shows once the bracket is narrow (5% of the part's scale, where a smooth cell is near-linear; finer near a ROAS pole) and its gap
-  // stops shrinking: three more halvings leave it over half (a smooth cell's would be an eighth). A bracket wholly where the part can't go is
-  // not pinned down: its reason is the answer.
+  // A bracketed search between neighbouring points either side of the goal, stepping out from x0 both ways for more. Each such pair holds a root
+  // or a jump. A jump shows once the bracket is narrow (5% of the part's scale, where a smooth cell is near-linear; finer near a ROAS pole) and its
+  // gap stops shrinking: three more steps leave it over half. A bracket wholly where the part can't go is not pinned down: its reason is the answer.
   const side = (y: number) => Math.sign(y - goal);
   const tried = new Set<string>();
   let jump: (Solved & {jump: number}) | null = null;
@@ -249,35 +255,43 @@ function solveScalar(cell: (x: number) => number | null, x0: number, step: numbe
       const key = `${lo.x}|${hi.x}`;
       if (side(lo.y) * side(hi.y) >= 0 || tried.has(key)) continue;
       tried.add(key);
-      // Both ends where the part can't go, for the same reason (every rule is a threshold, so the whole bracket is): no need to pin the root.
-      const why = invalid(lo.x);
-      if (why !== null && why === invalid(hi.x)) { outside ??= {value: lo.x, achieved: lo.y, exact: false, reason: why}; continue; }
       const narrow = (pole ? 1e-4 : 0.05) * Math.max(step, Math.abs(lo.x));
       const gaps: number[] = [];
+      let out: string | null = null;
+      let wl = 1, wh = 1, slow = 0, kept: 'lo' | 'hi' | null = null;
       for (let i = 0; i < 200 && Math.abs(hi.x - lo.x) > 1e-7 * Math.max(step, Math.abs(lo.x)); i++) {
-        const x = (lo.x + hi.x) / 2, y = f(x);
+        // Both ends where the part can't go, for the same reason (every rule is a threshold, so the whole bracket is): no need to pin the root.
+        const why = invalid(lo.x);
+        if (why !== null && why === invalid(hi.x)) { out = why; break; }
+        // False position (Illinois: the end kept twice has its miss halved), fast on a smooth cell; a halving when that has not halved the bracket.
+        const width = hi.x - lo.x;
+        const fl = (lo.y - goal) * wl, fh = (hi.y - goal) * wh;
+        const fp = lo.x - (fl * width) / (fh - fl);
+        const x = slow >= 2 || !(fp > lo.x && fp < hi.x) ? (lo.x + hi.x) / 2 : fp, y = f(x);
         if (y === null) break;
         if (Math.abs(y - goal) <= tol) return {value: x, achieved: y, exact: true};
-        if (side(y) === side(lo.y)) lo = {x, y}; else hi = {x, y};
+        if (side(y) === side(lo.y)) { lo = {x, y}; wl = 1; wh = kept === 'hi' ? wh / 2 : 1; kept = 'hi'; } else { hi = {x, y}; wh = 1; wl = kept === 'lo' ? wl / 2 : 1; kept = 'lo'; }
+        slow = hi.x - lo.x > 0.5 * width ? slow + 1 : 0;
         if (Math.abs(hi.x - lo.x) > narrow) continue;
         const gap = Math.abs(hi.y - lo.y);
         gaps.push(gap);
         if (gaps.length > 3 && gap > tol && gap >= 0.5 * gaps[gaps.length - 4]) break; // a discontinuity: no root here
       }
+      if (out !== null) { outside ??= {value: lo.x, achieved: lo.y, exact: false, reason: out}; continue; }
       const near = Math.abs(lo.y - goal) <= Math.abs(hi.y - goal) ? lo : hi, size = Math.abs(hi.y - lo.y);
       if (!jump || size < jump.jump) jump = {value: near.x, achieved: near.y, exact: false, jump: size};
     }
     return null;
   };
-  // Step out both ways, doubling. A direction is given up when three doublings in a row each move the cell further from the goal than the one
-  // before (it heads away; the plug's sawtooth does not count), or ten in a row bring it no closer by 1% than its best (creeping to a limit short
-  // of it, a mix-bound ratio).
+  // Step out both ways, doubling. A direction is given up once it crosses a threshold the part can't cross; when three doublings in a row each
+  // move the cell further from the goal than the one before AND over twice its best miss there (it heads away for good: the plug's sawtooth, which
+  // dips away and comes back, does not count); or when ten in a row bring it no closer by 1% than its best (creeping to a limit short of the goal).
+  // A root wins; a bracket wholly where the part can't go, then a jump, only when the search ends.
   const ways = [{dir: 1, best: Math.abs(y0 - goal), last: Math.abs(y0 - goal), away: 0, strikes: 0}, {dir: -1, best: Math.abs(y0 - goal), last: Math.abs(y0 - goal), away: 0, strikes: 0}];
   const live = (w: (typeof ways)[number]) => (pole || w.away < 3) && w.strikes < 10; // past a ROAS pole the cell heads away, then wraps
   for (let d = step, i = 0, past = 0; i < 40 && past < 8 && ways.some(live); i++, d *= 2) {
     const root = bisect();
     if (root) return root;
-    if (outside) return outside;
     const j = jump as (Solved & {jump: number}) | null;
     if (j && !pole && landable(j.jump)) return j;
     if (jump) past++;
@@ -286,14 +300,24 @@ function solveScalar(cell: (x: number) => number | null, x0: number, step: numbe
       const x = x0 + w.dir * d, y = f(x);
       if (y === null) { w.strikes++; continue; }
       all.push({x, y});
+      // Past a threshold the part can't cross (a negative amount, a share over 100%), every further step is out too: that way is done.
+      const why = invalid(x);
+      if (why !== null && !pole && !why.includes('whole number')) {
+        if (Math.abs(y - goal) < w.best) outside ??= {value: x, achieved: y, exact: false, reason: why}; // still closing in: the goal lies past it
+        w.strikes = Infinity;
+        continue;
+      }
       const miss = Math.abs(y - goal);
-      w.away = miss > w.last ? w.away + 1 : 0;
+      w.away = miss > w.last && miss > 2 * w.best ? w.away + 1 : 0;
       w.strikes = miss < 0.99 * w.best || side(y) !== side(y0) ? 0 : w.strikes + 1;
       w.last = miss;
       w.best = Math.min(w.best, miss);
     }
   }
-  return bisect() ?? outside ?? jump;
+  const root = bisect();
+  if (root) return root;
+  const j = jump as (Solved & {jump: number}) | null;
+  return j && landable(j.jump) ? j : outside ?? j;
 }
 
 /**
@@ -309,7 +333,8 @@ export function solveFor(inputs: ModelInputs, line: ModelLine, month: number, si
   const pole = part.line === 9 || part.line === 13; // ad spend = paid GMV ÷ ROAS
   // Off the value only by the restock plug's ₱10k step (a money cell that jumps over it): usable, flagged inexact. Any other jump can't be landed.
   const landable = (jump: number) => isMoney(line) && jump <= PLUG_ROUND + 2 * tolerance(line, value);
-  const r = solveScalar(f, x0, firstStep(part, x0), value, tolerance(line, value), pole, landable, (x) => invalidReason(part, x), now === null ? undefined : read(lines, line, month, side));
+  const known = now === null ? undefined : read(lines, line, month, side);
+  const r = solveScalar(f, x0, firstStep(part, x0, lines), value, tolerance(line, value), pole, landable, (x) => invalidReason(part, x), known);
   if (!r || 'flat' in r) return r;
   if (r.reason) return {value: r.value, achieved: r.achieved, exact: false, reason: r.reason};
   if (!r.exact && !landable(r.jump ?? Infinity)) return null;
