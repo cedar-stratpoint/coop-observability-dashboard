@@ -17,7 +17,7 @@ describe('ChannelMonthsTable', () => {
     const html = renderToStaticMarkup(<ChannelMonthsTable channel="gmv_events" months={months} nowKey="2026-12"
       gmv={[ok(100_000), {value: 50_000, state: 'partial'}, ok(80_000), ok(5_000)]} targets={[90_000, 60_000, 70_000, 160_000]}
       net={[ok(100_000), {value: 50_000, state: 'partial'}, ok(80_000), ok(5_000)]} cogs={[48_000, 20_000, null, null]} onRetry={() => {}} />);
-    for (const h of ['Month', 'GMV (gross)', 'Target', 'Net revenue', 'Product cost', 'Gross margin']) expect(html).toContain(h);
+    for (const h of ['Month', 'GMV', 'Target', 'Net revenue', 'Product cost', 'Gross margin']) expect(html).toContain(h);
     const order = ['Dec', 'Nov', 'Oct', 'Sep'].map((m) => html.indexOf(`${m}`));
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).toContain('so far');
