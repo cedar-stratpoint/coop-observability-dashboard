@@ -278,7 +278,7 @@ describe('BHR-11: every number cell opens the breakdown modal', () => {
   });
 });
 
-describe('BHR-10 Slice C: CM3 by channel under the CM3 row', () => {
+describe('BHR-13: the worksheet has no CM3-by-channel rows (they moved to the channel cards)', () => {
   const ok = (v: number) => ({value: v, state: 'ok' as const});
   const gmvs = {gmv_marketplace: [ok(600000), ok(1)], gmv_website: [ok(300000), ok(1)], gmv_events: [ok(100000), ok(1)]};
   // Aug fully typed (₱): COGS 300/150/40k, fees 40k, fulfilment 20k, events cost 10k, ads 60/30/5k, content 20k, other 5k. Sep: nothing typed.
@@ -289,28 +289,12 @@ describe('BHR-10 Slice C: CM3 by channel under the CM3 row', () => {
   const html = renderToStaticMarkup(
     <table><tbody><SheetRows plan={p} nowKey="2026-11" actuals={gmvs} edit={{...edit(true), lines: typed}} col={() => ''} onWhy={() => {}} inputsOpen={false} setInputsOpen={() => {}} /></tbody></table>,
   );
-  const cells = (id: string, kind: string) => { const t = trs(html).find((x) => x.attrs.includes(`data-channel-row="${id}"`) && x.attrs.includes(`data-line-kind="${kind}"`))!; return [...t.inner.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()); };
-  it('three channels, each a target line and an actual line, after CM3 and before CM3 Margin %', () => {
-    const order = trs(html).map((t) => /data-(?:sheet-row|sheet-actual|channel-row)="([^"]+)"/.exec(t.attrs)?.[1]);
-    const at = (x: string) => order.indexOf(x);
-    expect(order.filter((x) => x?.startsWith('cm3_'))).toEqual(['cm3_marketplace', 'cm3_marketplace', 'cm3_events', 'cm3_events', 'cm3_website', 'cm3_website']);
-    expect(at('cm3_marketplace')).toBeGreaterThan(at('72'));
-    expect(order.lastIndexOf('cm3_website')).toBeLessThan(at('73'));
-  });
-  it('shows value and "x% of GMV"; Aug adds up to CM3 (185 + 92.5 + 42.5 = 320), a month with nothing typed waits', () => {
-    expect(cells('cm3_marketplace', 'actual')[0]).toBe('185.0 30.8% of GMV');
-    expect(cells('cm3_website', 'actual')[0]).toBe('92.5 30.8% of GMV');
-    expect(cells('cm3_events', 'actual')[0]).toBe('42.5 42.5% of GMV');
-    expect(cells('cm3_marketplace', 'target')[0]).toBe('185.0 30.8% of GMV');
-    expect(cells('cm3_marketplace', 'actual')[1]).toMatch(/^waiting, fill /);
-    expect(trs(html).find((x) => x.attrs.includes('data-channel-row="cm3_marketplace"') && x.attrs.includes('data-line-kind="actual"'))!.inner).toMatch(/title="Waiting: fill /);
-  });
-  it('is open by default, has a toggle on the CM3 label, one caption, and each cell is a computed button with no input', () => {
-    expect(html).toMatch(/data-channels-toggle[^>]*aria-expanded="true"|aria-expanded="true"[^>]*data-channels-toggle/);
-    expect(html.match(/data-channel-caption/g)).toHaveLength(1);
-    expect(html).toContain('The three add up to CM3');
-    const t = trs(html).find((x) => x.attrs.includes('data-channel-row="cm3_events"') && x.attrs.includes('data-line-kind="actual"'))!;
-    expect(t.inner).not.toContain('<input');
-    expect(t.inner).toContain('aria-haspopup="dialog"');
+  it('CM3 is followed by its actual line and CM3 Margin %: no channel rows, no By channel toggle, no caption', () => {
+    const order = trs(html).map((t) => /data-(?:sheet-row|sheet-actual)="([^"]+)"/.exec(t.attrs)?.[1]);
+    expect(order.indexOf('72')).toBeGreaterThan(-1);
+    expect(order.indexOf('73')).toBe(order.lastIndexOf('72') + 1);
+    expect(html).not.toMatch(/data-channel-row|data-channels-toggle|data-channel-caption|data-channel-cell/);
+    expect(html).not.toContain('By channel');
+    expect(html).not.toContain('The three add up to CM3');
   });
 });
