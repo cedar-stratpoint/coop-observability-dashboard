@@ -9,7 +9,7 @@ export const CHANNEL_COGS: Readonly<Record<ChannelId, LineId>> = {gmv_events: 'e
 
 /**
  * Net revenue per month. Events (Σ pos_orders.total, non-voided) and Marketplace (Shopee confirmed + Lazada net of cancelled/returned) are
- * already net, so their net IS their effective GMV cell: an override or a closed month's snapshot carries through. Website GMV is Shopify gross,
+ * treated as net (Lazada's part is its order price before vouchers; see NET_HELP), so their net IS their effective GMV cell: an override or a closed month's snapshot carries through. Website GMV is Shopify gross,
  * so its net is the separate Σ totalPrice series, read live (closed months have no net snapshot). `websiteNet` null = not read: every month waits.
  */
 export function channelNetCells(channel: ChannelId, gmv: readonly ActualCell[], websiteNet: readonly ActualCell[] | null): ActualCell[] {
@@ -50,6 +50,6 @@ export function channelMonthRows(i: {months: readonly string[]; nowKey: string; 
 /** What each channel's net revenue is, for the table's tip. Website's net is not frozen at close: a closed month reads it live. */
 export const NET_HELP: Readonly<Record<ChannelId, string>> = {
   gmv_events: 'Net revenue = Events GMV: POS order totals after discounts, voided orders left out (already net). A closed month uses its frozen snapshot.',
-  gmv_marketplace: 'Net revenue = Marketplace GMV: Shopee confirmed sales plus Lazada net of cancelled and returned orders (already net). A closed month uses its frozen snapshot.',
+  gmv_marketplace: 'Net revenue = Marketplace GMV: Shopee confirmed sales plus Lazada orders without cancelled and returned ones. The Lazada part is the order price BEFORE vouchers (Lazada\'s own figure), so it reads higher than what was paid. A closed month uses its frozen snapshot.',
   gmv_website: 'Net revenue = what customers paid: each Shopify order total after discounts, including shipping and tax, refunds not subtracted. It is read live from the CRM, closed months too (no snapshot), so it can move after a close. GMV here is Shopify gross sales (line price × quantity).',
 };
