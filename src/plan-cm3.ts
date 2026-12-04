@@ -4,7 +4,7 @@
 // Rows are the Business Plan sheet's own row numbers. A line whose inputs are missing is null (it waits) and says which rows it waits for:
 // nothing is invented. The three channels add up to the sheet's CM1 (56), CM2 (62) and CM3 (72); any residual goes to Events.
 import {GAP, type ActualCell} from './plan-compute';
-import {sheetRow, targetId} from './plan-sheet';
+import {TYPED_ROW, feedNames, rowName, sheetRow, targetId} from './plan-sheet';
 
 export type ChannelId = 'mp' | 'ev' | 'web';
 export interface Cm3Cell {value: number | null; partial?: boolean}
@@ -92,3 +92,10 @@ export function cmMonths(plan: {months: readonly string[]; targets: Readonly<Rec
 
 /** x as a share of GMV, in percent (52 = 52%); null when either is missing or GMV is not above zero. */
 export const pctOfGmv = (v: number | null, gmv: number | null): number | null => (v === null || gmv === null || gmv <= 0 ? null : (v / gmv) * 100);
+
+/** What a waiting line waits for, in words: "fill Marketplace COGS", "Events GMV not in yet". Typed rows to fill first, then synced GMV. */
+export function waitingFor(missing: readonly number[]): string {
+  const typed = missing.filter((r) => TYPED_ROW[r]);
+  const synced = missing.filter((r) => !TYPED_ROW[r]);
+  return [typed.length ? `fill ${feedNames(typed)}` : '', synced.length ? `${synced.map(rowName).join(', ')} not in yet` : ''].filter(Boolean).join('; ') || 'waiting';
+}
