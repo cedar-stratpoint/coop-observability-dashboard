@@ -22,10 +22,40 @@ export type ModelLine = number | 'opening_cash';
 /** Marketplace and Website GMV: the first month is a workbook input (C48, C49), every later month is last month × (1 + growth). */
 const GMV_SEED_IDS: readonly string[] = ['gmv_marketplace', 'gmv_website'];
 /**
- * True when a plan version's target `id` in month `i` is an INPUT (typed, never recomputed): the sheet's input rows (INPUT_TARGET_IDS, which
- * plan_edit_targets accepts) plus the first month of Marketplace and Website GMV. Every other target cell is a formula worked out by recomputeTargets.
+ * The driver rows the workbook steps month over month (row 9 `=C9+0.2`, row 24 `=C24-0.75%`, ..., then `=L9`): typed up to the month before the
+ * first formula month, then last month + a step. The step is the plan's own (this month's stored value − last month's, in the BASE version), so no
+ * workbook figure lives here, and an edit to an earlier month ripples into every later month as in the workbook.
  */
-export const isTargetInput = (id: string, i: number): boolean => INPUT_TARGET_IDS.includes(id) || (i === 0 && GMV_SEED_IDS.includes(id));
+export const STEPPED_FROM: Readonly<Record<string, number>> = {roas: 1, r10: 1, r13: 1, r14: 1, r24: 1, r25: 1, r26: 1, r30: 2};
+/** Row 46: the first month is the stock-up buffer in months (C46, an input); later months are Website GMV ÷ Total GMV (`=D49/D51`). */
+const SHARE_ID = 'r46';
+/**
+ * Row 41, inventory purchases: the workbook's restock plug in some months, rounded to ₱10k ('YYYY-MM' of the vSept26 plan layout):
+ * buffer = MROUND(MAX(0, buffer months (C46) × COGS two months on + this month's and next month's COGS − last month's stock), 10)  (H41)
+ * coverage = MROUND(MAX(0, coverage target (C45) × next month's COGS − last month's stock + this month's COGS), 10)                (J41 to Q41)
+ * Every other month is typed.
+ */
+export const PLUG_MONTHS: Readonly<Record<string, 'buffer' | 'coverage'>> = {
+  '2027-01': 'buffer', '2027-03': 'coverage', '2027-04': 'coverage', '2027-05': 'coverage', '2027-06': 'coverage', '2027-07': 'coverage',
+  '2027-08': 'coverage', '2027-09': 'coverage', '2027-10': 'coverage',
+};
+const PLUG_ROUND = 10_000; // MROUND(…, 10) in ₱'000 = to the nearest ₱10k
+const plugAt = (months: readonly string[], i: number): 'buffer' | 'coverage' | null => PLUG_MONTHS[months[i]?.slice(0, 7) ?? ''] ?? null;
+/**
+ * True when a plan version's target `id` in month `i` is an INPUT (typed, never recomputed): the sheet's input rows (INPUT_TARGET_IDS) in the
+ * months the workbook types them, plus the first month of Marketplace and Website GMV. A stepped driver after its typed months, the website share
+ * after the first month and the restock-plug months of inventory purchases are formulas. Every other target cell is a formula too.
+ */
+export function isTargetInput(id: string, i: number, months: readonly string[]): boolean {
+  if (i === 0 && GMV_SEED_IDS.includes(id)) return true;
+  if (!INPUT_TARGET_IDS.includes(id)) return false;
+  if (id in STEPPED_FROM) return i < STEPPED_FROM[id];
+  if (id === SHARE_ID) return i === 0;
+  if (id === 'inv_purchases') return plugAt(months, i) === null;
+  return true;
+}
+/** Changed input cells: target id -> month index -> new value (null = blank). */
+export type TargetEdits = Readonly<Record<string, Readonly<Record<number, number | null>>>>;
 
 /* ---------- recompute ---------- */
 
@@ -33,16 +63,37 @@ const ok = (value: number): ActualCell => ({value, state: 'ok'});
 const cellOf = (v: number | null): ActualCell => (v === null || !Number.isFinite(v) ? {value: null, state: 'gap'} : ok(v));
 const quot = (a: number, b: number): number | null => (b !== 0 ? a / b : null);
 
+/** The month-over-month step of each stepped driver, from the base version: step[i] = stored[i] − stored[i − 1] (null before the first formula month). */
+export function driverSteps(plan: Plan): Record<string, Series> {
+  const out: Record<string, Series> = {};
+  for (const [id, from] of Object.entries(STEPPED_FROM)) out[id] = plan.months.map((_, i) => (i < from ? null : (plan.targets[id]?.[i] ?? 0) - (plan.targets[id]?.[i - 1] ?? 0)));
+  return out;
+}
+
 /**
- * Every value line's target, worked out from a plan version's INPUT targets with the workbook's formulas. `plan.targets` is read for its input cells
- * only (isTargetInput); its stored formula targets are ignored. Returns a series per sheet target id (src/plan-sheet.json), in pesos, inputs as given.
+ * Every value line's target, worked out from a plan version with the workbook's formulas. `plan` = the BASE version: its input cells (isTargetInput)
+ * and its driver steps (driverSteps); `edits` = changed input cells on top of it (an edit to a formula cell is ignored: formulas are never typed over).
+ * Its stored formula targets are never read. Returns a series per sheet target id (src/plan-sheet.json), in pesos, inputs as given.
  * Like the workbook, a blank input reads as 0 (row 19 has no first month) and a divide by zero is no value (null).
  */
-export function recomputeTargets(plan: Plan): Record<string, Series> {
+export function recomputeTargets(plan: Plan, edits: TargetEdits = {}): Record<string, Series> {
   const n = plan.months.length;
   const idx = Array.from({length: n}, (_, i) => i);
-  const at = (id: string, i: number): number => plan.targets[id]?.[i] ?? 0;
-  const one = (id: string, i: number): number => valueNear(plan.targets[id], i) ?? 0; // a one-value setting: that month's own (closed months keep theirs)
+  const inp: Record<string, Series> = {};
+  for (const [id, s] of Object.entries(plan.targets)) inp[id] = [...s];
+  for (const [id, cells] of Object.entries(edits)) for (const [k, v] of Object.entries(cells)) {
+    const i = Number(k);
+    if (!isTargetInput(id, i, plan.months)) continue;
+    (inp[id] ??= idx.map(() => null))[i] = v;
+  }
+  // Stepped drivers: last month + the base version's step, so an earlier edit carries forward.
+  const steps = driverSteps(plan);
+  for (const [id, from] of Object.entries(STEPPED_FROM)) {
+    const s = (inp[id] ??= idx.map(() => null));
+    for (let i = from; i < n; i++) s[i] = (s[i - 1] ?? 0) + (steps[id][i] ?? 0);
+  }
+  const at = (id: string, i: number): number => inp[id]?.[i] ?? 0;
+  const one = (id: string, i: number): number => valueNear(inp[id], i) ?? 0; // a one-value setting: that month's own (closed months keep theirs)
   const rid = (row: number): string => targetId(sheetRow(row)!);
   const tin = (row: number, i: number): number => (isSingle(sheetRow(row)!) ? one(rid(row), i) : at(rid(row), i));
 
@@ -70,6 +121,21 @@ export function recomputeTargets(plan: Plan): Record<string, Series> {
   };
   const typed: LineSeries = {};
   for (const [line, target] of Object.entries(LINE_TARGET_ID)) typed[line] = driven[line] ?? idx.map((i) => at(target, i));
+  // Row 46 after the first month: Website GMV ÷ Total GMV.
+  const share = (inp[SHARE_ID] ??= idx.map(() => null));
+  for (let i = 1; i < n; i++) share[i] = quot(web[i], mp[i] + web[i] + ev[i]);
+  // Row 41's restock plug, month by month: it reads last month's stock on hand, which reads the purchases before it.
+  const preCogs = withTotals(typed).cogs ?? []; // row 55, summed (and rounded) the way every formula reads it; COGS never reads the purchases
+  const cogsAt = (i: number): number => preCogs[i] ?? 0; // beyond the plan reads as 0, like a blank cell
+  const purchases = (inp.inv_purchases ??= idx.map(() => null));
+  let stock = one(rid(44), 0);
+  for (const i of idx) {
+    const before = stock, kind = plugAt(plan.months, i);
+    if (kind === 'buffer') purchases[i] = Math.round(Math.max(0, at(SHARE_ID, 0) * cogsAt(i + 2) + cogsAt(i) + cogsAt(i + 1) - before) / PLUG_ROUND) * PLUG_ROUND;
+    if (kind === 'coverage') purchases[i] = Math.round(Math.max(0, one(rid(45), i) * cogsAt(i + 1) - before + cogsAt(i)) / PLUG_ROUND) * PLUG_ROUND;
+    stock = before + (purchases[i] ?? 0) - cogsAt(i);
+  }
+  typed.inv_purchases_paid = idx.map((i) => purchases[i] ?? 0);
   // The workbook's cash starts from 0 (C90 = C87 + C86 − C88 − C89); its opening stock and customers are the settings in rows 44 and 120.
   const lines = withTotals({...typed, opening_cash: [0], opening_inventory: [one(rid(44), 0)], opening_customers: [one(rid(120), 0)]});
 
@@ -80,8 +146,8 @@ export function recomputeTargets(plan: Plan): Record<string, Series> {
   // Forward coverage reads next month's COGS; the last month grows its own COGS with that month's Marketplace growth (S84 = S83 ÷ (S55 × (1 + S8))).
   const cogs = lines.cogs ?? [];
   const nextCogs: Series = [...cogs, n ? (cogs[n - 1] ?? 0) * (1 + tin(8, n - 1)) : null];
-  const settings: Plan = {months: plan.months, targets: {...plan.targets, r103: r103, r110: r110}};
-  const customers = customerSeries(mpCells, webCells, lines, (i) => assumptionsAt(plan, i));
+  const settings: Plan = {months: plan.months, targets: {...inp, r103: r103, r110: r110}};
+  const customers = customerSeries(mpCells, webCells, lines, (i) => assumptionsAt(settings, i));
   const derived: Record<string, ActualCell[]> = {
     gmv_marketplace: mpCells, gmv_website: webCells, gmv_events: evCells, gmv_total: gmvTotal, ...margins,
     cash: cashSeries(margins.ebitda, lines), on_hand: onHand, coverage: coverageSeries(onHand, nextCogs),
@@ -93,16 +159,18 @@ export function recomputeTargets(plan: Plan): Record<string, Series> {
   const own: Record<number, (i: number) => number | null> = {
     64: (i) => paidMp[i], 65: (i) => paidWeb[i],
     78: (i) => { const ads = v(71, i), be = v(77, i); return ads === null || be === null || ads === 0 ? null : (paidMp[i] + paidWeb[i]) / ads - be; },
-    82: (i) => at('inv_purchases', i),
+    82: (i) => purchases[i] ?? 0,
     103: (i) => r103[i], 107: (i) => r107[i], 108: (i) => r108[i], 110: (i) => r110[i], 111: (i) => r111[i],
   };
+  // The stepped drivers, the website share and the plug are worked out above, in place.
+  const inPlace = new Set([...Object.keys(STEPPED_FROM), SHARE_ID, 'inv_purchases']);
 
   const out: Record<string, Series> = {};
   for (const r of SHEET_ROWS) {
     if (!r.unit) continue;
     const id = sheetTargetId(r);
     out[id] = idx.map((i) => {
-      if (isTargetInput(id, i)) return plan.targets[id]?.[i] ?? null;
+      if (isTargetInput(id, i, plan.months) || inPlace.has(id)) return inp[id]?.[i] ?? null;
       const x = own[r.row] ? own[r.row](i) : v(r.row, i);
       return x === null || !Number.isFinite(x) ? null : x;
     });
@@ -123,24 +191,26 @@ export interface ModelLines {
   target: Record<number, Series>;
   actual: Record<number, ActualCell[]>;
   openingCash: number | null;
+  /** The stepped drivers' month-over-month steps (driverSteps of the base version), shown as a constant in their breakdown. */
+  steps: Record<string, Series>;
 }
-export interface ModelInputs {plan: Plan; gmv?: Readonly<Record<string, ActualCell[]>>; raw?: LineSeries; closes?: Readonly<Record<string, ClosedMonth>>}
-/** recompute(inputs) -> all lines: the targets from the version's inputs, the actuals from GMV and the typed lines. */
-export function recompute({plan, gmv = {}, raw = {}, closes = {}}: ModelInputs): ModelLines {
-  const targets = recomputeTargets(plan);
+export interface ModelInputs {plan: Plan; edits?: TargetEdits; gmv?: Readonly<Record<string, ActualCell[]>>; raw?: LineSeries; closes?: Readonly<Record<string, ClosedMonth>>}
+/** recompute(inputs) -> all lines: the targets from the version's inputs (plus `edits`), the actuals from GMV and the typed lines. */
+export function recompute({plan, edits = {}, gmv = {}, raw = {}, closes = {}}: ModelInputs): ModelLines {
+  const targets = recomputeTargets(plan, edits);
   const g: Record<string, ActualCell[]> = {};
   for (const id of ['gmv_events', 'gmv_website', 'gmv_marketplace', 'gmv_total']) g[id] = plan.months.map((_, i) => gmv[id]?.[i] ?? {value: null, state: 'gap'});
   const {rows, resolved} = recomputeActuals(plan, g, raw, closes);
   const target: Record<number, Series> = {};
   for (const r of SHEET_ROWS) if (r.unit) target[r.row] = targets[sheetTargetId(r)];
-  return {months: plan.months, targets, target, actual: rows, openingCash: resolved.lines.opening_cash?.[0] ?? null};
+  return {months: plan.months, targets, target, actual: rows, openingCash: resolved.lines.opening_cash?.[0] ?? null, steps: driverSteps(plan)};
 }
 
 /* ---------- breakdown ---------- */
 
 export type OperandKind = 'input' | 'typed' | 'synced' | 'computed' | 'constant';
 /** One operand of a formula. `op` is the operator before it, as the mockup shows it ('', '+', '−', '×', '÷', '× (1 +', ...). A constant has no line. */
-export interface Operand {op: string; line: ModelLine | null; side: Side | null; month: number | null; value: number | null; kind: OperandKind; label: string}
+export interface Operand {op: string; /** Text after the operand that closes a bracket the formula opened (')'). */ after?: string; line: ModelLine | null; side: Side | null; month: number | null; value: number | null; kind: OperandKind; label: string}
 export interface Breakdown {
   line: ModelLine; month: number; side: Side; label: string;
   /** The formula in words (the mockup's wording); null for an input, typed or synced line, which is its own single operand. */
@@ -192,27 +262,41 @@ const AFORMULA = (first: string): Readonly<Record<number, string>> => ({
   8: "this month's Marketplace GMV ÷ last month's − 1", 12: "this month's Website GMV ÷ last month's − 1",
   24: 'Marketplace COGS ÷ Marketplace GMV', 25: 'Website COGS ÷ Website GMV', 26: 'Events COGS ÷ Events GMV', 30: 'fulfilment ÷ (Marketplace + Website GMV)',
 });
+/** Target-only wording for the rows the workbook makes formulas in some months (stepped drivers, website share, the restock plug). */
+const PLUG_TEXT = {
+  coverage: "max(0, coverage target × next month's COGS − last month's stock + this month's COGS), to the nearest ₱10k",
+  buffer: "max(0, stock-up buffer × COGS two months on + this and next month's COGS − last month's stock), to the nearest ₱10k",
+} as const;
+function TFORMULA(months: readonly string[], m: number): Readonly<Record<number, string>> {
+  const out: Record<number, string> = {46: 'Website GMV ÷ Total GMV'};
+  for (const id of Object.keys(STEPPED_FROM)) out[SHEET_ROWS.find((r) => r.unit && targetId(r) === id)!.row] = 'last month + monthly step';
+  const kind = plugAt(months, m);
+  if (kind) out[41] = PLUG_TEXT[kind];
+  return out;
+}
 const shortMonth = (month: string | undefined): string => (month ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice((+month.slice(5, 7) - 1) * 3, +month.slice(5, 7) * 3) : 'first month');
 
 /** An operand reference before it is valued: a line on a side at a month offset (`at`: absolute month, null = a one-value setting), or a constant. */
-type Ref = {op: string; line: ModelLine; side?: Side; at?: number | null} | {op: string; label: string; value: number};
+type Ref = ({op: string; line: ModelLine; side?: Side; at?: number | null} | {op: string; label: string; value: number}) & {after?: string};
 const span = (a: number, b: number): number[] => Array.from({length: b - a + 1}, (_, k) => a + k);
 const chain = (rows: readonly number[], op = '+'): Ref[] => rows.map((line, k) => ({op: k ? op : '', line}));
 
 /** The operands of a computed line, in the mockup's order. Null = not a computed line on that side (an input, a typed or synced line, or no line). */
-function parts(row: ModelLine, m: number, side: Side, n: number): Ref[] | null {
+function parts(row: ModelLine, m: number, side: Side, lines: ModelLines): Ref[] | null {
   if (row === 'opening_cash') return null;
+  const n = lines.months.length;
   const r = (op: string, line: ModelLine, at?: number | null, s?: Side): Ref => ({op, line, ...(at !== undefined ? {at} : {}), ...(s ? {side: s} : {})});
   const c = (op: string, label: string, value: number): Ref => ({op, label, value});
   const S = (line: number) => r('', line, null, 'target'); // a plan setting (one value)
   const set = (op: string, line: number) => ({...S(line), op});
+  const close = (ref: Ref, after = ')'): Ref => ({...ref, after});
   // Shared by targets and actuals.
   switch (row) {
     case 51: return chain([48, 49, 50]);
     case 55: return chain([52, 53, 54]);
     case 56: return [r('', 51), r('−', 55)];
     case 57: return [r('', 56), r('÷', 51)];
-    case 58: return [r('', 59), r('÷ (', 48), r('+', 49)];
+    case 58: return [r('', 59), r('÷ (', 48), close(r('+', 49))];
     case 62: return [r('', 56), r('−', 59), r('−', 60), r('−', 61)];
     case 63: return [r('', 62), r('÷', 51)];
     case 71: return chain(span(66, 70));
@@ -232,13 +316,24 @@ function parts(row: ModelLine, m: number, side: Side, n: number): Ref[] | null {
     case 115: return [r('', 95), set('÷', 110)];
     case 122: return [r('', 124), set('÷', 119)];
     case 123: return [r('', 121), set('×', 118), set('×', 119)];
-    case 124: return [r('max(0,', 48), r('+', 49), r('−', 123)];
+    case 124: return [r('max(0,', 48), r('+', 49), close(r('−', 123))];
     case 85: return [r('', 84), set('vs', 45)];
     case 91: return [r('', 90), c('≥', 'zero', 0)];
-    case 125: return [r('', 123), r('within (', 48), r('+', 49)];
+    case 125: return [r('', 123), r('within (', 48), close(r('+', 49))];
+  }
+  if (side === 'target') {
+    const id = typeof row === 'number' ? targetId(sheetRow(row)!) : '';
+    if (id in STEPPED_FROM) return m < STEPPED_FROM[id] ? null : [r('', row, m - 1), c('+', 'monthly step', lines.steps[id]?.[m] ?? 0)];
   }
   if (side === 'target') switch (row) {
-    case 48: case 49: return m === 0 ? null : [r('', row, m - 1), r('× (1 +', row === 48 ? 8 : 12)];
+    case 48: case 49: return m === 0 ? null : [r('', row, m - 1), close(r('× (1 +', row === 48 ? 8 : 12))];
+    case 46: return m === 0 ? null : [r('', 49), r('÷', 51)];
+    case 41: {
+      const kind = plugAt(lines.months, m);
+      if (kind === 'coverage') return [set('max(0,', 45), r('×', 55, m + 1), r('−', 83, m - 1), close(r('+', 55))];
+      if (kind === 'buffer') return [r('max(0,', 46, 0), r('×', 55, m + 2), r('+', 55), r('+', 55, m + 1), close(r('−', 83, m - 1))];
+      return null;
+    }
     case 50: return [r('', 16), r('×', 17)];
     case 52: return [r('', 48), r('×', 24)];
     case 53: return [r('', 49), r('×', 25)];
@@ -257,11 +352,11 @@ function parts(row: ModelLine, m: number, side: Side, n: number): Ref[] | null {
     case 78: return [r('(', 64), r('+', 65), r(') ÷', 71), r('−', 77)];
     case 83: return [m ? r('', 83, m - 1) : S(44), r('+', 41), r('−', 55)];
     // The last month: next month's COGS is this month's grown like Marketplace GMV (the workbook's S84).
-    case 84: return m + 1 < n ? [r('', 83), r('÷', 55, m + 1)] : [r('', 83), r('÷ (', 55), r('× (1 +', 8)];
-    case 86: return [r('', 81), r('− (', 83), m ? r('−', 83, m - 1) : set('−', 44)];
+    case 84: return m + 1 < n ? [r('', 83), r('÷', 55, m + 1)] : [r('', 83), r('÷ (', 55), close(r('× (1 +', 8), '))')];
+    case 86: return [r('', 81), r('− (', 83), close(m ? r('−', 83, m - 1) : set('−', 44))];
     case 90: return [m ? r('', 90, m - 1) : c('', 'Opening cash', 0), r('+', 86), r('+', 87), r('−', 88), r('−', 89)];
     case 121: return m ? [r('', 121, m - 1), r('+', 122, m - 1)] : [set('=', 120)];
-    case 103: return [S(98), set('×', 99), set('× (1 −', 100), set('×', 101), set('×', 102)];
+    case 103: return [S(98), set('×', 99), close(set('× (1 −', 100)), set('×', 101), set('×', 102)];
     case 107: return [set('(', 105), set('+', 106), c(') ÷', 'two estimates', 2)];
     case 108: return [S(107), c('×', '₱mn → ₱', 1_000_000)];
     case 110: return [S(108), set('×', 109)];
@@ -273,7 +368,7 @@ function parts(row: ModelLine, m: number, side: Side, n: number): Ref[] | null {
     case 24: return [r('', 52), r('÷', 48)];
     case 25: return [r('', 53), r('÷', 49)];
     case 26: return [r('', 54), r('÷', 50)];
-    case 30: return [r('', 60), r('÷ (', 48), r('+', 49)];
+    case 30: return [r('', 60), r('÷ (', 48), close(r('+', 49))];
     case 90: return [m ? r('', 90, m - 1) : r('', 'opening_cash', 0), r('+', 75), r('+', 55), r('−', 41), r('+', 87), r('−', 88), r('−', 89)];
     case 86: return [r('', 75), r('+', 55), r('−', 41)];
     case 83: return [m ? r('', 83, m - 1) : r('', 44, 0), r('+', 41), r('−', 55)];
@@ -284,11 +379,11 @@ function parts(row: ModelLine, m: number, side: Side, n: number): Ref[] | null {
 }
 
 /** What kind of operand a line is on a side in a month: an input / typed / synced line, or computed. */
-function kindOf(line: ModelLine, side: Side, m: number | null): OperandKind {
+function kindOf(line: ModelLine, side: Side, m: number | null, months: readonly string[]): OperandKind {
   if (line === 'opening_cash') return 'typed';
   if (side === 'actual') return OVERRIDE_ROW[line] ? 'synced' : TYPED_ROW[line] ? 'typed' : 'computed';
   const r = sheetRow(line);
-  return r && isTargetInput(targetId(r), m ?? 0) ? 'input' : 'computed';
+  return r && isTargetInput(targetId(r), m ?? 0, months) ? 'input' : 'computed';
 }
 function valueOf(lines: ModelLines, line: ModelLine, side: Side, m: number | null, at: number): number | null {
   if (line === 'opening_cash') return lines.openingCash;
@@ -314,20 +409,21 @@ export function breakdown(line: ModelLine, month: number, side: Side, lines: Mod
   const label = lineLabel(line);
   const single = typeof line === 'number' && side === 'target' && isSingle(sheetRow(line)!);
   const result = valueOf(lines, line, side, single ? null : month, month);
-  const self = kindOf(line, side, month);
+  const self = kindOf(line, side, month, lines.months);
   if (self !== 'computed') {
     return {line, month, side, label, formulaText: null, operands: [{op: '', line, side, month: single ? null : month, value: result, kind: self, label}], result};
   }
-  const refs = parts(line, month, side, n) ?? [];
+  const refs = parts(line, month, side, lines) ?? [];
   const operands: Operand[] = refs.map((p) => {
-    if ('label' in p) return {op: p.op, line: null, side: null, month: null, value: p.value, kind: 'constant', label: p.label};
+    const after = p.after ? {after: p.after} : {};
+    if ('label' in p) return {op: p.op, ...after, line: null, side: null, month: null, value: p.value, kind: 'constant', label: p.label};
     const s = p.side ?? side;
     const m = p.at === undefined ? month : p.at;
     const one = typeof p.line === 'number' && s === 'target' && isSingle(sheetRow(p.line)!);
     const mm = one ? null : m;
-    return {op: p.op, line: p.line, side: s, month: mm, value: valueOf(lines, p.line, s, mm, month), kind: kindOf(p.line, s, mm), label: lineLabel(p.line)};
+    return {op: p.op, ...after, line: p.line, side: s, month: mm, value: valueOf(lines, p.line, s, mm, month), kind: kindOf(p.line, s, mm, lines.months), label: lineLabel(p.line)};
   });
-  const text = (side === 'actual' ? AFORMULA(shortMonth(lines.months[0]))[line as number] : undefined) ?? FORMULA[line as number] ?? computedInfo(line as number, side)?.formula ?? null;
+  const text = (side === 'actual' ? AFORMULA(shortMonth(lines.months[0]))[line as number] : TFORMULA(lines.months, month)[line as number]) ?? FORMULA[line as number] ?? computedInfo(line as number, side)?.formula ?? null;
   const note = side === 'actual' && (line === 8 || line === 12) && month === 0 ? "Growth compares with last month's GMV, and this is the plan's first month, so there is nothing to compare with."
     : side === 'actual' && line === 84 && month + 1 >= n ? "Coverage needs next month's planned COGS, and this is the plan's last month."
     : undefined;
