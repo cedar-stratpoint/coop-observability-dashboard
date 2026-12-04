@@ -123,18 +123,18 @@ describe('History entries from plan versions', () => {
 describe('targetRevertPayload', () => {
   const [item] = targetHistoryItems([ch({})], {}, '2026-12');
   it('a new version putting the old value back, expecting the version the page shows, with an automatic reason', () => {
-    expect(targetRevertPayload(item, 0.08, 7, '2026-12')).toEqual({changes: [{month: '2027-01-01', metric: 'r8', value: 0.05}], expectedVersion: 7, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
+    expect(targetRevertPayload(item, () => 0.08, 7, '2026-12')).toEqual({changes: [{month: '2027-01-01', metric: 'r8', value: 0.05}], expectedVersion: 7, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
   });
   it('a setting is sent with the current month (the engine writes every month)', () => {
     const [s] = targetHistoryItems([ch({metric: 'aov', month: '2026-08-01', oldValue: 400, newValue: 450})], {}, '2026-12');
-    expect(targetRevertPayload(s, 450, 7, '2026-12')?.changes).toEqual([{month: '2026-12-01', metric: 'aov', value: 400}]);
+    expect(targetRevertPayload(s, () => 450, 7, '2026-12')?.changes).toEqual([{month: '2026-12-01', metric: 'aov', value: 400}]);
   });
   it('null when superseded, closed, not revertible, already at the old value, or no version is known', () => {
-    expect(targetRevertPayload({...item, superseded: true}, 0.08, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload({...item, closedMonth: true}, 0.08, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload({...item, revertible: false}, 0.08, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload(item, 0.05, 7, '2026-12')).toBeNull();
-    expect(targetRevertPayload(item, 0.08, null, '2026-12')).toBeNull();
+    expect(targetRevertPayload({...item, superseded: true}, () => 0.08, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload({...item, closedMonth: true}, () => 0.08, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload({...item, revertible: false}, () => 0.08, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload(item, () => 0.05, 7, '2026-12')).toBeNull();
+    expect(targetRevertPayload(item, () => 0.08, null, '2026-12')).toBeNull();
   });
 });
 
