@@ -134,6 +134,8 @@ const PREF: Readonly<Record<number, readonly number[]>> = {
   39: OH, 74: OH, 75: EBITDA_DRIVERS, 76: EBITDA_DRIVERS, 81: EBITDA_DRIVERS, 78: [9, 13, 10, 14, 20, 19],
   86: [41, 24, 9, 33, 8], 90: [87, 41, 88, 89, 24, 9, 33, 8],
 };
+/** True when a target cell has ONE driver a person reaches for (its GMV growth, its COGS %, ...): the modal says "Coop changes X" instead of a pick list. */
+export const isSingleDriver = (line: ModelLine, side: Side): boolean => side === 'target' && typeof line === 'number' && PREF[line]?.length === 1;
 /** Every other target part: the drivers in sheet order (the mockup's TD), then the GMV seeds, then the plan settings (SIN). */
 const TARGET_ORDER: readonly ModelLine[] = [8, 9, 10, 12, 13, 14, 16, 17, 18, 19, 20, 24, 25, 26, 28, 29, 30, 31, ...OH, 41, 87, 88, 89, 48, 49, 46, 44, 45, 98, 99, 100, 101, 102, 105, 106, 109, 118, 119, 120];
 /** Actual parts (the mockup's candidates): cash moves first, then the openings, the typed lines (typed first, synced last), then the settings. */
