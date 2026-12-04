@@ -2,6 +2,9 @@
 -- Run by hand per environment in the Supabase SQL editor. This is the only plan SQL file. The targets are loaded privately by scripts/seed-plan-from-workbook.mjs (the repo is public and holds no plan figure). Idempotent.
 -- Design: knowledge/best-practices/plan-versions-and-locked-actuals.md. Money is stored in pesos.
 -- RLS is ON with NO policies on every table: only the service role (Coop server-side) gets through. Never add an anon policy.
+-- ONE transaction (BHR-11): psql -f and the SQL editor apply it all or nothing, so the live app never sees a dropped function before its new
+-- signature exists, and a new SECURITY DEFINER function is never executable by PUBLIC before its revoke runs. Re-runnable as a whole.
+begin;
 
 -- A plan version is an append-only snapshot: a target edit inserts a new version, nothing is updated in place.
 create table if not exists public.plan_versions (
@@ -294,3 +297,5 @@ join public.plan_targets p on p.plan_version = prev.id and p.month = t.month and
 where p.value is distinct from t.value;
 revoke all on public.plan_target_changes from public, anon, authenticated;
 grant select on public.plan_target_changes to service_role;
+
+commit;
