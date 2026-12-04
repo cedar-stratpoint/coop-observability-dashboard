@@ -67,8 +67,21 @@ describe('websiteRangeMetrics (mirrors the batch sales.js formulas)', () => {
 
   it('computes revenue, orders, AOV = revenue ÷ orders, units', () => {
     expect(websiteRangeMetrics(orders, range).metrics).toEqual({
-      revenue: 515.5, orders: 2, aov: 257.75, units: 4, adSpend: null, roas: null,
+      revenue: 515.5, orders: 2, aov: 257.75, units: 4, adSpend: null, roas: null, gross: 550.5,
     });
+  });
+
+  it('gross = line price x quantity before discounts; revenue (net) stays the summed totalPrice', () => {
+    const m = websiteRangeMetrics(orders, range).metrics!;
+    expect(m.gross).toBe(550.5); // 2x150 + 1x100 + 1x150.50
+    expect(m.revenue).toBe(515.5);
+  });
+
+  it('gross is unknown (null), never a silent 0, when an order in range has no readable line items', () => {
+    const noLines = [...orders, {createdAt: '2026-09-22T05:00:00Z', totalPrice: '200', lineItems: 'not json'}];
+    const m = websiteRangeMetrics(noLines, range).metrics!;
+    expect(m.gross).toBeNull();
+    expect(m.revenue).toBe(715.5);
   });
 
   it('ranks top products by net (discount-aware) revenue', () => {
