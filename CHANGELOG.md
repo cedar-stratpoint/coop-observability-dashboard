@@ -49,6 +49,12 @@ Story `knowledge/product_docs/domain-features/business-health-feature-brief/stor
   guard; BHR-10 stepped-driver versions lose Revert; Save label is "Save as new plan version"; no reason field any more (an
   automatic reason is logged; typed results go in `meta`); CM3-by-channel cells open CM3's breakdown; the red-cell "See why"
   drilldown was removed.
+- **BHR-11 follow-up (2026-12-04): a target edit changes that month's own drivers first.** Owner on staging: CM1 target
+  Jan'27 offered "Marketplace COGS %, Aug'26" first, which moved every month Aug'26 on. Now the stepped drivers (ROAS, paid share,
+  COGS %, fulfilment %: `STEPPED_FROM`) can be typed in any open month, like typing over the cell in the workbook: that month takes
+  the value, later months keep stepping from it, earlier months never move (a saved version reloads exactly as saved). The options
+  list the cell's own month first (e.g. "Marketplace COGS %, Jan'27"), other months after, and the preselected one is a
+  same-month part. History names a stepped edit by its typed month; Revert writes every month of it back. No SQL change.
 - **SQL re-apply needed (staging, then PROD, BEFORE deploying this code):** `supabase/plan_report.sql` as ONE script, wrapped in
   `begin; … commit;` so it applies all or nothing (no moment where a function is dropped or a new one is executable by PUBLIC). It adds
   `meta jsonb` to `plan_versions` and `plan_actuals_log`, drops and recreates `plan_edit_targets` and `plan_set_actual` with
