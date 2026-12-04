@@ -8,6 +8,31 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Health Report: net revenue and gross margin per channel, See all months (BHR-12, Slice A)
+
+Owner 2026-12-04 approved the mockup ("ok lets start na build na yan"). Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-12-channel-net-and-margin.md`, plan
+`knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`.
+
+- **What:** under Total GMV › Show channels, each channel card's past-month box keeps GMV, target and ±% and adds that month's
+  **net** revenue and **gross margin** (plain labelled text, no tint). A "See all months" button (44px) on each card opens one table
+  under the cards: Month · GMV (gross) · Target · Net revenue · Product cost · Gross margin, newest first, current month "so far",
+  partial months marked. Missing net or product cost reads "waiting", never 0; a channel with no figures at all shows Retry.
+- **Decisions:**
+  - **Product cost = the P&L's typed COGS line per channel** (`marketplace_cogs`, `website_cogs`, `events_cogs`), no new table: a
+    per-product cost would only matter to split Shopee from Lazada, which no screen shows yet.
+  - **Net:** Events and Marketplace GMV are already net (POS totals after discounts, voids out; Shopee confirmed + Lazada net of
+    cancelled/returned), so net = their effective GMV cell, overrides and closed snapshots included. Website GMV is Shopify gross,
+    so its net is Σ order `totalPrice` (after discounts, **including shipping and tax, refunds not subtracted**), taken from the same
+    CRM read (no extra fetch). It is **not snapshotted at close**, so a closed month's Website net is read live; the table tip says so.
+  - **Gross margin = (net − product cost) ÷ net.** It is computed beside `resolveActuals`, not inside it, so no card value, grid cell
+    or close gate moves (negative test in `test/plan-channel-margin.test.ts`).
+  - No loading skeleton: the table renders from data already on the page (the page is server-rendered), so there is nothing to wait
+    for client-side. Retry = `router.refresh()` (a failed CRM read is not cached).
+- **Where:** `src/plan-channel-margin.ts`, `src/plan-gmv.ts` (`websiteNetCells`), `src/plan-data.ts` (`webNet`),
+  `components/analyst/channel-months.tsx`, `components/analyst/health-report-view.tsx`. Data catalog `/health-report` row updated
+  (and its stale Website GMV wording fixed: every order counts, at Shopify gross).
+
 ## Unreleased — P&L: the synced GMV channels can be typed over, computed lines explain themselves (BHR-10)
 
 Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this one first. Story
