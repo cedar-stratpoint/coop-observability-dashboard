@@ -24,7 +24,8 @@ const GMV_SEED_IDS: readonly string[] = ['gmv_marketplace', 'gmv_website'];
 /**
  * The driver rows the workbook steps month over month (row 9 `=C9+0.2`, row 24 `=C24-0.75%`, ..., then `=L9`): typed up to the month before the
  * first formula month, then last month + a step. The step is the plan's own (this month's stored value − last month's, in the BASE version), so no
- * workbook figure lives here, and an edit to an earlier month ripples into every later month as in the workbook.
+ * workbook figure lives here. Every month of these rows is an input, like typing over a cell in the workbook: the month typed takes the value typed,
+ * every later month keeps stepping from it, and an earlier month never moves.
  */
 export const STEPPED_FROM: Readonly<Record<string, number>> = {roas: 1, r10: 1, r13: 1, r14: 1, r24: 1, r25: 1, r26: 1, r30: 2};
 /** Row 46: the first month is the stock-up buffer in months (C46, an input); later months are Website GMV ÷ Total GMV (`=D49/D51`). */
@@ -43,13 +44,14 @@ export const PLUG_ROUND = 10_000; // MROUND(…, 10) in ₱'000 = to the nearest
 const plugAt = (months: readonly string[], i: number): 'buffer' | 'coverage' | null => PLUG_MONTHS[months[i]?.slice(0, 7) ?? ''] ?? null;
 /**
  * True when a plan version's target `id` in month `i` is an INPUT (typed, never recomputed): the sheet's input rows (INPUT_TARGET_IDS) in the
- * months the workbook types them, plus the first month of Marketplace and Website GMV. A stepped driver after its typed months, the website share
- * after the first month and the restock-plug months of inventory purchases are formulas. Every other target cell is a formula too.
+ * months the workbook types them, plus the first month of Marketplace and Website GMV, plus every month of a stepped driver (typed over, as in the
+ * workbook; later months step on from it). The website share after the first month and the restock-plug months of inventory purchases are formulas.
+ * Every other target cell is a formula too.
  */
 export function isTargetInput(id: string, i: number, months: readonly string[]): boolean {
   if (i === 0 && GMV_SEED_IDS.includes(id)) return true;
   if (!INPUT_TARGET_IDS.includes(id)) return false;
-  if (id in STEPPED_FROM) return i < STEPPED_FROM[id];
+  if (id in STEPPED_FROM) return true;
   if (id === SHARE_ID) return i === 0;
   if (id === 'inv_purchases') return plugAt(months, i) === null;
   return true;
@@ -81,16 +83,19 @@ export function recomputeTargets(plan: Plan, edits: TargetEdits = {}): Record<st
   const idx = Array.from({length: n}, (_, i) => i);
   const inp: Record<string, Series> = {};
   for (const [id, s] of Object.entries(plan.targets)) inp[id] = [...s];
+  const typedOver: Record<string, Set<number>> = {}; // the stepped-driver months an edit types over
   for (const [id, cells] of Object.entries(edits)) for (const [k, v] of Object.entries(cells)) {
     const i = Number(k);
     if (!isTargetInput(id, i, plan.months)) continue;
     (inp[id] ??= idx.map(() => null))[i] = v;
+    (typedOver[id] ??= new Set()).add(i);
   }
-  // Stepped drivers: last month + the base version's step, so an earlier edit carries forward.
+  // Stepped drivers: last month + the base version's step, so an edit carries forward; a month typed over keeps its value and the chain steps on
+  // from it. With no edits this gives the base version's own values back (its steps are its own differences), so a saved version reloads as saved.
   const steps = driverSteps(plan);
   for (const [id, from] of Object.entries(STEPPED_FROM)) {
     const s = (inp[id] ??= idx.map(() => null));
-    for (let i = from; i < n; i++) s[i] = (s[i - 1] ?? 0) + (steps[id][i] ?? 0);
+    for (let i = from; i < n; i++) if (!typedOver[id]?.has(i)) s[i] = (s[i - 1] ?? 0) + (steps[id][i] ?? 0);
   }
   const at = (id: string, i: number): number => inp[id]?.[i] ?? 0;
   const one = (id: string, i: number): number => valueNear(inp[id], i) ?? 0; // a one-value setting: that month's own (closed months keep theirs)
@@ -191,8 +196,6 @@ export interface ModelLines {
   target: Record<number, Series>;
   actual: Record<number, ActualCell[]>;
   openingCash: number | null;
-  /** The stepped drivers' month-over-month steps (driverSteps of the base version), shown as a constant in their breakdown. */
-  steps: Record<string, Series>;
 }
 export interface ModelInputs {plan: Plan; edits?: TargetEdits; gmv?: Readonly<Record<string, ActualCell[]>>; raw?: LineSeries; closes?: Readonly<Record<string, ClosedMonth>>}
 /** recompute(inputs) -> all lines: the targets from the version's inputs (plus `edits`), the actuals from GMV and the typed lines. */
@@ -207,7 +210,7 @@ export function recomputeWith({plan, gmv = {}, raw = {}, closes = {}}: ModelInpu
   const {rows, resolved} = recomputeActuals({months: plan.months, targets: {...plan.targets, ...targets}}, g, raw, closes);
   const target: Record<number, Series> = {};
   for (const r of SHEET_ROWS) if (r.unit) target[r.row] = targets[sheetTargetId(r)];
-  return {months: plan.months, targets, target, actual: rows, openingCash: resolved.lines.opening_cash?.[0] ?? null, steps: driverSteps(plan)};
+  return {months: plan.months, targets, target, actual: rows, openingCash: resolved.lines.opening_cash?.[0] ?? null};
 }
 
 /* ---------- breakdown ---------- */
@@ -270,14 +273,13 @@ const AFORMULA = (first: string): Readonly<Record<number, string>> => ({
   8: "this month's Marketplace GMV ÷ last month's − 1", 12: "this month's Website GMV ÷ last month's − 1",
   24: 'Marketplace COGS ÷ Marketplace GMV', 25: 'Website COGS ÷ Website GMV', 26: 'Events COGS ÷ Events GMV', 30: 'fulfilment ÷ (Marketplace + Website GMV)',
 });
-/** Target-only wording for the rows the workbook makes formulas in some months (stepped drivers, website share, the restock plug). */
+/** Target-only wording for the rows the workbook makes formulas in some months (the website share, the restock plug). */
 const PLUG_TEXT = {
   coverage: "max(0, coverage target × next month's COGS − last month's stock + this month's COGS), to the nearest ₱10k",
   buffer: "max(0, stock-up buffer × COGS two months on + this and next month's COGS − last month's stock), to the nearest ₱10k",
 } as const;
 function TFORMULA(months: readonly string[], m: number): Readonly<Record<number, string>> {
   const out: Record<number, string> = {46: 'Website GMV ÷ Total GMV'};
-  for (const id of Object.keys(STEPPED_FROM)) out[SHEET_ROWS.find((r) => r.unit && targetId(r) === id)!.row] = 'last month + monthly step';
   const kind = plugAt(months, m);
   if (kind) out[41] = PLUG_TEXT[kind];
   return out;
@@ -328,10 +330,6 @@ function parts(row: ModelLine, m: number, side: Side, lines: ModelLines): Ref[] 
     case 85: return [r('', 84), set('vs', 45)];
     case 91: return [r('', 90), c('≥', 'zero', 0)];
     case 125: return [r('', 123), r('within (', 48), close(r('+', 49))];
-  }
-  if (side === 'target') {
-    const id = typeof row === 'number' ? targetId(sheetRow(row)!) : '';
-    if (id in STEPPED_FROM) return m < STEPPED_FROM[id] ? null : [r('', row, m - 1), c('+', 'monthly step', lines.steps[id]?.[m] ?? 0)];
   }
   if (side === 'target') switch (row) {
     case 48: case 49: return m === 0 ? null : [r('', row, m - 1), close(r('× (1 +', row === 48 ? 8 : 12))];

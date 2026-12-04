@@ -159,10 +159,10 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   const rtHere = state.rt?.key === topKey ? state.rt.text : null;
   const rtParsed = rtHere === null ? null : parseInput(top.line, rtHere);
   const goal = rtParsed && 'value' in rtParsed && fmtValue(top.line, rtParsed.value, top.month ?? nowIdx) !== fmtValue(top.line, valueAt(dLines, top, nowIdx), top.month ?? nowIdx) ? rtParsed.value : null;
-  const singleDriver = isSingleDriver(top.line, top.side);
   const raw = useMemo(() => (goal === null ? null : recompute(dInputs)), [goal, dInputs]);
   const offset = raw && !writtenD ? (valueAt(dLines, top, nowIdx) ?? 0) - (valueAt(raw, top, nowIdx) ?? 0) : 0;
   const parts = useMemo(() => (raw === null ? [] : optionParts(dInputs, top.line, top.month ?? nowIdx, top.side, raw)), [raw, dInputs, top, nowIdx]);
+  const singleDriver = isSingleDriver(top.line, top.side, parts[0]);
   // A one-driver target says "Coop changes X"; when that driver can't reach the goal, the other parts are offered as a pick list instead.
   const firstSolved = parts[0] ? (state.solved?.sig === solveSig(top, goal, drafted) ? state.solved.by[cellKey(parts[0])] : undefined) : undefined;
   const single = singleDriver && !(firstSolved && (firstSolved.disabled || firstSolved.value === null));
