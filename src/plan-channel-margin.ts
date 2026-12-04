@@ -31,3 +31,25 @@ export function channelMarginCells(net: readonly ActualCell[], cogs: readonly (n
 
 /** "52.0%", "−4.3%", or "—" when waiting. */
 export const fmtMarginPct = (v: number | null | undefined): string => (v === null || v === undefined || Number.isNaN(v) ? '—' : `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`);
+
+export interface ChannelMonthRow {month: string; current: boolean; partial: boolean; gmv: ActualCell; target: number | null; net: ActualCell; cost: number | null; margin: ActualCell}
+
+/** The "See all months" table: every plan month up to and including the current one (it reads "so far"), newest first. Future months are left out. */
+export function channelMonthRows(i: {months: readonly string[]; nowKey: string; gmv: readonly ActualCell[]; targets: readonly (number | null)[] | undefined; net: readonly ActualCell[]; cogs: readonly (number | null)[] | undefined}): ChannelMonthRow[] {
+  const margin = channelMarginCells(i.net, i.cogs);
+  const rows: ChannelMonthRow[] = [];
+  i.months.forEach((m, k) => {
+    const mk = m.slice(0, 7);
+    if (mk > i.nowKey) return;
+    const gmv = i.gmv[k] ?? GAP, net = i.net[k] ?? GAP, cost = i.cogs?.[k];
+    rows.push({month: m, current: mk === i.nowKey, partial: gmv.state === 'partial' || net.state === 'partial', gmv, target: i.targets?.[k] ?? null, net, cost: typeof cost === 'number' ? cost : null, margin: margin[k] ?? GAP});
+  });
+  return rows.reverse();
+}
+
+/** What each channel's net revenue is, for the table's tip. Website's net is not frozen at close: a closed month reads it live. */
+export const NET_HELP: Readonly<Record<ChannelId, string>> = {
+  gmv_events: 'Net revenue = Events GMV: POS order totals after discounts, voided orders left out (already net). A closed month uses its frozen snapshot.',
+  gmv_marketplace: 'Net revenue = Marketplace GMV: Shopee confirmed sales plus Lazada net of cancelled and returned orders (already net). A closed month uses its frozen snapshot.',
+  gmv_website: 'Net revenue = what customers paid: each Shopify order total after discounts, including shipping and tax, refunds not subtracted. It is read live from the CRM, closed months too (no snapshot), so it can move after a close. GMV here is Shopify gross sales (line price × quantity).',
+};
