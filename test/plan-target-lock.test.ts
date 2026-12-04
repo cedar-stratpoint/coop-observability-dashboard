@@ -9,7 +9,11 @@ vi.mock('next/cache', () => ({revalidatePath: vi.fn(), updateTag: vi.fn(), unsta
 vi.mock('@/auth', () => ({auth: async () => (session.email ? {user: {email: session.email}} : null)}));
 vi.mock('@/src/dev-auth', () => ({devSessionWithMemberships: () => null}));
 vi.mock('@/src/company', async () => ({...(await vi.importActual<typeof import('../src/company')>('../src/company')), fetchMemberships: async () => [{companyId: null, role: 'coop_admin'}]}));
-vi.mock('../src/plan-data', () => ({planClient: () => ({rpc}), getGmvActuals: vi.fn(), PLAN_TAG: 'plan-report'}));
+// BHR-11: the action works the targets out from the stored version itself: a small synthetic one (test/support/plan-fixture.ts) stands in for it.
+vi.mock('../src/plan-data', async () => {
+  const {planFixture} = await import('./support/plan-fixture');
+  return {planClient: () => ({rpc}), getGmvActuals: vi.fn(), PLAN_TAG: 'plan-report', getPlanForSave: async () => ({plan: {...planFixture(), versionId: 1}, closes: {}})};
+});
 
 import {editTargetsAction} from '../src/plan-actions';
 import {METRICS, metricStatus, targetEditable, targetLock} from '../src/plan-compute';
@@ -43,12 +47,16 @@ describe('editTargetsAction refuses a locked target before the RPC', () => {
   });
 });
 
-describe('editTargetsAction passes an input target (a sheet r-id or a setting) to the RPC', () => {
+describe('editTargetsAction passes an input target (a sheet r-id or a setting) to the RPC, with the targets worked out from it', () => {
   beforeEach(() => { session.email = 'a@x.com'; rpc.mockClear(); });
-  it.each(['r8', 'roas', 'coverage', 'r98'])('%s', async (metric) => {
-    const r = await editTargetsAction({changes: [{month: '2027-01-01', metric, value: 1}], reason: 'why', expectedVersion: 1});
+  it.each([['r8', '2027-01-01'], ['roas', '2026-08-01'], ['coverage', '2027-01-01'], ['r98', '2027-01-01']])('%s', async (metric, month) => {
+    const r = await editTargetsAction({changes: [{month, metric, value: 1}], reason: 'why', expectedVersion: 1});
     expect(r).toEqual({ok: true});
-    expect(rpc).toHaveBeenCalledWith('plan_edit_targets', {p_changes: [{month: '2027-01-01', metric, value: 1}], p_reason: 'why', p_by: 'a@x.com', p_expected_version: 1});
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [name, args] = rpc.mock.calls[0] as unknown as [string, {p_changes: {month: string; metric: string; value: number}[]; p_reason: string; p_by: string; p_expected_version: number}];
+    expect(name).toBe('plan_edit_targets');
+    expect(args).toMatchObject({p_reason: 'why', p_by: 'a@x.com', p_expected_version: 1});
+    expect(args.p_changes).toContainEqual({month, metric, value: 1});
   });
 });
 
