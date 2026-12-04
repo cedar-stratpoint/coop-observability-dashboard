@@ -256,7 +256,9 @@
   from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: none; }
 }
-.coop-app-in { animation: coop-app-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both; }
+/* `backwards`, not `both`: a fill that holds the last keyframe keeps a transform on <main> after the entrance, which makes <main> the containing block
+   of every `position: fixed` element inside a page (BHR-11: the report's toast landed thousands of pixels down on a phone). The end state is the default. */
+.coop-app-in { animation: coop-app-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s backwards; }
 
 /* Once-per-session splash: on repeat loads within a session the pre-paint script
    (app/layout.tsx) marks <html> so the overlay is hidden before first paint. */

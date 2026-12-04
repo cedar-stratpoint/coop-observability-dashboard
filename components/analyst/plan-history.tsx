@@ -47,6 +47,7 @@ export function HistoryList({items, now, actions, filterLabel}: {items: HistoryI
                         {it.oldText ? <s className="text-muted-foreground">{it.oldText}</s> : <span className="text-muted-foreground">empty</span>} → <b className="font-semibold">{it.newText ?? 'empty'}</b>
                       </div>
                     )}
+                    {it.adjusted && <div data-history-adjusted className="tabular-nums text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">{it.adjusted}</div>}
                     {it.reason && <div className="text-xs text-muted-foreground">“{it.reason}”</div>}
                     {it.cell && (
                       <div className="mt-1 flex flex-wrap gap-1.5">
@@ -120,7 +121,11 @@ export function HistoryDrawer({items, filter, filterName, onClearFilter, onClose
     </>, document.body);
 }
 
-/** The status after a save: one polite live region, with Undo when the save can be taken back. It leaves by itself after a few seconds. */
+/**
+ * The status after a save: one polite live region, with Undo when the save can be taken back. It leaves by itself after a few seconds. Portalled to
+ * <body> (BHR-11: inside the page an ancestor can make `position: fixed` relative to itself, which put it thousands of pixels down on a phone), and on a
+ * phone it sits above the bottom navigation (h-16 plus the safe area) so Undo can be tapped.
+ */
 export function SaveToast({text, onUndo, onDone, undoLabel = 'Undo', ms = 6000}: {text: string; onUndo?: () => void; onDone: () => void; /** BHR-11: the action's word ("Back to edit" after "show in grid"). */ undoLabel?: string; ms?: number}) {
   const doneRef = useRef(onDone);
   useEffect(() => { doneRef.current = onDone; });
@@ -129,15 +134,18 @@ export function SaveToast({text, onUndo, onDone, undoLabel = 'Undo', ms = 6000}:
   const [used, setUsed] = useState(false);
   useEffect(() => { setUsed(false); setHeld(false); }, [text, onUndo]);
   useEffect(() => { if (!text || held) return; const t = setTimeout(() => doneRef.current(), ms); return () => clearTimeout(t); }, [text, onUndo, held, ms]);
-  return (
-    <div role="status" aria-live="polite" data-testid="save-toast" className={cn('pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex justify-center px-4', !text && 'hidden')}>
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  const toast = (
+    <div role="status" aria-live="polite" data-testid="save-toast" className={cn('pointer-events-none fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom,0px)+0.75rem)] z-[80] flex justify-center px-4 md:bottom-4', !text && 'hidden')}>
       {text && (
         <div onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}
-          className="pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-full border border-border bg-popover py-1.5 pl-4 pr-2 text-[13px] text-popover-foreground shadow-md">
+          className="pointer-events-auto flex max-w-[min(520px,100%)] items-center gap-3 rounded-2xl border border-border bg-popover py-1.5 pl-4 pr-2 text-[13px] md:rounded-full text-popover-foreground shadow-md">
           <span>{text}</span>
           {onUndo && <button type="button" data-toast-undo disabled={used} className={POP_BTN} onClick={() => { setUsed(true); onUndo(); }}>{undoLabel}</button>}
         </div>
       )}
     </div>
   );
+  return mounted ? createPortal(toast, document.body) : toast;
 }
