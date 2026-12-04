@@ -35,16 +35,22 @@ Story `knowledge/product_docs/domain-features/business-health-feature-brief/stor
   actuals: `savePlanLineAction` per part). A typed result is stored as `meta` on the version / log row so History can say what
   you typed and what Coop changed. Undo toast after a save; History lists each version once with "Coop changed …" and Revert
   puts every input of that entry back as a new version.
+  A save that moves nothing (the same values, or a setting when every month is closed) writes no version and says "Nothing
+  changed" (no Undo). While a save is in flight the modal cannot be closed (Cancel and ✕ disabled, Escape and the scrim ignored,
+  "Saving…" shown), so a failure is always shown in the modal; a late answer closes only the modal that started the save.
 - **Closed months:** never written. The recompute chains through the closed months' own values; a setting edit writes every open
   month of the new version.
 - **Rulings:** target edits are allowed in past open months too (BHR-10 only allowed current + future; one-line rule change if the
   owner wants past targets frozen); a plan-setting edit writes every open month.
+- **Rebased on BHR-12 / SALES-GN-01:** the channel cards' net and margin and the See all months table are read-only figures
+  beside the actuals, not P&L grid cells, so they do not open the breakdown modal; both share the page's one toast.
 - **Known limits:** the solver's worst option takes about 0.65 s on the real workbook; the 10k restock plug means some results come
   back as "closest" rather than exact; `PLUG_MONTHS` / `STEPPED_FROM` are tied to the vSept26 workbook layout, with no runtime
   guard; BHR-10 stepped-driver versions lose Revert; Save label is "Save as new plan version"; no reason field any more (an
   automatic reason is logged; typed results go in `meta`); CM3-by-channel cells open CM3's breakdown; the red-cell "See why"
   drilldown was removed.
-- **SQL re-apply needed (staging, then PROD, BEFORE deploying this code):** `supabase/plan_report.sql` as ONE script. It adds
+- **SQL re-apply needed (staging, then PROD, BEFORE deploying this code):** `supabase/plan_report.sql` as ONE script, wrapped in
+  `begin; … commit;` so it applies all or nothing (no moment where a function is dropped or a new one is executable by PUBLIC). It adds
   `meta jsonb` to `plan_versions` and `plan_actuals_log`, drops and recreates `plan_edit_targets` and `plan_set_actual` with
   `p_meta default null` (the deployed pre-BHR-11 app keeps working against it), and the view `plan_target_changes` gains `meta`.
   Without it History reads fail (History hidden) and formula-target writes are refused.
