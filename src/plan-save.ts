@@ -80,16 +80,18 @@ export const ACTUAL_INPUT_IDS: readonly string[] = [...new Set([...Object.values
  * What the person typed, from the browser, checked before it is stored: a TypedMeta on the given side whose cell exists (a sheet value row; opening
  * cash on the actual side), with no before / achieved (the server works those out itself). Undefined / null = none; 'bad' = unreadable.
  */
-export function cleanTyped(x: unknown, side: 'target' | 'actual'): TypedMeta | null | 'bad' {
+export function cleanTyped(x: unknown, side: 'target' | 'actual' | 'any'): TypedMeta | null | 'bad' {
   if (x === undefined || x === null) return null;
   const t = readTypedMeta(x);
-  if (!t || t.side !== side || Math.abs(t.value) > 1e12) return 'bad';
+  if (!t || (side !== 'any' && t.side !== side) || Math.abs(t.value) > 1e12) return 'bad';
+  side = t.side;
   if (t.line === 'opening_cash' ? side !== 'actual' : !sheetRow(t.line)?.unit) return 'bad';
   return {line: t.line, side: t.side, month: t.month, value: t.value};
 }
 
 /** A typed target with what its cell held before the save and holds after it (worked out here, never taken from the browser). */
 export function typedOutcome(t: TypedMeta, months: readonly string[], save: {before: Record<string, Series>; after: Record<string, Series>}): TypedMeta {
+  if (t.side !== 'target') return t; // an actual the person typed, solved through a plan setting: its value is read at page time, not stored on the version
   const id = t.line === 'opening_cash' ? null : targetId(sheetRow(t.line)!);
   const i = months.indexOf(t.month);
   const at = (s: Record<string, Series>) => (id === null || i < 0 ? null : s[id]?.[i] ?? null);

@@ -121,7 +121,11 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
     return now === null || inputText(d.cell.line, d.value) !== inputText(d.cell.line, now);
   }), [state.draft, base, inputs.raw, nowIdx]);
   const dInputs = useMemo(() => applyDraft(inputs, drafted), [inputs, drafted]);
-  const dLines = useMemo(() => displayLines(inputs, baseTargets, dInputs), [inputs, baseTargets, dInputs]);
+  // On a stale version a target save rewrites every open formula target to its recompute: once the draft (or a typed target result) can save a
+  // target, show and solve what the save writes (raw), not stored + delta. Untouched, the modal still equals the grid.
+  const rtEarly = state.rt?.key === topKey ? parseInput(top.line, state.rt.text) : null;
+  const writtenD = stale && (drafted.some((d) => d.cell.side === 'target') || (top.side === 'target' && !!rtEarly && 'value' in rtEarly));
+  const dLines = useMemo(() => displayLines(inputs, baseTargets, dInputs, writtenD), [inputs, baseTargets, dInputs, writtenD]);
   const monthClosed = top.month !== null && !!inputs.closes?.[months[top.month]];
   const kind = cellKind(top, base, nowIdx);
   const computed = kind === 'computed';
@@ -133,10 +137,14 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   const rtHere = state.rt?.key === topKey ? state.rt.text : null;
   const rtParsed = rtHere === null ? null : parseInput(top.line, rtHere);
   const goal = rtParsed && 'value' in rtParsed && fmtValue(top.line, rtParsed.value, top.month ?? nowIdx) !== fmtValue(top.line, valueAt(dLines, top, nowIdx), top.month ?? nowIdx) ? rtParsed.value : null;
-  const single = isSingleDriver(top.line, top.side);
+  const singleDriver = isSingleDriver(top.line, top.side);
   const raw = useMemo(() => (goal === null ? null : recompute(dInputs)), [goal, dInputs]);
-  const offset = raw ? (valueAt(dLines, top, nowIdx) ?? 0) - (valueAt(raw, top, nowIdx) ?? 0) : 0;
+  const offset = raw && !writtenD ? (valueAt(dLines, top, nowIdx) ?? 0) - (valueAt(raw, top, nowIdx) ?? 0) : 0;
   const parts = useMemo(() => (raw === null ? [] : optionParts(dInputs, top.line, top.month ?? nowIdx, top.side, raw)), [raw, dInputs, top, nowIdx]);
+  // A one-driver target says "Coop changes X"; when that driver can't reach the goal, the other parts are offered as a pick list instead.
+  const firstSolved = parts[0] ? (state.solved?.sig === solveSig(top, goal, drafted) ? state.solved.by[cellKey(parts[0])] : undefined) : undefined;
+  const single = singleDriver && !(firstSolved && (firstSolved.disabled || firstSolved.value === null));
+  const fellBack = singleDriver && !single ? firstSolved : undefined;
   const visible = single ? parts.slice(0, 1) : state.more ? [...parts] : parts.slice(0, SHOWN);
   const selPart = state.sel ? parts.find((p) => cellKey(p) === state.sel) : undefined;
   if (selPart && !visible.includes(selPart)) visible.push(selPart);
@@ -172,7 +180,8 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
     if (picked && picked.value !== null) out.push({cell: picked.part, value: picked.value});
     return out;
   }, [drafted, picked]);
-  const fLines = useMemo(() => (picked ? displayLines(inputs, baseTargets, applyDraft(inputs, final)) : dLines), [picked, inputs, baseTargets, final, dLines]);
+  const writtenF = writtenD || (stale && final.some((d) => d.cell.side === 'target'));
+  const fLines = useMemo(() => (picked || writtenF !== writtenD ? displayLines(inputs, baseTargets, applyDraft(inputs, final), writtenF) : dLines), [picked, inputs, baseTargets, final, dLines, writtenF, writtenD]);
   const changes = useMemo(() => (final.length ? changedLines(base, fLines, nowIdx) : []), [final.length, base, fLines, nowIdx]);
   const grouped = groupChanges(changes, top, new Set(final.map((d) => cellKey(d.cell))));
 
@@ -328,6 +337,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
             return <p data-coop-changes className="rounded-lg bg-accent px-3 py-2 text-accent-foreground">Coop changes <b className="font-semibold">{partName(o.part, months)}: {optText(o)}</b>{closest(o)} {locate(o.part)}</p>;
           })() : (
             <fieldset className="grid gap-1.5">
+              {fellBack && <p className="rounded-lg bg-[var(--status-crit)]/10 px-3 py-2 text-[var(--status-crit)]">{partName(fellBack.part, months)} can&apos;t reach {goalText}: {fellBack.value !== null ? `it would have to be ${fmtValue(fellBack.part.line, fellBack.value, fellBack.part.month ?? nowIdx)}, which ${fellBack.disabled}` : fellBack.disabled}. Pick another line:</p>}
               <legend className="mb-1.5 font-semibold">Which line should change to reach {goalText}?</legend>
               {visible.map((p) => {
                 const k = cellKey(p), o = by[k], dis = !o || !!o.disabled || o.value === null, checked = !!picked && sameCell(picked.part, p);
@@ -348,7 +358,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
             </fieldset>
           ))}
       </div>
-      {plan && stale && <p data-stale-note className="text-xs text-muted-foreground">This plan version&apos;s stored targets don&apos;t all match their inputs; saving works every target out again from the inputs, so some lines may move more than shown.</p>}
+      {(plan || writtenD) && stale && <p data-stale-note className="text-xs text-muted-foreground">This plan version&apos;s stored targets don&apos;t all match their inputs; saving works every target out again from the inputs, so some lines may move more than shown.</p>}
       {(errs.length > 0 || saveErr) && <p role="alert" className="rounded-lg bg-[var(--status-crit)]/10 px-3 py-2 text-[var(--status-crit)]">{[...new Set(errs), saveErr].filter(Boolean).join(' ')}</p>}
 
       {final.length > 0 && (grouped.here.length > 0 || grouped.others.length > 0) && (

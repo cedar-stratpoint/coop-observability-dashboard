@@ -215,4 +215,38 @@ describe('plan-breakdown helpers', () => {
     const raw0 = recompute(inputs), raw1 = recompute(applyDraft(inputs, [{cell: c, value: 0.2}]));
     expect((moved.target[56][2] as number) - (shown.target[56][2] as number)).toBeCloseTo((raw1.target[56][2] as number) - (raw0.target[56][2] as number), 6);
   });
+  it('a closed month keeps its stored targets in the preview whatever the draft (recompute reads forward: coverage, the plug)', () => {
+    const base = recomputeTargets(inputs.plan);
+    const closed: ModelInputs = {...inputs, closes: {[months[2]]: {by: 'a', at: 'x', planVersion: 1, gmv: {}}}, plan: {...inputs.plan, targets: {...inputs.plan.targets, ...base}}};
+    const shown = displayLines(closed, base), moved = displayLines(closed, base, applyDraft(closed, [{cell: t(24, 0), value: 0.1}]));
+    expect(moved.target[84][2]).toBe(shown.target[84][2]); // Oct closed: its forward coverage would read Nov's COGS
+    expect(moved.target[84][3]).not.toBe(shown.target[84][3]);
+    const stale: ModelInputs = {...closed, plan: {...closed.plan, targets: {...closed.plan.targets, cm1: base.cm1.map((v, i) => (i === 2 && v !== null ? v + 50_000 : v))}}};
+    expect(storedStale(stale, base)).toBe(false); // only the closed month is off: a save never writes it
+  });
+});
+
+describe('a stale version: the preview is what the save writes', () => {
+  const base = recomputeTargets(inputs.plan);
+  const stale: ModelInputs = {...inputs, plan: {...inputs.plan, targets: {...inputs.plan.targets, ...base, cm1: base.cm1.map((v) => (v === null ? null : v + 50_000))}}};
+  it('untouched: the modal equals the grid (stored)', () => {
+    expect(text(html(props(t(56, 2), {inputs: stale})))).toContain(fmtValue(56, (base.cm1[2] as number) + 50_000, 2));
+  });
+  it('a drafted driver: CM1 is listed at its recompute (what planTargetSave writes), with the stale note', () => {
+    const c = t(24, 0);
+    const h = html(props(t(56, 0), {inputs: stale}, {draft: {[cellKey(c)]: {cell: c, value: 0.25}}, texts: {[cellKey(c)]: '25'}}));
+    const raw = recompute(applyDraft(inputs, [{cell: c, value: 0.25}])).target[56][0] as number;
+    expect(h).toContain('data-stale-note');
+    expect(h).toMatch(new RegExp(`data-modal-now[^>]*>${fmtValue(56, raw, 0).replace(/[.₱]/g, '\\$&')}<`));
+  });
+});
+
+describe('single-driver target that its driver cannot reach', () => {
+  it('falls back to the pick list of the other parts, saying why the driver cannot', () => {
+    const c = t(48, 2);
+    const h = html(props(c, {}, typedResult(c, -1_000)));
+    expect(h).not.toContain('data-coop-changes');
+    expect(h).toContain('<fieldset');
+    expect(text(h)).toMatch(/GMV growth, Oct'26 can't reach .*Pick another line/);
+  });
 });
