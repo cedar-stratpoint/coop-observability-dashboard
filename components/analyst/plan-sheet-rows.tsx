@@ -1,19 +1,18 @@
 'use client';
 
-import {Fragment, useEffect, useMemo, useState, useTransition} from 'react';
+import {Fragment, useEffect, useMemo, useState} from 'react';
 import {ChevronDown, PencilLine, SquareFunction, Zap, type LucideIcon} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {HelpTip as InfoTip} from './help-tip';
 import {PLAN_HELP} from '@/src/plan-help';
 import {
-  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, OVERRIDE_MSG, OVERRIDE_SOURCE, REQUIRED_LINE_ORDER, fmtPlan, INPUT_TARGET_IDS, isSettingTarget, lineInputText, lineUnitWords, monthPhase, monthTag, parseLineInput, parseTargetInput, settingValue, targetEditable, targetInputText,
-  type ActualCell, type ClosedMonth, type LineSeries, type OverrideId, type PlanData, type PlanUnit, type Status,
+  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, fmtPlan, INPUT_TARGET_IDS, isSettingTarget, lineInputText, monthPhase, monthTag, settingValue,
+  type ActualCell, type ClosedMonth, type LineSeries, type OverrideId, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {fmtPh} from '@/src/crm-compute';
-import {CM3_CAPTION, CM3_CHANNEL_ROWS, SHEET_ROWS, OVERRIDE_ROW, channelInfo, sheetRow, actualKind, actualSource, blockOf, computedInfo, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type ComputedInfo, type FeedLink, type SheetRow} from '@/src/plan-sheet';
-import {CellPopover, POP_BTN, POP_BTN_PRIMARY} from './cell-popover';
+import {CM3_CAPTION, CM3_CHANNEL_ROWS, SHEET_ROWS, OVERRIDE_ROW, channelInfo, sheetRow, actualKind, actualSource, blockOf, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type SheetRow} from '@/src/plan-sheet';
 import {cm3ByChannel, type Cm3Split} from '@/src/plan-cm3';
 import {changedExisting, forCell, targetCell, type CellRef, type HistoryItem} from '@/src/plan-history';
+import {cellKey, type Cell} from '@/src/plan-breakdown';
 
 /** The amber "edited" look of a typed-over cell (style-guide --amber-bg, the "review required" tag colour). */
 const EDITED_CELL = 'bg-[var(--amber-bg)] text-[var(--bhr-warn)]';
@@ -47,14 +46,10 @@ export interface Edit {
   sources?: Partial<Record<string, (number | null)[]>>;
   /** The synced GMV (closed months: the snapshot), without overrides: what close gating reads. */
   gmvSynced?: Actuals;
-  /** BHR-10: scroll to a line's cell (opening the INPUTS block when needed) and start its edit flow: what a computed cell's popover buttons call. Absent for a viewer. */
-  goTo?: (month: string, metric: string) => void;
   /** BHR-10: the change log as the drawer shows it (newest first), open it (all or one cell), and revert one entry. Absent: no History. */
   history?: {items: HistoryItem[]; /** `from`: the cell's own button, which gets focus back when the drawer closes (its popover is gone by then). */ open: (cell: CellRef | null, from?: HTMLElement | null) => void; revert: (item: HistoryItem) => void};
-  /** BHR-10 Slice D: save one input target (or a setting: one value, `month` is ignored) as a NEW plan version. Null = saved, else why not. Absent: targets are read-only. */
-  saveTarget?: (metric: string, month: string, value: number, reason: string) => Promise<string | null>;
-  /** Say something in the page's status line (a failed Reset has no input to show its error in). */
-  notify?: (text: string) => void;
+  /** BHR-11: open the breakdown modal on a cell (`from`: the cell's button, which gets focus back when it closes). Absent: cells are plain text. */
+  openCell?: (cell: Cell, from: HTMLElement) => void;
 }
 
 export const cellOf = (actuals: Actuals, id: string, i: number): ActualCell => actuals[id]?.[i] ?? GAP;
@@ -63,9 +58,7 @@ export const GROUP_ROW = 'sticky left-0 z-10 whitespace-normal border-b border-b
 export const LABEL_CELL = 'sticky left-0 z-10 max-w-[108px] whitespace-normal border-b border-r-2 border-border bg-card px-2 py-[5px] text-left leading-snug md:min-w-[150px] md:max-w-none md:whitespace-nowrap';
 export const SUB_CELL = 'sticky left-0 z-10 border-b border-r-2 border-border bg-card py-[5px] md:py-[3px] pl-5 pr-2 text-left text-[11px] font-medium text-muted-foreground max-md:pl-3.5';
 const SHEET_LABEL = 'sticky left-0 z-10 max-w-[116px] whitespace-normal border-b border-r-2 border-border bg-card px-2 py-[5px] md:py-[3px] text-left text-[11px] leading-snug md:min-w-[220px] md:max-w-[260px] md:text-[12.5px]';
-const CLICKABLE = new Set(['gmv_total', 'gmv_events', 'gmv_website', 'gmv_marketplace', 'cash']);
 const LINE_LABEL: Record<string, string> = {...Object.fromEntries([...LINES, ...MEASURE_LINES].map((l) => [l.id, l.label])), ...OVERRIDE_LABEL};
-const REQUIRED = new Set(REQUIRED_LINE_ORDER);
 /**
  * Sheet labels as the sheet has them; leading spaces mark a sub-row, shown indented. On a phone a long label is clamped to three lines at a smaller size, so a sub-row's own word (Salaries, Rent) still shows (the text in the
  * DOM, so its accessible name, stays the full sheet label; the title shows it on hover).
@@ -73,343 +66,88 @@ const REQUIRED = new Set(REQUIRED_LINE_ORDER);
 const CLAMP = 'max-md:line-clamp-3';
 const sheetLabel = (r: SheetRow) => <span className={cn('block [overflow-wrap:anywhere]', CLAMP, r.label.startsWith(' ') && 'pl-3')}>{r.label.trim()}</span>;
 
-/**
- * One entry cell (money in thousands of pesos like the sheet; ROAS as a multiple). Saves when you leave the cell or press Enter. Empty = missing, 0 = a real 0.
- * On a rejected save (not numeric, negative cost, someone else saved first, closed month) the cell goes back to the saved value and says why.
- */
-function LineCell({month, metric, saved, edit, display, done}: {month: string; metric: string; saved: number | null; edit: Edit; /** BHR-10 override cell: what it shows while not typed over (the synced value). */ display?: number | null; /** Override cell: the edit is over (nothing to save, saved, or Escape), so the cell goes back to its value. */ done?: () => void}) {
-  const over = display !== undefined;
-  const shownVal = saved !== null ? saved : (display ?? null);
-  const show = shownVal === null ? '' : lineInputText(metric, shownVal);
-  const [text, setText] = useState(show);
-  const [err, setErr] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  useEffect(() => { setText(show); }, [show]);
-  const isTgt = edit.ring?.month === month && edit.ring.metric === metric;
-  const commit = () => {
-    if (text.trim() === show) { setText(show); done?.(); return; }
-    const p = parseLineInput(metric, text);
-    if (!p.ok) { setErr(over ? OVERRIDE_MSG.nan : 'Enter a number.'); if (!over) setText(show); return; }
-    const value = p.value;
-    if (over && value === null && saved === null) { setErr(null); setText(show); done?.(); return; } // nothing typed over, nothing to clear
-    setErr(null);
-    start(async () => {
-      const e = await edit.save(month, metric, value, saved);
-      // An override cell keeps what was typed on a refusal, so Enter retries it; a stale one shows the other person's value (the page refreshes).
-      if (e) { setErr(e); if (!over || e === OVERRIDE_MSG.stale) setText(show); } else done?.();
-    });
-  };
-  const label = `${LINE_LABEL[metric] ?? metric}, ${monthLabel(month)}, ${lineUnitWords(metric)}`;
-  return (
-    <>
-      <input inputMode="decimal" value={text} aria-label={label} aria-invalid={err ? true : undefined} title={err ?? undefined} disabled={pending} data-line={metric} data-month={month} autoFocus={over}
-        onChange={(e) => setText(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={() => { if (isTgt) edit.clearRing(); commit(); }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            const el = e.target as HTMLInputElement;
-            if (REQUIRED.has(metric)) { e.preventDefault(); const filled = text.trim() !== ''; el.blur(); if (edit.next(month, metric, filled)) return; }
-            const all = Array.from(document.querySelectorAll<HTMLInputElement>(`input[data-month="${month}"]`));
-            const next = all[all.indexOf(el) + 1];
-            el.blur(); next?.focus();
-          }
-          if (e.key === 'Escape') { setText(show); setErr(null); done?.(); }
-        }}
-        className={cn('block h-11 w-[72px] rounded-none border-0 bg-transparent px-2 text-right text-base font-semibold tabular-nums transition-colors hover:bg-accent focus-visible:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary md:h-[26px] md:text-[12.5px]', over && 'ml-auto text-inherit', pending && 'opacity-60', err && 'outline outline-2 -outline-offset-2 outline-[var(--status-crit)]')} />
-      {/* An overlay under the cell, never a new line in it: the row keeps its height while an error shows (owner, BHR-10). */}
-      {err && <span role="alert" className="pointer-events-none absolute right-0 top-full z-20 mt-0.5 block w-max max-w-[200px] whitespace-normal rounded-md border border-border bg-popover px-2 py-1 text-right text-[10.5px] font-normal leading-tight text-[var(--status-crit)] shadow-md">{err}</span>}
-    </>
-  );
-}
-
-/** The full-cell button every clickable cell carries: the padding of the cell moved inside it, so a click, a popover or an input never changes the cell's size. */
+/** The full-cell button every number cell carries: the padding of the cell moved inside it, so a click, the modal or a save never changes the cell's size. */
 const CELL_BTN = 'w-full cursor-pointer px-2 text-right font-[inherit] transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary';
-/** Same box as the typed-cell input (LineCell), so the value button and the input that replaces it are the same height. */
+/** Same box as the typed cell's old input (44px on a phone, 26px on a desktop): a typed or synced cell keeps its height. */
 const OVERRIDE_BTN = 'flex h-11 items-center justify-end md:h-[26px]';
 /** Same box as a plain computed cell's padding. */
 const COMPUTED_BTN = 'block py-[5px] md:py-[3px]';
 
-/** What a computed cell's popover says (BHR-10). `onFeed` null = a viewer: the formula only, no buttons. */
-export function ComputedBody({info, onFeed, canFeed = () => true, onWhy}: {info: ComputedInfo; onFeed: ((f: FeedLink) => void) | null; /** A feed whose cell can't be edited (closed month) shows no button. */ canFeed?: (f: FeedLink) => boolean; /** The cell's own drilldown (a missed Total GMV or cash): "See why". */ onWhy?: () => void}) {
-  const feeds = onFeed ? info.feeds.filter(canFeed) : [];
-  return (
-    <>
-      <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-primary">ƒ</span>Computed · can&apos;t be typed over</div>
-      <p className="text-muted-foreground">Coop works this out: <b className="font-semibold text-foreground">{info.formula}</b>. It changes when they change, so the report always adds up.</p>
-      {onFeed && feeds.length > 0 && (
-        <div className="grid gap-1.5">
-          <span className="text-[11px] uppercase tracking-[0.07em] text-muted-foreground">Type it in</span>
-          <div className="flex flex-wrap gap-1.5">
-            {feeds.map((f) => <button key={f.line} type="button" data-feed={f.line} className={POP_BTN} onClick={() => onFeed(f)}>{f.label}</button>)}
-          </div>
-        </div>
-      )}
-      {onWhy && <div><button type="button" data-why className={POP_BTN} onClick={onWhy}>See why</button></div>}
-    </>
-  );
-}
-
-/** The warning before a synced GMV cell is typed over (BHR-10). */
-export function OverrideWarnBody({metric, onGo, onCancel}: {metric: OverrideId; onGo: () => void; onCancel: () => void}) {
-  return (
-    <>
-      <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-[var(--amber-fg)]">⚠</span>You are typing over a synced number</div>
-      <p className="text-muted-foreground">{OVERRIDE_LABEL[metric]} comes from <b className="font-semibold text-foreground">{OVERRIDE_SOURCE[metric]}</b>.</p>
-      <ul className="grid list-disc gap-1 pl-4 text-muted-foreground">
-        <li>Refresh will no longer change it until you reset it.</li>
-        <li>The Sales pages and Ask Coop still show the synced number.</li>
-        <li>The lines below it use your number.</li>
-        <li>It shows in amber, is logged, and you can revert it any time.</li>
-      </ul>
-      <div className="flex gap-1.5">
-        <button type="button" data-warn-go className={cn(POP_BTN, POP_BTN_PRIMARY)} onClick={onGo}>Type over it</button>
-        <button type="button" data-warn-cancel className={POP_BTN} onClick={onCancel}>Cancel</button>
-      </div>
-    </>
-  );
-}
-
 /**
- * BHR-10: a computed (ƒ) cell is never typed over. Its value is a button; a click opens "Computed · can't be typed over": the formula in words, and one
- * button per editable line that feeds it (a viewer gets no buttons). A button scrolls to that line's cell and starts its edit flow.
+ * BHR-11: one number cell of the grid. Every one (target or actual, input or computed, a viewer's too) is a button that opens the breakdown modal
+ * (components/analyst/breakdown-modal.tsx) on its model cell; the modal says what may be changed (a closed month or a viewer: read-only). Without
+ * `edit.openCell` the value is plain text. `line` / `month` mark typed and synced cells for Fill in / Enter (they open their modal).
  */
-function ComputedCell({row, line, mo, plan, nowKey, edit, status, title, className, why, info: own, name, children}: {row: number; /** BHR-10 Slice C: a display row (a CM3 channel line) brings its own explanation and name. */ info?: ComputedInfo; name?: string; line: 'actual' | 'target'; mo: string; plan: PlanData; nowKey: string; edit: Edit; status?: Status; title?: string; className: string; /** A missed Total GMV or cash: the existing drilldown, offered as "See why" in the popover. */ why?: () => void; children: React.ReactNode}) {
-  const info = own ?? computedInfo(row, line);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
-  const close = (refocus: boolean) => { setOpen(false); if (refocus) anchor?.focus(); };
-  if (!info) return <td data-status={status} title={title} className={className}>{children}</td>;
+function OpenCell({cell, name, edit, className, tdProps, box = 'computed', line, month, waiting, children}: {cell: Cell; name: string; edit: Edit; className: string; tdProps?: Record<string, unknown>; box?: 'computed' | 'line' | 'setting'; line?: string; month?: string; waiting?: string | null; children: React.ReactNode}) {
+  const props = {...tdProps, 'data-mcell': cellKey(cell)};
+  if (!edit.openCell) return <td {...props} className={className}>{children}</td>;
   return (
-    <td data-status={status} data-computed={row} title={title} className={cn(className, 'p-0 md:p-0')}>
-      <button ref={setAnchor} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn(CELL_BTN, COMPUTED_BTN)}>{children}</button>
-      {open && (
-        <CellPopover anchor={anchor} onClose={close} label={`${name ?? rowName(row)}, ${monthTag(mo)}: computed`}>
-          <ComputedBody info={info} onWhy={why ? () => { setOpen(false); why(); } : undefined}
-            onFeed={edit.goTo && edit.canEdit ? (f) => { setOpen(false); edit.goTo?.(f.once ? plan.months[0] : mo, f.line); } : null}
-            canFeed={(f) => { const m = f.once ? plan.months[0] : mo; return monthPhase(m, nowKey) !== 'future' && !edit.closes[m]; }} />
-        </CellPopover>
-      )}
+    <td {...props} className={cn(className, 'p-0 md:p-0')}>
+      <button type="button" aria-haspopup="dialog" aria-label={name} data-line={line} data-month={month} data-flow={line ? 'breakdown' : undefined}
+        onClick={(e) => edit.openCell?.(cell, e.currentTarget)} className={cn(CELL_BTN, box === 'line' ? OVERRIDE_BTN : COMPUTED_BTN, box === 'setting' && 'w-auto text-left')}>
+        {waiting && <span className="sr-only">{waiting}</span>}{children}
+      </button>
     </td>
   );
 }
+const valueName = (row: number | 'opening_cash', side: 'target' | 'actual', mo: string | null, shown: string) =>
+  `${row === 'opening_cash' ? 'Opening cash' : rowName(row)} ${mo === null ? 'plan setting' : `${side}, ${monthLabel(mo)}`}: ${shown || 'empty'}. Open breakdown`;
 
 /**
- * BHR-10: what an edited cell's popover says (an amber typed-over GMV cell, or a pencil cell that has been changed): who, when, the value before, the
- * reason, then the buttons. `children` are the cell's own buttons (Change / Reset). "Revert to X" writes the latest entry's old value back; a typed
- * cell may revert to empty, a GMV override reverts to a number only (Reset already goes back to the synced value).
+ * One synced GMV cell (rows 48-50) on an ACTUAL line. A typed-over cell is amber and names the synced value it replaced; the modal types over it or
+ * empties it back to the synced value (BHR-11: the warning lives on that row inside the modal).
  */
-export function EditedBody({history, current, kind, emptyText, intro, busy = false, onRevert, onHistory, children}: {history: HistoryItem[]; current: number | null; /** A typed cell may revert to empty; a GMV override only to a number (Reset covers the synced value). */ kind: 'typed' | 'override'; /** What an empty "before" is called ("synced value", "empty"). */ emptyText: string; intro?: string; busy?: boolean; onRevert: (item: HistoryItem) => void; onHistory: () => void; children?: React.ReactNode}) {
-  const last = history[0] ?? null;
-  const canRevert = !!last && last.revertible && !last.closedMonth && current !== last.oldValue && (last.oldValue !== null || kind === 'typed');
-  return (
-    <>
-      {intro && <div className="font-semibold">{intro}</div>}
-      {last && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12.5px]" data-edit-facts>
-          <dt className="text-muted-foreground">Who</dt><dd>{last.who.name}, {fmtPh(last.at)}</dd>
-          <dt className="text-muted-foreground">Before</dt><dd className="tabular-nums">{last.oldText ?? emptyText}</dd>
-          {last.reason && <><dt className="text-muted-foreground">Why</dt><dd>“{last.reason}”</dd></>}
-        </dl>
-      )}
-      <div className="flex flex-wrap gap-1.5">
-        {children}
-        {last && canRevert && <button type="button" data-revert disabled={busy} className={POP_BTN} onClick={() => onRevert(last)}>Revert to {last.oldText ?? 'empty'}</button>}
-        {history.length > 0 && <button type="button" data-cell-history className={POP_BTN} onClick={onHistory}>History ({history.length})</button>}
-      </div>
-    </>
-  );
-}
-
-/**
- * BHR-10: one synced GMV cell (rows 48-50) on an ACTUAL line. For an editor in an open month, a click opens the warning "You are typing over a synced
- * number"; "Type over it" turns the cell into an input. A typed-over cell is amber, and a click shows the synced value with Change and Reset. Everyone
- * else sees the number, and still which cell was edited. All popovers are overlays: the cell never changes size.
- */
-function OverrideCell({row, metric, mo, i, nowKey, edit, status, cell, title, waiting, children, className}: {row: SheetRow; metric: OverrideId; mo: string; i: number; nowKey: string; edit: Edit; status: Status; cell: ActualCell; title?: string; waiting: string | null; children: React.ReactNode; className: string}) {
-  const [pending, start] = useTransition();
-  const [pop, setPop] = useState<'warn' | 'edited' | null>(null);
-  const [typing, setTyping] = useState(false);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const phase = monthPhase(mo, nowKey);
+function OverrideCell({row, metric, mo, i, edit, status, title, waiting, children, className}: {row: SheetRow; metric: OverrideId; mo: string; i: number; edit: Edit; status: Status; title?: string; waiting: string | null; children: React.ReactNode; className: string}) {
   const closed = !!edit.closes[mo];
   const saved = edit.overrides?.[metric]?.[i] ?? null;
-  const editable = edit.canEdit && phase !== 'future' && !closed;
   const src = edit.sources?.[metric]?.[i] ?? null;
   const edited = saved !== null;
   const srcText = `Synced value ${src === null ? 'nothing yet' : fmtPlan('php', src)}`;
-  const tag = monthTag(mo);
-  const history = edit.history ? forCell(edit.history.items, {month: mo, metric}) : [];
-  const tip = closed && edit.canEdit ? `${tag} is closed. Unlock it to change this.` : edited ? `Edited · ${srcText}` : title;
-  const close = (refocus: boolean) => { setPop(null); if (refocus) anchor?.focus(); };
+  const tip = closed && edit.canEdit ? `${monthTag(mo)} is closed. Unlock it to change this.` : edited ? `Edited · ${srcText}` : title;
   return (
-    <td data-status={status} data-override={metric} data-cell={`${metric}|${mo}`} data-edited={edited || undefined} title={tip}
-      className={cn(className, 'relative', edited ? EDITED_CELL : cellActual(status), closed && edit.canEdit && 'bg-muted', editable && 'p-0 md:p-0')}>
-      {!editable ? children
-        : typing ? <LineCell month={mo} metric={metric} saved={saved} display={cell.value} edit={edit} done={() => setTyping(false)} />
-        : <>
-          <button ref={setAnchor} type="button" data-month={mo} data-line={metric} data-flow={edited ? 'edited' : 'warn'} aria-haspopup="dialog" aria-expanded={pop !== null} disabled={pending}
-            aria-label={`${OVERRIDE_LABEL[metric]}, ${monthLabel(mo)}${edited ? ', edited' : ', synced'}`} onClick={() => setPop((p) => (p ? null : edited ? 'edited' : 'warn'))} className={cn(CELL_BTN, OVERRIDE_BTN, pending && 'opacity-60')}>
-            {waiting && <span className="sr-only">{waiting}</span>}{children}
-          </button>
-          {pop === 'warn' && (
-            <CellPopover anchor={anchor} onClose={close} role="alertdialog" initialFocus="[data-warn-cancel]" label={`${OVERRIDE_LABEL[metric]}, ${tag}: you are typing over a synced number`}>
-              <OverrideWarnBody metric={metric} onGo={() => { setPop(null); setTyping(true); }} onCancel={() => close(true)} />
-            </CellPopover>
-          )}
-          {pop === 'edited' && (
-            <CellPopover anchor={anchor} onClose={close} label={`${OVERRIDE_LABEL[metric]}, ${tag}: edited. ${srcText}`}>
-              <EditedBody history={history} current={saved} kind="override" emptyText="synced value" intro={`Edited · ${srcText}`} busy={pending}
-                onRevert={(item) => { close(true); edit.history?.revert(item); }} onHistory={() => { setPop(null); edit.history?.open({month: mo, metric}, anchor); }}>
-                <button type="button" className={POP_BTN} onClick={() => { setPop(null); setTyping(true); }}>Change</button>
-                <button type="button" data-reset disabled={pending} className={POP_BTN} onClick={() => { close(true); start(async () => { const err = await edit.save(mo, metric, null, saved); if (err) edit.notify?.(err); }); }}>Reset</button>
-              </EditedBody>
-            </CellPopover>
-          )}
-        </>}
-    </td>
+    <OpenCell cell={{line: row.row, side: 'actual', month: i}} name={valueName(row.row, 'actual', mo, edited ? `${fmtPlan('php', saved)}, edited` : src === null ? '' : fmtPlan('php', src))} edit={edit} box="line" line={metric} month={mo} waiting={waiting}
+      tdProps={{'data-status': status, 'data-override': metric, 'data-cell': `${metric}|${mo}`, 'data-edited': edited || undefined, title: tip}}
+      className={cn(className, 'relative', edited ? EDITED_CELL : cellActual(status), closed && edit.canEdit && 'bg-muted')}>{children}</OpenCell>
   );
 }
 
-/** BHR-10 Slice D: the warning before an input target or a setting is typed (approved mockup copy, plus: targets built from it don't follow yet). */
-export function TargetWarnBody({setting, name, tag, now, reason, onReason, onGo, onCancel}: {setting: boolean; name: string; tag: string; now: string; reason: string; onReason: (r: string) => void; onGo: () => void; onCancel: () => void}) {
-  return (
-    <>
-      <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="text-[var(--amber-fg)]">⚠</span>{setting ? 'You are editing a plan setting' : 'You are editing a target'}</div>
-      <p className="text-muted-foreground">{name}{setting ? '' : ` · ${tag}`} · now <b className="font-semibold text-foreground">{now}</b></p>
-      <ul className="grid list-disc gap-1 pl-4 text-muted-foreground">
-        <li>This changes the plan, not what happened. It saves as a new plan version.</li>
-        <li>{setting ? 'It is one value for every month.' : `Green and red for ${tag} are judged against the new number.`}</li>
-        <li>Targets built from it don&apos;t follow yet.</li>
-        <li>Closed months keep the plan version they closed under. You can revert it from History.</li>
-      </ul>
-      <label className="grid gap-1 text-[12px] text-muted-foreground">Why (optional)
-        <input data-target-reason value={reason} maxLength={200} onChange={(e) => onReason(e.target.value)} placeholder="e.g. new supplier price"
-          className="h-8 rounded-md border border-border bg-background px-2 text-base text-foreground md:text-[13px]" />
-      </label>
-      <div className="flex gap-1.5">
-        <button type="button" data-warn-go className={cn(POP_BTN, POP_BTN_PRIMARY)} onClick={onGo}>{setting ? 'Edit setting' : 'Edit target'}</button>
-        <button type="button" data-warn-cancel className={POP_BTN} onClick={onCancel}>Cancel</button>
-      </div>
-    </>
-  );
-}
-
-const TARGET_UNIT_WORDS: Partial<Record<string, string>> = {php: 'thousands of pesos', pct: 'percent', x: 'a multiple', peso: 'pesos', count: 'a count', months: 'months', mn: 'millions of pesos'};
-
-/**
- * BHR-10 Slice D: the input over a target cell. It lies ON the cell (absolute), the value stays underneath holding the size: the cell never grows.
- * Typed in the grid's own unit (thousands for money, percent for a percentage). Enter or leaving saves; Escape gives up; a refusal stays typed and says why.
- */
-function TargetInput({row, metric, month, value, edit, reason, done, wide}: {row: SheetRow; metric: string; month: string; value: number | null; edit: Edit; reason: string; done: () => void; wide?: boolean}) {
-  const unit = (row.unit ?? 'num') as PlanUnit;
-  const show = value === null ? '' : targetInputText(unit, value);
-  const [text, setText] = useState(show);
-  const [err, setErr] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const commit = () => {
-    if (pending) return;
-    if (text.trim() === show) { done(); return; }
-    const p = parseTargetInput(unit, text);
-    if (!p.ok) { setErr('Enter a number.'); return; }
-    if (p.value === value) { done(); return; }
-    setErr(null);
-    start(async () => {
-      const e = edit.saveTarget ? await edit.saveTarget(metric, month, p.value, reason) : 'Read only.';
-      if (e) setErr(e); else done();
-    });
-  };
-  return (
-    <>
-      <input inputMode="decimal" autoFocus value={text} disabled={pending} data-target-input={metric} aria-invalid={err ? true : undefined} title={err ?? undefined}
-        aria-label={`${rowName(row.row)} ${isSettingTarget(metric) ? 'setting' : `target, ${monthLabel(month)}`}${TARGET_UNIT_WORDS[unit] ? `, ${TARGET_UNIT_WORDS[unit]}` : ''}`}
-        onChange={(e) => setText(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { e.preventDefault(); setErr(null); done(); } }}
-        className={cn('absolute inset-y-0 left-0 z-[2] h-full rounded-none border-0 bg-card px-2 text-base font-semibold tabular-nums text-foreground outline-2 -outline-offset-2 outline-primary md:text-[12.5px]', wide ? 'w-[160px] text-left' : 'w-full text-right', pending && 'opacity-60', err && 'outline-[var(--status-crit)]')} />
-      {err && <span role="alert" className="pointer-events-none absolute right-0 top-full z-20 mt-0.5 block w-max max-w-[220px] whitespace-normal rounded-md border border-border bg-popover px-2 py-1 text-right text-[10.5px] font-normal leading-tight text-[var(--status-crit)] shadow-md">{err}</span>}
-    </>
-  );
-}
-
-/**
- * BHR-10 Slice D: one input target cell (a driver, an itemised input line) or a setting's one-value cell. For an editor where the engine allows it (a
- * monthly target from the current month on and not closed; a setting always), a click opens "You are editing a target / plan setting"; "Edit target"
- * puts the input on the cell; the save is a new plan version. A changed cell is amber and opens who / before / Revert / History. Everyone else sees the number.
- */
-function TargetCell({row, mo, plan, nowKey, edit, className, setting, colSpan, children}: {row: SheetRow; mo: string; plan: PlanData; nowKey: string; edit: Edit; className: string; /** A one-value setting: one cell across every month. */ setting?: boolean; colSpan?: number; children: React.ReactNode}) {
+/** One input target cell (a driver, an itemised input line) or a setting's one-value cell. A changed cell is amber; its modal shows who changed it. */
+function TargetCell({row, mo, plan, nowKey, edit, className, setting, colSpan, children}: {row: SheetRow; mo: string; plan: PlanData; nowKey: string; edit: Edit; className: string; setting?: boolean; colSpan?: number; children: React.ReactNode}) {
   const id = targetId(row);
   const i = plan.months.indexOf(mo);
   const value = setting ? settingValue(plan.targets[id], plan.months, nowKey) : (plan.targets[id]?.[i] ?? null);
-  const cell = targetCell(id, mo);
-  const history = edit.history ? forCell(edit.history.items, cell) : [];
+  const ref = targetCell(id, mo);
+  const history = edit.history ? forCell(edit.history.items, ref) : [];
   const first = history[history.length - 1];
   const edited = !!first && value !== first.oldValue;
-  const editable = edit.canEdit && !!edit.saveTarget && plan.versionId != null && targetEditable(mo, id, nowKey, edit.closes);
-  const [pop, setPop] = useState<'warn' | 'edited' | null>(null);
-  const [typing, setTyping] = useState(false);
-  const [reason, setReason] = useState('');
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const close = (refocus: boolean) => { setPop(null); if (refocus) anchor?.focus(); };
-  const name = rowName(row.row), tag = monthTag(mo), now = fmtCell(row, value, i);
-  const tdProps = {colSpan, 'data-cell': `${cell.metric}|${cell.month}`, 'data-target': id, 'data-edited': edited || undefined};
-  if (!editable && !edited) return <td {...tdProps} className={className}>{children}</td>;
-  const what = setting ? `${name}, plan setting` : `${name} target, ${tag}`;
+  const now = fmtCell(row, value, i);
   return (
-    <td {...tdProps} className={cn(className, 'relative p-0 md:p-0', edited && EDITED_CELL)}>
-      <button ref={setAnchor} type="button" aria-haspopup="dialog" aria-expanded={pop !== null} data-flow={edited ? 'edited' : 'warn'} aria-label={`${what}: ${now}${edited ? ', edited' : ''}`}
-        onClick={() => setPop((p) => (p ? null : edited ? 'edited' : editable ? 'warn' : null))} className={cn(CELL_BTN, COMPUTED_BTN, setting && 'w-auto text-left', typing && 'invisible')}>{children}</button>
-      {typing && <TargetInput row={row} metric={id} month={setting ? `${nowKey}-01` : mo} value={value} edit={edit} reason={reason} wide={setting} done={() => { setTyping(false); setReason(''); requestAnimationFrame(() => anchor?.focus()); }} />}
-      {pop === 'warn' && (
-        <CellPopover anchor={anchor} onClose={close} role="alertdialog" initialFocus="[data-warn-cancel]" label={`${what}: you are editing ${setting ? 'a plan setting' : 'a target'}`}>
-          <TargetWarnBody setting={!!setting} name={name} tag={tag} now={now} reason={reason} onReason={setReason} onGo={() => { setPop(null); setTyping(true); }} onCancel={() => { setReason(''); close(true); }} />
-        </CellPopover>
-      )}
-      {pop === 'edited' && (
-        <CellPopover anchor={anchor} onClose={close} label={`${what}: edited`}>
-          <EditedBody history={history} current={value} kind="override" emptyText="empty" intro={`Edited ${setting ? 'setting' : 'target'} · before the first edit ${first?.oldText ?? '—'}`}
-            onRevert={(item) => { close(true); edit.history?.revert(item); }} onHistory={() => { setPop(null); edit.history?.open(cell, anchor); }}>
-            {editable && <button type="button" className={POP_BTN} onClick={() => setPop('warn')}>Change</button>}
-          </EditedBody>
-        </CellPopover>
-      )}
-    </td>
+    <OpenCell cell={{line: row.row, side: 'target', month: setting ? null : i}} name={`${valueName(row.row, 'target', setting ? null : mo, now).replace('. Open', `${edited ? ', edited' : ''}. Open`)}`} edit={edit} box={setting ? 'setting' : 'computed'}
+      tdProps={{colSpan, 'data-cell': `${ref.metric}|${ref.month}`, 'data-target': id, 'data-edited': edited || undefined}} className={cn(className, 'relative', edited && EDITED_CELL)}>{children}</OpenCell>
   );
 }
 
-/** One typed cell on an actual line: an input for an editor (past and current months, not closed), the saved number for everyone else. Coloured like any actual. */
-function TypedCell({metric, mo, i, plan, nowKey, edit, status, col}: {metric: string; mo: string; i: number; plan: PlanData; nowKey: string; edit: Edit; status: Status; col: string}) {
+/** One typed cell on an actual line: its saved number (empty = waiting), coloured like any actual; the modal types it. Amber once a value was changed. */
+function TypedCell({row, metric, mo, i, nowKey, edit, status, col}: {row: number | 'opening_cash'; metric: string; mo: string; i: number; nowKey: string; edit: Edit; status: Status; col: string}) {
   const phase = monthPhase(mo, nowKey);
   const saved = edit.lines[metric]?.[i] ?? null;
   const closed = !!edit.closes[mo];
-  const editable = edit.canEdit && phase !== 'future' && !closed;
-  const tgt = editable && edit.ring?.month === mo && edit.ring.metric === metric;
+  const open = edit.canEdit && phase !== 'future' && !closed;
+  const tgt = open && edit.ring?.month === mo && edit.ring.metric === metric;
   // BHR-07: every empty typed cell in an open month (past or current, not closed) is waiting for someone to type it, required or not.
   const need = saved === null && phase !== 'future' && !closed;
-  // BHR-10: a typed cell whose latest logged entry changed or cleared an existing value is amber (a first fill is normal, and stays in History) and carries a small marker button (inside the cell, over its corner: nothing grows) that opens
-  // the same edited-cell popover as a GMV override. The input stays an always-on input.
+  // BHR-10: a typed cell whose latest logged entry changed or cleared an existing value is amber (a first fill is normal, and stays in History).
   const history = edit.history ? forCell(edit.history.items, {month: mo, metric}) : [];
-  const edited = editable && changedExisting(history[0]);
-  const [pop, setPop] = useState(false);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const edited = changedExisting(history[0]);
   const shade = closed ? 'bg-muted' : edited ? EDITED_CELL : need ? '' : cellActual(status);
-  const who = history[0]?.who.name;
+  const text = saved === null ? '' : lineInputText(metric, saved);
+  const tdProps = {'data-status': status, 'data-typed': metric, 'data-cell': `${metric}|${mo}`, 'data-edited': edited || undefined, 'data-tip': tgt ? `Type ${GRID_LINE_LABEL[metric] ?? LINE_LABEL[metric] ?? metric} for ${monthLabel(mo)}` : undefined, title: closed ? 'Closed month, locked' : undefined};
+  const cls = cn('relative border-b border-r border-border text-right font-semibold', shade, need && !tgt && 'bhr-need', tgt && 'bhr-tgt', col);
+  if (phase === 'future') return <td {...tdProps} data-mcell={cellKey({line: row, side: 'actual', month: i})} className={cn(cls, 'p-0')} />;
   return (
-    <td data-status={status} data-typed={metric} data-cell={`${metric}|${mo}`} data-edited={edited || undefined} className={cn('relative border-b border-r border-border p-0 text-right font-semibold', shade, need && !tgt && 'bhr-need', tgt && 'bhr-tgt', col)}
-      data-tip={tgt ? `Type ${GRID_LINE_LABEL[metric] ?? LINE_LABEL[metric] ?? metric} for ${monthLabel(mo)}` : undefined} title={closed ? 'Closed month, locked' : undefined}>
-      {editable ? <LineCell month={mo} metric={metric} saved={saved} edit={edit} />
-        : phase === 'future' ? null
-        : saved === null ? <span className="sr-only">waiting</span> : <span className="block px-2 py-[3px] max-md:py-3">{lineInputText(metric, saved)}</span>}
-      {edited && (
-        <>
-          <button ref={setAnchor} type="button" data-edited-marker aria-haspopup="dialog" aria-expanded={pop} aria-label={`Changed by ${who}: see history. ${LINE_LABEL[metric] ?? metric}, ${monthLabel(mo)}`} onClick={() => setPop((o) => !o)}
-            className="absolute left-0 top-0 z-[1] flex size-3.5 items-start justify-start rounded-br-md bg-[var(--bhr-warn)]/80 text-[var(--amber-bg)] hover:bg-[var(--bhr-warn)] focus-visible:outline-2 focus-visible:outline-primary max-md:size-5" />
-          {pop && (
-            <CellPopover anchor={anchor} onClose={(refocus) => { setPop(false); if (refocus) anchor?.focus(); }} label={`${LINE_LABEL[metric] ?? metric}, ${monthTag(mo)}: changed`}>
-              <EditedBody history={history} current={saved} kind="typed" emptyText="empty" intro="Changed"
-                onRevert={(item) => { setPop(false); edit.history?.revert(item); }} onHistory={() => { setPop(false); edit.history?.open({month: mo, metric}, anchor); }} />
-            </CellPopover>
-          )}
-        </>
-      )}
-    </td>
+    <OpenCell cell={{line: row, side: 'actual', month: i}} name={valueName(row, 'actual', mo, text)} edit={edit} box="line" line={metric} month={mo} waiting={saved === null ? 'waiting' : null} tdProps={tdProps} className={cls}>
+      {edit.openCell ? text : saved === null ? <span className="sr-only">waiting</span> : <span className="block px-2 py-[3px] max-md:py-3">{text}</span>}
+    </OpenCell>
   );
 }
 
@@ -492,10 +230,10 @@ function ChannelRows({plan, nowKey, edit, col, split, sheet}: {plan: PlanData; n
             {plan.months.map((mo, i) => {
               const v = split[i].t?.[ch.id] ?? null;
               return (
-                <ComputedCell key={mo} row={72} line="target" mo={mo} plan={plan} nowKey={nowKey} edit={edit} info={channelInfo(ch, 'target')} name={`CM3 ${ch.name} target`}
+                <OpenCell key={mo} cell={{line: 72, side: 'target', month: i}} edit={edit} name={`CM3 ${ch.name} target, ${monthLabel(mo)}: ${v === null ? 'empty' : fmtCell(sheetRow(72)!, v, i)}. Open the CM3 breakdown`} tdProps={{'data-channel-cell': ch.id}}
                   className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>
                   {v === null ? '—' : <ChannelValue value={v} gmv={gmvOf(ch, i, 'target')} i={i} />}
-                </ComputedCell>
+                </OpenCell>
               );
             })}
           </tr>
@@ -509,9 +247,9 @@ function ChannelRows({plan, nowKey, edit, col, split, sheet}: {plan: PlanData; n
               const v = s?.[ch.id] ?? null;
               const fill = v === null ? stillToFill(actualSource(72), edit.lines, i) : null;
               return (
-                <ComputedCell key={mo} row={72} line="actual" mo={mo} plan={plan} nowKey={nowKey} edit={edit} info={channelInfo(ch, 'actual')} name={`CM3 ${ch.name} actual`} title={fill ? `Waiting: ${fill.full}` : undefined} className={cls}>
+                <OpenCell key={mo} cell={{line: 72, side: 'actual', month: i}} edit={edit} name={`CM3 ${ch.name} actual, ${monthLabel(mo)}: ${v === null ? 'waiting' : fmtCell(sheetRow(72)!, v, i)}. Open the CM3 breakdown`} tdProps={{'data-channel-cell': ch.id, title: fill ? `Waiting: ${fill.full}` : undefined}} className={cls}>
                   {v === null || !s ? <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span> : <ChannelValue value={v} gmv={gmvOf(ch, i, 'actual')} partial={s.partial} i={i} />}
-                </ComputedCell>
+                </OpenCell>
               );
             })}
           </tr>
@@ -598,7 +336,10 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
               <TargetCell row={r} mo={plan.months[0]} plan={plan} nowKey={nowKey} edit={edit} setting colSpan={n} className={cn('border-b border-border px-2 py-[5px] text-left text-muted-foreground md:py-[3px]', greyed && 'bg-muted/40')}>
                 {fmtCell(r, settingValue(plan.targets[id], plan.months, nowKey))}<span className="ml-2 text-[10.5px]">one value, not monthly</span>
               </TargetCell>
-            ) : <td colSpan={n} className={cn('border-b border-border px-2 py-[5px] text-left md:py-[3px] text-muted-foreground', greyed && 'bg-muted/40')}>{fmtCell(r, settingValue(plan.targets[id], plan.months, nowKey))}<span className="ml-2 text-[10.5px]">one value, not monthly</span></td>}
+            ) : (
+              <OpenCell cell={{line: r.row, side: 'target', month: null}} edit={edit} box="setting" name={valueName(r.row, 'target', null, fmtCell(r, settingValue(plan.targets[id], plan.months, nowKey)))} tdProps={{colSpan: n}}
+                className={cn('border-b border-border px-2 py-[5px] text-left md:py-[3px] text-muted-foreground', greyed && 'bg-muted/40')}>{fmtCell(r, settingValue(plan.targets[id], plan.months, nowKey))}<span className="ml-2 text-[10.5px]">one value, not monthly</span></OpenCell>
+            )}
           </tr>
         ) : (
           <tr data-sheet-row={r.row} data-line-kind="target" data-dir={r.dir}>
@@ -607,7 +348,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
               const cls = cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i));
               return INPUT_TARGET_IDS.includes(id)
                 ? <TargetCell key={mo} row={r} mo={mo} plan={plan} nowKey={nowKey} edit={edit} className={cls}>{fmtCell(r, plan.targets[id]?.[i], i)}</TargetCell>
-                : <ComputedCell key={mo} row={r.row} line="target" mo={mo} plan={plan} nowKey={nowKey} edit={edit} className={cls}>{fmtCell(r, plan.targets[id]?.[i], i)}</ComputedCell>;
+                : <OpenCell key={mo} cell={{line: r.row, side: 'target', month: i}} edit={edit} name={valueName(r.row, 'target', mo, fmtCell(r, plan.targets[id]?.[i], i))} tdProps={{'data-computed': r.row}} className={cls}>{fmtCell(r, plan.targets[id]?.[i], i)}</OpenCell>;
             })}
           </tr>
         );
@@ -619,7 +360,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
             {kind === 'typed' && (
               <tr data-sheet-actual={r.row} data-actual-kind="typed">
                 <ActualLabel row={r.row} />
-                {plan.months.map((mo, i) => (once && i > 0) ? <OnceCell key={mo} i={i} plan={plan} win={win} col={col(i)} /> : <TypedCell key={mo} metric={typed} mo={mo} i={i} plan={plan} nowKey={nowKey} edit={edit} status={statusAt(i)} col={col(i)} />)}
+                {plan.months.map((mo, i) => (once && i > 0) ? <OnceCell key={mo} i={i} plan={plan} win={win} col={col(i)} /> : <TypedCell key={mo} row={r.row} metric={typed} mo={mo} i={i} nowKey={nowKey} edit={edit} status={statusAt(i)} col={col(i)} />)}
               </tr>
             )}
             {kind === 'computed' && ((src) => (
@@ -629,18 +370,18 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                   const c = sheet[r.row]?.[i] ?? GAP;
                   const phase = monthPhase(mo, nowKey);
                   const s = statusAt(i);
-                  const click = CLICKABLE.has(id) && s === 'bad';
                   const cls = cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', cellActual(s), s === 'live' && 'font-normal italic', col(i));
                   const fill = phase !== 'future' && c.value === null ? stillToFill(src, edit.lines, i) : null;
                   const shown = phase === 'future' ? null : c.value === null ? <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span>
                     : <>{fmtCell(r, c.value, i)}{c.state === 'partial' && <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">partial</span>}</>;
                   const title = fill ? `Waiting: ${fill.full}` : s === 'ok' || s === 'bad' ? `${STATUS_TEXT[s]}${judgedAs(r)}` : s === 'modelled' ? 'Modelled from plan assumptions, not judged' : c.note;
                   const ov = OVERRIDE_ROW[r.row];
-                  if (ov) return (
-                    <OverrideCell key={mo} row={r} metric={ov} mo={mo} i={i} nowKey={nowKey} edit={edit} status={s} cell={c} title={title} waiting={phase !== 'future' && c.value === null ? (fill ? `waiting, ${fill.full}` : 'waiting') : null}
+                  if (ov && phase !== 'future') return (
+                    <OverrideCell key={mo} row={r} metric={ov} mo={mo} i={i} edit={edit} status={s} title={title} waiting={c.value === null ? (fill ? `waiting, ${fill.full}` : 'waiting') : null}
                       className={cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', s === 'live' && 'font-normal italic', col(i))}>{shown}</OverrideCell>
                   );
-                  return <ComputedCell key={mo} row={r.row} line="actual" mo={mo} plan={plan} nowKey={nowKey} edit={edit} status={s} title={click ? `${title}. Click for the formula and why` : title} className={cls} why={click ? () => onWhy(id, i) : undefined}>{shown}</ComputedCell>;
+                  if (phase === 'future') return <td key={mo} data-status={s} className={cls} />;
+                  return <OpenCell key={mo} cell={{line: r.row, side: 'actual', month: i}} edit={edit} name={valueName(r.row, 'actual', mo, c.value === null ? 'waiting' : fmtCell(r, c.value, i))} tdProps={{'data-status': s, 'data-computed': r.row, title}} className={cls}>{shown}</OpenCell>;
                 })}
               </tr>
             ))(actualSource(r.row))}
@@ -649,7 +390,7 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
               // The sheet starts cash from 0 and has no opening-cash cell: Coop asks for the bank balance at the start of the first month, once.
               <tr data-sheet-actual="opening_cash" data-actual-kind="typed">
                 <th scope="row" className={SUB_CELL}><span className="uppercase">opening cash</span><InfoTip text={PLAN_HELP.openingCash(edit.canEdit, (edit.lines.opening_cash?.[0] ?? null) !== null)} label="You type this line: about opening cash" icon={PencilLine} data-source="type" className="ml-0.5 text-[var(--bhr-warn)] [&_svg]:size-3.5" /></th>
-                {plan.months.map((mo, i) => i > 0 ? <OnceCell key={mo} i={i} plan={plan} win={win} col={col(i)} /> : <TypedCell key={mo} metric="opening_cash" mo={mo} i={0} plan={plan} nowKey={nowKey} edit={edit} status="info" col={col(i)} />)}
+                {plan.months.map((mo, i) => i > 0 ? <OnceCell key={mo} i={i} plan={plan} win={win} col={col(i)} /> : <TypedCell key={mo} row="opening_cash" metric="opening_cash" mo={mo} i={0} nowKey={nowKey} edit={edit} status="info" col={col(i)} />)}
               </tr>
             )}
           </Fragment>

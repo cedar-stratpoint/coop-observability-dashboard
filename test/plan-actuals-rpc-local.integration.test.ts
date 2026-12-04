@@ -96,6 +96,18 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
     expect(l.map((r) => [r.actor, Number(r.old_value ?? NaN), Number(r.new_value), r.action])).toEqual([['a@x.com', NaN, 1500, 'edit'], ['b@x.com', 1500, 2500, 'edit']]);
   });
 
+  it('BHR-11: the meta (what the person typed when Coop worked this line out) is kept on the log row; no meta = null; a meta that is not an object is refused', async () => {
+    const meta = {line: 56, side: 'actual', month: M, value: 60000};
+    expect((await sb().rpc('plan_set_actual', {p_month: M, p_metric: 'marketplace_cogs', p_amount: 30000, p_expected: null, p_by: 'a@x.com', p_meta: meta})).error).toBeNull();
+    expect((await set('marketplace_cogs', 31000, 30000)).error).toBeNull(); // five arguments: the app before BHR-11
+    expect((await sb().rpc('plan_set_actual', {p_month: M, p_metric: 'marketplace_cogs', p_amount: 1, p_expected: 31000, p_by: 'a@x.com', p_meta: 'x'})).error?.message).toBe('invalid_meta');
+    expect((await logs()).map((r) => r.meta)).toEqual([meta, null]);
+  });
+
+  it('BHR-11: every input the solver can pick is accepted (the cash, stock and customer inputs included)', async () => {
+    for (const id of ['inv_purchases_paid', 'bridge_funding', 'liability_settlement', 'freight_onetime', 'gmv_marketplace', 'gmv_website', 'gmv_events', 'roas']) expect((await set(id, 5, null)).error, id).toBeNull();
+  });
+
   it('compare-and-set: a stale expected value is rejected, nothing is written and nothing is logged', async () => {
     await set('marketplace_cogs', 100, null);
     const stale = await set('marketplace_cogs', 999, 50); // the caller last saw 50, someone saved 100

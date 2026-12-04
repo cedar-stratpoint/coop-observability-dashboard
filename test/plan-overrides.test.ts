@@ -40,7 +40,7 @@ describe('the override ids', () => {
   });
   it('the save RPC accepts the three channels and no computed line', () => {
     const sql = readFileSync(path.resolve(__dirname, '../supabase/plan_report.sql'), 'utf8');
-    const allowed = /p_metric not in \(([^)]*)\)/.exec(sql)![1];
+    const allowed = /line_ids\s+constant\s+text\[\]\s*:=\s*array\[([^\]]*)\]/.exec(sql)![1];
     for (const id of OVERRIDE_IDS) expect(allowed).toContain(`'${id}'`);
     for (const id of ['gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda']) expect(allowed, id).not.toContain(`'${id}'`);
   });
