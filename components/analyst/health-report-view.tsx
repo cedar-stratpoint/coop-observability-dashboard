@@ -576,12 +576,13 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     if (nothingChanged(w)) { close(); setToast({text: NOTHING_CHANGED}); return null; } // the same values: no new version, nothing to undo
     const partial = !!w.err;
     // What did save: all of it, or (a failed second write) the version and the lines before the failure.
-    const savedCells = partial ? req.draft.filter((d) => (d.cell.side === 'target' ? w.savedTargets : w.savedActuals.some((a) => a.metric === actualKey(d.cell.line) && a.month === plan.months[d.cell.month ?? 0]))) : req.draft;
+    // (Target parts that moved nothing wrote no version: they are left out of the toast and the flash.)
+    const savedCells = partial || w.unchangedTargets ? req.draft.filter((d) => (d.cell.side === 'target' ? w.savedTargets : w.savedActuals.some((a) => a.metric === actualKey(d.cell.line) && a.month === plan.months[d.cell.month ?? 0]))) : req.draft;
     if (!partial) close();
     flash([...savedCells.map((d) => d.cell), ...(partial ? [] : req.changes.map((c) => c.cell))]);
     const planSaved = w.savedTargets;
     const what = partial ? `Saved: ${draftText(savedCells, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`
-      : `${req.typed ? `${focusName} → ${fmtValue(req.focus.line, req.typed.value, req.focus.month ?? nowIdx)} · Coop changed ` : ''}${draftText(req.draft, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`;
+      : `${req.typed ? `${focusName} → ${fmtValue(req.focus.line, req.typed.value, req.focus.month ?? nowIdx)} · Coop changed ` : ''}${draftText(savedCells, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`;
     // Undo: the saved parts back (targets from the model before the save, actual lines expecting what was just written), as a new save.
     const back = undoDraft(savedCells.filter((d) => d.cell.side === 'target'), req.base, inputs, nowIdx);
     setToast({text: what, undo: () => { void (async () => {

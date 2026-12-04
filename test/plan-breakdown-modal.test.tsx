@@ -12,7 +12,7 @@ vi.mock('@/src/plan-model', async () => await import('../src/plan-model'));
 vi.mock('@/src/plan-solve', async () => await import('../src/plan-solve'));
 vi.mock('@/src/plan-breakdown', async () => await import('../src/plan-breakdown'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
-import {BreakdownPanel, closeAllowed, closeIfSaved, freshState, solveSig, type BreakdownProps, type ModalState} from '../components/analyst/breakdown-modal';
+import {BreakdownPanel, SAVE_THREW, closeAllowed, closeIfSaved, freshState, runSave, solveSig, type BreakdownProps, type ModalState} from '../components/analyst/breakdown-modal';
 import {recompute, recomputeTargets, type ModelInputs} from '../src/plan-model';
 import {option, optionParts} from '../src/plan-solve';
 import {applyDraft, cellKey, changedLines, displayLines, storedStale, fmtValue, groupChanges, inputText, nowIndex, parseInput, savePayload, undoDraft, valueAt, type Cell} from '../src/plan-breakdown';
@@ -274,5 +274,34 @@ describe('a save in flight keeps the modal open (BHR-11 final review)', () => {
     expect(closeIfSaved(first, 1)).toBeNull();
     expect(closeIfSaved(other, 1)).toBe(other); // another cell's modal opened meanwhile: it stays open
     expect(closeIfSaved(null, 1)).toBeNull();
+  });
+});
+
+describe('a save that throws never leaves the modal stuck (BHR-11 final review follow-up)', () => {
+  const c = t(24, 0);
+  const harness = () => {
+    let st: ModalState = freshState(c);
+    const seen: boolean[] = [];
+    const errs: (string | null)[] = [];
+    return {get st() { return st; }, seen, errs, setState: (f: (s: ModalState) => ModalState) => { st = f(st); seen.push(!!st.saving); }, setErr: (e: string | null) => { errs.push(e); }};
+  };
+  it('a rejecting save: saving goes on, then off; the modal shows "Could not reach Coop"', async () => {
+    const h = harness();
+    await runSave(async () => { throw new Error('network'); }, h.setState, h.setErr);
+    expect(h.seen).toEqual([true, false]);
+    expect(closeAllowed(h.st)).toBe(true);
+    expect(h.errs.at(-1)).toBe(SAVE_THREW);
+  });
+  it('a refused save: its error shown, saving off', async () => {
+    const h = harness();
+    await runSave(async () => 'Someone else saved first.', h.setState, h.setErr);
+    expect(h.seen).toEqual([true, false]);
+    expect(h.errs).toEqual([null, 'Someone else saved first.']);
+  });
+  it('a save that succeeds: no error, saving off', async () => {
+    const h = harness();
+    await runSave(async () => null, h.setState, h.setErr);
+    expect(h.seen).toEqual([true, false]);
+    expect(h.errs).toEqual([null]);
   });
 });
