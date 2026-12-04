@@ -8,6 +8,58 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+### Health Report: Lazada's part of Marketplace net is before vouchers (BHR-12 follow-up, 2026-12-04)
+- A read-only check of 25 real Lazada orders showed Lazada's `order.price` (what Coop counts) equals the item prices before seller and platform vouchers (₱9,420 vs ₱7,203 paid). The Marketplace net tip and the data catalog now say so instead of "already net". Numbers unchanged. Owner picked option A (2026-12-04): a later slice makes Lazada net = before vouchers minus seller vouchers.
+
+## Unreleased — Sales › Compare channels: Gross | Net switch on Revenue (SALES-GN-01, BHR-12 Slice B)
+
+Owner 2026-12-04 approved the mockup. Story
+`knowledge/product_docs/domain-features/sales-performance-feature-brief/stories/SALES-GN-01-gross-net-switch.md`, plan
+`knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`.
+
+- **What:** the 6 metric pills stay. With Revenue picked, a Gross | Net switch (44px tap height) shows under the pills, in the
+  range view (By channel and Over time) and in a picked week. **Net is the default and is today's number exactly.** In Gross,
+  Offline = Σ POS `subtotal` (non-voided) and Website = Σ line price × quantity; Shopee and Lazada keep their column but read "—",
+  with a muted note "Shopee and Lazada gross: not connected yet." The KPI totals and the span comparison stay net.
+- **Decisions:**
+  - **Gross is an optional field on the existing types** (`ChannelPeriod.gross`, `RangeMetrics.gross`, `offlineCompareMetrics().gross`),
+    computed next to revenue, never in place of it: `revenueFor(c, 'net')` returns `revenue` untouched (negative equality tests in
+    `test/period-rollup.test.ts` and `test/sales-range.test.ts`). No digest/`DigestDocument` change.
+  - **Website gross is unknown, not smaller, when an order has no readable line items:** that bucket's gross is null ("—", and a
+    partial bar in Over time with the reason), never a silent 0. Website gross excludes shipping and tax while net (`totalPrice`)
+    includes them, so Website gross can sit below net; the ⓘ tip says what each basis is.
+  - **Week view:** the stamped digest comparison has no gross and the page reads no CRM orders for a week, so only Offline shows a
+    gross there; Website says "not in the weekly digest; pick dates to see it" (no extra read added).
+  - Switch state lives in the component like the metric pill (no URL param), and survives switching pills.
+- **Where:** `src/pos-sales-compute.ts` (`computeGross`), `src/custom-range.ts`, `src/period-rollup.ts` (`gross`, `revenueFor`,
+  `grossGapNotes`), `components/analyst/revenue-basis-switch.tsx`, `sales-range-view.tsx`, `channel-compare.tsx`,
+  `segmented-control.tsx` (`touch` size). Data catalog `/` row updated.
+
+## Unreleased — Health Report: net revenue and gross margin per channel, See all months (BHR-12, Slice A)
+
+Owner 2026-12-04 approved the mockup ("ok lets start na build na yan"). Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-12-channel-net-and-margin.md`, plan
+`knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`.
+
+- **What:** under Total GMV › Show channels, each channel card's past-month box keeps GMV, target and ±% and adds that month's
+  **net** revenue and **gross margin** (plain labelled text, no tint). A "See all months" button (44px) on each card opens one table
+  under the cards: Month · GMV (gross) · Target · Net revenue · Product cost · Gross margin, newest first, current month "so far",
+  partial months marked. Missing net or product cost reads "waiting", never 0; a channel with no figures at all shows Retry.
+- **Decisions:**
+  - **Product cost = the P&L's typed COGS line per channel** (`marketplace_cogs`, `website_cogs`, `events_cogs`), no new table: a
+    per-product cost would only matter to split Shopee from Lazada, which no screen shows yet.
+  - **Net:** Events and Marketplace GMV are already net (POS totals after discounts, voids out; Shopee confirmed + Lazada net of
+    cancelled/returned), so net = their effective GMV cell, overrides and closed snapshots included. Website GMV is Shopify gross,
+    so its net is Σ order `totalPrice` (after discounts, **including shipping and tax, refunds not subtracted**), taken from the same
+    CRM read (no extra fetch). It is **not snapshotted at close**, so a closed month's Website net is read live; the table tip says so.
+  - **Gross margin = (net − product cost) ÷ net.** It is computed beside `resolveActuals`, not inside it, so no card value, grid cell
+    or close gate moves (negative test in `test/plan-channel-margin.test.ts`).
+  - No loading skeleton: the table renders from data already on the page (the page is server-rendered), so there is nothing to wait
+    for client-side. Retry = `router.refresh()` (a failed CRM read is not cached).
+- **Where:** `src/plan-channel-margin.ts`, `src/plan-gmv.ts` (`websiteNetCells`), `src/plan-data.ts` (`webNet`),
+  `components/analyst/channel-months.tsx`, `components/analyst/health-report-view.tsx`. Data catalog `/health-report` row updated
+  (and its stale Website GMV wording fixed: every order counts, at Shopify gross).
+
 ## Unreleased — P&L: the synced GMV channels can be typed over, computed lines explain themselves (BHR-10)
 
 Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this one first. Story

@@ -76,6 +76,16 @@ export function computeKpis(orders: PosOrder[]): SalesKpis {
 }
 
 /**
+ * Gross offline revenue (SALES-GN-01): Σ subtotal of non-voided orders, i.e. before the order discount. Net (computeKpis revenue)
+ * stays Σ total, so gross − net is what discounts took off.
+ */
+export function computeGross(orders: PosOrder[]): number {
+  let gross = 0;
+  for (const o of orders) if (!isVoided(o)) gross += o.subtotal;
+  return gross;
+}
+
+/**
  * Split orders by the pet each sale was tagged for: dog / cat / both / untagged
  * (null pet_type). Each segment carries revenue (Σ order total) and order count.
  * Voided sales are excluded, consistent with every other revenue aggregation.
@@ -930,6 +940,8 @@ export function offlineCompareMetrics(orders: PosOrder[]): {
   units: number;
   adSpend: number | null;
   roas: number | null;
+  /** Σ subtotal (before discounts), for the Revenue Gross | Net switch. Revenue stays net. */
+  gross: number;
 } | null {
   if (orders.length === 0) return null;
   const {revenue, orders: count, units} = computeKpis(orders);
@@ -940,6 +952,7 @@ export function offlineCompareMetrics(orders: PosOrder[]): {
     units,
     adSpend: null,
     roas: null,
+    gross: Math.round(computeGross(orders) * 100) / 100,
   };
 }
 
