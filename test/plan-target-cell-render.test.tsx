@@ -25,9 +25,9 @@ const td = (html: string, cell: string) => new RegExp(`<td[^>]*data-cell="${cell
 
 describe('which target cells open the warning', () => {
   const html = render(edit(true));
-  it('a monthly input target: the current and later open months only', () => {
+  it('a monthly input target: every open month, past ones too (BHR-11), never a closed one', () => {
     expect(td(html, 'target:r8|2026-09-01')?.[1]).toContain('data-flow="warn"');
-    expect(td(html, 'target:r8|2026-08-01')?.[1]).not.toContain('<button'); // the month is over
+    expect(td(html, 'target:r8|2026-08-01')?.[1]).toContain('data-flow="warn"'); // the month is over but open
     expect(td(html, 'target:r8|2026-10-01')?.[1]).not.toContain('<button'); // closed
   });
   it('a setting is one cell, editable whatever the month, and shows the current month\'s value', () => {
@@ -47,7 +47,7 @@ describe('which target cells open the warning', () => {
   });
   it('an edited target is amber and opens its edited popover (not the warning)', () => {
     const items = targetHistoryItems([{planVersion: 3, label: 'v3 x', reason: 'r', by: 'a@x.com', at: '2026-09-10T02:00:00Z', month: '2026-10-01', metric: 'r8', oldValue: 0.05, newValue: 0.08},
-      {planVersion: 3, label: 'v3 x', reason: 'r', by: 'a@x.com', at: '2026-09-10T02:00:00Z', month: '2026-09-01', metric: 'coverage', oldValue: 1.5, newValue: 2}], closes, '2026-09');
+      {planVersion: 4, label: 'v4 x', reason: 'r', by: 'a@x.com', at: '2026-09-10T03:00:00Z', month: '2026-09-01', metric: 'coverage', oldValue: 1.5, newValue: 2}], closes, '2026-09');
     const h = render(edit(true, items));
     expect(td(h, 'target:coverage|setting')?.[0]).toContain('data-edited="true"');
     expect(td(h, 'target:coverage|setting')?.[1]).toContain('data-flow="edited"');

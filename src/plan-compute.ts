@@ -450,8 +450,8 @@ export function targetInputText(unit: PlanUnit, value: number): string {
 /**
  * BHR-10 Slice D: which targets may be typed on the grid. The sheet's INPUT rows (drivers, itemised input lines, one-value settings) and the static
  * market-sizing rows that are inputs; never a formula, check or computed static row (103, 107, 108, 110, 111), which keep the "Computed" popover.
- * The same list is in plan_edit_targets (supabase/plan_report.sql, input_ids / setting_ids; test/plan-target-edit.test.ts keeps them equal).
- * Coop does not recalculate the targets built from an input yet (Slice E): the warning says so.
+ * BHR-11: the save recalculates every target built from an input on the server (src/plan-save.ts), so plan_edit_targets takes any sheet target
+ * (target_ids); its setting_ids are SETTING_TARGET_IDS (test/plan-target-edit.test.ts keeps both lists equal).
  */
 const STATIC_COMPUTED_ROWS: readonly number[] = [103, 107, 108, 110, 111];
 type SheetJsonRow = {row: number; id?: string; unit?: string; kind: string; single?: boolean};
@@ -469,9 +469,12 @@ export function targetLock(metric: string): TargetLock {
   return {locked: true, reason: 'This target cannot be changed here.'};
 }
 
-/** A monthly target can be edited from the current month on, never in a closed month; a setting (one value) whatever the month. Locked rows never. */
-export const targetEditable = (month: string, metric: string, nowKey: string, closes: Readonly<Record<string, ClosedMonth>>): boolean =>
-  !targetLock(metric).locked && (isSettingTarget(metric) || (month.slice(0, 7) >= nowKey && !closes[month]));
+/**
+ * A monthly target can be edited in every month that is not closed (BHR-11: past open months too; owner 2026-12-04, every field editable); a setting
+ * (one value) whatever the month. Locked rows never. `nowKey` is kept for the callers; the month no longer matters.
+ */
+export const targetEditable = (month: string, metric: string, _nowKey: string, closes: Readonly<Record<string, ClosedMonth>>): boolean =>
+  !targetLock(metric).locked && (isSettingTarget(metric) || !closes[month]);
 
 /**
  * A setting's value as the grid shows it: the current month's (a closed earlier month keeps the version it closed under, so the first month can hold an
@@ -696,7 +699,31 @@ export function resolveActuals(plan: {months: readonly string[]; targets: Record
 /* ---------- BHR-10: the change log (plan_actuals_log), read by the page ---------- */
 
 /** One change as the page shows it: an edit or clear of a line, or a month's close / unlock (no metric, unlock has a reason). */
-export interface PlanLogEntry {at: string; actor: string; month: string | null; metric: string | null; action: 'edit' | 'clear' | 'close' | 'unlock'; oldValue: number | null; newValue: number | null; reason: string | null}
+export interface PlanLogEntry {
+  at: string; actor: string; month: string | null; metric: string | null; action: 'edit' | 'clear' | 'close' | 'unlock'; oldValue: number | null; newValue: number | null; reason: string | null;
+  /** BHR-11: set when the person typed a computed cell and Coop worked this input out for them (column meta). */
+  meta?: TypedMeta;
+}
+/**
+ * BHR-11: what the person typed when Coop worked the inputs out for them (they typed a computed cell, e.g. CM1, and Coop changed the part behind it):
+ * the cell (sheet row, or opening cash; side; 'YYYY-MM-01') and the value typed. A target save also records, worked out on the server, what the cell
+ * held before (`before`) and what it holds now (`achieved`: the typed value, unless the cell can't land on it exactly). Stored as jsonb on the
+ * plan version (plan_versions.meta) or the log row (plan_actuals_log.meta); History names the typed line with it.
+ */
+export interface TypedMeta {line: number | 'opening_cash'; side: 'target' | 'actual'; month: string; value: number; before?: number | null; achieved?: number | null}
+const optNum = (v: unknown): number | null | undefined => (v === undefined ? undefined : v === null ? null : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+/** A stored meta -> TypedMeta, or null when it is missing or not one (never half-read). */
+export function readTypedMeta(x: unknown): TypedMeta | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const o = x as Record<string, unknown>;
+  const line = o.line === 'opening_cash' ? 'opening_cash' : typeof o.line === 'number' && Number.isInteger(o.line) ? o.line : null;
+  const side = o.side === 'target' || o.side === 'actual' ? o.side : null;
+  const month = typeof o.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(o.month) ? o.month : null;
+  const value = typeof o.value === 'number' && Number.isFinite(o.value) ? o.value : null;
+  const before = optNum(o.before), achieved = optNum(o.achieved);
+  if (line === null || side === null || month === null || value === null || ('before' in o && before === undefined) || ('achieved' in o && achieved === undefined)) return null;
+  return {line, side, month, value, ...(before !== undefined ? {before} : {}), ...(achieved !== undefined ? {achieved} : {})};
+}
 const LOG_ACTIONS: ReadonlySet<string> = new Set(['edit', 'clear', 'close', 'unlock']);
 const LOG_METRICS: ReadonlySet<string> = new Set([...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...OVERRIDE_IDS]);
 /**
@@ -713,7 +740,8 @@ export function mapPlanLog(rows: readonly Record<string, unknown>[], months: rea
     if (!at || !Number.isFinite(t) || typeof r.actor !== 'string' || !LOG_ACTIONS.has(action) || oldValue === undefined || newValue === undefined) continue;
     if ((action === 'edit' || action === 'clear') !== (metric !== null) || (metric !== null && !LOG_METRICS.has(metric))) continue;
     if (month !== null && !months.includes(month)) continue;
-    out.push({t, e: {at, actor: r.actor, month, metric, action: action as PlanLogEntry['action'], oldValue, newValue, reason: typeof r.reason === 'string' ? r.reason : null}});
+    const meta = readTypedMeta(r.meta);
+    out.push({t, e: {at, actor: r.actor, month, metric, action: action as PlanLogEntry['action'], oldValue, newValue, reason: typeof r.reason === 'string' ? r.reason : null, ...(meta ? {meta} : {})}});
   }
   return out.sort((a, b) => b.t - a.t).map((x) => x.e);
 }

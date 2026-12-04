@@ -441,7 +441,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey)) : null), [log, targetChanges, closes, nowKey]);
+  const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)) : null), [log, targetChanges, closes, nowKey, plan.months]);
   // The plan the page shows NOW (its version moves with every target save): what a later Undo or Revert expects.
   const planRef = useRef(plan);
   useEffect(() => { planRef.current = plan; }, [plan]);

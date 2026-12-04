@@ -36,7 +36,7 @@ describe('getPlanLog', () => {
       {at: '2026-12-02T00:00:00Z', actor: 'a@x.com', month: '2026-10-01', metric: 'legacy_line', action: 'edit', old_value: null, new_value: 1, reason: null},
     ];
     const log = await getPlanLog(months);
-    expect(env.calls).toEqual(['plan_actuals_log:at,actor,month,metric,action,old_value,new_value,reason']);
+    expect(env.calls).toEqual(['plan_actuals_log:at,actor,month,metric,action,old_value,new_value,reason,meta']);
     expect(log?.map((l) => [l.actor, l.action, l.oldValue, l.newValue])).toEqual([['b@x.com', 'clear', 70000, null], ['a@x.com', 'edit', null, 70000]]);
   });
   it('a failed read is null (the page shows no log), never an empty or partial one', async () => {
@@ -54,7 +54,7 @@ describe('getPlanTargetChanges (BHR-10 Slice D)', () => {
       {plan_version: 2, label: 'v2 x', reason: 'r', created_by: 'a@x.com', created_at: '2026-12-03T00:00:00Z', month: '2027-01-01', metric: 'cm1', old_value: '1', new_value: '2'},
     ];
     const out = await getPlanTargetChanges();
-    expect(env.calls).toEqual(['plan_target_changes:plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value']);
+    expect(env.calls).toEqual(['plan_target_changes:plan_version,label,reason,created_by,created_at,month,metric,old_value,new_value,meta']);
     expect(out?.map((c) => [c.metric, c.oldValue, c.newValue])).toEqual([['r8', 0.05, 0.08]]);
   });
   it('a failed read is null (no History); a view not applied yet is [] (no target edits can exist without it)', async () => {
