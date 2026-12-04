@@ -11,7 +11,7 @@
 import {dailyRangeMetrics, phDayStart, websiteRangeMetrics, type DaySales, type RangeOrder} from './custom-range';
 import {dedupeReruns, fullDays, isPhAligned, phStamp, windowDays, windowLabel, windowOf} from './digest-windows';
 import {addDaysKey, dayKeysBetween, mondayOf, rangeLabel} from './chat/range';
-import {computeKpis, manilaDayKey} from './pos-sales-compute';
+import {computeGross, computeKpis, manilaDayKey} from './pos-sales-compute';
 import type {PosOrder} from './pos-sales-types';
 import type {DigestDocument} from './types';
 
@@ -46,6 +46,11 @@ export interface ChannelPeriod {
   orders: number | null;
   units: number | null;
   aov: number | null;
+  /**
+   * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
+   * Null when it cannot be worked out for these dates; absent for Shopee and Lazada (no gross source yet). `revenue` stays net.
+   */
+  gross?: number | null;
   status: ChannelStatus;
   /** Plain-language coverage notes, written by code. */
   notes: string[];
@@ -200,20 +205,21 @@ function website(fromDay: string, toDay: string, w: RollupInput['website']): Cha
   // websiteRangeMetrics counts only parseable line items: 0 units means none were readable, not "0 sold".
   const unitsKnown = metrics.units > 0;
   const notes = [`Website: ${basis}.`, ...(unitsKnown ? [] : ['Website: units unknown (CRM orders carry no line items).'])];
-  return {channel: 'website', revenue: metrics.revenue, orders: metrics.orders, units: unitsKnown ? metrics.units : null, aov: metrics.aov, status: 'ok', notes};
+  return {channel: 'website', revenue: metrics.revenue, orders: metrics.orders, units: unitsKnown ? metrics.units : null, aov: metrics.aov, gross: metrics.gross ?? null, status: 'ok', notes};
 }
 
 function offline(fromDay: string, toDay: string, o: RollupInput['offline']): ChannelPeriod {
   if (!o) return empty('offline', 'not_connected', ['Offline: POS data is not loaded right now.']);
   if (!o.dataFrom) return empty('offline', 'no_data', ['Offline: there is no POS order data yet.']);
   if (toDay < o.dataFrom) return empty('offline', 'no_data', [`Offline: POS data starts ${rangeLabel(o.dataFrom, o.dataFrom)}, after these dates.`]);
-  const k = computeKpis(o.orders.filter((x) => {
+  const inDays = o.orders.filter((x) => {
     const d = manilaDayKey(x.created_at);
     return d >= fromDay && d <= toDay;
-  }));
+  });
+  const k = computeKpis(inDays);
   const notes = fromDay < o.dataFrom ? [`Offline: POS data starts ${rangeLabel(o.dataFrom, o.dataFrom)}; the days before it have no POS data.`] : [];
   const revenue = round2(k.revenue);
-  return {channel: 'offline', revenue, orders: k.orders, units: k.units, aov: aovOf(k.revenue, k.orders), status: notes.length ? 'partial' : 'ok', notes};
+  return {channel: 'offline', revenue, orders: k.orders, units: k.units, aov: aovOf(k.revenue, k.orders), gross: round2(computeGross(inDays)), status: notes.length ? 'partial' : 'ok', notes};
 }
 
 export function rollupChannels(input: RollupInput): RollupBucket[] {
@@ -225,4 +231,28 @@ export function rollupChannels(input: RollupInput): RollupBucket[] {
       c === 'website' ? website(fromDay, toDay, input.website) : c === 'offline' ? offline(fromDay, toDay, input.offline) : marketplace(c, fromDay, toDay, input.digests),
     ),
   }));
+}
+
+// ── Gross | Net revenue (SALES-GN-01) ──────────────────────────────────────────────
+export type RevenueBasis = 'gross' | 'net';
+type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number | null};
+
+/** Net is the Revenue every page already shows (never recomputed here); gross is before discounts, null when there is none. */
+export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross'>, basis: RevenueBasis): number | null {
+  return basis === 'net' ? c.revenue : (c.gross ?? null);
+}
+
+const MARKETPLACES: readonly RollupChannel[] = ['shopee', 'lazada'];
+
+/**
+ * Plain words for the channels that show "—" in Gross: Shopee and Lazada have no gross source yet; a channel with revenue but no
+ * gross says why (`why` overrides the default reason per channel, e.g. a weekly digest that carries no line items).
+ */
+export function grossGapNotes(channels: readonly WithGross[], why: Partial<Record<RollupChannel, string>> = {}): string[] {
+  const market = channels.filter((c) => MARKETPLACES.includes(c.channel)).map((c) => CHANNEL_LABEL[c.channel]);
+  const others = channels.filter((c) => !MARKETPLACES.includes(c.channel) && c.revenue !== null && c.gross == null);
+  return [
+    ...(market.length ? [`${market.join(' and ')} gross: not connected yet.`] : []),
+    ...others.map((c) => `${CHANNEL_LABEL[c.channel]} gross: ${why[c.channel] ?? 'not available for these dates (some orders have no line items)'}.`),
+  ];
 }
