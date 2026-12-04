@@ -4,7 +4,7 @@
 // parts as ONE plan version (the server works every formula target out again), actual parts through the line save. No figure lives here.
 import {monthTag, type TypedMeta} from './plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, actualKind, fmtCell, isSingle, sheetRow, targetId, type SheetUnit} from './plan-sheet';
-import {breakdown, lineLabel, type ModelInputs, type ModelLine, type ModelLines, type OperandKind, type Side} from './plan-model';
+import {breakdown, lineLabel, recomputeTargets, recomputeWith, type ModelInputs, type ModelLine, type ModelLines, type OperandKind, type Side} from './plan-model';
 import {withPart, type Part} from './plan-solve';
 import type {TargetChange} from './plan-save';
 
@@ -90,6 +90,27 @@ export function cellKind(c: Cell, lines: ModelLines, nowIdx: number): OperandKin
   const b = breakdown(c.line, c.month ?? nowIdx, c.side, lines);
   if (!b) return null;
   return b.formulaText === null && b.operands.length === 1 ? b.operands[0].kind : 'computed';
+}
+
+/* ---------- what the page shows ---------- */
+
+type Series = (number | null)[];
+/**
+ * The model as the PAGE shows it, with `at`'s changes: every target is its stored value plus what the change moves it by (recomputed with the change
+ * − recomputed without), and the actuals are worked out from those targets as the page does. With no change it is exactly the page's numbers, even
+ * on a version whose stored formula targets disagree with its inputs (a BHR-10 version, rounded workbook drivers): the modal never shows a number
+ * the grid does not. `baseTargets` = recomputeTargets(page.plan).
+ */
+export function displayLines(page: ModelInputs, baseTargets: Record<string, Series>, at: ModelInputs = page): ModelLines {
+  const now = at === page ? baseTargets : recomputeTargets(at.plan, at.edits ?? {});
+  const stored = page.plan.targets;
+  const shown: Record<string, Series> = {};
+  for (const [id, series] of Object.entries(now)) shown[id] = series.map((v, i) => { const st = stored[id]?.[i], b = baseTargets[id]?.[i]; return v === null || st == null || b == null ? v : st + (v - b); });
+  return recomputeWith(at, shown);
+}
+/** True when some stored formula target is off its recompute by more than rounding: a save then rewrites those targets too (src/plan-save.ts). */
+export function storedStale(page: ModelInputs, baseTargets: Record<string, Series>): boolean {
+  return Object.entries(baseTargets).some(([id, s]) => s.some((b, i) => { const st = page.plan.targets[id]?.[i]; return b !== null && st != null && Math.abs(st - b) > Math.max(1, 1e-4 * Math.abs(b)); }));
 }
 
 /* ---------- the draft ---------- */
@@ -184,7 +205,8 @@ export function undoDraft(draft: readonly DraftEntry[], base: ModelLines, inputs
 }
 /** "Marketplace COGS %, Oct'26 35.0% → 32.1%" for each part, as the toast says it. */
 export function draftText(draft: readonly DraftEntry[], base: ModelLines, next: ModelLines, months: readonly string[], nowIdx: number): string {
-  return draft.map((d) => `${partName(d.cell, months)} ${d.value === null && d.cell.side === 'actual' && valueAt(base, d.cell, nowIdx) === null ? 'empty' : fmtValue(d.cell.line, valueAt(base, d.cell, nowIdx), d.cell.month ?? nowIdx)} → ${fmtValue(d.cell.line, valueAt(next, d.cell, nowIdx), d.cell.month ?? nowIdx)}`).join('; ');
+  const v = (lines: ModelLines, c: Cell) => { const x = valueAt(lines, c, nowIdx); return x === null ? 'empty' : fmtValue(c.line, x, c.month ?? nowIdx); };
+  return draft.map((d) => `${partName(d.cell, months)}${d.cell.side === 'actual' && d.cell.line !== 'opening_cash' && d.cell.month !== null ? ` · ${monthTag(months[d.cell.month])}` : ''} ${v(base, d.cell)} → ${v(next, d.cell)}`).join('; ');
 }
 /** The month a part sits in is closed, or the part is an actual of a month not yet started: it can't be changed. */
 export function partLocked(p: Cell, inputs: ModelInputs, nowIdx: number): boolean {

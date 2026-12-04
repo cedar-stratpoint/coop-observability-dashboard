@@ -7,10 +7,10 @@ import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
 import {OVERRIDE_SOURCE, monthTag, type TypedMeta} from '@/src/plan-compute';
 import {OVERRIDE_ROW, sheetRow} from '@/src/plan-sheet';
-import {breakdown, lineLabel, recompute, type ModelInputs, type ModelLines, type Operand} from '@/src/plan-model';
+import {breakdown, lineLabel, recompute, recomputeTargets, type ModelInputs, type ModelLines, type Operand} from '@/src/plan-model';
 import {invalidReason, isSingleDriver, option, optionParts, type SolveOption} from '@/src/plan-solve';
 import {
-  actualKey, affix, applyDraft, cellKey, cellKind, changedLines, fmtValue, groupChanges, inputText, nowIndex, parseInput, partLocked, partName, sameCell, typedMeta, valueAt,
+  actualKey, affix, applyDraft, cellKey, displayLines, storedStale, cellKind, changedLines, fmtValue, groupChanges, inputText, nowIndex, parseInput, partLocked, partName, sameCell, typedMeta, valueAt,
   type Cell, type DraftEntry, type LineChange,
 } from '@/src/plan-breakdown';
 import type {CellRef, HistoryItem} from '@/src/plan-history';
@@ -71,15 +71,15 @@ const SOLVE_DELAY = 250;
 const SHOWN = 6;
 
 /** A small "₱ [ 104.5 ] k" input, the unit around the number. */
-function NumInput({id, line, value, label, disabled, tone, onChange}: {id?: string; line: Cell['line']; value: string; label: string; disabled: boolean; tone?: 'draft' | 'adjusted'; onChange: (t: string) => void}) {
+function NumInput({id, line, value, label, disabled, tone, placeholder = 'empty', onChange}: {placeholder?: string; id?: string; line: Cell['line']; value: string; label: string; disabled: boolean; tone?: 'draft' | 'adjusted'; onChange: (t: string) => void}) {
   const {pre, suf} = affix(line);
   return (
     <label className={cn('flex h-[34px] w-[124px] items-center gap-1 rounded-lg border border-border bg-card px-2 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30 max-[420px]:w-[108px]',
       tone === 'draft' && 'border-[var(--amber-fg)] bg-[var(--amber-bg)]', tone === 'adjusted' && 'border-primary bg-accent', disabled && 'bg-muted/60')}>
       <span className="sr-only">{label}</span>
       {pre && <span aria-hidden className="text-xs text-muted-foreground">{pre}</span>}
-      <input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} disabled={disabled} data-modal-input onChange={(e) => onChange(e.target.value)}
-        className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold tabular-nums outline-none disabled:text-muted-foreground md:text-[13px]" />
+      <input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} placeholder={placeholder} disabled={disabled} data-modal-input onChange={(e) => onChange(e.target.value)}
+        className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold tabular-nums outline-none disabled:text-muted-foreground placeholder:font-normal placeholder:text-muted-foreground md:text-[13px]" />
       {suf && <span aria-hidden className="text-xs text-muted-foreground">{suf}</span>}
     </label>
   );
@@ -109,7 +109,11 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   const nowIdx = nowIndex(months, nowKey);
   const top = state.stack[state.stack.length - 1];
   const topKey = cellKey(top);
-  const base = useMemo(() => recompute(inputs), [inputs]);
+  // Shown numbers are the page's (stored targets + what the draft moves them by); the solver works on the raw model and the goal is moved by the
+  // cell's offset between the two, so a typed result lands on what the person sees.
+  const baseTargets = useMemo(() => recomputeTargets(inputs.plan), [inputs.plan]);
+  const base = useMemo(() => displayLines(inputs, baseTargets), [inputs, baseTargets]);
+  const stale = useMemo(() => storedStale(inputs, baseTargets), [inputs, baseTargets]);
   // The parts typed that really change (typing a part's own value back is no change; emptying an actual clears it, or puts a synced GMV back).
   const drafted = useMemo(() => Object.values(state.draft).filter((d) => {
     if (d.value === null) return d.cell.side === 'actual' && (inputs.raw?.[actualKey(d.cell.line) ?? '']?.[d.cell.month ?? 0] ?? null) !== null;
@@ -117,7 +121,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
     return now === null || inputText(d.cell.line, d.value) !== inputText(d.cell.line, now);
   }), [state.draft, base, inputs.raw, nowIdx]);
   const dInputs = useMemo(() => applyDraft(inputs, drafted), [inputs, drafted]);
-  const dLines = useMemo(() => recompute(dInputs), [dInputs]);
+  const dLines = useMemo(() => displayLines(inputs, baseTargets, dInputs), [inputs, baseTargets, dInputs]);
   const monthClosed = top.month !== null && !!inputs.closes?.[months[top.month]];
   const kind = cellKind(top, base, nowIdx);
   const computed = kind === 'computed';
@@ -130,7 +134,9 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   const rtParsed = rtHere === null ? null : parseInput(top.line, rtHere);
   const goal = rtParsed && 'value' in rtParsed && fmtValue(top.line, rtParsed.value, top.month ?? nowIdx) !== fmtValue(top.line, valueAt(dLines, top, nowIdx), top.month ?? nowIdx) ? rtParsed.value : null;
   const single = isSingleDriver(top.line, top.side);
-  const parts = useMemo(() => (goal === null ? [] : optionParts(dInputs, top.line, top.month ?? nowIdx, top.side, dLines)), [goal, dInputs, dLines, top, nowIdx]);
+  const raw = useMemo(() => (goal === null ? null : recompute(dInputs)), [goal, dInputs]);
+  const offset = raw ? (valueAt(dLines, top, nowIdx) ?? 0) - (valueAt(raw, top, nowIdx) ?? 0) : 0;
+  const parts = useMemo(() => (raw === null ? [] : optionParts(dInputs, top.line, top.month ?? nowIdx, top.side, raw)), [raw, dInputs, top, nowIdx]);
   const visible = single ? parts.slice(0, 1) : state.more ? [...parts] : parts.slice(0, SHOWN);
   const selPart = state.sel ? parts.find((p) => cellKey(p) === state.sel) : undefined;
   if (selPart && !visible.includes(selPart)) visible.push(selPart);
@@ -148,7 +154,8 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
       if (!alive) return;
       const p = todo.shift();
       if (!p) return;
-      const o = option(dInputs, top.line, top.month ?? nowIdx, top.side, goal, p, dLines);
+      const o0 = option(dInputs, top.line, top.month ?? nowIdx, top.side, goal - offset, p, raw ?? undefined);
+      const o = {...o0, achieved: o0.achieved === null ? null : o0.achieved + offset};
       setState((s) => ({...s, solved: {sig, by: {...(s.solved?.sig === sig ? s.solved.by : {}), [cellKey(p)]: o}}}));
       t = setTimeout(step, 0);
     }, solved.sig === sig ? 0 : SOLVE_DELAY);
@@ -165,7 +172,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
     if (picked && picked.value !== null) out.push({cell: picked.part, value: picked.value});
     return out;
   }, [drafted, picked]);
-  const fLines = useMemo(() => (picked ? recompute(applyDraft(inputs, final)) : dLines), [picked, inputs, final, dLines]);
+  const fLines = useMemo(() => (picked ? displayLines(inputs, baseTargets, applyDraft(inputs, final)) : dLines), [picked, inputs, baseTargets, final, dLines]);
   const changes = useMemo(() => (final.length ? changedLines(base, fLines, nowIdx) : []), [final.length, base, fLines, nowIdx]);
   const grouped = groupChanges(changes, top, new Set(final.map((d) => cellKey(d.cell))));
 
@@ -301,7 +308,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
             {b.operands.map(partRow)}
             {computed && unit !== 'check' && (
               <Row op="=" name="Result" kindTag={readOnly ? undefined : 'type a result and Coop adjusts a part'} result>
-                <NumInput id="bm-result" line={top.line} label="Result" disabled={readOnly} value={rtHere ?? inputText(top.line, valueAt(fLines, top, nowIdx))}
+                <NumInput id="bm-result" line={top.line} label="Result" placeholder="waiting" disabled={readOnly} value={rtHere ?? inputText(top.line, valueAt(fLines, top, nowIdx))}
                   onChange={(t) => set((s) => ({...s, rt: {key: topKey, text: t}, sel: s.rt?.key === topKey ? s.sel : null, more: false}))} />
               </Row>
             )}
@@ -341,6 +348,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
             </fieldset>
           ))}
       </div>
+      {plan && stale && <p data-stale-note className="text-xs text-muted-foreground">This plan version&apos;s stored targets don&apos;t all match their inputs; saving works every target out again from the inputs, so some lines may move more than shown.</p>}
       {(errs.length > 0 || saveErr) && <p role="alert" className="rounded-lg bg-[var(--status-crit)]/10 px-3 py-2 text-[var(--status-crit)]">{[...new Set(errs), saveErr].filter(Boolean).join(' ')}</p>}
 
       {final.length > 0 && (grouped.here.length > 0 || grouped.others.length > 0) && (
@@ -361,9 +369,10 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
 
       <div className="sticky -bottom-4 flex flex-wrap items-center gap-2 border-t border-border bg-card pb-0.5 pt-2.5 max-[600px]:-bottom-[calc(16px+env(safe-area-inset-bottom,0px))]">
         <span className="text-xs text-muted-foreground" data-modal-foot>{final.length ? (plan ? `${final.length} input${final.length > 1 ? 's' : ''} change · closed months keep their plan version` : `${final.length} actual line${final.length > 1 ? 's' : ''} change · logged, revertible`) : ''}</span>
-        <span className="flex-1" />
+        <span className="ml-auto flex gap-2">
         <button type="button" data-modal-cancel className={BTN} onClick={() => onClose(true)}>{readOnly || !!b?.note ? 'Close' : 'Cancel'}</button>
         {!readOnly && !b?.note && <button type="button" data-modal-save disabled={!canSave || pending} className={cn(BTN, BTN_PRIMARY)} onClick={() => void save()}>{pending ? 'Saving…' : plan ? 'Save as new plan version' : 'Save'}</button>}
+        </span>
       </div>
       {/* Enter in any input saves (the mockup's flow); kept off the DOM so the panel stays presentational. */}
       <EnterToSave root={root} onEnter={() => void save()} />
