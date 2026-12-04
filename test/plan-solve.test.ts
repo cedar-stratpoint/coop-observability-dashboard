@@ -145,8 +145,8 @@ const VALUE_ROWS = SHEET_ROWS.filter((r) => r.unit && !CHECK.has(r.row)).map((r)
 const goalNear = (line: ModelLine, v: number) => (Math.abs(v) > 1e-9 ? v * 1.05 : isMoney(line) ? 1_000 : 0.01);
 
 describe('every line × part round-trips', () => {
-  // The first month, a stepped month, the restock buffer month (Jan'27), a coverage plug month (Mar'27), the last month.
-  it.each([0, 1, 5, 7, 9])('month %i: every usable option, applied, gives the value typed', {timeout: 60_000}, (m) => {
+  // The first month, the restock buffer month (Jan'27), a coverage plug month (Mar'27); PLAN_SOLVE_ALL_MONTHS=1 adds a stepped month and the last.
+  it.each(process.env.PLAN_SOLVE_ALL_MONTHS ? [0, 1, 5, 7, 9] : [0, 5, 7])('month %i: every usable option, applied, gives the value typed', {timeout: 60_000}, (m) => {
     const bad: string[] = [];
     let n = 0;
     for (const side of ['target', 'actual'] as const) for (const line of VALUE_ROWS) {

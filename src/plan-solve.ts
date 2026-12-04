@@ -14,6 +14,8 @@ export interface Solved {
   /** What the cell then shows: `value` asked for, unless the cell can't land on it exactly (exact false). */
   achieved: number;
   exact: boolean;
+  /** Set when the goal lies only where the part can't go (invalidReason, e.g. a negative %): `value` is a point there, not solved further. */
+  reason?: string;
 }
 /** solveFor's answer: a value, `flat` (the part does not move the cell), or null (no finite value reaches it). */
 export type SolveResult = Solved | {flat: true} | null;
@@ -47,23 +49,15 @@ function read(lines: ModelLines, line: ModelLine, month: number, side: Side): nu
 }
 /**
  * The cell as a function of the part: a target needs only the targets recomputed; an actual changed by an actual part keeps the targets as they are
- * (a change to an actual never moves a target), so they are worked out once. The targets are the slow part of a recompute.
+ * (a change to an actual never moves a target), so the caller's `targets` are reused. The targets are the slow part of a recompute.
  */
-function cellOf(inputs: ModelInputs, line: ModelLine, month: number, side: Side, part: Part): (x: number) => number | null {
+function cellOf(inputs: ModelInputs, line: ModelLine, month: number, side: Side, part: Part, targets: ModelLines['targets']): (x: number) => number | null {
   if (side === 'target' && line !== 'opening_cash') {
     const id = targetId(sheetRow(line)!);
     return (x) => { const e = withPart(inputs, part, x); const v = recomputeTargets(e.plan, e.edits)[id]?.[month]; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
   }
-  if (part.side === 'actual') {
-    const targets = recomputeTargets(inputs.plan, inputs.edits);
-    return (x) => read(recomputeWith(withPart(inputs, part, x), targets), line, month, side);
-  }
+  if (part.side === 'actual') return (x) => read(recomputeWith(withPart(inputs, part, x), targets), line, month, side);
   return (x) => read(recompute(withPart(inputs, part, x)), line, month, side);
-}
-/** The part's own value now. */
-export function partValue(inputs: ModelInputs, part: Part): number | null {
-  const lines = recompute(inputs);
-  return read(lines, part.line, part.month ?? 0, part.side);
 }
 const isClosed = (inputs: ModelInputs, i: number): boolean => !!inputs.closes?.[inputs.plan.months[i]];
 
@@ -206,45 +200,48 @@ function firstStep(part: Part, x0: number): number {
  */
 export const tolerance = (line: ModelLine, goal: number): number => Math.max(isMoney(line) ? 0.02 : 1e-6, 1e-6 * Math.abs(goal));
 
-/** Solves f(x) = goal from x0: secant first, then a bracketed bisection. */
-function solveScalar(f: (x: number) => number | null, x0: number, step: number, goal: number, tol: number): (Solved & {jump?: number}) | {flat: true} | null {
+/**
+ * Solves f(x) = goal from x0: secant first, then a bracketed bisection. A jump `landable` by the caller (the restock plug's ₱10k step on a money
+ * cell) is landed on its nearer side as soon as it is bracketed, unless `pole` (paid GMV ÷ ROAS: a root may lie past the pole); past any other
+ * jump the search steps out a while longer for a root beyond it.
+ */
+function solveScalar(cell: (x: number) => number | null, x0: number, step: number, goal: number, tol: number, pole: boolean, landable: (jump: number) => boolean, invalid: (x: number) => string | null, known?: number | null): (Solved & {jump?: number}) | {flat: true} | null {
+  const memo = new Map<number, number | null>(known === undefined ? [] : [[x0, known]]); // the cell at x0 is already known
+  const f = (x: number): number | null => { if (!memo.has(x)) memo.set(x, cell(x)); return memo.get(x) as number | null; };
   const y0 = f(x0);
   if (y0 === null) return null;
-  let best = {x: x0, y: y0};
-  const keep = (x: number, y: number) => { if (Math.abs(y - goal) < Math.abs(best.y - goal)) best = {x, y}; };
   if (Math.abs(y0 - goal) <= tol) return {value: x0, achieved: y0, exact: true};
-  const samples: {x: number; y: number}[] = [{x: x0, y: y0}];
+  const all: {x: number; y: number}[] = [{x: x0, y: y0}];
   // A first point that moves the cell: a bigger nudge each time, either way (the plug is flat between its ₱10k steps).
   let p1: {x: number; y: number} | null = null;
   for (const k of [1, -1, 10, -10, 100, -100, 1_000, -1_000]) {
     const x = x0 + k * step, y = f(x);
     if (y === null) continue;
-    samples.push({x, y});
-    keep(x, y);
+    all.push({x, y});
     if (y !== y0) { p1 = {x, y}; break; }
   }
   if (!p1) return {flat: true};
-  // Secant: exact in one step when the cell is linear in the part.
+  // Secant: exact in one step when the cell is linear in the part. A flat step (the plug) or a miss that does not shrink hands over to bisection.
   let a = {x: x0, y: y0}, b = p1;
-  for (let i = 0; i < 20 && Math.abs(b.y - goal) > tol && b.y !== a.y; i++) {
+  for (let i = 0; i < 20 && b.y !== a.y; i++) {
     const x = b.x - ((b.y - goal) * (b.x - a.x)) / (b.y - a.y);
     if (!Number.isFinite(x)) break;
     const y = f(x);
     if (y === null) break;
-    samples.push({x, y});
-    keep(x, y);
-    if (y === b.y) break; // a flat step (the plug): bisect instead
+    all.push({x, y});
+    if (Math.abs(y - goal) <= tol) return {value: x, achieved: y, exact: true};
+    if (y === b.y || Math.abs(y - goal) > 0.5 * Math.abs(b.y - goal)) break;
     a = b;
     b = {x, y};
   }
-  if (Math.abs(best.y - goal) <= tol) return {value: best.x, achieved: best.y, exact: true};
-  // Bisection between neighbouring points either side of the goal, stepping out from x0 both ways for more. Each such pair holds a root or a jump
-  // (the plug's ₱10k step, a pole where a ROAS crosses 0): a root wins; past a jump, keep stepping out a while for a root beyond it (ad spend
-  // = paid GMV ÷ ROAS reaches a negative value only past ROAS 0), else land on the smallest jump's nearer side.
+  // Bisection between neighbouring points either side of the goal, stepping out from x0 both ways for more. Each such pair holds a root or a jump.
+  // A jump shows once the bracket is narrow (5% of the part's scale, where a smooth cell is near-linear; finer near a ROAS pole) and its gap
+  // stops shrinking: three more halvings leave it over half (a smooth cell's would be an eighth). A bracket wholly where the part can't go is
+  // not pinned down: its reason is the answer.
   const side = (y: number) => Math.sign(y - goal);
-  const all = [...samples];
   const tried = new Set<string>();
   let jump: (Solved & {jump: number}) | null = null;
+  let outside: Solved | null = null;
   const bisect = (): Solved | null => {
     all.sort((p, q) => p.x - q.x);
     for (let k = 0; k + 1 < all.length; k++) {
@@ -252,39 +249,70 @@ function solveScalar(f: (x: number) => number | null, x0: number, step: number, 
       const key = `${lo.x}|${hi.x}`;
       if (side(lo.y) * side(hi.y) >= 0 || tried.has(key)) continue;
       tried.add(key);
+      // Both ends where the part can't go, for the same reason (every rule is a threshold, so the whole bracket is): no need to pin the root.
+      const why = invalid(lo.x);
+      if (why !== null && why === invalid(hi.x)) { outside ??= {value: lo.x, achieved: lo.y, exact: false, reason: why}; continue; }
+      const narrow = (pole ? 1e-4 : 0.05) * Math.max(step, Math.abs(lo.x));
+      const gaps: number[] = [];
       for (let i = 0; i < 200 && Math.abs(hi.x - lo.x) > 1e-7 * Math.max(step, Math.abs(lo.x)); i++) {
         const x = (lo.x + hi.x) / 2, y = f(x);
         if (y === null) break;
         if (Math.abs(y - goal) <= tol) return {value: x, achieved: y, exact: true};
         if (side(y) === side(lo.y)) lo = {x, y}; else hi = {x, y};
+        if (Math.abs(hi.x - lo.x) > narrow) continue;
+        const gap = Math.abs(hi.y - lo.y);
+        gaps.push(gap);
+        if (gaps.length > 3 && gap > tol && gap >= 0.5 * gaps[gaps.length - 4]) break; // a discontinuity: no root here
       }
       const near = Math.abs(lo.y - goal) <= Math.abs(hi.y - goal) ? lo : hi, size = Math.abs(hi.y - lo.y);
       if (!jump || size < jump.jump) jump = {value: near.x, achieved: near.y, exact: false, jump: size};
     }
     return null;
   };
-  for (let d = step, i = 0, past = 0; i < 40 && past < 8; i++, d *= 2) {
+  // Step out both ways, doubling. A direction is given up when three doublings in a row each move the cell further from the goal than the one
+  // before (it heads away; the plug's sawtooth does not count), or ten in a row bring it no closer by 1% than its best (creeping to a limit short
+  // of it, a mix-bound ratio).
+  const ways = [{dir: 1, best: Math.abs(y0 - goal), last: Math.abs(y0 - goal), away: 0, strikes: 0}, {dir: -1, best: Math.abs(y0 - goal), last: Math.abs(y0 - goal), away: 0, strikes: 0}];
+  const live = (w: (typeof ways)[number]) => (pole || w.away < 3) && w.strikes < 10; // past a ROAS pole the cell heads away, then wraps
+  for (let d = step, i = 0, past = 0; i < 40 && past < 8 && ways.some(live); i++, d *= 2) {
     const root = bisect();
     if (root) return root;
+    if (outside) return outside;
+    const j = jump as (Solved & {jump: number}) | null;
+    if (j && !pole && landable(j.jump)) return j;
     if (jump) past++;
-    for (const x of [x0 + d, x0 - d]) { const y = f(x); if (y !== null) all.push({x, y}); }
+    for (const w of ways) {
+      if (!live(w)) continue;
+      const x = x0 + w.dir * d, y = f(x);
+      if (y === null) { w.strikes++; continue; }
+      all.push({x, y});
+      const miss = Math.abs(y - goal);
+      w.away = miss > w.last ? w.away + 1 : 0;
+      w.strikes = miss < 0.99 * w.best || side(y) !== side(y0) ? 0 : w.strikes + 1;
+      w.last = miss;
+      w.best = Math.min(w.best, miss);
+    }
   }
-  return bisect() ?? jump;
+  return bisect() ?? outside ?? jump;
 }
 
 /**
  * The value `part` needs so that the cell (line, month, side) shows `value`, every formula recomputed. Exact for every cell that is continuous in
  * the part (within a centavo on money lines); the restock plug (row 41's plug months, and the stock and cash after them) rounds to ₱10k, so there
  * `exact` may be false and `achieved` is the nearest the cell gets. `flat` = the part does not move the cell; null = no finite value reaches it.
+ * `lines` = recompute(inputs), when the caller has it.
  */
-export function solveFor(inputs: ModelInputs, line: ModelLine, month: number, side: Side, value: number, part: Part): SolveResult {
+export function solveFor(inputs: ModelInputs, line: ModelLine, month: number, side: Side, value: number, part: Part, lines: ModelLines = recompute(inputs)): SolveResult {
   if (!Number.isFinite(value)) return null;
-  const f = cellOf(inputs, line, month, side, part);
-  const x0 = partValue(inputs, part) ?? 0;
-  const r = solveScalar(f, x0, firstStep(part, x0), value, tolerance(line, value));
-  if (!r || 'flat' in r) return r;
+  const f = cellOf(inputs, line, month, side, part, lines.targets);
+  const now = read(lines, part.line, part.month ?? 0, part.side), x0 = now ?? 0; // a blank part starts from 0 (the cell at 0 is not the one shown)
+  const pole = part.line === 9 || part.line === 13; // ad spend = paid GMV ÷ ROAS
   // Off the value only by the restock plug's ₱10k step (a money cell that jumps over it): usable, flagged inexact. Any other jump can't be landed.
-  if (!r.exact && !(isMoney(line) && (r.jump ?? Infinity) <= PLUG_ROUND + 2 * tolerance(line, value))) return null;
+  const landable = (jump: number) => isMoney(line) && jump <= PLUG_ROUND + 2 * tolerance(line, value);
+  const r = solveScalar(f, x0, firstStep(part, x0), value, tolerance(line, value), pole, landable, (x) => invalidReason(part, x), now === null ? undefined : read(lines, line, month, side));
+  if (!r || 'flat' in r) return r;
+  if (r.reason) return {value: r.value, achieved: r.achieved, exact: false, reason: r.reason};
+  if (!r.exact && !landable(r.jump ?? Infinity)) return null;
   // A count of events is whole: take the nearest whole number when it lands within half a hundredth.
   if (part.line === 16 && part.side === 'target' && Math.abs(r.value - Math.round(r.value)) < 0.005) {
     const x = Math.round(r.value), y = f(x);
@@ -312,9 +340,10 @@ export function option(inputs: ModelInputs, line: ModelLine, month: number, side
   const base = {part, label: lineLabel(part.line), kind, current: read(lines, part.line, part.month ?? month, part.side)} as const;
   const none = {value: null, achieved: null, exact: false};
   if (part.month !== null && isClosed(inputs, part.month)) return {...base, ...none, disabled: `${monthName(inputs.plan.months, part.month)} is closed`};
-  const r = solveFor(inputs, line, month, side, value, part);
+  const r = solveFor(inputs, line, month, side, value, part, lines);
   if (r === null) return {...base, ...none, disabled: "can't reach it"};
   if ('flat' in r) return {...base, ...none, disabled: `doesn't move it in ${monthName(inputs.plan.months, part.month ?? month)}`};
+  if (r.reason) return {...base, ...none, disabled: r.reason};
   return {...base, value: r.value, achieved: r.achieved, exact: r.exact, disabled: invalidReason(part, r.value)};
 }
 
