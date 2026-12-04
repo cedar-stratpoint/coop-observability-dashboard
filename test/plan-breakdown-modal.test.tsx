@@ -13,9 +13,9 @@ vi.mock('@/src/plan-solve', async () => await import('../src/plan-solve'));
 vi.mock('@/src/plan-breakdown', async () => await import('../src/plan-breakdown'));
 vi.mock('@/src/plan-history', async () => await import('../src/plan-history'));
 import {BreakdownPanel, freshState, solveSig, type BreakdownProps, type ModalState} from '../components/analyst/breakdown-modal';
-import {recompute, type ModelInputs} from '../src/plan-model';
+import {recompute, recomputeTargets, type ModelInputs} from '../src/plan-model';
 import {option, optionParts} from '../src/plan-solve';
-import {applyDraft, cellKey, changedLines, fmtValue, groupChanges, inputText, nowIndex, parseInput, savePayload, undoDraft, valueAt, type Cell} from '../src/plan-breakdown';
+import {applyDraft, cellKey, changedLines, displayLines, storedStale, fmtValue, groupChanges, inputText, nowIndex, parseInput, savePayload, undoDraft, valueAt, type Cell} from '../src/plan-breakdown';
 import {historyItems} from '../src/plan-history';
 import {gmv, months, planFixture, raw} from './support/plan-fixture';
 
@@ -203,5 +203,16 @@ describe('plan-breakdown helpers', () => {
     expect(s.targets).toEqual([{month: months[0], metric: 'r24', value: 0.3}, {month: '2026-12-01', metric: expect.any(String), value: 500}]);
     expect(s.actuals).toEqual([{month: months[1], metric: 'bridge_funding', amountPhp: 7_000, expected: 1_000}, {month: months[1], metric: 'gmv_website', amountPhp: null, expected: 30_000}]);
     expect(undoDraft([{cell: t(24, 0), value: 0.3}, {cell: a(87, 1), value: 7_000}], L0, inputs, 4)).toEqual([{cell: t(24, 0), value: valueAt(L0, t(24, 0), 4)}, {cell: a(87, 1), value: 1_000}]);
+  });
+  it('the modal shows the page\'s numbers: a stale stored formula target stays as stored, and a draft moves it by its change only', () => {
+    const base = recomputeTargets(inputs.plan);
+    const stale: ModelInputs = {...inputs, plan: {...inputs.plan, targets: {...inputs.plan.targets, cm1: base.cm1.map((v) => (v === null ? null : v + 50_000))}}};
+    const shown = displayLines(stale, base);
+    expect(shown.target[56][2]).toBeCloseTo((base.cm1[2] as number) + 50_000, 6);
+    expect(storedStale(stale, base)).toBe(true);
+    expect(storedStale({...inputs, plan: {...inputs.plan, targets: {...inputs.plan.targets, ...base}}}, base)).toBe(false);
+    const c = t(24, 2), moved = displayLines(stale, base, applyDraft(stale, [{cell: c, value: 0.2}]));
+    const raw0 = recompute(inputs), raw1 = recompute(applyDraft(inputs, [{cell: c, value: 0.2}]));
+    expect((moved.target[56][2] as number) - (shown.target[56][2] as number)).toBeCloseTo((raw1.target[56][2] as number) - (raw0.target[56][2] as number), 6);
   });
 });
