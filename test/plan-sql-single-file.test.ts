@@ -21,6 +21,13 @@ describe('the plan SQL is one file, final schema only', () => {
     expect(sql).toMatch(/create or replace function public\.plan_set_actual\([^)]*p_by text, p_meta jsonb default null\)/);
     expect(sql).toMatch(/create or replace function public\.plan_edit_targets\([^)]*p_expected_version bigint, p_meta jsonb default null\)/);
   });
+  it('is ONE transaction: begin; before the first statement, commit; after the last (BHR-11: no window with a dropped or PUBLIC-executable function)', () => {
+    const statements = sql.split('\n').filter((l) => l.trim() && !l.trim().startsWith('--'));
+    expect(statements[0].trim()).toBe('begin;');
+    expect(statements.at(-1)!.trim()).toBe('commit;');
+    expect(sql.match(/^[ \t]*(begin|commit|rollback|start transaction)[ \t]*;/gim)?.map((x) => x.trim())).toEqual(['begin;', 'commit;']); // no inner commit splits it (a plpgsql body closes with end;, not commit;) (a plpgsql body ends with end;, not a commit)
+    expect(sql).not.toMatch(/\bconcurrently\b/i); // nothing that cannot run in a transaction
+  });
   it('has no source column on plan_actuals', () => {
     expect(sql).not.toMatch(/\bsource\b/i);
   });
