@@ -136,14 +136,20 @@ describe('History: one entry per save', () => {
     const items = targetHistoryItems([ch({}), ch({metric: 'aov', month: '2026-08-01', oldValue: 400, newValue: 450}), ch({metric: 'aov', month: '2026-09-01', oldValue: 400, newValue: 450})], {}, '2026-12', PM);
     expect(items).toHaveLength(1);
     expect(items[0].adjusted).toBe('Also changed 1 more input');
-    expect(targetRevertPayload(items[0], 0.321, 9, '2026-12')).toEqual({changes: [{month: '2026-10-01', metric: 'r28', value: 0.35}, {month: '2026-12-01', metric: 'aov', value: 400}], expectedVersion: 9, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
+    expect(targetRevertPayload(items[0], () => 0.321, 9, '2026-12')).toEqual({changes: [{month: '2026-10-01', metric: 'r28', value: 0.35}, {month: '2026-12-01', metric: 'aov', value: 400}], expectedVersion: 9, reason: expect.stringMatching(/^Reverted .* on the grid$/)});
+  });
+  it('Revert is offered while ANY input differs from its old value, not only the first (BHR-11 Task 4)', () => {
+    const [it0] = targetHistoryItems([ch({}), ch({metric: 'r29', oldValue: 0.035, newValue: 0.04})], {}, '2026-12', PM);
+    const now = (over: Record<string, number>) => (c: {metric: string}) => over[c.metric] ?? null;
+    expect(targetRevertPayload(it0, now({r28: 0.35, r29: 0.04}), 9, '2026-12')?.changes).toHaveLength(2); // the first is back, the second is not
+    expect(targetRevertPayload(it0, now({r28: 0.35, r29: 0.035}), 9, '2026-12')).toBeNull(); // both already hold their old values
   });
   it('a later save that changed the same input supersedes it; a closed month blocks its Revert', () => {
     const items = targetHistoryItems([ch({planVersion: 6, label: 'v6 x', oldValue: 0.321, newValue: 0.3}), ch({})], {}, '2026-12', PM);
     expect(items.map((i) => i.superseded)).toEqual([false, true]);
     const [c] = targetHistoryItems([ch({})], {'2026-10-01': {}}, '2026-12', PM);
     expect(c.closedMonth).toBe(true);
-    expect(targetRevertPayload(c, 0.321, 9, '2026-12')).toBeNull();
+    expect(targetRevertPayload(c, () => 0.321, 9, '2026-12')).toBeNull();
   });
   it('a solved actual save: names the typed actual and what Coop changed; Revert / Undo still write the input line back', () => {
     const e: PlanLogEntry = {at: '2026-12-04T02:00:00Z', actor: 'syl.owner@x.com', month: '2026-10-01', metric: 'marketplace_cogs', action: 'edit', oldValue: 35_000, newValue: 30_000, reason: null, meta: {line: 56, side: 'actual', month: '2026-10-01', value: 60_000}};

@@ -106,7 +106,7 @@ describe.skipIf(!local)('the target save path on the local stack (action -> reco
     expect(all.filter((c) => c.planVersion === saved).length).toBeGreaterThan(1); // the version holds the formula targets it moved too
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({what: expect.stringMatching(/target · Mar'27$/), revertible: true, superseded: false, adjusted: null}); // the input only: no formula target listed
-    const p = targetRevertPayload(items[0], 0.5, saved, '2026-12')!;
+    const p = targetRevertPayload(items[0], () => 0.5, saved, '2026-12')!;
     expect(p.changes).toEqual([{month: FUT, metric: 'r8', value: before.targets.r8[i]}]);
     expect((await editTargetsAction(p)).ok).toBe(true);
     const after = (await getPlanForSave())!.plan;
