@@ -1,6 +1,6 @@
 // BHR-10 Slice C / BHR-13: CM1-CM3 split by channel. Targets and actuals add up to the sheet totals; a missing input waits; nothing is invented.
 import {describe, expect, it} from 'vitest';
-import {CM_LINES, cm3ByChannel, cmMonths, cmWaterfall, pctOfGmv, type Cm3Get} from '../src/plan-cm3';
+import {CM_LINES, cm3ByChannel, cmMonths, cmWaterfall, pctOfGmv, waitingFor, type Cm3Get} from '../src/plan-cm3';
 
 const get = (rows: Record<number, number | null>, partial: number[] = []): Cm3Get => (row) => ({value: rows[row] ?? null, partial: partial.includes(row)});
 // Marketplace 600, Website 300, Events 100 (G = 1000). COGS 300/150/40, delivery: fees 40 + fulfilment 20 (mp+web), events cost 10, ads 60/30/5, content 20, other 5.
@@ -95,6 +95,11 @@ describe('cmWaterfall (BHR-13): GMV → CM1 → CM2 → CM3 per channel', () => 
     expect(m.actual.mp.cm3.value).toBeCloseTo(185, 9);
     expect(m.target.mp.cm3.value).toBeCloseTo(185, 9);
     expect(m.target.ev.cm2.value).toBe(50);
+  });
+  it('waitingFor names the lines to fill, by name, never a row number', () => {
+    expect(waitingFor([52])).toBe('fill Marketplace COGS');
+    expect(waitingFor([59, 60])).toBe('fill Platform fees and Fulfilment + payment');
+    expect(waitingFor([50, 54])).toBe('fill Events COGS; Events GMV not in yet');
   });
   it('pctOfGmv: no GMV, no share', () => {
     expect(pctOfGmv(30, 100)).toBe(30);
