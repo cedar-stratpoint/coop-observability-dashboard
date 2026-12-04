@@ -12,7 +12,13 @@ import {
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, actualKind, computedInfo, isSingle, rowName, sheetActuals, sheetRow, targetId} from './plan-sheet';
 
 type Series = (number | null)[];
-type Plan = {months: readonly string[]; targets: Record<string, Series>};
+/**
+ * The stepped-driver months typed over (BHR-11 follow-up), as a plan version keeps them (plan_versions.meta.pins): target id -> 'YYYY-MM-01' ->
+ * the month's own step, the one the chain had there before it was typed over. A typed month holds its value when an earlier month changes, as a
+ * typed-over cell does in the workbook; put back on its step (a Revert, an Undo), it is not typed over any more.
+ */
+export type Pins = Readonly<Record<string, Readonly<Record<string, number>>>>;
+type Plan = {months: readonly string[]; targets: Record<string, Series>; pins?: Pins};
 export type Side = 'target' | 'actual';
 /** A line of the model: a sheet row, or opening cash (typed under row 90, no sheet row of its own). */
 export type ModelLine = number | 'opening_cash';
@@ -72,9 +78,52 @@ export function driverSteps(plan: Plan): Record<string, Series> {
   return out;
 }
 
+const sameStep = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 /**
- * Every value line's target, worked out from a plan version with the workbook's formulas. `plan` = the BASE version: its input cells (isTargetInput)
- * and its driver steps (driverSteps); `edits` = changed input cells on top of it (an edit to a formula cell is ignored: formulas are never typed over).
+ * The stepped drivers of a plan version with `edits` on top, and the months typed over after it. A month is last month + its step, unless it is
+ * typed over (the version's pins, or an edit now), when it holds its value. The step is the base version's (this month − last month), except at a
+ * month typed over, where it is the step the pin keeps. A typed month back on its step is not typed over any more. With no pins and no edits this
+ * gives the version's own values back, so a saved version reloads as saved.
+ */
+export function steppedSeries(plan: Plan, edits: TargetEdits = {}): {series: Record<string, Series>; pins: Record<string, Record<string, number>>} {
+  const n = plan.months.length;
+  const steps = driverSteps(plan);
+  const series: Record<string, Series> = {}, pins: Record<string, Record<string, number>> = {};
+  for (const [id, from] of Object.entries(STEPPED_FROM)) {
+    const s: Series = plan.months.map((_, i) => plan.targets[id]?.[i] ?? null);
+    const typed = new Set<number>();
+    for (const [k, v] of Object.entries(edits[id] ?? {})) { const i = Number(k); if (Number.isInteger(i) && i >= 0 && i < n) { s[i] = v; typed.add(i); } }
+    const was = plan.pins?.[id] ?? {};
+    const kept: Record<string, number> = {};
+    for (let i = from; i < n; i++) {
+      const key = plan.months[i];
+      const step = key in was ? was[key] : steps[id][i] ?? 0;
+      const stepped = (s[i - 1] ?? 0) + step;
+      if (!typed.has(i) && !(key in was)) { s[i] = stepped; continue; }
+      const v = s[i];
+      if (v === null || !sameStep(v, stepped)) kept[key] = step;
+    }
+    series[id] = s;
+    if (Object.keys(kept).length) pins[id] = kept;
+  }
+  return {series, pins};
+}
+/** A version's pins as stored (plan_versions.meta.pins), checked: only stepped drivers, 'YYYY-MM-01' months, finite steps. Anything else is none. */
+export function readPins(x: unknown): Pins {
+  const out: Record<string, Record<string, number>> = {};
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return out;
+  for (const [id, cells] of Object.entries(x as Record<string, unknown>)) {
+    if (!(id in STEPPED_FROM) || !cells || typeof cells !== 'object' || Array.isArray(cells)) continue;
+    for (const [m, step] of Object.entries(cells as Record<string, unknown>)) {
+      if (/^\d{4}-(0[1-9]|1[0-2])-01$/.test(m) && typeof step === 'number' && Number.isFinite(step)) (out[id] ??= {})[m] = step;
+    }
+  }
+  return out;
+}
+
+/**
+ * Every value line's target, worked out from a plan version with the workbook's formulas. `plan` = the BASE version: its input cells (isTargetInput),
+ * its driver steps (driverSteps) and its typed-over months (pins, steppedSeries); `edits` = changed input cells on top of it (an edit to a formula cell is ignored: formulas are never typed over).
  * Its stored formula targets are never read. Returns a series per sheet target id (src/plan-sheet.json), in pesos, inputs as given.
  * Like the workbook, a blank input reads as 0 (row 19 has no first month) and a divide by zero is no value (null).
  */
@@ -83,20 +132,13 @@ export function recomputeTargets(plan: Plan, edits: TargetEdits = {}): Record<st
   const idx = Array.from({length: n}, (_, i) => i);
   const inp: Record<string, Series> = {};
   for (const [id, s] of Object.entries(plan.targets)) inp[id] = [...s];
-  const typedOver: Record<string, Set<number>> = {}; // the stepped-driver months an edit types over
   for (const [id, cells] of Object.entries(edits)) for (const [k, v] of Object.entries(cells)) {
     const i = Number(k);
     if (!isTargetInput(id, i, plan.months)) continue;
     (inp[id] ??= idx.map(() => null))[i] = v;
-    (typedOver[id] ??= new Set()).add(i);
   }
-  // Stepped drivers: last month + the base version's step, so an edit carries forward; a month typed over keeps its value and the chain steps on
-  // from it. With no edits this gives the base version's own values back (its steps are its own differences), so a saved version reloads as saved.
-  const steps = driverSteps(plan);
-  for (const [id, from] of Object.entries(STEPPED_FROM)) {
-    const s = (inp[id] ??= idx.map(() => null));
-    for (let i = from; i < n; i++) if (!typedOver[id]?.has(i)) s[i] = (s[i - 1] ?? 0) + (steps[id][i] ?? 0);
-  }
+  // Stepped drivers: last month + its step, so an edit carries forward; a month typed over (now or in an earlier save) holds its value.
+  Object.assign(inp, steppedSeries(plan, edits).series);
   const at = (id: string, i: number): number => inp[id]?.[i] ?? 0;
   const one = (id: string, i: number): number => valueNear(inp[id], i) ?? 0; // a one-value setting: that month's own (closed months keep theirs)
   const rid = (row: number): string => targetId(sheetRow(row)!);
