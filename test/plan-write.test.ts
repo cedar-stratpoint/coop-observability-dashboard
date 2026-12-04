@@ -1,6 +1,6 @@
 // BHR-11 Task 4 fix round 2: the breakdown modal's save order (src/plan-write.ts). Fake save actions; synthetic values.
 import {describe, expect, it, vi} from 'vitest';
-import {writeParts, type WriteIo} from '../src/plan-write';
+import {NOTHING_MOVED, nothingChanged, writeParts, type WriteIo, type WriteResult} from '../src/plan-write';
 import {lineLabel} from '../src/plan-model';
 import {lineName} from '../src/plan-history';
 import type {TypedMeta} from '../src/plan-compute';
@@ -9,7 +9,7 @@ const targets = [{month: '2026-10-01', metric: 'aov', value: 450}];
 const actuals = [{month: '2026-10-01', metric: 'bridge_funding', amountPhp: 7_000, expected: 1_000}, {month: '2026-10-01', metric: 'freight_onetime', amountPhp: 2_000, expected: null}];
 const typed: TypedMeta = {line: 90, side: 'actual', month: '2026-10-01', value: 80_000};
 /** Fake actions: each answers in turn from its list (null = saved). */
-function io(t: (string | null)[], l: (string | null)[]): WriteIo & {saveTargets: ReturnType<typeof vi.fn>; saveLine: ReturnType<typeof vi.fn>} {
+function io(t: (string | null | typeof NOTHING_MOVED)[], l: (string | null)[]): WriteIo & {saveTargets: ReturnType<typeof vi.fn>; saveLine: ReturnType<typeof vi.fn>} {
   return {saveTargets: vi.fn(async () => t.shift() ?? null), saveLine: vi.fn(async () => l.shift() ?? null)};
 }
 
@@ -17,7 +17,7 @@ describe('writeParts', () => {
   it('(a) the version is refused: nothing saved, the raw error, no line written; the typed result was sent with the version', async () => {
     const f = io(['Someone else saved first.'], []);
     const r = await writeParts({targets, actuals, reason: 'why', typed}, f);
-    expect(r).toEqual({err: 'Someone else saved first.', savedTargets: false, savedActuals: [], typedOn: 'targets'});
+    expect(r).toEqual({err: 'Someone else saved first.', savedTargets: false, unchangedTargets: false, savedActuals: [], typedOn: 'targets'});
     expect(f.saveTargets).toHaveBeenCalledWith(targets, 'why', typed);
     expect(f.saveLine).not.toHaveBeenCalled();
   });
@@ -43,13 +43,32 @@ describe('writeParts', () => {
   it('no target part: the typed result rides on the first actual line only; all saved = no error', async () => {
     const f = io([], [null, null]);
     const r = await writeParts({targets: [], actuals, reason: 'why', typed}, f);
-    expect(r).toEqual({err: null, savedTargets: false, savedActuals: actuals, typedOn: 'actual'});
+    expect(r).toEqual({err: null, savedTargets: false, unchangedTargets: false, savedActuals: actuals, typedOn: 'actual'});
     expect(f.saveTargets).not.toHaveBeenCalled();
     expect(f.saveLine.mock.calls.map((c) => c[1])).toEqual([typed, undefined]);
   });
   it('actual lines only, the first fails: nothing saved, the raw error', async () => {
     const r = await writeParts({targets: [], actuals, reason: 'why', typed: null}, io([], ['Enter a number.']));
-    expect(r).toEqual({err: 'Enter a number.', savedTargets: false, savedActuals: [], typedOn: null});
+    expect(r).toEqual({err: 'Enter a number.', savedTargets: false, unchangedTargets: false, savedActuals: [], typedOn: null});
+  });
+});
+
+describe('writeParts: target parts that move nothing (BHR-11 final review)', () => {
+  it('no version, not an error: unchangedTargets, the actual lines still written', async () => {
+    const f = io([NOTHING_MOVED], []);
+    const r = await writeParts({targets, actuals, reason: 'why', typed: null}, f);
+    expect(r).toEqual({err: null, savedTargets: false, unchangedTargets: true, savedActuals: actuals, typedOn: null});
+  });
+  it('targets only: nothing saved and no error (the page says "Nothing changed")', async () => {
+    const r = await writeParts({targets, actuals: [], reason: 'why', typed: null}, io([NOTHING_MOVED], []));
+    expect(r).toEqual({err: null, savedTargets: false, unchangedTargets: true, savedActuals: [], typedOn: null});
+    expect(nothingChanged(r)).toBe(true);
+  });
+  it('nothingChanged is false once anything saved or failed', () => {
+    const base: WriteResult = {err: null, savedTargets: false, unchangedTargets: true, savedActuals: [], typedOn: null};
+    expect(nothingChanged({...base, savedActuals: actuals})).toBe(false);
+    expect(nothingChanged({...base, savedTargets: true, unchangedTargets: false})).toBe(false);
+    expect(nothingChanged({...base, err: 'no'})).toBe(false);
   });
 });
 

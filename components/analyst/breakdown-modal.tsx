@@ -33,7 +33,13 @@ export interface ModalState {
   more: boolean;
   /** The options solved so far for one goal and draft (`sig`): kept with the rest, so "Back to edit" does not solve them again. */
   solved?: {sig: string; by: Record<string, SolveOption>};
+  /** A save is in flight: nothing closes the modal (Cancel, ✕, Escape, the scrim) until it answers, so a failure is shown here, never lost. */
+  saving?: boolean;
 }
+/** Whether the modal may close now: never while a save is in flight. */
+export const closeAllowed = (s: ModalState): boolean => !s.saving;
+/** After a save: close the modal only if it is still the one that started the save (another cell's modal opened meanwhile stays open). */
+export const closeIfSaved = <M extends {id: number}>(m: M | null, savedId: number | undefined): M | null => (m && m.id === savedId ? null : m);
 export const freshState = (start: Cell): ModalState => ({stack: [start], draft: {}, texts: {}, rt: null, sel: null, more: false});
 /** What a set of solved options belongs to: the cell, the goal typed and the parts drafted. */
 export const solveSig = (cell: Cell, goal: number | null, drafted: readonly DraftEntry[]): string => `${cellKey(cell)}|${goal}|${drafted.map((d) => `${cellKey(d.cell)}=${d.value}`).join(',')}`;
@@ -193,14 +199,14 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
   ].filter((x): x is string => !!x);
   const plan = final.some((d) => d.cell.side === 'target');
   const canSave = !readOnly && final.length > 0 && errs.length === 0 && (goal === null || (picked !== null && !working));
-  const [pending, setPending] = useState(false);
+  const pending = !!state.saving;
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const save = async () => {
     if (!canSave || pending) return;
-    setPending(true); setSaveErr(null);
+    setState((s) => ({...s, saving: true})); setSaveErr(null);
     const typed = goal !== null && picked ? typedMeta(top, goal, months, nowIdx) : null;
     const err = await onSave({draft: final, typed, base, next: fLines, changes, focus: top});
-    setPending(false);
+    setState((s) => ({...s, saving: false})); // a no-op once the save closed the modal
     if (err) setSaveErr(err);
   };
 
@@ -293,7 +299,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
           </div>
         </div>
         <b data-modal-now className="pt-0.5 text-xl font-semibold tabular-nums">{fmtValue(top.line, valueAt(fLines, top, nowIdx), top.month ?? nowIdx)}</b>
-        <button type="button" aria-label="Close" onClick={() => onClose(true)} className="-mr-1 -mt-1 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary max-md:size-11"><X className="size-4" aria-hidden /></button>
+        <button type="button" aria-label="Close" disabled={pending} data-modal-close onClick={() => onClose(true)} className="-mr-1 -mt-1 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 max-md:size-11"><X className="size-4" aria-hidden /></button>
       </div>
 
       {last && histRef && (
@@ -380,7 +386,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
       <div className="sticky -bottom-4 flex flex-wrap items-center gap-2 border-t border-border bg-card pb-0.5 pt-2.5 max-[600px]:-bottom-[calc(16px+env(safe-area-inset-bottom,0px))]">
         <span className="text-xs text-muted-foreground" data-modal-foot>{final.length ? (plan ? `${final.length} input${final.length > 1 ? 's' : ''} change · closed months keep their plan version` : `${final.length} actual line${final.length > 1 ? 's' : ''} change · logged, revertible`) : ''}</span>
         <span className="ml-auto flex gap-2">
-        <button type="button" data-modal-cancel className={BTN} onClick={() => onClose(true)}>{readOnly || !!b?.note ? 'Close' : 'Cancel'}</button>
+        <button type="button" data-modal-cancel disabled={pending} className={BTN} onClick={() => onClose(true)}>{readOnly || !!b?.note ? 'Close' : 'Cancel'}</button>
         {!readOnly && !b?.note && <button type="button" data-modal-save disabled={!canSave || pending} className={cn(BTN, BTN_PRIMARY)} onClick={() => void save()}>{pending ? 'Saving…' : plan ? 'Save as new plan version' : 'Save'}</button>}
         </span>
       </div>
@@ -410,12 +416,13 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [href], [tabin
 
 /**
  * The overlay: a centred dialog, a bottom sheet under 600px. Focus is trapped inside; Escape, the scrim and Cancel close it and give focus back to
- * the cell (the caller's onClose). The page behind does not scroll while it is open.
+ * the cell (the caller's onClose), except while a save is in flight (closeAllowed). The page behind does not scroll while it is open.
  */
 export function BreakdownModal(props: BreakdownProps) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(props.onClose);
-  useEffect(() => { closeRef.current = props.onClose; });
+  const stateRef = useRef(props.state);
+  useEffect(() => { closeRef.current = props.onClose; stateRef.current = props.state; });
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   useEffect(() => {
@@ -423,7 +430,7 @@ export function BreakdownModal(props: BreakdownProps) {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRef.current(true); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (closeAllowed(stateRef.current)) closeRef.current(true); return; }
       if (e.key !== 'Tab' || !panel.current) return;
       const els = Array.from(panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
       if (!els.length) return;
@@ -438,7 +445,7 @@ export function BreakdownModal(props: BreakdownProps) {
   if (!mounted) return null;
   return createPortal(
     <div data-breakdown-scrim className="fixed inset-0 z-[78] grid place-items-center overscroll-contain bg-foreground/40 p-4 max-[600px]:place-items-end max-[600px]:p-0"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(true); }}>
+      onMouseDown={(e) => { if (e.target === e.currentTarget && closeAllowed(props.state)) props.onClose(true); }}>
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="bm-title" data-testid="breakdown-modal"
         className="max-h-[min(88vh,800px)] w-[min(600px,100%)] overflow-auto rounded-2xl border border-border bg-card px-[18px] py-4 text-card-foreground shadow-2xl animate-in fade-in zoom-in-[0.985] slide-in-from-bottom-2 duration-200 motion-reduce:animate-none max-[600px]:max-h-[92vh] max-[600px]:w-full max-[600px]:rounded-b-none max-[600px]:border-b-0 max-[600px]:px-4 max-[600px]:pb-[calc(16px+env(safe-area-inset-bottom,0px))] max-[600px]:pt-3.5 max-[600px]:zoom-in-100 max-[600px]:slide-in-from-bottom-6">
         <BreakdownPanel {...props} />

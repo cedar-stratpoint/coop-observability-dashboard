@@ -6,9 +6,13 @@ import {lineName} from './plan-history';
 import type {ActualSave} from './plan-breakdown';
 import type {TargetChange} from './plan-save';
 
+/** What saveTargets returns when the change moved no target (the same value, or a setting with every month closed): no version was written. */
+export const NOTHING_MOVED: unique symbol = Symbol('nothing moved');
+export type TargetsSaved = string | null | typeof NOTHING_MOVED;
+
 export interface WriteIo {
-  /** One plan version from input target changes; null = saved, else why not. */
-  saveTargets: (changes: TargetChange[], reason: string, typed?: TypedMeta) => Promise<string | null>;
+  /** One plan version from input target changes; null = saved, NOTHING_MOVED = nothing to write (no version), else why not. */
+  saveTargets: (changes: TargetChange[], reason: string, typed?: TypedMeta) => Promise<TargetsSaved>;
   /** One actual line; null = saved, else why not. */
   saveLine: (a: ActualSave, typed?: TypedMeta) => Promise<string | null>;
 }
@@ -16,6 +20,8 @@ export interface WriteResult {
   /** Null when everything saved. When an earlier write saved, it says so first ("Plan version saved; ... not saved: <why>"). */
   err: string | null;
   savedTargets: boolean;
+  /** The target parts moved nothing, so no version was written (the save may still have written actual lines). */
+  unchangedTargets: boolean;
   savedActuals: ActualSave[];
   /** Which write carried the typed result: the version, the first actual line, or none. */
   typedOn: 'targets' | 'actual' | null;
@@ -27,11 +33,12 @@ export interface WriteResult {
  */
 export async function writeParts(parts: {targets: TargetChange[]; actuals: ActualSave[]; reason: string; typed: TypedMeta | null}, io: WriteIo): Promise<WriteResult> {
   const {targets, actuals, reason, typed} = parts;
-  const out: WriteResult = {err: null, savedTargets: false, savedActuals: [], typedOn: typed ? (targets.length ? 'targets' : actuals.length ? 'actual' : null) : null};
+  const out: WriteResult = {err: null, savedTargets: false, unchangedTargets: false, savedActuals: [], typedOn: typed ? (targets.length ? 'targets' : actuals.length ? 'actual' : null) : null};
   if (targets.length) {
-    out.err = await io.saveTargets(targets, reason, typed ?? undefined);
-    if (out.err) return out;
-    out.savedTargets = true;
+    const r = await io.saveTargets(targets, reason, typed ?? undefined);
+    if (r === NOTHING_MOVED) out.unchangedTargets = true;
+    else if (r) { out.err = r; return out; }
+    else out.savedTargets = true;
   }
   for (const [k, a] of actuals.entries()) {
     const e = await io.saveLine(a, k === 0 && out.typedOn === 'actual' ? typed ?? undefined : undefined);
@@ -46,3 +53,6 @@ export async function writeParts(parts: {targets: TargetChange[]; actuals: Actua
   }
   return out;
 }
+
+/** A save that wrote nothing and failed nothing (the target parts moved nothing, no actual line): the page says "Nothing changed", no Undo. */
+export const nothingChanged = (w: WriteResult): boolean => !w.err && !w.savedTargets && w.savedActuals.length === 0;
