@@ -1,8 +1,10 @@
 // BHR-10 Slice B: the History drawer's data, pure. plan_actuals_log entries (PlanLogEntry, newest first) become what the drawer shows: who, when, the
 // line named the way the sheet names it (rowName, never a raw metric id), old -> new, a badge, and whether Revert is offered. Revert is the same save
 // the grid makes with the entry's old value, so it is logged as a new entry and nothing is deleted.
-import {INPUT_TARGET_IDS, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, type PlanLogEntry} from './plan-compute';
-import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, fmtCell, rowName, targetId, type SheetRow} from './plan-sheet';
+import {INPUT_TARGET_IDS, PLAN_MONTHS, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, readTypedMeta, type PlanLogEntry, type TypedMeta} from './plan-compute';
+import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, fmtCell, isSingle, rowName, sheetRow, targetId, type SheetRow} from './plan-sheet';
+import {lineLabel} from './plan-model';
+import {isInputCell, isInputTargetId, type TargetChange} from './plan-save';
 
 /** A grid cell: one line of one month. */
 export interface CellRef {month: string; metric: string}
@@ -31,6 +33,14 @@ export interface HistoryItem {
   closedMonth: boolean;
   /** A later entry for the same cell exists: reverting this one would silently overwrite it, so only the newest entry per cell offers Revert. */
   superseded: boolean;
+  /**
+   * BHR-11: when the person typed a computed cell and Coop worked the input out for them, `what` / `oldText` / `newText` name the TYPED cell and
+   * this says what Coop changed ("Coop changed Marketplace COGS % target · Oct'26: 35.0% → 32.1%"). A target save that moved several inputs says
+   * how many more. Null / absent otherwise. `cell`, `oldValue` and `newValue` stay the input's: they are what Revert and Undo write back.
+   */
+  adjusted?: string | null;
+  /** BHR-11, a target save: the input cells a Revert writes back (their old values); the server works every formula target out again from them. */
+  revertChanges?: TargetChange[];
 }
 
 const PH_MS = 8 * 3600_000;
@@ -75,14 +85,28 @@ export function historyItems(log: readonly PlanLogEntry[], closes: Readonly<Reco
     if (e.metric) {
       const name = lineName(e.metric);
       if (!name || !e.month) continue;
-      out.push({...base, what: `${name} · ${tag}`, oldText: fmtLogValue(e.metric, e.oldValue), newText: fmtLogValue(e.metric, e.newValue),
-        badge: isOverride(e.metric) ? 'over synced' : null, cell: {month: e.month, metric: e.metric}, revertible: true, closedMonth: !!closes[e.month], superseded: seen.has(`${e.metric}|${e.month}`)});
+      const input = {what: `${name} · ${tag}`, oldText: fmtLogValue(e.metric, e.oldValue), newText: fmtLogValue(e.metric, e.newValue)};
+      // BHR-11: the person typed a computed actual and Coop changed this line for them: the entry names what they typed, and what Coop changed.
+      const typed = e.meta?.side === 'actual' ? {what: typedName(e.meta), oldText: null, newText: fmtModelValue(e.meta.line, e.meta.value), adjusted: `Coop changed ${name}: ${input.oldText ?? 'empty'} → ${input.newText ?? 'empty'}`} : null;
+      out.push({...base, ...(typed ?? input), badge: isOverride(e.metric) ? 'over synced' : null, cell: {month: e.month, metric: e.metric}, revertible: true, closedMonth: !!closes[e.month], superseded: seen.has(`${e.metric}|${e.month}`)});
       seen.add(`${e.metric}|${e.month}`);
     } else {
       out.push({...base, what: `${e.action === 'close' ? 'Month closed' : 'Month unlocked'}${tag ? ` · ${tag}` : ''}`, oldText: null, newText: null, badge: null, cell: null, revertible: false, closedMonth: false, superseded: false});
     }
   }
   return out;
+}
+
+/** A value of a model line as History says it: pesos in full (₱1,250,000), anything else as the grid formats the row. */
+export function fmtModelValue(line: TypedMeta['line'], v: number | null | undefined): string | null {
+  if (v === null || v === undefined) return null;
+  const r = line === 'opening_cash' ? undefined : sheetRow(line);
+  return !r || r.unit === 'php' ? `${v < 0 ? '−' : ''}₱${Math.abs(v).toLocaleString('en-US', {maximumFractionDigits: 2})}` : fmtCell(r, v);
+}
+/** The typed cell's name: "CM1 target · Oct'26", "Cash balance actual · Oct'26", a one-value setting by its name only. */
+export function typedName(t: TypedMeta): string {
+  const single = t.line !== 'opening_cash' && t.side === 'target' && isSingle(sheetRow(t.line)!);
+  return single ? lineLabel(t.line) : `${lineLabel(t.line)} ${t.side} · ${monthTag(t.month)}`;
 }
 
 /** Entries of one cell, or all of them. */
@@ -125,16 +149,20 @@ export const changedExisting = (latest: HistoryItem | undefined): boolean => !!l
  * One changed target cell: a version's value against the version before it (view plan_target_changes, supabase/plan_report.sql). The engine has no
  * per-change log: a version IS the change, with who, when and why, so History derives its entries from consecutive versions.
  */
-export interface PlanTargetChange {planVersion: number; label: string; reason: string | null; by: string | null; at: string; month: string; metric: string; oldValue: number; newValue: number}
+export interface PlanTargetChange {planVersion: number; label: string; reason: string | null; by: string | null; at: string; month: string; metric: string; oldValue: number; newValue: number; /** BHR-11: the version's meta (what the person typed). */ meta?: TypedMeta}
 
-/** Rows of plan_target_changes -> changes. A row that is not a readable input-target change is dropped (never shown raw). */
+/**
+ * Rows of plan_target_changes -> changes. Only input targets (the sheet's input rows and the two GMV seeds) are kept: History lists the inputs a
+ * version changed, never the formula targets it worked out from them (BHR-11 writes those too). A row that is not readable is dropped (never shown raw).
+ */
 export function mapTargetChanges(rows: readonly Record<string, unknown>[]): PlanTargetChange[] {
   const out: PlanTargetChange[] = [];
   for (const r of rows) {
     const metric = String(r.metric ?? ''), month = typeof r.month === 'string' ? r.month : '', at = typeof r.created_at === 'string' ? r.created_at : '';
     const oldValue = Number(r.old_value), newValue = Number(r.new_value), planVersion = Number(r.plan_version);
-    if (!INPUT_TARGET_IDS.includes(metric) || !/^\d{4}-\d{2}-01$/.test(month) || Number.isNaN(Date.parse(at)) || r.old_value == null || r.new_value == null || !Number.isFinite(oldValue) || !Number.isFinite(newValue) || !Number.isInteger(planVersion)) continue;
-    out.push({planVersion, label: String(r.label ?? `v${planVersion}`), reason: typeof r.reason === 'string' ? r.reason : null, by: typeof r.created_by === 'string' ? r.created_by : null, at, month, metric, oldValue, newValue});
+    if (!isInputTargetId(metric) || !/^\d{4}-\d{2}-01$/.test(month) || Number.isNaN(Date.parse(at)) || r.old_value == null || r.new_value == null || !Number.isFinite(oldValue) || !Number.isFinite(newValue) || !Number.isInteger(planVersion)) continue;
+    const meta = readTypedMeta(r.meta);
+    out.push({planVersion, label: String(r.label ?? `v${planVersion}`), reason: typeof r.reason === 'string' ? r.reason : null, by: typeof r.created_by === 'string' ? r.created_by : null, at, month, metric, oldValue, newValue, ...(meta ? {meta} : {})});
   }
   return out;
 }
@@ -170,32 +198,49 @@ export function cellName(cell: CellRef): string {
 }
 
 /**
- * History entries for target and setting edits, newest first. A setting change is one entry per version (its months collapse). Revert is offered
- * on the newest entry of a cell only, never for a closed month, and never for a monthly target whose month is over (the engine refuses those).
+ * History entries for target and setting saves, newest first: ONE entry per plan version (BHR-11: a save writes its input(s) and every formula target
+ * that moved; the entry names the input, or the cell the person typed when Coop worked the input out for them, see `adjusted`). The inputs of a version
+ * are the cells the workbook types in that month (src/plan-save.ts isInputCell); a version from before BHR-11 that only changed a stepped driver's
+ * formula month falls back to its input-row cells. Revert writes every input of the version back (`revertChanges`, a setting once) and the server
+ * works the formulas out again; offered on the newest entry for those cells only (a later version changed none of them), never when one of them is in
+ * a closed month. `months` = the plan months (which months a row is typed in depends on them).
  */
-export function targetHistoryItems(changes: readonly PlanTargetChange[], closes: Readonly<Record<string, unknown>>, nowKey: string): HistoryItem[] {
+export function targetHistoryItems(changes: readonly PlanTargetChange[], closes: Readonly<Record<string, unknown>>, nowKey: string, months: readonly string[] = PLAN_MONTHS): HistoryItem[] {
   // A version the workbook loader made (created_by 'seed') is an import, not an edit: it is not listed and has no Revert, so a re-import cannot flood History.
-  const sorted = [...changes].filter((c) => c.by !== 'seed' && TARGET_ROW.has(c.metric) && INPUT_TARGET_IDS.includes(c.metric))
-    .sort((a, b) => b.planVersion - a.planVersion || Date.parse(b.at) - Date.parse(a.at) || a.month.localeCompare(b.month));
+  const byVersion = new Map<number, PlanTargetChange[]>();
+  for (const c of changes) if (c.by !== 'seed' && TARGET_ROW.has(c.metric)) (byVersion.get(c.planVersion) ?? byVersion.set(c.planVersion, []).get(c.planVersion)!).push(c);
+  const order = (c: PlanTargetChange) => TARGET_ROW.get(c.metric)!.row;
   const out: HistoryItem[] = [];
-  const seen = new Set<string>();
-  const done = new Set<string>(); // a setting's other months in the same version
-  for (const c of sorted) {
-    const setting = isSettingTarget(c.metric);
-    const cell = targetCell(c.metric, c.month);
-    const ck = `${cell.metric}|${cell.month}`;
-    if (setting) { const k = `${c.planVersion}|${ck}`; if (done.has(k)) continue; done.add(k); }
-    const t = Date.parse(c.at);
-    const name = rowName(TARGET_ROW.get(c.metric)!.row);
-    const ver = c.label.split(' ')[0] || `v${c.planVersion}`;
-    const closedMonth = !setting && !!closes[c.month];
+  const seen = new Set<string>(); // cells a newer version changed
+  for (const v of [...byVersion.keys()].sort((a, b) => b - a)) {
+    const all = byVersion.get(v)!.sort((a, b) => order(a) - order(b) || a.month.localeCompare(b.month));
+    let inputs = all.filter((c) => isInputCell(c.metric, c.month, months));
+    if (!inputs.length) inputs = all.filter((c) => INPUT_TARGET_IDS.includes(c.metric));
+    const settingsSeen = new Set<string>();
+    inputs = inputs.filter((c) => !isSettingTarget(c.metric) || (!settingsSeen.has(c.metric) && !!settingsSeen.add(c.metric))); // a setting's months collapse
+    if (!inputs.length) continue;
+    const first = inputs[0];
+    const setting = isSettingTarget(first.metric);
+    const cell = targetCell(first.metric, first.month);
+    const keys = inputs.map((c) => { const k = targetCell(c.metric, c.month); return `${k.metric}|${k.month}`; });
+    const superseded = keys.some((k) => seen.has(k));
+    keys.forEach((k) => seen.add(k));
+    const closedMonth = inputs.some((c) => !isSettingTarget(c.metric) && !!closes[c.month]);
+    const revertChanges = inputs.filter((c) => isInputCell(c.metric, c.month, months)).map((c) => ({month: isSettingTarget(c.metric) ? `${nowKey}-01` : c.month, metric: c.metric, value: c.oldValue}));
+    const t = Date.parse(first.at);
+    const nameOf = (c: PlanTargetChange) => { const n = rowName(TARGET_ROW.get(c.metric)!.row); return isSettingTarget(c.metric) ? n : `${n} target · ${monthTag(c.month)}`; };
+    const ver = first.label.split(' ')[0] || `v${v}`;
+    const more = inputs.length > 1 ? `, and ${inputs.length - 1} more input${inputs.length > 2 ? 's' : ''}` : '';
+    const change = `${fmtTargetValue(first.metric, first.oldValue)} → ${fmtTargetValue(first.metric, first.newValue)}`;
+    const meta = first.meta?.side === 'target' ? first.meta : null;
+    const shown = meta
+      ? {what: typedName(meta), oldText: fmtModelValue(meta.line, meta.before), newText: fmtModelValue(meta.line, meta.achieved ?? meta.value), adjusted: `Coop changed ${nameOf(first)}: ${change}${more}`}
+      : {what: nameOf(first), oldText: fmtTargetValue(first.metric, first.oldValue), newText: fmtTargetValue(first.metric, first.newValue), adjusted: more ? `Also changed${more.slice(5)}` : null};
     out.push({
-      key: `v${c.planVersion}|${ck}`, at: c.at, day: phDayOf(t), who: actorOf(c.by ?? 'unknown'), time: TIME.format(t).toLowerCase(), action: 'edit',
-      what: setting ? name : `${name} target · ${monthTag(c.month)}`, oldText: fmtTargetValue(c.metric, c.oldValue), newText: fmtTargetValue(c.metric, c.newValue),
-      badge: setting ? `plan setting · ${ver}` : `target · plan ${ver}`, reason: isAutoReason(c.reason) ? null : c.reason, cell,
-      revertible: setting || c.month.slice(0, 7) >= nowKey, oldValue: c.oldValue, newValue: c.newValue, closedMonth, superseded: seen.has(ck),
+      key: `v${v}|${cell.metric}|${cell.month}`, at: first.at, day: phDayOf(t), who: actorOf(first.by ?? 'unknown'), time: TIME.format(t).toLowerCase(), action: 'edit', ...shown,
+      badge: setting && inputs.length === 1 ? `plan setting · ${ver}` : `target · plan ${ver}`, reason: isAutoReason(first.reason) ? null : first.reason, cell,
+      revertible: revertChanges.length === inputs.length, revertChanges, oldValue: first.oldValue, newValue: first.newValue, closedMonth, superseded,
     });
-    seen.add(ck);
   }
   return out;
 }
@@ -205,13 +250,14 @@ export const mergeHistory = (a: readonly HistoryItem[], b: readonly HistoryItem[
   [...a, ...b].map((it, k) => ({it, k, t: Date.parse(it.at)})).sort((x, y) => y.t - x.t || x.k - y.k).map((x) => x.it);
 
 /**
- * The edit that reverts a target entry: a NEW version with the old value back, expecting the version the page shows (a version saved meanwhile is
- * refused as stale). A setting is sent with the current month: the engine writes it to every month. Null when it cannot be reverted.
+ * The edit that reverts a target entry: a NEW version with the entry's inputs back at their old values (BHR-11: the server works every formula target
+ * out again from them), expecting the version the page shows (a version saved meanwhile is refused as stale). A setting is sent with the current
+ * month: the engine writes it to every open month. Null when it cannot be reverted, or its first input already holds the old value.
  */
-export function targetRevertPayload(item: HistoryItem, current: number | null, versionId: number | null, nowKey: string): {changes: {month: string; metric: string; value: number}[]; reason: string; expectedVersion: number} | null {
+export function targetRevertPayload(item: HistoryItem, current: number | null, versionId: number | null, nowKey: string): {changes: TargetChange[]; reason: string; expectedVersion: number} | null {
   const metric = targetOf(item.cell);
   if (!metric || !item.cell || !item.revertible || item.superseded || item.closedMonth || item.oldValue === null || current === item.oldValue || versionId === null) return null;
-  const month = item.cell.month === SETTING_CELL ? `${nowKey}-01` : item.cell.month;
+  const changes = item.revertChanges?.length ? item.revertChanges : [{month: item.cell.month === SETTING_CELL ? `${nowKey}-01` : item.cell.month, metric, value: item.oldValue}];
   const r = TARGET_ROW.get(metric);
-  return {changes: [{month, metric, value: item.oldValue}], expectedVersion: versionId, reason: targetReason('revert', r ? rowName(r.row) : metric, item.cell.month === SETTING_CELL ? null : monthTag(item.cell.month))};
+  return {changes, expectedVersion: versionId, reason: targetReason('revert', r ? rowName(r.row) : metric, item.cell.month === SETTING_CELL ? null : monthTag(item.cell.month))};
 }

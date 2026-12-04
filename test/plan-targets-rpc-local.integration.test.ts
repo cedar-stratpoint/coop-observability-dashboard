@@ -65,7 +65,7 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     expect(val(rows, FUT, 'r8')).toBe(123456);
     expect(val(rows, FUT, 'r10')).toBe(val(oldRows, FUT, 'r10')); // copied
     expect(val(rows, FUT2, 'r8')).toBe(val(oldRows, FUT2, 'r8'));
-    expect(val(rows, FUT, 'gmv_total')).toBe(val(oldRows, FUT, 'gmv_total')); // nothing built from the input is recalculated (Slice E)
+    expect(val(rows, FUT, 'gmv_total')).toBe(val(oldRows, FUT, 'gmv_total')); // the RPC writes what it is sent: the server action recalculates (BHR-11)
   });
 
   it('rejects a missing or blank reason and writes nothing', async () => {
@@ -93,13 +93,12 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     expect(keep.find((x) => x.month === FUT && x.metric === 'r10')!.value).not.toBe(9); // the version it closed under still has the old number
   });
 
-  it('rejects a past month, an unknown cell, Total GMV, a stale version, a bad month, a non-number and an empty list', async () => {
+  it('rejects an unknown target, a month outside the plan, a stale version, a bad month, a non-number, an empty list and a meta that is not an object', async () => {
     const before = (await newest()).id;
-    expect((await edit([{month: PAST, metric: 'r10', value: 1}])).error?.message).toBe('past_month');
     expect((await edit([{month: FUT, metric: 'nope', value: 1}])).error?.message).toBe('unknown_target');
-    expect((await edit([{month: FUT, metric: 'gmv_total', value: 1}])).error?.message).toBe('calculated_target');
-    for (const derived of ['cm1', 'cm1_pct', 'ebitda', 'cash', 'cac', 'customers', 'gmv_events', 'gmv_marketplace', 'overhead', 'cogs']) expect((await edit([{month: FUT, metric: derived, value: 1}])).error?.message, derived).toBe('derived_target');
+    expect((await edit([{month: '2031-01-01', metric: 'r10', value: 1}])).error?.message).toBe('unknown_target');
     expect((await edit([{month: FUT, metric: 'r10', value: 1}], 'why', 'a@x.com', before - 1)).error?.message).toBe('stale_version');
+    expect((await sb().rpc('plan_edit_targets', {p_changes: [{month: FUT, metric: 'r10', value: 1}], p_reason: 'x', p_by: 'x', p_expected_version: before, p_meta: [1]})).error?.message).toBe('invalid_meta');
     expect((await edit([{month: '2027-03-15', metric: 'r10', value: 1}])).error?.message).toBe('invalid_month');
     expect((await edit([{month: FUT, metric: 'r10', value: 'x'}])).error?.message).toBe('invalid_change');
     expect((await edit([])).error?.message).toBe('no_changes');
@@ -132,7 +131,7 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     }
   });
 
-  it('a setting is written to EVERY month of the new version (past and closed ones too); the version a month closed under keeps the old value', async () => {
+  it('a setting is written to every OPEN month of the new version (BHR-11: a closed month keeps its value); the version a month closed under keeps the old value', async () => {
     const seed = await SEED_ID();
     await sb().from('plan_month_closes').insert({month: PAST, plan_version: seed, closed_by: 'probe-closer'});
     const old = await targets(seed);
@@ -141,10 +140,31 @@ describe.skipIf(!local)('plan_edit_targets on the local stack', () => {
     const rows = await targets((await newest()).id);
     const cov = rows.filter((x) => x.metric === 'coverage');
     expect(cov.length).toBeGreaterThan(1);
-    for (const x of cov) expect(Number(x.value), x.month).toBe(2.25);
+    for (const x of cov) expect(Number(x.value), x.month).toBe(x.month === PAST ? Number(old.find((o) => o.month === PAST && o.metric === 'coverage')!.value) : 2.25);
     expect(rows.filter((x) => x.metric !== 'coverage')).toEqual(old.filter((x) => x.metric !== 'coverage')); // nothing else moved
     expect(await targets(seed)).toEqual(old); // the closed month is judged against this one
     expect((await edit([{month: FUT, metric: 'r98', value: 1}])).error).toBeNull(); // a static input (market sizing) is a setting too
+  });
+
+  it('BHR-11: any sheet target may be written (the server action sends the formula targets it worked out), in a past open month too; a missing cell is inserted', async () => {
+    const before = await targets((await newest()).id);
+    const missing = ['r58', 'r103'].find((m) => !before.some((x) => x.month === FUT && x.metric === m)) ?? 'r58';
+    const r = await edit([{month: PAST, metric: 'r10', value: 0.4}, {month: FUT, metric: 'gmv_total', value: 99}, {month: FUT, metric: 'cm1', value: 42}, {month: FUT, metric: missing, value: 0.5}]);
+    expect(r.error).toBeNull();
+    const rows = await targets((await newest()).id);
+    const val = (m: string, k: string) => Number(rows.find((x) => x.month === m && x.metric === k)?.value);
+    expect([val(PAST, 'r10'), val(FUT, 'gmv_total'), val(FUT, 'cm1'), val(FUT, missing)]).toEqual([0.4, 99, 42, 0.5]);
+  });
+
+  it('BHR-11: the meta (what the person typed) is kept on the version and shown by plan_target_changes; a four-argument call (the app before BHR-11) still works', async () => {
+    const meta = {line: 56, side: 'target', month: FUT, value: 60000, before: 55000, achieved: 60000};
+    expect((await sb().rpc('plan_edit_targets', {p_changes: [{month: FUT, metric: 'r8', value: 0.33}], p_reason: 'probe', p_by: 'probe@x.com', p_expected_version: (await newest()).id, p_meta: meta})).error).toBeNull();
+    const v = await newest();
+    expect(v.meta).toEqual(meta);
+    const {data} = await sb().from('plan_target_changes').select('metric,meta').eq('plan_version', v.id);
+    expect(data).toEqual([{metric: 'r8', meta}]);
+    expect((await edit([{month: FUT, metric: 'r8', value: 0.34}])).error).toBeNull(); // no p_meta
+    expect((await newest()).meta).toBeNull();
   });
 
   it('plan_target_changes lists what each version changed (old -> new, who, why), one row per changed cell; anon / authenticated read nothing', async () => {
