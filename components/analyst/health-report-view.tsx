@@ -17,9 +17,11 @@ import {SETTING_CELL, cellName, fmtLogValue, fmtTargetValue, historyItems, lineN
 import type {PlanLogEntry} from '@/src/plan-compute';
 import {
   METRICS, settingValue, isSettingTarget, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
-  GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
+  GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, GAP, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
 } from '@/src/plan-compute';
 import {SHEET_ROWS, blockOf, rowName, rowOfLine} from '@/src/plan-sheet';
+import {CHANNEL_COGS, NET_HELP, channelMarginCells, channelNetCells, fmtMarginPct, type ChannelId} from '@/src/plan-channel-margin';
+import {ChannelMonthsTable} from './channel-months';
 import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, monthLabel, type Actuals, type Edit} from './plan-sheet-rows';
 
 // Business Health Report: the workbook plan month by month beside the actuals. GMV actuals (BHR-02) come from Coop's readers; a month with
@@ -50,7 +52,9 @@ const CARDS = 'grid grid-cols-3 gap-2.5 max-[1000px]:grid-cols-2 max-[560px]:-mx
 /** The month a card leads with: the last month that has ended (the current month is still in progress and shows in the chart and the grid). */
 const leadIndex = (months: readonly string[], nowKey: string) => Math.max(0, currentIndex(months, nowKey) - 1);
 
-type PastMonth = {month: string; value: string; target?: string; chip: string; status: Status};
+/** BHR-12: a channel card's box also shows that month's net revenue and gross margin (plain text, labelled; waiting when missing, never 0). */
+type PastMonthNet = {net: string; margin: string; marginPartial: boolean; netTip?: string; marginTip?: string};
+type PastMonth = {month: string; value: string; target?: string; chip: string; status: Status; extra?: PastMonthNet};
 /** The past-3-months view on a card: each of the last three ended months with its own label, value and status chip, most recent last. No data reads waiting, never 0. */
 function PastMonths({label, items}: {label: string; items: PastMonth[]}) {
   if (!items.length) return null;
@@ -62,6 +66,12 @@ function PastMonths({label, items}: {label: string; items: PastMonth[]}) {
           <span className={cn('block truncate text-[13px] font-medium tabular-nums', it.value === '—' && 'text-muted-foreground')}>{it.value}</span>
           {it.target && <span className="block truncate text-[10.5px] tabular-nums text-muted-foreground">target {it.target}</span>}
           <span className={cn('block truncate text-[11px] font-semibold', it.status === 'ok' ? 'text-[var(--status-good)]' : it.status === 'bad' ? 'text-[var(--status-crit)]' : 'font-medium text-muted-foreground')}>{it.chip}</span>
+          {it.extra && (
+            <span className="mt-0.5 block border-t border-border/70 pt-0.5 text-[10.5px] tabular-nums text-muted-foreground" data-testid="past-month-net">
+              <span className="block truncate" title={it.extra.netTip}>{it.extra.net === '—' ? 'net waiting' : <><b className="font-medium text-foreground">{it.extra.net}</b> net</>}</span>
+              <span className="block truncate" title={it.extra.marginTip}>{it.extra.margin === '—' ? 'margin waiting' : <><b className="font-medium text-foreground">{it.extra.margin}</b> {it.extra.marginPartial ? 'partial margin' : 'margin'}</>}</span>
+            </span>
+          )}
         </li>
       ))}
     </ul>
@@ -104,7 +114,7 @@ function MonthBar({label, unit, actual, target, p}: {label: string; unit: Metric
   );
 }
 
-function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot}: {foot?: React.ReactNode; m: MetricDef; plan: PlanData; nowKey: string; today: string; actuals: Actuals; onWhy: (id: string, i: number) => void; tip?: string}) {
+function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {/** BHR-12: a channel card's net and margin by month. */ channel?: {net: readonly ActualCell[]; margin: readonly ActualCell[]; netTip?: string}; foot?: React.ReactNode; m: MetricDef; plan: PlanData; nowKey: string; today: string; actuals: Actuals; onWhy: (id: string, i: number) => void; tip?: string}) {
   // GMV (from Coop's readers) leads with the month in progress so the card tracks it (BHR-08); Cash is typed at month end, so it keeps the last ended month.
   const live = m.source === 'coop';
   const cur = currentIndex(plan.months, nowKey);
@@ -120,7 +130,7 @@ function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot}: {foot?: Re
   return (
     <Tile label={m.label} status={st} chip={chip} value={c.value === null ? '—' : fmtPlan(m.unit, c.value)} suffix={live ? 'so far' : undefined} sub={sub} why={st === 'bad' ? () => onWhy(m.id, i) : undefined} foot={foot}
       progress={live && c.value !== null && hasTarget ? <MonthBar label={m.label} unit={m.unit} actual={c.value} target={t} p={p} /> : undefined}
-      months={lastPastMonths(plan.months, nowKey).map((k) => { const cc = cellOf(actuals, m.id, k), ss = statusOf(m, plan, k, nowKey, actuals); return {month: plan.months[k], value: cc.value === null ? '—' : fmtPlan(m.unit, cc.value), target: fmtPlan(m.unit, plan.targets[m.id]?.[k]), chip: cc.value === null ? 'waiting' : (ss === 'ok' || ss === 'bad') && plan.targets[m.id]?.[k] ? pctText(((cc.value - (plan.targets[m.id]?.[k] as number)) / Math.abs(plan.targets[m.id]?.[k] as number)) * 100) : STATUS_TEXT[ss].toLowerCase(), status: cc.value === null ? 'waiting' as Status : ss}; })} tip={tip ?? (live ? liveTip : c.value === null ? PLAN_HELP.cardWaiting : m.modelled ? PLAN_HELP.modelled : undefined)}>
+      months={lastPastMonths(plan.months, nowKey).map((k) => { const cc = cellOf(actuals, m.id, k), ss = statusOf(m, plan, k, nowKey, actuals); return {month: plan.months[k], value: cc.value === null ? '—' : fmtPlan(m.unit, cc.value), target: fmtPlan(m.unit, plan.targets[m.id]?.[k]), chip: cc.value === null ? 'waiting' : (ss === 'ok' || ss === 'bad') && plan.targets[m.id]?.[k] ? pctText(((cc.value - (plan.targets[m.id]?.[k] as number)) / Math.abs(plan.targets[m.id]?.[k] as number)) * 100) : STATUS_TEXT[ss].toLowerCase(), status: cc.value === null ? 'waiting' as Status : ss, ...(channel ? {extra: {net: fmtPlan('php', channel.net[k]?.value), margin: fmtMarginPct(channel.margin[k]?.value), marginPartial: channel.margin[k]?.state === 'partial', netTip: channel.netTip, marginTip: channel.margin[k]?.note}} : {})}; })} tip={tip ?? (live ? liveTip : c.value === null ? PLAN_HELP.cardWaiting : m.modelled ? PLAN_HELP.modelled : undefined)}>
       <Spark label={m.label} months={plan.months} cur={cur} lead={i} bars={live} getT={(k) => plan.targets[m.id]?.[k] ?? null}
         getA={(k) => { const ph = monthPhase(plan.months[k], nowKey); return ph === 'past' || (live && ph === 'current') ? cellOf(actuals, m.id, k).value : null; }} st={(k) => statusOf(m, plan, k, nowKey, actuals)}
         tip={(k) => (k === cur ? `${monthLabel(plan.months[k])}: ${fmtPlan(m.unit, cellOf(actuals, m.id, k).value)} so far against target ${fmtPlan(m.unit, plan.targets[m.id]?.[k])} for the month` : `${monthLabel(plan.months[k])}: ${fmtPlan(m.unit, cellOf(actuals, m.id, k).value)} against target ${fmtPlan(m.unit, plan.targets[m.id]?.[k])}`)}
@@ -403,8 +413,9 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
+  const [monthsOpen, setMonthsOpen] = useState<ChannelId | null>(null); // BHR-12: which channel's See all months table is open
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
   const [lines, setLines] = useState<LineSeries>(savedLines);
   useEffect(() => { setLines(savedLines); }, [savedLines]);
@@ -421,6 +432,12 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
   const resolved = useMemo(() => resolveActuals(plan, gmv, lines, closes), [gmv, lines, plan, closes]);
   const summed = resolved.lines;
   const actuals: Actuals = resolved.actuals;
+  // BHR-12: each channel's net revenue (Events / Marketplace = their effective GMV, override and snapshot included; Website = Σ totalPrice, live)
+  // and gross margin after that channel's typed COGS. Read-only beside the actuals: no card value or grid cell changes.
+  const channelNet = useMemo(() => Object.fromEntries(GMV_CHANNELS.map((id) => {
+    const net = channelNetCells(id, actuals[id] ?? plan.months.map(() => GAP), webNet);
+    return [id, {net, margin: channelMarginCells(net, summed[CHANNEL_COGS[id]]), netTip: id === 'gmv_website' ? NET_HELP.gmv_website : undefined}];
+  })) as Record<ChannelId, {net: ActualCell[]; margin: ActualCell[]; netTip?: string}>, [actuals, summed, webNet, plan.months]);
   // The status line after a save (with Undo), and the History drawer (BHR-10).
   const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
@@ -640,9 +657,11 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       </div>
       {gmvOpen && (
         <div id="gmv-details" className={cn(CARDS, 'mt-2.5')} data-testid="gmv-cards">
-          {keys.filter((m) => ['gmv_events', 'gmv_website', 'gmv_marketplace'].includes(m.id)).map((m) => <KeyCard key={m.id} m={m} plan={plan} nowKey={nowKey} today={today} actuals={actuals} onWhy={onWhy} />)}
+          {keys.filter((m) => ['gmv_events', 'gmv_website', 'gmv_marketplace'].includes(m.id)).map((m) => { const id = m.id as ChannelId, on = monthsOpen === id; return <KeyCard key={m.id} m={m} plan={plan} nowKey={nowKey} today={today} actuals={actuals} onWhy={onWhy} channel={channelNet[id]}
+            foot={<button type="button" aria-expanded={on} aria-controls="channel-months" onClick={() => setMonthsOpen(on ? null : id)} data-testid="channel-months-toggle" className="-mb-1 mt-1.5 flex min-h-11 w-full items-center gap-1 border-t border-border text-left text-[13px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-2 focus-visible:outline-primary">{on ? 'Hide all months' : 'See all months'}<ChevronRight className={cn('size-3.5 transition-transform motion-reduce:transition-none', on && 'rotate-90')} aria-hidden /></button>} />; })}
         </div>
       )}
+      {gmvOpen && monthsOpen && <ChannelMonthsTable channel={monthsOpen} months={plan.months} nowKey={nowKey} gmv={actuals[monthsOpen] ?? []} targets={plan.targets[monthsOpen]} net={channelNet[monthsOpen].net} cogs={summed[CHANNEL_COGS[monthsOpen]]} onRetry={() => router.refresh()} />}
       {drill && <Drilldown id={drill.id} i={drill.i} plan={plan} actuals={actuals} onClose={() => setDrill(null)} />}
 
       <section className="mt-6">

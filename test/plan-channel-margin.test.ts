@@ -1,6 +1,6 @@
 // BHR-12: each channel's net revenue and gross margin per month. Synthetic numbers only.
 import {describe, expect, it} from 'vitest';
-import {CHANNEL_COGS, channelMarginCells, channelNetCells, fmtMarginPct} from '../src/plan-channel-margin';
+import {CHANNEL_COGS, channelMarginCells, channelMonthRows, channelNetCells, fmtMarginPct} from '../src/plan-channel-margin';
 import {GAP, PLAN_MONTHS, resolveActuals, type ActualCell} from '../src/plan-compute';
 
 const ok = (value: number): ActualCell => ({value, state: 'ok'});
@@ -71,5 +71,29 @@ describe('A5 negative: with no COGS typed nothing that exists moves', () => {
     expect(channelMarginCells(net, before.lines.events_cogs)).toEqual([GAP, GAP, GAP]);
     // Computing net and margin is read-only: the resolved actuals are unchanged afterwards.
     expect(resolveActuals(plan, gmv, {}, {})).toEqual(before);
+  });
+});
+
+describe('channelMonthRows: the See all months table, newest first', () => {
+  const months = ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01'];
+  const rows = channelMonthRows({
+    months, nowKey: '2026-10',
+    gmv: [ok(100), partial(50), ok(20), GAP, GAP],
+    targets: [90, 60, 80, 100, null],
+    net: [ok(100), partial(50), ok(20), GAP, GAP],
+    cogs: [40, 30, null, null, null],
+  });
+  it('runs from the current month back to the first, never into the future', () => {
+    expect(rows.map((r) => r.month)).toEqual(['2026-10-01', '2026-09-01', '2026-08-01']);
+    expect(rows.map((r) => r.current)).toEqual([true, false, false]);
+  });
+  it('carries cost and margin per month; missing COGS leaves both waiting (null)', () => {
+    expect(rows[2]).toMatchObject({cost: 40, target: 90, margin: {value: 60, state: 'ok'}});
+    expect(rows[0]).toMatchObject({cost: null, margin: GAP});
+  });
+  it('a partial month is flagged, and so is its margin', () => {
+    expect(rows[1].partial).toBe(true);
+    expect(rows[1].margin).toMatchObject({value: 40, state: 'partial'});
+    expect(rows[2].partial).toBe(false);
   });
 });
