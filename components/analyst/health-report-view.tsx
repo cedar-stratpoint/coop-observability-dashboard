@@ -16,7 +16,7 @@ import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
 import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
 import type {TargetChange} from '@/src/plan-save';
 import {lineLabel, type ModelInputs} from '@/src/plan-model';
-import {cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type Cell, type DraftEntry} from '@/src/plan-breakdown';
+import {actualKey, cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type ActualSave, type Cell, type DraftEntry} from '@/src/plan-breakdown';
 import {BreakdownModal, freshState, type ModalState, type SaveRequest} from './breakdown-modal';
 import type {PlanLogEntry, TypedMeta} from '@/src/plan-compute';
 import {
@@ -556,33 +556,59 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     for (const el of els) el.classList.add('bhr-flash');
     setTimeout(() => els.forEach((el) => el.classList.remove('bhr-flash')), 1600);
   });
-  /** Writes a draft: the target parts as one plan version, then each actual part as a line save. Null = saved. */
-  const writeDraft = async (draft: DraftEntry[], why: string, typed: TypedMeta | null): Promise<string | null> => {
+  /**
+   * Writes a draft: the target parts as ONE plan version, then each actual part as a line save. The typed meta rides on the write that carries the
+   * changed part (an actual typed cell solved through a plan setting goes with the version). Says what was saved before any failure, so a second write
+   * that fails never hides a version already made.
+   */
+  const writeDraft = async (draft: DraftEntry[], why: string, typed: TypedMeta | null): Promise<{err: string | null; targets: TargetChange[]; actuals: ActualSave[]; savedTargets: boolean; savedActuals: ActualSave[]}> => {
     const {targets, actuals} = savePayload(draft, inputs, nowKey);
-    if (targets.length) { const err = await saveTargets(targets, why, typed?.side === 'target' ? typed : undefined); if (err) return err; }
-    for (const a of actuals) { const err = await saveLine(a.month, a.metric, a.amountPhp, a.expected, 'modal', typed?.side === 'actual' ? typed : undefined); if (err) return err; }
-    return null;
+    const out = {err: null as string | null, targets, actuals, savedTargets: false, savedActuals: [] as ActualSave[]};
+    const typedOnActual = typed && typed.side === 'actual' && actuals.length > 0 ? typed : undefined;
+    if (targets.length) {
+      out.err = await saveTargets(targets, why, typed && !typedOnActual ? typed : undefined);
+      if (out.err) return out;
+      out.savedTargets = true;
+    }
+    for (const [k, a] of actuals.entries()) {
+      const e = await saveLine(a.month, a.metric, a.amountPhp, a.expected, 'modal', k === 0 ? typedOnActual : undefined);
+      if (e) { out.err = e; break; }
+      out.savedActuals.push(a);
+    }
+    if (out.err && (out.savedTargets || out.savedActuals.length)) {
+      const failed = actuals[out.savedActuals.length];
+      const done = [out.savedTargets ? 'Plan version saved' : '', out.savedActuals.length ? `${out.savedActuals.length} actual line${out.savedActuals.length > 1 ? 's' : ''} saved` : ''].filter(Boolean).join(', ');
+      out.err = `${done}; ${lineName(failed.metric) ?? 'a line'} actual for ${monthTag(failed.month)} not saved: ${out.err}`;
+    }
+    return out;
   };
   const saveModal = async (req: SaveRequest): Promise<string | null> => {
     const nowIdx = nowIndex(plan.months, nowKey), focusName = breakdownCellName(req.focus, plan.months);
-    const err = await writeDraft(req.draft, targetReason('edit', lineLabel(req.focus.line), req.focus.month === null ? null : monthTag(plan.months[req.focus.month])), req.typed);
-    if (err) return err;
-    const m = modal;
-    setModal(null);
-    requestAnimationFrame(() => focusCell(m?.from ?? null, cellKey(req.focus)));
-    flash([...req.draft.map((d) => d.cell), ...req.changes.map((c) => c.cell)]);
-    const plan2 = req.draft.some((d) => d.cell.side === 'target');
-    const what = `${req.typed ? `${focusName} → ${fmtValue(req.focus.line, req.typed.value, req.focus.month ?? nowIdx)} · Coop changed ` : ''}${draftText(req.draft, req.base, req.next, plan.months, nowIdx)}.${plan2 ? ' Saved as a new plan version.' : ''}`;
-    // Undo: the parts back (targets from the model before the save, actual lines expecting what was just written), as a new save.
-    const back = undoDraft(req.draft, req.base, inputs, nowIdx);
-    const written = savePayload(req.draft, inputs, nowKey);
+    const tag = req.focus.month === null ? null : monthTag(plan.months[req.focus.month]);
+    const w = await writeDraft(req.draft, targetReason('edit', lineLabel(req.focus.line), tag), req.typed);
+    if (w.err && !w.savedTargets && !w.savedActuals.length) return w.err;
+    const partial = !!w.err;
+    // What did save: all of it, or (a failed second write) the version and the lines before the failure.
+    const savedCells = partial ? req.draft.filter((d) => (d.cell.side === 'target' ? w.savedTargets : w.savedActuals.some((a) => a.metric === actualKey(d.cell.line) && a.month === plan.months[d.cell.month ?? 0]))) : req.draft;
+    if (!partial) {
+      const m = modal;
+      setModal(null);
+      requestAnimationFrame(() => focusCell(m?.from ?? null, cellKey(req.focus)));
+    }
+    flash([...savedCells.map((d) => d.cell), ...(partial ? [] : req.changes.map((c) => c.cell))]);
+    const planSaved = w.savedTargets;
+    const what = partial ? `Saved: ${draftText(savedCells, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`
+      : `${req.typed ? `${focusName} → ${fmtValue(req.focus.line, req.typed.value, req.focus.month ?? nowIdx)} · Coop changed ` : ''}${draftText(req.draft, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`;
+    // Undo: the saved parts back (targets from the model before the save, actual lines expecting what was just written), as a new save.
+    const back = undoDraft(savedCells.filter((d) => d.cell.side === 'target'), req.base, inputs, nowIdx);
     setToast({text: what, undo: () => { void (async () => {
       const t = savePayload(back, inputs, nowKey).targets;
-      let e: string | null = t.length ? await saveTargets(t, targetReason('revert', lineLabel(req.focus.line), req.focus.month === null ? null : monthTag(plan.months[req.focus.month]))) : null;
-      for (const a of written.actuals) { if (e) break; const u = undoPayload({month: a.month, metric: a.metric, pesos: a.amountPhp, expected: a.expected}); e = await saveLine(u.month, u.metric, u.pesos, u.expected, 'modal'); }
-      setToast({text: e ?? `Undone: ${focusName} is back to ${fmtValue(req.focus.line, valueAt(req.base, req.focus, nowIdx), req.focus.month ?? nowIdx)}.`});
-      if (!e) flash([...req.draft.map((d) => d.cell), ...req.changes.map((c) => c.cell)]);
+      let e: string | null = t.length ? await saveTargets(t, targetReason('revert', lineLabel(req.focus.line), tag)) : null;
+      for (const a of w.savedActuals) { if (e) break; const u = undoPayload({month: a.month, metric: a.metric, pesos: a.amountPhp, expected: a.expected}); e = await saveLine(u.month, u.metric, u.pesos, u.expected, 'modal'); }
+      setToast({text: e ?? (partial ? 'Undone: the saved part is back as it was.' : `Undone: ${focusName} is back to ${fmtValue(req.focus.line, valueAt(req.base, req.focus, nowIdx), req.focus.month ?? nowIdx)}.`)});
+      if (!e) flash(savedCells.map((d) => d.cell));
     })(); }});
+    if (partial) return w.err;
     // Fill in: a typed line saved from its own modal moves on to the next empty line of the month, as Enter did.
     const self = req.draft.length === 1 && sameCell(req.draft[0].cell, req.focus) && req.focus.side === 'actual' && req.focus.line !== 'opening_cash' ? TYPED_ROW[req.focus.line] : undefined;
     if (self && req.focus.month !== null) edit.next(plan.months[req.focus.month], self, true);

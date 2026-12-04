@@ -232,9 +232,9 @@ export function targetHistoryItems(changes: readonly PlanTargetChange[], closes:
     const ver = first.label.split(' ')[0] || `v${v}`;
     const more = inputs.length > 1 ? `, and ${inputs.length - 1} more input${inputs.length > 2 ? 's' : ''}` : '';
     const change = `${fmtTargetValue(first.metric, first.oldValue)} → ${fmtTargetValue(first.metric, first.newValue)}`;
-    const meta = first.meta?.side === 'target' ? first.meta : null;
+    const meta = first.meta ?? null;
     const shown = meta
-      ? {what: typedName(meta), oldText: fmtModelValue(meta.line, meta.before), newText: fmtModelValue(meta.line, meta.achieved ?? meta.value), adjusted: `Coop changed ${nameOf(first)}: ${change}${more}`}
+      ? {what: typedName(meta), oldText: meta.side === 'target' ? fmtModelValue(meta.line, meta.before) : null, newText: fmtModelValue(meta.line, meta.side === 'target' ? meta.achieved ?? meta.value : meta.value), adjusted: `Coop changed ${nameOf(first)}: ${change}${more}`}
       : {what: nameOf(first), oldText: fmtTargetValue(first.metric, first.oldValue), newText: fmtTargetValue(first.metric, first.newValue), adjusted: more ? `Also changed${more.slice(5)}` : null};
     out.push({
       key: `v${v}|${cell.metric}|${cell.month}`, at: first.at, day: phDayOf(t), who: actorOf(first.by ?? 'unknown'), time: TIME.format(t).toLowerCase(), action: 'edit', ...shown,
