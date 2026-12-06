@@ -263,7 +263,7 @@ export function ProductControls({
                       onSetStock={(qty) => {
                         const n = Number(qty);
                         const patch = Number.isInteger(n) && n >= 0 ? {stock: n} : {};
-                        mutate(row.product_id, patch, () => setStockAction(row.product_id, qty));
+                        mutate(row.product_id, patch, () => setStockAction(row.product_id, qty, 'office')); // unused legacy surface; per-event pools are edited from Inventory
                       }}
                       onSetCategory={(category, subcategory) =>
                         mutate(

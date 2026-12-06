@@ -4,14 +4,18 @@ import {revalidatePath, revalidateTag} from 'next/cache';
 import {POS_TAGS} from './pos-cache';
 import {auth} from '@/auth';
 import {posClient, usingPosMock} from './pos-data';
+import {eventPoolCode, isStockPlaceCode, OFFICE} from './pos-event-stock';
 
-// Server action for moving stock between locations (Office <-> Event) via the
-// SECURITY DEFINER transfer_stock RPC, which draws down the source location FEFO
-// and lands it in the matching destination lot, writing paired transfer-out /
-// transfer-in ledger rows. Online-only, mirrors the other pos_* actions. The RPC
-// refuses to over-transfer, so a shortfall returns its error unchanged.
+// Server actions for moving stock between places (Office and every event's own
+// pool, any to any, D8) via the SECURITY DEFINER transfer_stock RPC, which draws
+// down the source FEFO and lands it in the matching destination lot, writing
+// paired transfer-out / transfer-in ledger rows. Online-only, mirrors the other
+// pos_* actions. The RPC refuses to over-transfer, so a shortfall returns its
+// error unchanged. Codes are checked here too, so only Office or an event pool
+// ever reaches the database.
 
-export type LocationCode = 'office' | 'event';
+/** 'office' or 'event-<event_id>'. */
+export type LocationCode = string;
 
 async function actor(): Promise<string> {
   try {
@@ -40,6 +44,7 @@ export async function transferStockAction(input: {
     return {ok: false, error: 'Running in demo mode — set the Supabase pos_* env to move stock.'};
   }
   if (!input.sku) return {ok: false, error: 'Pick a product to move.'};
+  if (!isStockPlaceCode(input.from) || !isStockPlaceCode(input.to)) return {ok: false, error: 'Pick where the stock moves from and to.'};
   if (input.from === input.to) return {ok: false, error: 'Source and destination must be different.'};
 
   const qty = Math.round(input.qty);
@@ -57,4 +62,23 @@ export async function transferStockAction(input: {
   revalidateStockSurfaces();
   const moved = Number((data as {moved?: number} | null)?.moved ?? qty);
   return {ok: true, moved};
+}
+
+type ReturnResult = {ok: true; units: number; products: number; shortProducts: number} | {ok: false; error: string};
+
+/** Move everything left at an event to Office or another event in one go (D2).
+ *  Short (negative) counts stay behind for Edit stock (D10). */
+export async function returnEventStockAction(input: {eventId: string; to: LocationCode}): Promise<ReturnResult> {
+  if (usingPosMock()) return {ok: false, error: 'Running in demo mode. Set the Supabase pos_* env to move stock.'};
+  const to = input.to || OFFICE;
+  if (!input.eventId || !isStockPlaceCode(eventPoolCode(input.eventId))) return {ok: false, error: 'Unknown event.'};
+  if (!isStockPlaceCode(to)) return {ok: false, error: 'Pick where the leftovers go.'};
+
+  const {data, error} = await posClient().rpc('return_event_stock', {p_event_id: input.eventId, p_to: to, p_by: await actor()});
+  if (error) return {ok: false, error: error.message};
+
+  revalidateStockSurfaces();
+  revalidatePath(`/offline-sales/events/${input.eventId}`);
+  const d = (data ?? {}) as {units?: number; products?: number; short_products?: number};
+  return {ok: true, units: Number(d.units ?? 0), products: Number(d.products ?? 0), shortProducts: Number(d.short_products ?? 0)};
 }

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {loadStockData, type StockReadClient} from '../src/chat/read/stock-data';
+import {foldEventPools, loadStockData, type StockReadClient} from '../src/chat/read/stock-data';
 
 type Row = Record<string, unknown>;
 function fakeClient(tables: Record<string, Row[]>): StockReadClient {
@@ -42,5 +42,16 @@ describe('loadStockData (registry role views)', () => {
   it('a failed read degrades to null (sales metrics keep working)', async () => {
     const broken = {from() { throw new Error('down'); }} as unknown as StockReadClient;
     expect(await loadStockData(broken, 'ro_role', new Date())).toBeNull();
+  });
+});
+
+describe('foldEventPools', () => {
+  it('folds every event pool into one event row per product and keeps Office', () => {
+    const a = 'event-11111111-1111-4111-8111-111111111111', b = 'event-22222222-2222-4222-8222-222222222222';
+    expect(foldEventPools([
+      {product_id: 'P', location: 'office', stock: 3},
+      {product_id: 'P', location: a, stock: 5},
+      {product_id: 'P', location: b, stock: -1},
+    ])).toEqual([{product_id: 'P', location: 'office', stock: 3}, {product_id: 'P', location: 'event', stock: 4}]);
   });
 });

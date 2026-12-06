@@ -8,6 +8,35 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Every event has its own stock (Dec 6)
+
+Two booths can sell on the same day, but stock sat in one shared Event pool, so both booths sold from one count
+and nobody could tell what was on each table. The database side (`zoomy-pos/supabase/per_event_stock_2026-12-06.sql`)
+gives every event its own pool (location `event-<event_id>`); this is the Coop side. Plan: "Per-Event Stock Plan"
+artifact (Nov 12), decisions D1 to D15 confirmed with the owner Dec 5 to 6. Built and checked locally against the
+**Pro Staging** project (`aufeohbqrxpvylfdvsps`); the shared staging site still reads the old Staging until the Pro
+cutover.
+
+- **Inventory: Event is the total, each event one click away** (D1, D6, D7). The header reads "731 in Office ·
+  144 at Events · 82 Ayala · 53 SM Aura · 9 Event X" (an ended event still holding stock in amber, a short one in
+  red). The Location filter lists In Office, In Event · all events, then each event with a state dot and one line
+  (Running · Dec 6 to Dec 7, Starts Dec 10, Ended Nov 7). Picking one event renames the Event column to it and
+  shows its own pool; Status, Lasts and Suggested stay on the all-events total so the forecast doesn't jump.
+- **A count can be short** (D10, D14). When a booth sells more than it was sent, its count goes negative and reads
+  "short 3" in red; Edit stock on that event clears it to the typed count.
+- **One place picker for every stock tool** (D8). Move stock goes any to any (Office to an event, back, or one
+  event straight to another), with each side's count for the picked product. Add stock, Edit stock and Log a free
+  taste pick the place the same way. Every action now sends its place explicitly: the database treats a missing
+  place as Office, so the old "Event" default would have edited Office.
+- **Event page: Stock at this event** (D2, D9). Sent here, Sold or sampled, Moved away and Left, plus what's left
+  by product. Once the event has ended (closed or past its end date) with units left, an amber prompt offers
+  Return N to Office or Move there (a running or upcoming event), in one move, logged. Nothing moves on its own.
+  The Events list marks such an event with "9 left".
+- **Ask Coop keeps meaning all events.** Its stock reader folds every event pool back into one Event figure, and
+  the explore catalog explains the new location codes to the model.
+- **`coop-env` knows the Pro projects** (`aufeohbqrxpvylfdvsps` = Staging, `sdwspafqbalwzwiutrow` = Production),
+  so a deploy on the Pro database labels and guards itself correctly instead of failing closed to Production.
+
 ## Unreleased — Nichido UI/UX laws pass (Dec 3)
 
 Owner asked to apply the nine UI/UX laws (Hick, Miller, Von Restorff, Fitts, Jakob, Proximity, Doherty,

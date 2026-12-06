@@ -89,8 +89,8 @@ describe('the catalog names each view source', () => {
       expect(header, v).toContain(`(from ${EXPLORE_VIEWS[v].source}`);
     }
   });
-  it('stock_event carries the location where-clause', () => {
+  it('stock_event says it sums every event pool', () => {
     const header = buildExploreCatalogText().split('\n').find((l) => l.startsWith('coop_explore_stock_event ')) ?? '';
-    expect(header).toContain("(from pos_inventory_by_location where location = 'event')");
+    expect(header).toContain("(from pos_inventory_by_location summed over every event pool (location like 'event-%'))");
   });
 });

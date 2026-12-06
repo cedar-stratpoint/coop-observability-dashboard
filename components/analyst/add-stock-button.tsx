@@ -12,6 +12,8 @@ import {Package, Plus, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {SearchableSelect} from './searchable-select';
 import {addStockAction, type StockLocation} from '@/src/pos-stock-intake-actions';
+import type {StockPlace} from '@/src/pos-event-stock';
+import {PlaceSelect} from './place-select';
 import {ModalShell, useModalExit} from './modal-shell';
 
 export interface IntakeProduct {
@@ -26,7 +28,7 @@ interface Line {
   qty: number;
 }
 
-export function AddStockButton({products, className}: {products: IntakeProduct[]; className?: string}) {
+export function AddStockButton({products, places, className}: {products: IntakeProduct[]; places?: StockPlace[]; className?: string}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -40,12 +42,14 @@ export function AddStockButton({products, className}: {products: IntakeProduct[]
       >
         <Plus className="size-3.5" /> Add stock
       </button>
-      {open && <AddStockModal products={products} onClose={() => setOpen(false)} />}
+      {open && <AddStockModal products={products} places={places} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function AddStockModal({products, onClose: onClosed}: {products: IntakeProduct[]; onClose: () => void}) {
+const OFFICE_ONLY: StockPlace[] = [{code: 'office', kind: 'office', eventId: null, label: 'Office', state: null, detail: 'Back room · sells on days with no event', units: 0, startsOn: null, endsOn: null}];
+
+function AddStockModal({products, places = OFFICE_ONLY, onClose: onClosed}: {products: IntakeProduct[]; places?: StockPlace[]; onClose: () => void}) {
   const {closing, close: onClose} = useModalExit(onClosed);
   const titleId = useId();
   const [lines, setLines] = useState<Line[]>([{key: 1, sku: '', qty: 1}]);
@@ -86,7 +90,7 @@ function AddStockModal({products, onClose: onClosed}: {products: IntakeProduct[]
       const res = await addStockAction(payload, location);
       if (res.ok) {
         const units = payload.reduce((s, l) => s + l.qty, 0);
-        const where = location === 'event' ? 'Event' : 'Office';
+        const where = places.find((pl) => pl.code === location)?.label ?? 'Office';
         setMsg({ok: true, text: `Added ${units} units across ${res.count} product${res.count > 1 ? 's' : ''} to ${where}.`});
         setLines([{key: seq, sku: '', qty: 1}]);
         setSeq((s) => s + 1);
@@ -114,26 +118,11 @@ function AddStockModal({products, onClose: onClosed}: {products: IntakeProduct[]
 
         <div className="mb-4">
           <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Receive into</span>
-          <div className="inline-flex rounded-lg border bg-muted/40 p-1">
-            {(['office', 'event'] as const).map((loc) => (
-              <button
-                key={loc}
-                type="button"
-                onClick={() => setLocation(loc)}
-                className={cn(
-                  'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                  location === loc ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {loc === 'office' ? 'Office' : 'Event'}
-                <span className="ml-1.5 font-mono text-[9px] opacity-70">{loc === 'office' ? 'back-stock' : 'sellable'}</span>
-              </button>
-            ))}
-          </div>
+          <PlaceSelect places={places} value={location} onChange={setLocation} ariaLabel="Receive into" className="max-w-sm" />
           <p className="mt-1.5 text-[11px] text-muted-foreground">
             {location === 'office'
-              ? 'Lands in Office back-stock. Use Move stock to send units to Event for the POS to sell.'
-              : 'Lands directly in Event — immediately sellable at the POS.'}
+              ? 'Lands in Office. Use Move stock to send units to an event.'
+              : `Lands straight in ${places.find((pl) => pl.code === location)?.label ?? 'this event'}'s stock, ready to sell there.`}
           </p>
         </div>
 
