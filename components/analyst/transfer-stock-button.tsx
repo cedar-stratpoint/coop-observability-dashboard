@@ -1,34 +1,33 @@
 'use client';
 
-// Move stock: transfer a product's units between locations (Office <-> Event) via
-// transferStockAction (→ transfer_stock RPC). Office is back-stock; Event is what
-// the POS sells, and it draws from Office. One product per move (KISS); the qty is
-// capped at the source location's on-hand so you can never move stock you lack —
-// the RPC enforces this too, this is just the friendly guardrail. Mirrors the
-// Add-stock modal's shell, steppers, and footer.
+// Move stock: transfer a product's units between any two places (D8): Office and
+// every event's own pool (per-event stock, Dec 6), via transferStockAction
+// (→ transfer_stock RPC). One product per move (KISS); the qty is capped at the
+// source's on-hand so you can never move stock you lack. The RPC enforces this
+// too; this is the friendly guardrail. Mirrors the Add-stock modal's shell,
+// steppers, and footer.
 
 import {useEffect, useId, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {ArrowLeftRight, ArrowRight, Repeat2, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {transferStockAction, type LocationCode} from '@/src/pos-transfer-actions';
+import type {StockPlace} from '@/src/pos-event-stock';
 import {SearchableSelect} from './searchable-select';
+import {PlaceSelect, defaultEventPlace} from './place-select';
 import {ModalShell, useModalExit} from './modal-shell';
 
 export interface TransferProduct {
   product_id: string;
   name: string;
   office: number;
-  event: number;
+  event: number; // all event pools together
+  pools: Record<string, number>; // place code -> units
 }
 
 const DELTAS = [1, 5, 10, 20];
-const LOCATIONS: Record<LocationCode, {label: string; sub: string}> = {
-  office: {label: 'Office', sub: 'back-stock'},
-  event: {label: 'Event', sub: 'sellable'},
-};
 
-export function TransferStockButton({products, className}: {products: TransferProduct[]; className?: string}) {
+export function TransferStockButton({products, places, className}: {products: TransferProduct[]; places: StockPlace[]; className?: string}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -42,17 +41,23 @@ export function TransferStockButton({products, className}: {products: TransferPr
       >
         <ArrowLeftRight className="size-3.5" /> Move stock
       </button>
-      {open && <TransferModal products={products} onClose={() => setOpen(false)} />}
+      {open && <TransferModal products={products} places={places} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function TransferModal({products, initialSku, onClose: onClosed}: {products: TransferProduct[]; initialSku?: string; onClose: () => void}) {
+export function TransferModal({products, places, initialSku, initialFrom, initialTo, onClose: onClosed}: {
+  products: TransferProduct[]; places: StockPlace[]; initialSku?: string; initialFrom?: string; initialTo?: string; onClose: () => void;
+}) {
   const {closing, close: onClose} = useModalExit(onClosed);
   const titleId = useId();
   const router = useRouter();
-  const [from, setFrom] = useState<LocationCode>('office');
-  const [to, setTo] = useState<LocationCode>('event');
+  const [from, setFrom] = useState<LocationCode>(initialFrom ?? 'office');
+  const [to, setTo] = useState<LocationCode>(() => {
+    const t = initialTo ?? defaultEventPlace(places);
+    return t === (initialFrom ?? 'office') ? (places.find((p) => p.code !== t)?.code ?? 'office') : t;
+  });
+  const labelOf = (code: string) => places.find((p) => p.code === code)?.label ?? (code === 'office' ? 'Office' : 'that event');
   const [sku, setSku] = useState(initialSku ?? '');
   const [qty, setQty] = useState(0);
   const [draft, setDraft] = useState<string | null>(null);
@@ -68,8 +73,8 @@ export function TransferModal({products, initialSku, onClose: onClosed}: {produc
   }, [onClose]);
 
   const picked = products.find((p) => p.product_id === sku);
-  const fromStock = picked ? picked[from] : 0;
-  const toStock = picked ? picked[to] : 0;
+  const fromStock = picked ? (picked.pools[from] ?? 0) : 0;
+  const toStock = picked ? (picked.pools[to] ?? 0) : 0;
   const overMax = qty > fromStock;
   const canSubmit = Boolean(sku) && qty > 0 && !overMax && from !== to;
 
@@ -87,7 +92,7 @@ export function TransferModal({products, initialSku, onClose: onClosed}: {produc
     startTransition(async () => {
       const res = await transferStockAction({sku, qty, from, to});
       if (res.ok) {
-        setMsg({ok: true, text: `Moved ${res.moved} ${picked?.name ?? ''} · ${LOCATIONS[from].label} → ${LOCATIONS[to].label}.`});
+        setMsg({ok: true, text: `Moved ${res.moved} ${picked?.name ?? ''} · ${labelOf(from)} → ${labelOf(to)}.`});
         setQty(0);
         setDraft(null);
         router.refresh(); // re-read server on-hand so the pickers show new counts
@@ -113,21 +118,22 @@ export function TransferModal({products, initialSku, onClose: onClosed}: {produc
 
       <div className="flex-1 overflow-y-auto px-5 py-4">
         <p className="mb-4 text-xs text-muted-foreground">
-          Event stock draws from Office. Moving units writes a matched transfer out of the source and into the destination.
+          Each event has its own stock. Move units from Office to an event, back, or straight to another event.
         </p>
 
         {/* Direction */}
-        <div className="flex items-center gap-2">
-          <LocationCell role="From" loc={from} stock={picked ? fromStock : null} />
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+          <PlaceCell role="From" places={places} value={from} exclude={to} picked={picked} onChange={(v) => {setFrom(v); setQty(0); setDraft(null); setMsg(null);}} />
           <button
             type="button"
             onClick={swap}
             aria-label="Swap direction"
-            className="shrink-0 rounded-full border p-1.5 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            title="Swap From and To"
+            className="mb-1 shrink-0 rounded-full border p-1.5 text-muted-foreground transition-[color,border-color,transform] duration-150 ease-out hover:border-primary hover:text-primary active:scale-[0.97]"
           >
             <Repeat2 className="size-4" />
           </button>
-          <LocationCell role="To" loc={to} stock={picked ? toStock : null} />
+          <PlaceCell role="To" places={places} value={to} exclude={from} picked={picked} onChange={(v) => {setTo(v); setMsg(null);}} />
         </div>
 
         {/* Product */}
@@ -153,7 +159,7 @@ export function TransferModal({products, initialSku, onClose: onClosed}: {produc
             <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Quantity</span>
             {picked && (
               <span className="font-mono text-[10px] text-muted-foreground">
-                {fromStock} at {LOCATIONS[from].label}
+                {fromStock} at {labelOf(from)}
               </span>
             )}
           </div>
@@ -196,14 +202,14 @@ export function TransferModal({products, initialSku, onClose: onClosed}: {produc
           </div>
           {picked && qty > 0 && !overMax && (
             <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-              {LOCATIONS[from].label} {fromStock} → {fromStock - qty} &nbsp;·&nbsp; {LOCATIONS[to].label} {toStock} → {toStock + qty}
+              {labelOf(from)} {fromStock} → {fromStock - qty} &nbsp;·&nbsp; {labelOf(to)} {toStock} → {toStock + qty}
             </p>
           )}
           {overMax && (
-            <p className="mt-2 text-[11px] text-destructive">Only {fromStock} available at {LOCATIONS[from].label}.</p>
+            <p className="mt-2 text-[11px] text-destructive">Only {Math.max(0, fromStock)} available at {labelOf(from)}.</p>
           )}
           {picked && fromStock <= 0 && (
-            <p className="mt-2 text-[11px] text-muted-foreground">No stock at {LOCATIONS[from].label} to move — swap the direction or receive stock first.</p>
+            <p className="mt-2 text-[11px] text-muted-foreground">No stock at {labelOf(from)} to move. Swap the direction or add stock first.</p>
           )}
         </div>
 
@@ -230,17 +236,14 @@ export function TransferModal({products, initialSku, onClose: onClosed}: {produc
   );
 }
 
-function LocationCell({role, loc, stock}: {role: string; loc: LocationCode; stock: number | null}) {
+function PlaceCell({role, places, value, exclude, picked, onChange}: {
+  role: string; places: StockPlace[]; value: string; exclude: string; picked: TransferProduct | undefined; onChange: (code: string) => void;
+}) {
   return (
-    <div className="flex-1 rounded-xl border bg-card p-3">
-      <div className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{role}</div>
-      <div className="mt-0.5 flex items-baseline gap-1.5">
-        <span className="text-sm font-semibold">{LOCATIONS[loc].label}</span>
-        <span className="font-mono text-[10px] text-muted-foreground">{LOCATIONS[loc].sub}</span>
-      </div>
-      <div className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
-        {stock === null ? '—' : `${stock} on hand`}
-      </div>
+    <div className="min-w-0">
+      <span className="mb-1.5 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{role}</span>
+      <PlaceSelect places={places} value={value} exclude={exclude} onChange={onChange} ariaLabel={`Move ${role.toLowerCase()}`}
+        unitsAt={picked ? (code) => picked.pools[code] ?? 0 : undefined} />
     </div>
   );
 }

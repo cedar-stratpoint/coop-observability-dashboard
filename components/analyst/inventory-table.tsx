@@ -24,6 +24,8 @@ import type {InventoryRow} from '@/src/pos-inventory-data';
 import type {ForecastStatus} from '@/src/pos-forecast-compute';
 import {STATUS} from '@/src/inventory-status';
 import {ModalShell, useModalExit} from './modal-shell';
+import {PlaceSelect, defaultEventPlace, placeDot} from './place-select';
+import {OFFICE, type StockPlace} from '@/src/pos-event-stock';
 
 type SortKey = 'category' | 'name' | 'status' | 'price' | 'thisMonth' | 'lastMonth' | 'threeMo' | 'stock' | 'office' | 'cover' | 'reorder';
 
@@ -37,23 +39,39 @@ const STATUS_OPTIONS = [
   {value: 'healthy', label: 'Healthy'},
   {value: 'unlisted', label: 'Unlisted'},
 ] as const;
-const LOC_OPTIONS = [
-  {value: 'event', label: 'In Event'},
-  {value: 'office', label: 'In Office'},
-];
+/** Location filter (plan D1/D6/D7): Office, all events together, then each listed
+ *  event's own pool. Counts are products with stock there. */
+function locationOptions(rows: InventoryRow[], places: StockPlace[]) {
+  const held = (f: (r: InventoryRow) => number) => rows.filter((r) => f(r) > 0).length;
+  return [
+    {value: 'office', label: 'In Office', count: held((r) => r.office), dot: 'var(--foreground)', sub: 'The back room'},
+    {value: 'event', label: 'In Event · all events', count: held((r) => r.event), dot: 'var(--status-good)', sub: 'Every event pool together'},
+    ...places.filter((p) => p.kind === 'event').map((p) => ({
+      value: p.code, label: p.label, group: 'Events', dot: placeDot(p), sub: p.detail,
+      count: rows.filter((r) => (r.pools[p.code] ?? 0) !== 0).length,
+    })),
+  ];
+}
 
 /** Venue is a URL param owned by the page (sales are venue-scoped server-side); the
  *  table only renders its trigger so every filter sits in one bar. */
 export type VenueFilter = {value: string; options: {key: string; label: string}[]; onChange: (venue: string) => void};
 
-export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: InventoryRow[]; usingMock: boolean; venue?: VenueFilter}) {
+export function InventoryTable({rows: initialRows, places = [], usingMock, venue}: {rows: InventoryRow[]; places?: StockPlace[]; usingMock: boolean; venue?: VenueFilter}) {
   const [rows, setRows] = useState(initialRows);
   useEffect(() => setRows(initialRows), [initialRows]);
 
   const [line, setLine] = useState('');
   const [sub, setSub] = useState('');
   const [status, setStatus] = useState<'' | ForecastStatus | 'unlisted'>('');
-  const [loc, setLoc] = useState<'' | 'office' | 'event'>('');
+  const [loc, setLoc] = useState<string>('');
+  // D6: picking one event turns the Event column into that event's own pool
+  // (header = the event's name). Status, Lasts and Suggested stay on the
+  // all-events total so the forecast doesn't jump.
+  const pool = loc && loc !== OFFICE && loc !== 'event' ? places.find((p) => p.code === loc) ?? null : null;
+  const eventValue = (r: InventoryRow) => (pool ? (r.pools[pool.code] ?? 0) : r.event);
+  const eventHeader = pool ? pool.label : 'Event';
+  const locOptions = useMemo(() => locationOptions(rows, places), [rows, places]);
   // Switch: include products tagged Out (status 'out'). On = today's behavior.
   const [showOut, setShowOut] = useState(true);
   const [search, setSearch] = useState('');
@@ -91,7 +109,7 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
   if (line) applied.push({key: 'line', category: 'Line', value: line, onRemove: () => {setLine(''); setSub('');}});
   if (line === SUBCATEGORY_CATEGORY && sub) applied.push({key: 'sub', category: 'Type', value: sub, onRemove: () => setSub('')});
   if (status) applied.push({key: 'status', category: 'Status', value: STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status, onRemove: () => setStatus('')});
-  if (loc) applied.push({key: 'loc', category: 'Location', value: LOC_OPTIONS.find((o) => o.value === loc)?.label ?? loc, onRemove: () => setLoc('')});
+  if (loc) applied.push({key: 'loc', category: 'Location', value: locOptions.find((o) => o.value === loc)?.label ?? 'Event', onRemove: () => setLoc('')});
   function clearFilters() {
     setLine(''); setSub(''); setStatus(''); setLoc('');
     if (venue && venue.value !== 'all') venue.onChange('all');
@@ -113,7 +131,7 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
         case 'thisMonth': return r.monthly.thisMonth;
         case 'lastMonth': return r.monthly.lastMonth;
         case 'threeMo': return r.monthly.threeMonthTotal;
-        case 'stock': return r.stock;
+        case 'stock': return eventValue(r);
         case 'office': return r.office;
         case 'cover': return r.coverEventDays ?? Number.POSITIVE_INFINITY;
         case 'reorder': return r.reorderQty ?? -1;
@@ -126,7 +144,7 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
       if (av > bv) return 1 * sort.dir;
       return a.name.localeCompare(b.name);
     });
-  }, [filtered, sort]);
+  }, [filtered, sort, pool]); // eslint-disable-line react-hooks/exhaustive-deps -- eventValue follows pool
 
   // Paginate the filtered+sorted rows client-side. Snap back to page 1 whenever the
   // result set changes (filter/search/sort), and clamp so a shrunk set never leaves
@@ -189,10 +207,10 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
             options={[{value: null, label: 'Any status'}, ...STATUS_OPTIONS.map((o) => ({...o, count: statusCounts[o.value]}))]}
             selected={status || null}
             onSelect={(v) => {setStatus((v ?? '') as '' | ForecastStatus | 'unlisted'); if (v === 'out') setShowOut(true);}} />
-          <FilterMenu icon={Warehouse} label="Location"
-            options={[{value: null, label: 'Anywhere'}, ...LOC_OPTIONS]}
+          <FilterMenu icon={Warehouse} label="Location" width="w-64"
+            options={[{value: null, label: 'Anywhere'}, ...locOptions]}
             selected={loc || null}
-            onSelect={(v) => setLoc((v ?? '') as '' | 'office' | 'event')} />
+            onSelect={(v) => setLoc(v ?? '')} />
 
           <button type="button" role="switch" aria-checked={showOut}
             onClick={() => {const next = !showOut; setShowOut(next); if (!next && status === 'out') setStatus('');}}
@@ -222,7 +240,9 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
                     <Th onClick={() => toggleSort('status')} active={sort.key === 'status'}>Status <Sc>{caret('status')}</Sc></Th>
                     <Th className="text-right" onClick={() => toggleSort('price')} active={sort.key === 'price'}>Price <Sc>{caret('price')}</Sc></Th>
                     <Th className="text-right" onClick={() => toggleSort('office')} active={sort.key === 'office'}>Office <Sc>{caret('office')}</Sc></Th>
-                    <Th className="text-right" onClick={() => toggleSort('stock')} active={sort.key === 'stock'}>Event <Sc>{caret('stock')}</Sc></Th>
+                    <Th className="text-right" onClick={() => toggleSort('stock')} active={sort.key === 'stock'}>
+                      <span className={cn('inline-block max-w-[6.5rem] truncate align-bottom normal-case tracking-normal', !pool && 'uppercase tracking-wider')} title={pool ? `${pool.label}'s own stock. Status, Lasts and Suggested still use all events together.` : 'All events together'}>{eventHeader}</span> <Sc>{caret('stock')}</Sc>
+                    </Th>
                     <th className="px-3 py-3 text-left">Trend</th>
                     <Th className="text-right" onClick={() => toggleSort('thisMonth')} active={sort.key === 'thisMonth'}>This mo <Sc>{caret('thisMonth')}</Sc></Th>
                     <Th className="text-right" onClick={() => toggleSort('lastMonth')} active={sort.key === 'lastMonth'}>Last mo <Sc>{caret('lastMonth')}</Sc></Th>
@@ -234,7 +254,7 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
                 </thead>
                 <tbody>
                   {paged.map((r) => (
-                    <Row key={r.product_id} r={r} menuOpen={menuFor === r.product_id}
+                    <Row key={r.product_id} r={r} eventUnits={eventValue(r)} menuOpen={menuFor === r.product_id}
                       onMenu={() => setMenuFor((m) => (m === r.product_id ? null : r.product_id))}
                       onClose={() => setMenuFor(null)}
                       onEdit={(field) => {setMenuFor(null); setEditing({row: r, field});}}
@@ -250,7 +270,7 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
                 RowMenu portal, and shares the parent edit/stock dialogs. */}
             <ul className="divide-y divide-border md:hidden">
               {paged.map((r) => (
-                <RowCard key={r.product_id} r={r} menuOpen={cardMenuFor === r.product_id}
+                <RowCard key={r.product_id} r={r} eventUnits={eventValue(r)} eventLabel={eventHeader} menuOpen={cardMenuFor === r.product_id}
                   onMenu={() => setCardMenuFor((m) => (m === r.product_id ? null : r.product_id))}
                   onClose={() => setCardMenuFor(null)}
                   onEdit={(field) => {setCardMenuFor(null); setEditing({row: r, field});}}
@@ -287,22 +307,24 @@ export function InventoryTable({rows: initialRows, usingMock, venue}: {rows: Inv
       )}
       {moveStockRow && (
         <TransferModal
-          products={rows.map((r) => ({product_id: r.product_id, name: r.name, office: r.office, event: r.event}))}
+          products={rows.map((r) => ({product_id: r.product_id, name: r.name, office: r.office, event: r.event, pools: r.pools}))}
+          places={places}
           initialSku={moveStockRow.product_id}
+          initialTo={pool?.code}
           onClose={() => setMoveStockRow(null)}
         />
       )}
       {editStockRow && (
-        <EditStockDialog row={editStockRow} usingMock={usingMock}
+        <EditStockDialog row={editStockRow} places={places} initialPlace={pool?.code} usingMock={usingMock}
           onClose={() => setEditStockRow(null)}
-          onDone={(newQty, loc) => {setRows((rs) => rs.map((r) => (r.product_id === editStockRow.product_id ? (loc === 'office' ? {...r, office: newQty} : {...r, stock: newQty, event: newQty}) : r))); setEditStockRow(null);}} />
+          onDone={(newQty, code) => {setRows((rs) => rs.map((r) => (r.product_id === editStockRow.product_id ? withPlaceCount(r, code, newQty) : r))); setEditStockRow(null);}} />
       )}
     </div>
   );
 }
 
-function Row({r, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
-  r: InventoryRow; menuOpen: boolean; onMenu: () => void; onClose: () => void; onEdit: (f: 'name' | 'price') => void; onMoveStock: () => void; onEditStock: () => void;
+function Row({r, eventUnits, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
+  r: InventoryRow; eventUnits: number; menuOpen: boolean; onMenu: () => void; onClose: () => void; onEdit: (f: 'name' | 'price') => void; onMoveStock: () => void; onEditStock: () => void;
 }) {
   const s = STATUS[r.status];
   const [pending, startTransition] = useTransition();
@@ -352,7 +374,7 @@ function Row({r, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
         </button>
       </td>
       <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.office}</td>
-      <td className="px-3 py-3 text-right tabular-nums font-medium">{r.event}</td>
+      <td className="px-3 py-3 text-right tabular-nums font-medium"><Units n={eventUnits} /></td>
       <td className="px-3 py-3">
         <span className="inline-flex h-5 items-end gap-[3px]">
           {r.monthly.trend.map((v, i) => (
@@ -387,8 +409,8 @@ function Row({r, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
 // its own menu open/close is driven by cardMenuFor so it never collides with the
 // desktop table's portal. The name link navigates (no whole-card click, so the
 // price/menu taps don't need stopPropagation).
-function RowCard({r, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
-  r: InventoryRow; menuOpen: boolean; onMenu: () => void; onClose: () => void; onEdit: (f: 'name' | 'price') => void; onMoveStock: () => void; onEditStock: () => void;
+function RowCard({r, eventUnits, eventLabel, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
+  r: InventoryRow; eventUnits: number; eventLabel: string; menuOpen: boolean; onMenu: () => void; onClose: () => void; onEdit: (f: 'name' | 'price') => void; onMoveStock: () => void; onEditStock: () => void;
 }) {
   const s = STATUS[r.status];
   const [pending, startTransition] = useTransition();
@@ -438,8 +460,8 @@ function RowCard({r, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock
           <dd className="mt-0.5 tabular-nums text-muted-foreground">{r.office}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Event</dt>
-          <dd className="mt-0.5 font-medium tabular-nums">{r.event}</dd>
+          <dt className="truncate text-muted-foreground">{eventLabel}</dt>
+          <dd className="mt-0.5 font-medium tabular-nums"><Units n={eventUnits} /></dd>
         </div>
         <div>
           <dt className="text-muted-foreground">This mo</dt>
@@ -464,6 +486,20 @@ function RowCard({r, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock
       </dl>
     </li>
   );
+}
+
+/** A count that may be short (D10/D14): a negative reads "short N" in red. */
+function Units({n}: {n: number}) {
+  if (n >= 0) return <>{n}</>;
+  return <span className="text-[var(--status-crit)]" title={`Short ${Math.abs(n)}: more was sold than was sent here. Fix it with Edit stock.`}>short {Math.abs(n)}</span>;
+}
+
+/** A row after Edit stock set one place to `qty`: that place, plus Office or the all-events total. */
+function withPlaceCount(r: InventoryRow, code: string, qty: number): InventoryRow {
+  const pools = {...r.pools, [code]: qty};
+  if (code === OFFICE) return {...r, office: qty, pools};
+  const event = r.event - (r.pools[code] ?? 0) + qty;
+  return {...r, pools, event, stock: event};
 }
 
 // Small year-over-year indicator under the "This month" number: ▲/▼ vs the same
@@ -621,17 +657,20 @@ function EditDialog({row, field, usingMock, onClose: onClosed, onSaved}: {
   );
 }
 
-// Set a product's on-hand in one location (Event or Office) to an exact count
-// (set_product_stock -> a 'recount' movement carrying the signed delta). Distinct
-// from Add stock: this overwrites that location's total. Prefilled with the current
-// count; the ledger records previous -> new.
-function EditStockDialog({row, usingMock, onClose: onClosed, onDone}: {
-  row: InventoryRow; usingMock: boolean; onClose: () => void; onDone: (newQty: number, loc: 'office' | 'event') => void;
+// Set a product's on-hand in one place (Office or one event's own pool) to an
+// exact count (set_product_stock -> a 'recount' movement carrying the signed
+// delta). Distinct from Add stock: this overwrites that place's total, and it is
+// how a "short N" pool is fixed (D10). Prefilled with the current count; the
+// ledger records previous -> new.
+function EditStockDialog({row, places, initialPlace, usingMock, onClose: onClosed, onDone}: {
+  row: InventoryRow; places: StockPlace[]; initialPlace?: string; usingMock: boolean; onClose: () => void; onDone: (newQty: number, code: string) => void;
 }) {
   const {closing, close: onClose} = useModalExit(onClosed);
-  const [loc, setLoc] = useState<'office' | 'event'>('event');
-  const current = loc === 'office' ? row.office : row.event;
-  const [value, setValue] = useState(String(row.event));
+  const [code, setCode] = useState<string>(() => initialPlace ?? defaultEventPlace(places));
+  const countAt = (c: string) => row.pools[c] ?? (c === OFFICE ? row.office : 0);
+  const current = countAt(code);
+  const placeLabel = places.find((p) => p.code === code)?.label ?? 'Office';
+  const [value, setValue] = useState(String(Math.max(0, countAt(code))));
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -644,14 +683,15 @@ function EditStockDialog({row, usingMock, onClose: onClosed, onDone}: {
   const parsed = value.trim() === '' ? NaN : Math.round(Number(value));
   const valid = Number.isFinite(parsed) && parsed >= 0;
   const diff = valid ? parsed - current : 0;
+  const nowText = current < 0 ? `short ${Math.abs(current)}` : String(current);
 
   function save() {
     setError(null);
     if (!valid) {setError('Enter a stock count of zero or more.'); return;}
     startTransition(async () => {
-      const res = await setStockAction(row.product_id, String(parsed), loc);
+      const res = await setStockAction(row.product_id, String(parsed), code);
       if (res.ok) {
-        onDone(parsed, loc);
+        onDone(parsed, code);
         router.refresh();
       } else setError(res.error);
     });
@@ -662,14 +702,11 @@ function EditStockDialog({row, usingMock, onClose: onClosed, onDone}: {
         <h2 className="text-sm font-semibold">Edit stock</h2>
         <button onClick={onClose} aria-label="Close" className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>
       </div>
-      <p className="mb-3 font-mono text-[11px] text-muted-foreground">{row.name} · {row.product_id} · {current} in {loc === 'office' ? 'Office' : 'Event'} now</p>
-      <div className="mb-3 inline-flex rounded-lg border bg-muted/40 p-1" role="group" aria-label="Location">
-        {(['event', 'office'] as const).map((l) => (
-          <button key={l} type="button" onClick={() => {setLoc(l); setValue(String(l === 'office' ? row.office : row.event));}}
-            className={cn('rounded-md px-3 py-1.5 text-xs font-medium transition-colors', loc === l ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
-            {l === 'office' ? 'Office' : 'Event'}<span className="ml-1.5 font-mono text-[9px] opacity-70">{l === 'office' ? row.office : row.event}</span>
-          </button>
-        ))}
+      <p className="mb-3 font-mono text-[11px] text-muted-foreground">{row.name} · {row.product_id} · {nowText} at {placeLabel} now</p>
+      <div className="mb-3">
+        <PlaceSelect places={places.length ? places : [{code: OFFICE, kind: 'office', eventId: null, label: 'Office', state: null, detail: 'Back room', units: 0, startsOn: null, endsOn: null}]}
+          value={code} ariaLabel="Which stock" unitsAt={countAt}
+          onChange={(c) => {setCode(c); setValue(String(Math.max(0, countAt(c))));}} />
       </div>
       <div className="flex items-center gap-2">
         <span className="text-xs text-muted-foreground">Set to</span>
@@ -681,10 +718,10 @@ function EditStockDialog({row, usingMock, onClose: onClosed, onDone}: {
       </div>
       <p className="mt-2 text-[11px] text-muted-foreground">
         {valid && diff !== 0
-          ? `Changes ${current} → ${parsed} (${diff > 0 ? '+' : ''}${diff}). Logged to the stock history with the previous and new amounts.`
-          : `Overwrites the ${loc === 'office' ? 'Office' : 'Event'} count. Logged to the stock history with the previous and new amounts.`}
+          ? `Changes ${nowText} → ${parsed} (${diff > 0 ? '+' : ''}${diff}) at ${placeLabel}. Logged to the stock history with the previous and new amounts.`
+          : `Overwrites the count at ${placeLabel}. Logged to the stock history with the previous and new amounts.`}
       </p>
-      {usingMock && <p className="mt-2 text-xs text-muted-foreground">Demo mode — set the Supabase pos_* env to edit stock.</p>}
+      {usingMock && <p className="mt-2 text-xs text-muted-foreground">Demo mode. Set the Supabase pos_* env to edit stock.</p>}
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <button onClick={onClose} className="rounded-md border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">Cancel</button>

@@ -41,12 +41,15 @@ export function OfflineEventsView({
   todayKey,
   usingMock,
   fetchedAt,
+  leftovers = {},
 }: {
   rollups: EventRollup[];
   currentEventIds: string[];
   todayKey: string;
   usingMock: boolean;
   fetchedAt: string;
+  /** Ended events still holding stock: event_id -> units (D2, per-event stock). */
+  leftovers?: Record<string, number>;
 }) {
   const [creating, setCreating] = useState(false);
   const [view, setView] = useState<EventsView>('tiles');
@@ -172,7 +175,7 @@ export function OfflineEventsView({
               </CardContent>
             </Card>
           ) : view === 'table' ? (
-            <EventsTable rollups={pageItems} todayKey={todayKey} liveIds={currentSet} />
+            <EventsTable rollups={pageItems} todayKey={todayKey} liveIds={currentSet} leftovers={leftovers} />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {pageItems.map((r) => (
@@ -181,6 +184,7 @@ export function OfflineEventsView({
                   rollup={r}
                   todayKey={todayKey}
                   spotlight={currentSet.has(r.event.event_id)}
+                  leftover={leftovers[r.event.event_id]}
                 />
               ))}
             </div>
@@ -268,7 +272,7 @@ function ToolbarGroup({label, children}: {label: string; children: React.ReactNo
 /** One event as a compact tile: status, name, when/where, and the headline
  *  revenue. The whole tile links to the event's detail page, which holds the
  *  cash reconciliation, the analytics, and the edit form. */
-function EventTile({rollup, todayKey, spotlight}: {rollup: EventRollup; todayKey: string; spotlight: boolean}) {
+function EventTile({rollup, todayKey, spotlight, leftover}: {rollup: EventRollup; todayKey: string; spotlight: boolean; leftover?: number}) {
   const {event, revenue, orders} = rollup;
   const dates = eventDates(event.starts_on, event.ends_on);
   const place = [event.venue, event.city].filter(Boolean).join(', ');
@@ -285,7 +289,10 @@ function EventTile({rollup, todayKey, spotlight}: {rollup: EventRollup; todayKey
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <EventStatusPill state={eventTimeState(event, todayKey)} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <EventStatusPill state={eventTimeState(event, todayKey)} />
+          {leftover ? <LeftoverChip units={leftover} /> : null}
+        </span>
         <ChevronRight className="size-4 text-muted-foreground transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-foreground" />
       </div>
 
@@ -316,6 +323,21 @@ function EventTile({rollup, todayKey, spotlight}: {rollup: EventRollup; todayKey
 }
 
 /** Tiles | Table layout switch, icon-only with accessible names. */
+/** An ended event still holding stock: "14 left" in amber (waiting for Return to
+ *  Office), or "short 3" in red (fix with Edit stock). Opens the event page. */
+function LeftoverChip({units}: {units: number}) {
+  const short = units < 0;
+  const ink = short ? 'var(--status-crit)' : 'var(--status-warn)';
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums"
+      style={{color: ink, background: `color-mix(in oklab, ${ink} 12%, transparent)`}}
+      title={short ? `Short ${Math.abs(units)}: more was sold than was sent. Fix it with Edit stock.` : `${units} units still here after the event ended. Open it to return them to Office.`}>
+      <span aria-hidden className="size-1.5 rounded-full" style={{background: ink}} />
+      {short ? `short ${Math.abs(units)}` : `${units} left`}
+    </span>
+  );
+}
+
 function ViewToggle({value, onChange}: {value: EventsView; onChange: (v: EventsView) => void}) {
   const options = [
     {v: 'tiles' as const, label: 'Tile view', Icon: LayoutGrid},
@@ -346,7 +368,7 @@ function ViewToggle({value, onChange}: {value: EventsView; onChange: (v: EventsV
 /** The same page of events as a dense table, for scanning many at once. Order
  *  follows the toolbar's Sort (live events pinned first). The whole row opens the
  *  event; the name is also a real link for keyboard and middle-click. */
-function EventsTable({rollups, todayKey, liveIds}: {rollups: EventRollup[]; todayKey: string; liveIds: Set<string>}) {
+function EventsTable({rollups, todayKey, liveIds, leftovers}: {rollups: EventRollup[]; todayKey: string; liveIds: Set<string>; leftovers: Record<string, number>}) {
   const router = useRouter();
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
@@ -383,7 +405,10 @@ function EventsTable({rollups, todayKey, liveIds}: {rollups: EventRollup[]; toda
                       {place && <div className="text-xs text-muted-foreground">{place}</div>}
                     </td>
                     <td className="px-3 py-3">
-                      <EventStatusPill state={eventTimeState(event, todayKey)} className="whitespace-nowrap" />
+                      <span className="inline-flex items-center gap-1.5">
+                        <EventStatusPill state={eventTimeState(event, todayKey)} className="whitespace-nowrap" />
+                        {leftovers[event.event_id] ? <LeftoverChip units={leftovers[event.event_id]} /> : null}
+                      </span>
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">
                       {eventDates(event.starts_on, event.ends_on) ?? '—'}
