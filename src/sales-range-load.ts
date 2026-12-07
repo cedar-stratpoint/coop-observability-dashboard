@@ -10,7 +10,7 @@ import {getShopeeAdsWeeks, getShopeeSkuWeeks} from './shopee-weekly-data';
 import {adsWeeksToDigests, skuCoverageNotes, skuWeeksToDigests} from './shopee-weekly-digests';
 import type {DigestArchiveRow} from './types';
 import {getEventCostRows} from './plan-data';
-import {offlineEventCosts} from './offline-event-costs';
+import {withOfflineEventCosts} from './offline-event-costs';
 
 // A source that fails must never take the page down: that channel says so and the rest still render.
 async function soft<T>(read: () => Promise<T>): Promise<T | null> {
@@ -45,7 +45,8 @@ export async function loadSalesRange(span: SpanRequest, digests?: DigestArchiveR
     weeklyDigests,
     weeklyNotes: skuCoverageNotes(skuWeeks ?? [], daily ?? [], dates.fromDay, dates.toDay),
   });
-  // BHR-15: Offline's Net in Compare channels takes out the event costs of the dates shown (null = none read: Net stays the POS net, no note).
-  const costs = view.channels.some((c) => c.channel === 'offline' && c.revenue !== null) ? offlineEventCosts(costRows, view.fromDay, view.toDay) : null;
-  return costs ? {...view, channels: view.channels.map((c) => (c.channel === 'offline' && c.revenue !== null ? {...c, eventCosts: costs} : c))} : view;
+  // BHR-15: Offline's Net in Compare channels takes out the event costs of the dates shown, in By channel and in every Over time bar (each bar its
+  // own days). No plan data read (null) = Net stays the POS net, no note.
+  const cost = <T extends {fromDay: string; toDay: string; channels: SalesRangeView['channels']}>(x: T): T => ({...x, channels: withOfflineEventCosts(x.channels, costRows, x.fromDay, x.toDay)});
+  return {...cost(view), series: {week: view.series.week.map(cost), month: view.series.month.map(cost)}};
 }
