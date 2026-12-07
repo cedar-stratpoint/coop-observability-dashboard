@@ -230,13 +230,13 @@ export const REQUIRED_COUNT = LINES.length;
 /* ---------- BHR-15: Event costs broken into 4 typed lines ---------- */
 
 /**
- * The 4 lines Event costs (row 61) is the sum of (Syl, Dec 4 ask 5: Offline net after rent, Ditas, drivers and samples). Typed every month in pesos,
+ * The 4 lines Event costs (row 61) is the sum of (Syl, Dec 4 ask 5: Offline net after rent, Ditas, transport (Syl: "drivers") and samples). Typed every month in pesos,
  * like any cost line, but NOT among the 21 lines that close a month: event_costs stays the stored, required line. The save RPC (plan_set_actual)
  * keeps it equal to the 4 lines; rollUpEventCosts is the same rule for the page, so the grid moves the moment a line is saved.
  */
 export type EventCostPartId = 'event_rent' | 'event_manpower' | 'event_drivers' | 'event_samples';
 export const EVENT_COST_PARTS: readonly {id: EventCostPartId; label: string}[] = [
-  {id: 'event_rent', label: 'Booth / venue rent'}, {id: 'event_manpower', label: 'Ditas & manpower'}, {id: 'event_drivers', label: 'Drivers'}, {id: 'event_samples', label: 'Samples'},
+  {id: 'event_rent', label: 'Booth / venue rent'}, {id: 'event_manpower', label: 'Ditas & manpower'}, {id: 'event_drivers', label: 'Transport'}, {id: 'event_samples', label: 'Samples'},
 ];
 export const EVENT_COST_PART_IDS: readonly string[] = EVENT_COST_PARTS.map((p) => p.id);
 export const isEventCostPart = (id: unknown): id is EventCostPartId => EVENT_COST_PART_IDS.includes(id as string);

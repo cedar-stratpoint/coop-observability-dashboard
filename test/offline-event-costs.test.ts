@@ -16,7 +16,7 @@ describe('offlineEventCosts', () => {
     expect(c.total).toBe(79_700);
     expect(c.lines).toEqual([
       {label: 'Booth / venue rent', amount: 36_000, month: '2026-11-01'}, {label: 'Ditas & manpower', amount: 28_000, month: '2026-11-01'},
-      {label: 'Drivers', amount: 9_500, month: '2026-11-01'}, {label: 'Samples', amount: 6_200, month: '2026-11-01'},
+      {label: 'Transport', amount: 9_500, month: '2026-11-01'}, {label: 'Samples', amount: 6_200, month: '2026-11-01'},
     ]);
     expect(c.note).toBeNull();
     expect(revenueFor({revenue: 289_360, gross: 300_000, eventCosts: c}, 'net')).toBe(209_660);

@@ -1,5 +1,5 @@
 // BHR-15 (Syl, Dec 4 ask 5: "Makita natin yung net"): the Sales page's Offline NET after event costs. Pure, no I/O.
-// Event costs are a monthly P&L line (plan_actuals: event_costs, the sum of booth / venue rent, Ditas & manpower, drivers and samples), and the Sales
+// Event costs are a monthly P&L line (plan_actuals: event_costs, the sum of booth / venue rent, Ditas & manpower, transport and samples), and the Sales
 // page shows any dates. So for the dates shown: a whole month takes its Event costs, part of a month takes its share by days (Manila days, the days of
 // the range inside that month ÷ the days in the month), a month with no Event costs yet is named (its days are not taken out, the note says so), and
 // the days before the plan's first month have none to take out. Only Offline's Net changes; Gross, orders and AOV never do (src/period-rollup.ts revenueFor).
