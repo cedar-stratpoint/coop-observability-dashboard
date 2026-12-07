@@ -565,7 +565,7 @@ export const PLAN_PNL_TOOL: ToolDefinition = {
     'The Business Health Report (/health-report): the plan\'s monthly P&L worksheet, actual vs target, with exactly the numbers that page shows. ' +
     'Call it for any P&L, plan, target or budget question: GMV vs target, COGS, CM1 / CM2 / CM3 (total, or by channel: Marketplace, Website, Events, in ₱ and % of GMV), platform fees, ad spend, overhead, EBITDA or net income (the worksheet\'s bottom line is EBITDA: it has no tax or interest lines), cash, inventory coverage, customers, CAC, "did we hit target". ' +
     'Each month says whether it is closed, then rows [line, actual, target, status, why] (units lists each line\'s unit): ₱ in whole pesos, % to one decimal; status met / missed / waiting (no actual yet: say waiting and why, never 0) / partial (understated) / in progress (current month, not judged) / not judged. Quote the rows; never compute a P&L figure yourself. ' +
-    'Omit months for every month so far, or pass months ["2026-11"]. lines keeps only the named lines (e.g. ["Marketplace CM3"]): use it before render_chart, so the chart has one line by month.',
+    'Pass months when the question names one (months ["2026-11"]); omit them for every month so far. lines keeps only the named lines (e.g. ["Marketplace CM3"]): use it before render_chart, so the chart has one line by month.',
   strict: false,
   input_schema: {
     type: 'object',

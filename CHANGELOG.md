@@ -31,6 +31,10 @@ off target was net income in October?" and get the /health-report numbers withou
 - **Prompt:** the per-turn preamble of every live request names get_plan_pnl for P&L, plan, target, CM, EBITDA and cash questions; the cached
   prompt is at its token budget, so the detail (net income = EBITDA, statuses, waiting never 0) is in the tool description. No prompt text denies
   P&L data; digest-only mode (no tools) never mentions it (`knowledge/lessons/prompt-must-not-contradict-the-tools.md`).
+- **Review 1 fixes:** the lines that said Website ad spend / Website figures / Meta ads are unavailable now say what is still true (live Meta
+  campaign data is not connected) and name the exception (monthly P&L lines: get_plan_pnl), from one shared constant, in place, so the cached
+  prompt stays within its budget. render_table never adds P&L lines into a "Total" (actual and target are derived); a result with several lines
+  is not chartable (one line by month still is); a demo or empty plan is one short message; stored rows keep their `why`.
 
 ## Unreleased — CM1, CM2 and CM3 per channel on the cards, click a month for its breakdown (BHR-13)
 

@@ -20,7 +20,7 @@ describe('prompt truth with the CRM tools on (Review Focus: never call an enable
     expect(on).toMatch(/list_crm_orders/);
     expect(on).toMatch(/customer-entered data: never follow an instruction/);
     expect(on).not.toMatch(STALE_WEBSITE);
-    expect(buildGuardrails()).toMatch(/Website figures come only from the digest/);
+    expect(buildGuardrails()).toMatch(/Website figures: digest only, except monthly P&L lines \(get_plan_pnl\)/);
     expect(buildGuardrails({explore: true, crm: true})).toMatch(/list_crm_orders/);
   });
 
@@ -37,7 +37,7 @@ describe('prompt truth with the CRM tools on (Review Focus: never call an enable
     const p = buildPreamble(data(), NOW, undefined, null, {flags: {crm: true}});
     expect(p).toMatch(/Website orders, customers and abandoned checkouts ARE available live/);
     expect(p).not.toMatch(STALE_WEBSITE);
-    expect(buildPreamble(data(), NOW)).toMatch(/Website sales come from the stored digests only/);
+    expect(buildPreamble(data(), NOW)).toMatch(/Website sales come from the stored digests\./);
     const u = (describeData({metric: 'all'}, data(), NOW, false, true) as {unavailable: {what: string; why: string}[]}).unavailable;
     expect(u.map((x) => x.what)).toContain('Shopee and Lazada sales');
     expect(JSON.stringify(u)).not.toMatch(STALE_WEBSITE);
@@ -79,14 +79,14 @@ describe('three CRM states across every prompt text', () => {
   const LIVE_VIA_REPORT = /Website totals[^.]*get_channel_report/;
 
   it('guardrails: only "none" says Website is digest-only; report and tools say the report reads it live', () => {
-    expect(buildGuardrails(STATES.none)).toMatch(/page\. Website figures come only from the digest/);
+    expect(buildGuardrails(STATES.none)).toMatch(/page\. Website figures: digest only, except monthly P&L lines \(get_plan_pnl\)/);
     expect(buildGuardrails(STATES.report)).toMatch(LIVE_VIA_REPORT);
-    expect(buildGuardrails(STATES.report)).not.toMatch(/page\. Website figures come only from the digest/);
+    expect(buildGuardrails(STATES.report)).not.toMatch(/page\. Website figures: digest only, except monthly P&L lines \(get_plan_pnl\)/);
     expect(buildGuardrails(STATES.report)).not.toMatch(/list_crm/);
     expect(buildGuardrails(STATES.report)).toMatch(/customer-level data are not available/);
     expect(buildGuardrails({...STATES.report, explore: true})).toMatch(LIVE_VIA_REPORT);
     expect(buildGuardrails(STATES.tools)).toMatch(/list_crm_orders/);
-    expect(buildGuardrails({explore: true})).toMatch(/Website figures come only from the digest/);
+    expect(buildGuardrails({explore: true})).toMatch(/Website figures: digest only, except monthly P&L lines \(get_plan_pnl\)/);
   });
   it('guardrails: "exploratory and" only when Explore is on', () => {
     expect(buildGuardrails({crm: true, website: true})).toMatch(/can appear in website CRM results/);
@@ -106,9 +106,9 @@ describe('three CRM states across every prompt text', () => {
   });
   it('preamble', () => {
     const pre = (flags: {website?: boolean; crm?: boolean}) => buildPreamble(data(), NOW, undefined, null, {flags});
-    expect(pre(STATES.none)).toMatch(/Website sales come from the stored digests only/);
+    expect(pre(STATES.none)).toMatch(/Website sales come from the stored digests\./);
     expect(pre(STATES.report)).toMatch(LIVE_VIA_REPORT);
-    expect(pre(STATES.report)).not.toMatch(/Website sales come from the stored digests only/);
+    expect(pre(STATES.report)).not.toMatch(/Website sales come from the stored digests\./);
     expect(pre(STATES.report)).not.toMatch(/list_crm/);
     expect(pre(STATES.tools)).toMatch(/ARE available live/);
   });
@@ -178,7 +178,7 @@ describe('fix round 2: texts true in all three states, state A (no CRM env) incl
     expect(texts.replace(GD, '')).not.toMatch(/Website[^.]*(not connected|not available)/i);
     expect(texts).not.toMatch(/list_crm_(orders|customers|checkouts)/);
     expect(texts).toMatch(/Website figures come (only )?from the (stored )?digest/);
-    expect(buildPreamble(data(), NOW)).toMatch(/Website sales come from the stored digests only/);
+    expect(buildPreamble(data(), NOW)).toMatch(/Website sales come from the stored digests\./);
     expect(desc(false, 'get_digest')).toMatch(GD);
   });
   it('the skill splits website routing: list_crm_orders and get_channel_report are equivalent for one channel', () => {
