@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — "Drivers" is now "Transport" (BHR-15 follow-up, Dec 7)
+
+Owner 2026-12-07: Syl's "drivers" means getting stock and the booth to events, so the 4th Event costs line reads **Transport** (driver fees, gas, toll) on the worksheet, the breakdown modal, the Events card tip, the Sales Offline breakdown and Ask Coop. Label only: the saved line keeps its id `event_drivers`, so no SQL and no data change.
+
 ## Unreleased — Event costs broken into 4 lines, Offline net after event costs (BHR-15)
 
 Syl 2026-12-04 (ask 5 of `knowledge/tasks/2026-12-04-syl-5-asks-plan.md`): "Offline net after rent, Ditas, drivers, samples" ("Makita natin yung

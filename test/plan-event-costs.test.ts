@@ -1,4 +1,4 @@
-// BHR-15: Event costs (row 61) broken into 4 typed lines, Booth / venue rent, Ditas & manpower, Drivers, Samples. event_costs stays the stored,
+// BHR-15: Event costs (row 61) broken into 4 typed lines, Booth / venue rent, Ditas & manpower, Transport, Samples. event_costs stays the stored,
 // required line: plan_set_actual rolls the 4 lines up into it (supabase/plan_report.sql) and rollUpEventCosts is the same rule for the page.
 // Synthetic numbers only (the repo is public, no plan figure).
 import {readFileSync} from 'node:fs';
@@ -23,7 +23,7 @@ describe('the 4 lines', () => {
     expect(EVENT_COST_PART_IDS).toEqual(['event_rent', 'event_manpower', 'event_drivers', 'event_samples']);
     expect(EVENT_PART_ROWS).toEqual([61.1, 61.2, 61.3, 61.4]);
     expect(EVENT_PART_ROWS.map((r) => TYPED_ROW[r])).toEqual(EVENT_COST_PART_IDS);
-    expect(EVENT_PART_ROWS.map(rowName)).toEqual(['Booth / venue rent', 'Ditas & manpower', 'Drivers', 'Samples']);
+    expect(EVENT_PART_ROWS.map(rowName)).toEqual(['Booth / venue rent', 'Ditas & manpower', 'Transport', 'Samples']);
     expect(EVENT_PART_ROWS.map(actualKind)).toEqual(['typed', 'typed', 'typed', 'typed']);
   });
   it('are saved like any cost line: pesos, never negative', () => {
@@ -36,7 +36,7 @@ describe('the 4 lines', () => {
   it('Event costs (row 61) is worked out, never typed in its own cell: = the 4 lines', () => {
     expect(actualKind(61)).toBe('computed');
     expect(actualSource(61)).toMatchObject({kind: 'calc', feeds: EVENT_PART_ROWS});
-    expect(namedFormula(actualSource(61)!.from)).toBe('Booth / venue rent + Ditas & manpower + Drivers + Samples');
+    expect(namedFormula(actualSource(61)!.from)).toBe('Booth / venue rent + Ditas & manpower + Transport + Samples');
     expect(computedInfo(61, 'actual')!.feeds.map((f) => f.line)).toEqual(EVENT_COST_PART_IDS);
     expect(TYPED_ROW[61]).toBe('event_costs'); // still the stored line History, Close month and the SQL allowlist name
   });
@@ -171,7 +171,7 @@ describe('Ask Coop get_plan_pnl', () => {
     const r = rows(withParts(raw, 3, [300, 200, 100, 50]), 3);
     const names = r.map((x) => x.line);
     const k = names.indexOf('Events cost');
-    expect(names.slice(k, k + 5)).toEqual(['Events cost', 'Booth / venue rent', 'Ditas & manpower', 'Drivers', 'Samples']);
+    expect(names.slice(k, k + 5)).toEqual(['Events cost', 'Booth / venue rent', 'Ditas & manpower', 'Transport', 'Samples']);
     expect(r[k].actual).toBe(650);
     expect(r.slice(k + 1, k + 5).map((x) => x.actual)).toEqual([300, 200, 100, 50]);
   });
