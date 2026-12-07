@@ -315,7 +315,7 @@ const AFORMULA = (first: string): Readonly<Record<number, string>> => ({
   83: `last month's stock (${first}: opening stock) + stock bought − COGS`, 84: "stock on hand ÷ next month's planned COGS",
   121: `last month's base + last month's new customers (${first}: opening customers)`,
   8: "this month's Marketplace GMV ÷ last month's − 1", 12: "this month's Website GMV ÷ last month's − 1",
-  61: 'booth / venue rent + Ditas & manpower + drivers + samples',
+  61: 'booth / venue rent + Ditas & manpower + transport + samples',
   24: 'Marketplace COGS ÷ Marketplace GMV', 25: 'Website COGS ÷ Website GMV', 26: 'Events COGS ÷ Events GMV', 30: 'fulfilment ÷ (Marketplace + Website GMV)',
 });
 /** Target-only wording for the rows the workbook makes formulas in some months (the website share, the restock plug). */

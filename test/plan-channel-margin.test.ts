@@ -26,7 +26,7 @@ describe('channelNetCells', () => {
   it('BHR-15: the Events card says "net after event costs" and its tip lists the 4 lines', () => {
     expect(NET_LABEL.gmv_events).toEqual({label: 'net after event costs', waiting: 'net waiting, fill Event costs'});
     expect(NET_LABEL.gmv_marketplace).toEqual({label: 'net', waiting: 'net waiting'});
-    expect(NET_HELP.gmv_events).toMatch(/Events GMV .* − Event costs \(booth \/ venue rent \+ Ditas & manpower \+ drivers \+ samples\)/);
+    expect(NET_HELP.gmv_events).toMatch(/Events GMV .* − Event costs \(booth \/ venue rent \+ Ditas & manpower \+ transport \+ samples\)/);
   });
   it('Website net = the website net cells, never its gross GMV', () => {
     const net = [ok(90_000), GAP, partial(10_000)];
