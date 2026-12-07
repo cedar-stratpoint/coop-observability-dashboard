@@ -1,7 +1,7 @@
 // BHR-10 Slice B: the History drawer's data, pure. plan_actuals_log entries (PlanLogEntry, newest first) become what the drawer shows: who, when, the
 // line named the way the sheet names it (rowName, never a raw metric id), old -> new, a badge, and whether Revert is offered. Revert is the same save
 // the grid makes with the entry's old value, so it is logged as a new entry and nothing is deleted.
-import {INPUT_TARGET_IDS, PLAN_MONTHS, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, readTypedMeta, type PlanLogEntry, type TypedMeta} from './plan-compute';
+import {INPUT_TARGET_IDS, PLAN_MONTHS, holdsTarget, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, readTypedMeta, type PlanLogEntry, type TypedMeta} from './plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, fmtCell, isSingle, rowName, sheetRow, targetId, type SheetRow} from './plan-sheet';
 import {STEPPED_FROM, lineLabel} from './plan-model';
 import {isInputCell, isInputTargetId, type TargetChange} from './plan-save';
@@ -174,7 +174,7 @@ export const SETTING_CELL = 'setting';
 export const targetCell = (metric: string, month: string): CellRef => ({month: isSettingTarget(metric) ? SETTING_CELL : month, metric: `${TARGET_PREFIX}${metric}`});
 /** The target id of a target cell, null for any other cell. */
 export const targetOf = (cell: CellRef | null | undefined): string | null => (cell?.metric.startsWith(TARGET_PREFIX) ? cell.metric.slice(TARGET_PREFIX.length) : null);
-const TARGET_ROW = new Map<string, SheetRow>(SHEET_ROWS.filter((r) => r.unit).map((r) => [targetId(r), r]));
+const TARGET_ROW = new Map<string, SheetRow>(SHEET_ROWS.filter(holdsTarget).map((r) => [targetId(r), r]));
 export const targetRow = (metric: string): SheetRow | undefined => TARGET_ROW.get(metric);
 
 /** A target value as History says it: pesos in full (₱1,250,000), anything else as the grid formats the row. */

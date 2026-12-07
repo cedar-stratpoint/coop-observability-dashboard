@@ -13,7 +13,10 @@ const ok = (value: number): ActualCell => ({value, state: 'ok'});
 
 describe('AC1: the row map is the sheet, rows 4 to 125 in order', () => {
   it('has exactly one entry per sheet row 4..125, in order; scratch rows 148 to 152 are not in it', () => {
-    expect(SHEET_ROWS.map((r) => r.row)).toEqual(range(4, 125));
+    expect(SHEET_ROWS.filter((r) => !r.actualOnly).map((r) => r.row)).toEqual(range(4, 125));
+    // BHR-15: the only rows Coop adds are the 4 event cost lines, actual only, right under row 61 (61.1-61.4: never a workbook row number).
+    expect(SHEET_ROWS.filter((r) => r.actualOnly).map((r) => [r.row, r.id])).toEqual([[61.1, 'event_rent'], [61.2, 'event_manpower'], [61.3, 'event_drivers'], [61.4, 'event_samples']]);
+    expect(SHEET_ROWS.map((r) => r.row)).toEqual([...range(4, 61), 61.1, 61.2, 61.3, 61.4, ...range(62, 125)]);
     for (const r of [148, 149, 150, 151, 152]) expect(SHEET_ROWS.some((x) => x.row === r)).toBe(false);
   });
   it('section headers, label-only rows, spacers and static rows sit where the sheet has them', () => {
@@ -68,7 +71,7 @@ describe('AC2: the INPUTS — DRIVERS block (rows 5 to 46) is collapsed by defau
     expect(shut[0]).toBe(5);
     expect(shut[1]).toBe(47);
     const open = shownRows(true).map((r) => r.row);
-    expect(open).toEqual(range(5, 125)); // row 4 is the table head
+    expect(open).toEqual([...range(5, 61), 61.1, 61.2, 61.3, 61.4, ...range(62, 125)]); // row 4 is the table head; BHR-15 lines under 61
   });
 });
 

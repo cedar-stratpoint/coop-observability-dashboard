@@ -9,13 +9,13 @@ import {INPUT_TARGET_IDS, SETTING_TARGET_IDS, assemblePlan, assumptionsAt, deriv
 import {SHEET_TARGET_IDS, sheetActuals} from '../src/plan-sheet';
 import {SETTING_CELL, mapTargetChanges, mergeHistory, isAutoReason, targetCell, targetHistoryItems, targetRevertPayload, targetReason, type PlanTargetChange} from '../src/plan-history';
 
-const rows = SHEET as {row: number; kind: string; id?: string; unit?: string; single?: boolean}[];
+const rows = SHEET as {row: number; kind: string; id?: string; unit?: string; single?: boolean; actualOnly?: boolean}[];
 const idOf = (r: {row: number; id?: string}) => r.id ?? `r${r.row}`;
 const STATIC_COMPUTED = [103, 107, 108, 110, 111];
 
 describe('which targets may be typed', () => {
   it('every input row of the sheet and the static rows that are inputs; no formula, check or computed static row', () => {
-    const expected = rows.filter((r) => r.unit && (r.kind === 'input' || (r.kind === 'static' && !STATIC_COMPUTED.includes(r.row)))).map(idOf);
+    const expected = rows.filter((r) => r.unit && !r.actualOnly && (r.kind === 'input' || (r.kind === 'static' && !STATIC_COMPUTED.includes(r.row)))).map(idOf);
     expect([...INPUT_TARGET_IDS]).toEqual(expected);
     for (const r of rows.filter((x) => x.kind === 'formula' || x.kind === 'check' || STATIC_COMPUTED.includes(x.row))) expect(INPUT_TARGET_IDS, idOf(r)).not.toContain(idOf(r));
   });

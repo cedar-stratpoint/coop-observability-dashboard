@@ -150,8 +150,13 @@ export interface PlanTargetRow {month: string; metric: string; value: number | s
 
 /** A Business Plan sheet row's target id: the page's own id where it has one (gmv_total, cash, ...), else `r<row>` (BHR-06, src/plan-sheet.json). */
 export const sheetTargetId = (r: {row: number; id?: string}): string => r.id ?? `r${r.row}`;
+/**
+ * A sheet row that holds a TARGET series: every value row except the actual-only lines Coop adds under a workbook row (BHR-15: the 4 event cost lines
+ * under row 61, sheet rows 61.1-61.4, which have no workbook value and no target).
+ */
+export const holdsTarget = (r: {unit?: string; actualOnly?: boolean}): boolean => !!r.unit && !r.actualOnly;
 /** Every sheet row that holds a value: the plan keeps a target series for each. */
-const extraTargetIds: readonly string[] = (SHEET_JSON as {row: number; id?: string; unit?: string}[]).filter((r) => r.unit).map(sheetTargetId);
+const extraTargetIds: readonly string[] = (SHEET_JSON as {row: number; id?: string; unit?: string; actualOnly?: boolean}[]).filter(holdsTarget).map(sheetTargetId);
 /** Rows of one plan version -> PlanData. Months come from the rows, sorted; a metric with no row in a month is null (a gap, never 0). */
 export function assemblePlan(label: string, rows: readonly PlanTargetRow[], versionId: number | null = null, fallbackMonths: readonly string[] = []): PlanData {
   const fromRows = [...new Set(rows.map((r) => r.month))].sort();
@@ -222,6 +227,20 @@ export const LINE_IDS: readonly string[] = LINES.map((l) => l.id);
 /** How many typed lines a month needs before it can close. */
 export const REQUIRED_COUNT = LINES.length;
 
+/* ---------- BHR-15: Event costs broken into 4 typed lines ---------- */
+
+/**
+ * The 4 lines Event costs (row 61) is the sum of (Syl, Dec 4 ask 5: Offline net after rent, Ditas, drivers and samples). Typed every month in pesos,
+ * like any cost line, but NOT among the 21 lines that close a month: event_costs stays the stored, required line. The save RPC (plan_set_actual)
+ * keeps it equal to the 4 lines; rollUpEventCosts is the same rule for the page, so the grid moves the moment a line is saved.
+ */
+export type EventCostPartId = 'event_rent' | 'event_manpower' | 'event_drivers' | 'event_samples';
+export const EVENT_COST_PARTS: readonly {id: EventCostPartId; label: string}[] = [
+  {id: 'event_rent', label: 'Booth / venue rent'}, {id: 'event_manpower', label: 'Ditas & manpower'}, {id: 'event_drivers', label: 'Drivers'}, {id: 'event_samples', label: 'Samples'},
+];
+export const EVENT_COST_PART_IDS: readonly string[] = EVENT_COST_PARTS.map((p) => p.id);
+export const isEventCostPart = (id: unknown): id is EventCostPartId => EVENT_COST_PART_IDS.includes(id as string);
+
 /** Row labels of the typed lines in the grid (the prototype's wording; LINES keeps the short names used elsewhere). */
 export const GRID_LINE_LABEL: Record<string, string> = {
   roas: 'ROAS: paid GMV per peso of ad spend', opening_cash: 'Opening cash (bank balance at Aug 1)', opening_inventory: 'Opening stock at Aug 1', opening_customers: 'Opening active customers at Aug 1',
@@ -229,13 +248,13 @@ export const GRID_LINE_LABEL: Record<string, string> = {
   salaries: 'Salaries', rent: 'Rent', accounting: 'Accounting', tech: 'Tech costs', growth_consultant: 'Growth consultant', rnd: 'R&D / product dev, testing and sampling',
   overhead: 'Total company overhead', marketplace_cogs: 'Marketplace COGS', website_cogs: 'Website COGS', events_cogs: 'Events COGS', cogs: 'Total COGS',
   platform_fees: 'Platform fees paid', fulfilment: 'Fulfilment and delivery cost',
-  event_costs: 'Event costs', ad_marketplace: 'Marketplace ad spend', ad_website: 'Website ad spend', event_marketing: 'Event marketing', content_socials: 'Content and socials spend', other_spend: 'Other spend', ad_total: 'Total ad spend',
+  event_costs: 'Event costs', ...Object.fromEntries(EVENT_COST_PARTS.map((p) => [p.id, p.label])), ad_marketplace: 'Marketplace ad spend', ad_website: 'Website ad spend', event_marketing: 'Event marketing', content_socials: 'Content and socials spend', other_spend: 'Other spend', ad_total: 'Total ad spend',
 };
 
 /** Server-side check of one typed value (pesos). null = clearing the cell. Returns an error message, or null when fine. */
 export function validateLine(metric: unknown, amount: unknown): string | null {
   const over = isOverride(metric);
-  const line = LINES.find((l) => l.id === metric) ?? measureOf(metric as string) ?? (over ? {label: OVERRIDE_LABEL[metric]} : undefined);
+  const line = LINES.find((l) => l.id === metric) ?? measureOf(metric as string) ?? partOf(metric as string) ?? (over ? {label: OVERRIDE_LABEL[metric]} : undefined);
   if (!line) return 'Unknown line.';
   if (amount === null) return null;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return 'Enter a number.';
@@ -283,8 +302,59 @@ export const MEASURE_LINES: readonly MeasureLineDef[] = [
   // Opening stock and opening customers are typed by an admin (the workbook's values are plan assumptions, never actuals: BHR-06); until one is typed the stock and customer rows wait. First month only, never needed to close.
   {id: 'opening_inventory', label: 'Opening stock', unit: 'php'}, {id: 'opening_customers', label: 'Opening customers', unit: 'count'},
 ];
-export const ALL_LINE_IDS: readonly string[] = [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id)];
+
+/* ---------- BHR-15: Event costs follows its 4 lines ---------- */
+
+/**
+ * How month i's Event costs is held: legacy = typed as one total (stored, none of the 4 lines), split = all 4 lines typed (the total is their sum),
+ * waiting = some of the 4 typed (the total waits for the rest), empty = nothing typed yet.
+ */
+export type EventCostsMode = 'legacy' | 'split' | 'waiting' | 'empty';
+export function eventCostsMode(lines: LineSeries, i: number): EventCostsMode {
+  const n = EVENT_COST_PART_IDS.filter((id) => typeof lines[id]?.[i] === 'number').length;
+  if (n === EVENT_COST_PART_IDS.length) return 'split';
+  if (n > 0) return 'waiting';
+  return typeof lines.event_costs?.[i] === 'number' ? 'legacy' : 'empty';
+}
+/**
+ * Month i's Event costs after one of its 4 lines changed, as plan_set_actual writes it: all 4 = their sum (whole centavos); some = empty (waiting);
+ * none = left as it was (a total typed as one number stands). Never mutates `lines`.
+ */
+export function rollUpEventCosts(lines: LineSeries, i: number): LineSeries {
+  const parts = EVENT_COST_PART_IDS.map((id) => lines[id]?.[i]);
+  const have = parts.filter((v): v is number => typeof v === 'number');
+  if (have.length === 0) return lines;
+  const total = have.length === parts.length ? Math.round(have.reduce((t, v) => t + v, 0) * 100) / 100 : null;
+  const series = [...(lines.event_costs ?? [])];
+  while (series.length <= i) series.push(null);
+  series[i] = total;
+  return {...lines, event_costs: series};
+}
+/** One typed line set (null = cleared) in month i, with the save's side effect: a change to one of the 4 event cost lines rolls up Event costs. Never mutates `lines`. */
+export function setLine(lines: LineSeries, metric: string, i: number, value: number | null): LineSeries {
+  const series = [...(lines[metric] ?? [])];
+  while (series.length <= i) series.push(null);
+  series[i] = value;
+  const next = {...lines, [metric]: series};
+  return isEventCostPart(metric) ? rollUpEventCosts(next, i) : next;
+}
+
+/**
+ * The Undo of a split: a save that typed event cost lines into a month whose Event costs was typed as one total. Undoing the lines leaves Event costs
+ * empty (the RPC cleared it when the first line came in), so Undo also puts the one total back: per such month, the total before the save.
+ */
+export function splitUndo(before: LineSeries, saved: readonly {month: string; metric: string}[], months: readonly string[]): {month: string; amount: number}[] {
+  const out: {month: string; amount: number}[] = [];
+  for (const m of new Set(saved.filter((s) => isEventCostPart(s.metric)).map((s) => s.month))) {
+    const i = months.indexOf(m), amount = before.event_costs?.[i];
+    if (i >= 0 && typeof amount === 'number' && eventCostsMode(before, i) === 'legacy') out.push({month: m, amount});
+  }
+  return out;
+}
+
+export const ALL_LINE_IDS: readonly string[] = [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...EVENT_COST_PART_IDS];
 const measureOf = (id: string) => MEASURE_LINES.find((l) => l.id === id);
+const partOf = (id: string) => EVENT_COST_PARTS.find((l) => l.id === id);
 /** Unit a line is typed and stored in. The lines are typed in thousands of pesos and stored in pesos; ROAS is typed and stored as it is. */
 export const lineUnit = (id: string): PlanUnit => measureOf(id)?.unit ?? 'php';
 
@@ -391,17 +461,20 @@ export function lastPastMonths(months: readonly string[], nowKey: string): numbe
 }
 
 /** The lines that close a month, in sheet row order (33-38, 41, 52-54, 59-61, 66-70, 87-89): the order Enter and "Fill in" walk. */
-const SHEET_ROW_OF = new Map((SHEET_JSON as {row: number; id?: string; unit?: string}[]).filter((r) => r.unit).map((r) => [sheetTargetId(r), r.row]));
+const SHEET_ROW_OF = new Map((SHEET_JSON as {row: number; id?: string; unit?: string; actualOnly?: boolean}[]).filter(holdsTarget).map((r) => [sheetTargetId(r), r.row]));
 export const REQUIRED_LINE_ORDER: readonly string[] = LINES.map((l) => l.id).sort((a, b) => (SHEET_ROW_OF.get(LINE_TARGET_ID[a]) ?? 0) - (SHEET_ROW_OF.get(LINE_TARGET_ID[b]) ?? 0));
 /**
  * The next still-empty required line of month i, walking the grid order from just after `after` and wrapping (so the cell you are on comes last).
  * `treatFilled` = a line being saved right now (typed but not back from the server yet). Null when all are in. A real 0 counts as filled.
  */
 export function nextEmptyLine(lines: LineSeries, i: number, after: string | null = null, treatFilled?: string): string | null {
-  const k = after ? REQUIRED_LINE_ORDER.indexOf(after) : -1;
-  const order = [...REQUIRED_LINE_ORDER.slice(k + 1), ...REQUIRED_LINE_ORDER.slice(0, k + 1)];
-  return order.find((id) => id !== treatFilled && typeof lines[id]?.[i] !== 'number') ?? null;
+  // BHR-15: Event costs is filled through its 4 lines, so the walk visits those (while the month's Event costs is still empty) in its place.
+  const k = after ? FILL_ORDER.indexOf(after === 'event_costs' ? EVENT_COST_PART_IDS[EVENT_COST_PART_IDS.length - 1] : after) : -1;
+  const order = [...FILL_ORDER.slice(k + 1), ...FILL_ORDER.slice(0, k + 1)];
+  const empty = (id: string) => id !== treatFilled && typeof lines[id]?.[i] !== 'number';
+  return order.find((id) => empty(id) && (!isEventCostPart(id) || typeof lines.event_costs?.[i] !== 'number')) ?? null;
 }
+const FILL_ORDER: readonly string[] = REQUIRED_LINE_ORDER.flatMap((id) => (id === 'event_costs' ? EVENT_COST_PART_IDS : [id]));
 /** Whole days from the last day of `month` to `today` ('YYYY-MM-DD'); 0 on the last day itself. */
 export function daysSinceMonthEnd(month: string, today: string): number {
   const t = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
@@ -456,8 +529,8 @@ export function targetInputText(unit: PlanUnit, value: number): string {
  * (target_ids); its setting_ids are SETTING_TARGET_IDS (test/plan-target-edit.test.ts keeps both lists equal).
  */
 const STATIC_COMPUTED_ROWS: readonly number[] = [103, 107, 108, 110, 111];
-type SheetJsonRow = {row: number; id?: string; unit?: string; kind: string; single?: boolean};
-const INPUT_ROWS = (SHEET_JSON as SheetJsonRow[]).filter((r) => r.unit && (r.kind === 'input' || (r.kind === 'static' && !STATIC_COMPUTED_ROWS.includes(r.row))));
+type SheetJsonRow = {row: number; id?: string; unit?: string; kind: string; single?: boolean; actualOnly?: boolean};
+const INPUT_ROWS = (SHEET_JSON as SheetJsonRow[]).filter((r) => holdsTarget(r) && (r.kind === 'input' || (r.kind === 'static' && !STATIC_COMPUTED_ROWS.includes(r.row))));
 export const INPUT_TARGET_IDS: readonly string[] = INPUT_ROWS.map(sheetTargetId);
 /** One value for the whole plan (stored repeated in every month): a single input or a static input. The engine writes every month of the new version. */
 export const SETTING_TARGET_IDS: readonly string[] = INPUT_ROWS.filter((r) => r.single || r.kind === 'static').map(sheetTargetId);
@@ -727,7 +800,7 @@ export function readTypedMeta(x: unknown): TypedMeta | null {
   return {line, side, month, value, ...(before !== undefined ? {before} : {}), ...(achieved !== undefined ? {achieved} : {})};
 }
 const LOG_ACTIONS: ReadonlySet<string> = new Set(['edit', 'clear', 'close', 'unlock']);
-const LOG_METRICS: ReadonlySet<string> = new Set([...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...OVERRIDE_IDS]);
+const LOG_METRICS: ReadonlySet<string> = new Set([...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...EVENT_COST_PART_IDS, ...OVERRIDE_IDS]);
 /**
  * plan_actuals_log rows -> the page's log, newest first. A row the page cannot name is dropped, never shown with a raw id: an unknown metric or
  * action, a month outside the plan, no time or actor, a value that is not a number.
