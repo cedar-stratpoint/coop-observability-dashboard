@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Website shows its Gross on the weekly Sales view (Dec 7)
+
+Owner 2026-12-07: Sales → Compare channels → Revenue → Gross showed "—" for Website on a week ("not in the weekly digest; pick dates to see it").
+The stamped digest has no gross, so the week view now reads the week's CRM orders (the same source and rule as the date-range view:
+`websiteRangeMetrics`, Σ line price × quantity before discounts) and passes it in as `websiteGross`. Fail-soft: a CRM read error keeps "—"
+with "could not read the week's website orders". Net, totals and the other channels are unchanged.
+
 ## Unreleased — "Drivers" is now "Transport" (BHR-15 follow-up, Dec 7)
 
 Owner 2026-12-07: Syl's "drivers" means getting stock and the booth to events, so the 4th Event costs line reads **Transport** (driver fees, gas, toll) on the worksheet, the breakdown modal, the Events card tip, the Sales Offline breakdown and Ask Coop. Label only: the saved line keeps its id `event_drivers`, so no SQL and no data change.
