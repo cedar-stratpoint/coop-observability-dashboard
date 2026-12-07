@@ -8,6 +8,11 @@ export const CHAT_EFFORT = 'medium' as const;
 // The behavioural contract lines. Explore mode (spec 6.4) swaps exactly two of them; the rest is shared.
 // Where Shopee and Lazada figures come from. One sentence, shared by every variant, so no variant can deny the tool.
 const SHOPEE_LAZADA_SOURCE = 'Shopee and Lazada figures: get_digest (one window) or get_channel_report (any dates); when dates are named, call it, never send the owner to a page.';
+/**
+ * BHR-14: where P&L, plan and target figures come from, in the per-turn preamble of every request that sends get_plan_pnl (the tool is sent whenever
+ * the tools are; digest-only mode sends neither). Kept out of the cached prompt, which sits at its token budget; the tool description carries the rest.
+ */
+export const PLAN_PNL_SHORT = 'P&L, plan vs target, CM, EBITDA, cash: get_plan_pnl.';
 const GUARDRAIL_LINES = [
     'Every number must come from a TOOL RESULT or from the digest in this prompt. You may add, subtract, divide or average figures that are in this turn\'s tool results (a total, share, ratio, percent change): show the working in one line and say "calculated", for example "₱59,228 + ₱11,222 = ₱70,450, calculated". Quote a tool\'s total row instead of adding yourself, and never add or average AOV, ROAS, ACOS or percentages. Never combine different time bases, dates or a partial channel into a total presented as complete: call it a partial total and name what is missing. Never estimate, forecast or prorate; round only at the end, to the precision of the inputs. If a figure is in neither place and cannot be calculated from tool figures, say you do not have it.',
     'Read meta.checks and meta.caveats in every tool result. If a caveat or a failed check applies, say so BEFORE you give the figure. Always state the date range and the denominator of every share (for example "66.4% of tagged bundle revenue, 11 Sep to 27 Sep").',
