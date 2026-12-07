@@ -8,6 +8,34 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Ask Coop answers P&L questions with the Health Report's numbers (BHR-14)
+
+Syl 2026-12-04 (ask 4 of `knowledge/tasks/2026-12-04-syl-5-asks-plan.md`): ask Ask Coop "what was Marketplace CM3 in November?" or "how far
+off target was net income in October?" and get the /health-report numbers without opening the worksheet. Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-14-ask-coop-pnl.md`, plan
+`knowledge/tasks/2026-12-07-bhr-14-implementation-plan.md`.
+
+- **Decision: the chat reuses the page's own loaders and compute, through a seam.** New `getPlanReport` (`src/plan-data.ts`) is the one read
+  of what the page shows (synced GMV, typed lines, closes, closed months judged against their own plan version); `app/health-report/page.tsx`
+  now calls it, and so does the new chat seam `app/api/chat/plan-seam.ts` (lazy-imported by the route, like `leads-seam.ts`; service-role reads,
+  no new database role, no SQL). `src/plan-pnl.ts` `planPnl` runs the page's steps (resolveActuals → sheetActuals → sheetStatus per row, cmMonths
+  per channel), so with no data change every figure Ask Coop quotes equals the page (pinned by `test/chat-plan-pnl.test.ts`).
+- **Tool `get_plan_pnl`** (`src/chat/plan-pnl-tool.ts`, sent whenever live): optional `months` (YYYY-MM, up to 12; default every month up to the
+  current one) and `lines` (narrow to named lines, e.g. "Marketplace CM3", so render_chart gets one line by month). Per month: closed flag,
+  phase, and every worksheet row with a value plus each channel's CM1 / CM2 / CM3 in ₱ and % of GMV, actual and target. ₱ whole pesos, % one
+  decimal; status met / missed / waiting / partial / in progress / not judged. A waiting cell is null with what it waits for, never 0. An
+  unreadable plan is a plain error the model repeats. The result is stored with an id for render_table / render_chart / render_kpi.
+- **Grammar cap:** the tool is not strict and validates its own input (unknown keys, bad months and unknown line names are refused with the
+  allowed values); strict schema bytes unchanged at 8,099 with everything on (`knowledge/lessons/strict-tool-grammar-cap.md`). Tool total with
+  everything on is now 25 (our own ceiling, raised from 24).
+- **Prompt:** the per-turn preamble of every live request names get_plan_pnl for P&L, plan, target, CM, EBITDA and cash questions; the cached
+  prompt is at its token budget, so the detail (net income = EBITDA, statuses, waiting never 0) is in the tool description. No prompt text denies
+  P&L data; digest-only mode (no tools) never mentions it (`knowledge/lessons/prompt-must-not-contradict-the-tools.md`).
+- **Review 1 fixes:** the lines that said Website ad spend / Website figures / Meta ads are unavailable now say what is still true (live Meta
+  campaign data is not connected) and name the exception (monthly P&L lines: get_plan_pnl), from one shared constant, in place, so the cached
+  prompt stays within its budget. render_table never adds P&L lines into a "Total" (actual and target are derived); a result with several lines
+  is not chartable (one line by month still is); a demo or empty plan is one short message; stored rows keep their `why`.
+
 ## Unreleased — CM1, CM2 and CM3 per channel on the cards, click a month for its breakdown (BHR-13)
 
 Syl 2026-12-04: "CM3 ng website, CM3 ng marketplace, CM3 ng events", to see which channel makes cash negative, and "gawin mong CM1, CM2,

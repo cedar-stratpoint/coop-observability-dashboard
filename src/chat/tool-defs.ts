@@ -557,6 +557,27 @@ export const CONTACTS_TOOL: ToolDefinition = {
   },
 };
 
+// BHR-14 (Syl, Dec 4 ask 4): the Business Health Report's P&L, the same numbers as /health-report. Not strict, like contacts: it adds nothing to
+// the compiled grammar; readPlanPnlInput() (plan-pnl-tool.ts) refuses unknown keys, bad months and unknown line names.
+export const PLAN_PNL_TOOL: ToolDefinition = {
+  name: 'get_plan_pnl',
+  description:
+    'The Business Health Report (/health-report): the plan\'s monthly P&L worksheet, actual vs target, with exactly the numbers that page shows. ' +
+    'Call it for any P&L, plan, target or budget question: GMV vs target, COGS, CM1 / CM2 / CM3 (total, or by channel: Marketplace, Website, Events, in ₱ and % of GMV), platform fees, ad spend, overhead, EBITDA or net income (the worksheet\'s bottom line is EBITDA: it has no tax or interest lines), cash, inventory coverage, customers, CAC, "did we hit target". ' +
+    'Each month says whether it is closed, then rows [line, actual, target, status, why] (units lists each line\'s unit): ₱ in whole pesos, % to one decimal; status met / missed / waiting (no actual yet: say waiting and why, never 0) / partial (understated) / in progress (current month, not judged) / not judged. Quote the rows; never compute a P&L figure yourself. ' +
+    'Pass months when the question names one (months ["2026-11"]); omit them for every month so far. lines keeps only the named lines (e.g. ["Marketplace CM3"]): use it before render_chart, so the chart has one line by month.',
+  strict: false,
+  input_schema: {
+    type: 'object',
+    properties: {
+      months: {type: 'array', items: {type: 'string'}, description: 'Plan months, YYYY-MM, at most 12. Omit for every month up to the current one.'},
+      lines: {type: 'array', items: {type: 'string'}, description: 'Line names exactly as the result names them, at most 20. Omit for every line.'},
+    },
+    required: [],
+    additionalProperties: false,
+  },
+};
+
 export const CHAT_TOOLS: readonly ToolDefinition[] = deepFreeze([describeData, queryMetric, getDigest, getChannelReport, lookupProduct, askOwner, renderKpi, renderChart, renderTable, setReportFilters, removeBlock, setReportTitle]);
 
 // Schema tools (spec 2.3): live from the database as the read-only login, merged with the catalog notes. Only domains with an open table.
@@ -578,22 +599,23 @@ const VARIANTS = new Map<string, readonly ToolDefinition[]>();
 /**
  * The tool list for one request: CHAT_TOOLS, plus run_query, list_tables and describe_table after query_metric (Explore users), plus
  * the CRM tools after get_channel_report (CRM configured and CHAT_CRM_TOOLS not off). set_report_title stays last and keeps the
- * cache breakpoint. Sizes: 12 base, 15 with Explore, 18 with the six CRM tools (crm_query and shopify_query included), 22 with Explore, CRM and `contacts`, 23 with `compare_sku` too.
- * Only STRICT tools are capped (20, and the compiled grammar sooner): 13 are strict here, their bytes are pinned in test/chat-tool-defs.test.ts; crm_query, shopify_query, compare_sku and contacts are not strict.
+ * cache breakpoint. Sizes: 12 base, 15 with Explore, 18 with the six CRM tools (crm_query and shopify_query included), 22 with Explore, CRM and `contacts`, 23 with `compare_sku` too, 24 with `get_plan_pnl` (BHR-14, sent whenever live).
+ * Only STRICT tools are capped (20, and the compiled grammar sooner): 13 are strict here, their bytes are pinned in test/chat-tool-defs.test.ts; crm_query, shopify_query, compare_sku, contacts and get_plan_pnl are not strict.
  */
-export function chatTools(opts: {explore: boolean; crm: boolean; contacts?: boolean; sku?: boolean}): readonly ToolDefinition[] {
-  const key = `${opts.explore}-${opts.crm}-${opts.contacts === true}-${opts.sku === true}`;
+export function chatTools(opts: {explore: boolean; crm: boolean; contacts?: boolean; sku?: boolean; plan?: boolean}): readonly ToolDefinition[] {
+  const key = `${opts.explore}-${opts.crm}-${opts.contacts === true}-${opts.sku === true}-${opts.plan === true}`;
   const hit = VARIANTS.get(key);
   if (hit) return hit;
   const out: ToolDefinition[] = [];
   for (const t of CHAT_TOOLS) {
     out.push(t);
     if (opts.explore && t.name === 'query_metric') out.push(runQuery, listTables, describeTable);
+    if (opts.plan && t.name === 'get_channel_report') out.push(PLAN_PNL_TOOL);
     if (opts.crm && t.name === 'get_channel_report') out.push(...CRM_TOOLS);
     if (opts.contacts && t.name === 'lookup_product') out.push(CONTACTS_TOOL);
     if (opts.sku && t.name === 'lookup_product') out.push(COMPARE_SKU_TOOL);
   }
-  const frozen = opts.explore || opts.crm || opts.contacts || opts.sku ? deepFreeze(out) : CHAT_TOOLS;
+  const frozen = opts.explore || opts.crm || opts.contacts || opts.sku || opts.plan ? deepFreeze(out) : CHAT_TOOLS;
   VARIANTS.set(key, frozen);
   return frozen;
 }
