@@ -38,6 +38,7 @@ const RPC_ERRORS: Record<string, string> = {
   no_changes: 'Change at least one target first.',
   invalid_part: 'That breakdown does not belong to this line.',
   invalid_change: 'One of the targets is not a valid number.',
+  event_costs_split: 'Event costs for this month follows its 4 lines (booth / venue rent, Ditas & manpower, drivers, samples). Change those instead.',
 };
 const rpcMessage = (message: string | undefined): string => RPC_ERRORS[(message ?? '').trim()] ?? 'Could not save. Please try again.';
 
@@ -73,6 +74,7 @@ export async function savePlanLineAction(input: {month: string; metric: string; 
     else if (!RPC_ERRORS[error.message?.trim() ?? '']) console.error('savePlanLineAction', error.message);
     return {ok: false, error: (isOverride(input.metric) && overrideMessage(error.message?.trim() ?? '', input.month)) || rpcMessage(error.message)};
   }
+  updateTag(PLAN_TAG); // BHR-15: the Sales page's Offline net reads Event costs through a PLAN_TAG cache
   revalidatePath('/health-report');
   return {ok: true};
 }
