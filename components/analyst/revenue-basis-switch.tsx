@@ -11,7 +11,7 @@ const OPTIONS: {value: RevenueBasis; label: string}[] = [
 ];
 
 export const GROSS_HINT =
-  'Gross revenue: full price, before discounts and vouchers; voided sales left out. Offline is the POS subtotal; Website is line price × quantity (no shipping or tax). Shopee and Lazada gross are not connected yet.';
+  'Gross revenue: full price, before discounts and vouchers; voided sales left out. Offline is the POS subtotal; Website is line price × quantity (no shipping or tax); Lazada is its order price before vouchers. Shopee gross is not connected yet.';
 
 export function RevenueBasisSwitch({value, onChange, notes}: {value: RevenueBasis; onChange: (v: RevenueBasis) => void; notes: readonly string[]}) {
   return (
