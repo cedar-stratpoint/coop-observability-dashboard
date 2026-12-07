@@ -10,7 +10,7 @@ import {useMemo} from 'react';
 import {ReturnLink, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {ArrowRight, ChevronLeft, ChevronRight, ClipboardList, Info, Search} from 'lucide-react';
+import {ChevronLeft, ChevronRight, Info, Search} from 'lucide-react';
 import type {PoDate, PoListRow} from '@/src/goldline-po-data';
 import type {PoStatus} from '@/src/goldline-po';
 import {Card, CardContent} from '@/components/ui/card';
@@ -18,10 +18,10 @@ import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {NativeSelect} from '@/components/ui/native-select';
 import {peso, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {InfoTip} from '@/components/analyst/info-tip';
-import {buttonVariants} from '@/components/ui/button';
 import {PoStatusChip} from '@/components/analyst/goldline-po-shared';
 import {cn} from '@/lib/utils';
 import {GL_PAGE} from '@/src/goldline-ui';
+import {OrdersEmpty} from '@/components/analyst/orders-empty';
 
 export type OrderDatesViewData = {configured: boolean; dates: PoDate[]; month: string | null};
 export type OrdersOfDayViewData = {date: string; rows: PoListRow[]};
@@ -119,26 +119,7 @@ export function GoldlineOrderDates({data}: {data: OrderDatesViewData}) {
           <p className="max-w-sm text-sm text-muted-foreground text-pretty">Purchase orders live in the Nichido database, which isn&apos;t set up in this environment.</p>
         </Empty>
       ) : data.dates.length === 0 ? (
-        <Empty icon={ClipboardList} title="No purchase orders yet">
-          <ol className="flex w-full max-w-md flex-col gap-4 text-left text-sm">
-            {[
-              ['Approve lines', 'Pick what each store gets on the Restock run.'],
-              ['Make purchase orders', 'Each store with approved lines gets one, and its lines ship.'],
-              ['Fill in what arrives', 'Received stock counts as delivered in the next form check.'],
-            ].map(([title, body], i) => (
-              <li key={title} className="flex items-start gap-3.5">
-                <span className="mt-px flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground tabular-nums">{i + 1}</span>
-                <span className="flex flex-col gap-0.5 text-pretty">
-                  <span className="font-medium text-foreground">{title}</span>
-                  <span className="text-muted-foreground">{body}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-          <Link href="/stock/restock" className={cn(buttonVariants({size: 'lg'}), 'mt-2 px-4')}>
-            Go to Restock <ArrowRight className="size-4" aria-hidden />
-          </Link>
-        </Empty>
+        <OrdersEmpty />
       ) : (
         <Card className="gap-0 py-0">
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-6 pt-6 pb-5">
