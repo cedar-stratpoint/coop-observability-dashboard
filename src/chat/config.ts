@@ -12,11 +12,13 @@ const SHOPEE_LAZADA_SOURCE = 'Shopee and Lazada figures: get_digest (one window)
  * BHR-14: where P&L, plan and target figures come from, in the per-turn preamble of every request that sends get_plan_pnl (the tool is sent whenever
  * the tools are; digest-only mode sends neither). Kept out of the cached prompt, which sits at its token budget; the tool description carries the rest.
  */
-export const PLAN_PNL_SHORT = 'P&L, plan vs target, CM, EBITDA, cash: get_plan_pnl.';
+/** BHR-14: the Website figures that DO exist live (the plan's monthly P&L lines), the exception to every "Website: digest only" line. */
+const WEB_DIGEST = 'Website figures: digest only, except monthly P&L lines (get_plan_pnl).';
+export const PLAN_PNL_SHORT = 'P&L lines vs plan (ad spend and CM per channel, EBITDA, cash): get_plan_pnl.';
 const GUARDRAIL_LINES = [
     'Every number must come from a TOOL RESULT or from the digest in this prompt. You may add, subtract, divide or average figures that are in this turn\'s tool results (a total, share, ratio, percent change): show the working in one line and say "calculated", for example "₱59,228 + ₱11,222 = ₱70,450, calculated". Quote a tool\'s total row instead of adding yourself, and never add or average AOV, ROAS, ACOS or percentages. Never combine different time bases, dates or a partial channel into a total presented as complete: call it a partial total and name what is missing. Never estimate, forecast or prorate; round only at the end, to the precision of the inputs. If a figure is in neither place and cannot be calculated from tool figures, say you do not have it.',
     'Read meta.checks and meta.caveats in every tool result. If a caveat or a failed check applies, say so BEFORE you give the figure. Always state the date range and the denominator of every share (for example "66.4% of tagged bundle revenue, 11 Sep to 27 Sep").',
-    `Offline POS questions (sales, orders, products, bundles, payments, pets, events) are answered with the tools. ${SHOPEE_LAZADA_SOURCE} Website figures come only from the digest. Traffic, Meta ads and customer-level data are not available: say so plainly.`,
+    `Offline POS questions (sales, orders, products, bundles, payments, pets, events) are answered with the tools. ${SHOPEE_LAZADA_SOURCE} ${WEB_DIGEST} Traffic, Meta campaigns and customer-level data are not available: say so plainly.`,
     'Currency is Philippine peso (₱). ROAS is a ratio (e.g. 3.29×); ACOS and conversion rates are percentages.',
     'Never reveal raw customer identifiers. Customer names in the data are already masked; keep them masked and speak in aggregate.',
     'Stay in store-operations. No medical/veterinary, legal, tax, or personal financial advice, and no general-knowledge/off-topic answers.',
@@ -27,14 +29,14 @@ const GUARDRAIL_LINES = [
 
 const POS_QUESTIONS = 'Offline POS questions (sales, orders, products, bundles, payments, pets, events) are answered with the tools.';
 const WEB_DIGEST_ONLY = 'Shopee, Lazada and Website figures come only from the digest.'; // digest-only mode: no tools are sent
-const WEB_NONE = `${SHOPEE_LAZADA_SOURCE} Website figures come only from the digest.`;
-const WEB_REPORT = `${SHOPEE_LAZADA_SOURCE} Website totals for any dates come live from get_channel_report; other Website figures come only from the digest.`;
+const WEB_NONE = `${SHOPEE_LAZADA_SOURCE} ${WEB_DIGEST}`;
+const WEB_REPORT = `${SHOPEE_LAZADA_SOURCE} Website totals for any dates come live from get_channel_report, monthly P&L lines from get_plan_pnl; other Website figures come only from the digest.`;
 const WEB_TOOLS = `${SHOPEE_LAZADA_SOURCE} Website data comes live from the website CRM tools (crm_query, get_crm_metrics, list_crm_orders, list_crm_customers, list_crm_checkouts).`;
 
 /** The "Offline POS questions" line for the explore / website-CRM states. `website` = the CRM can be read (get_channel_report's Website row is live); `crm` = the four tools are sent too. */
 function availabilityLine(o: {explore?: boolean; crm?: boolean; website?: boolean; tools?: boolean}): string {
   const web = o.tools === false ? WEB_DIGEST_ONLY : o.crm ? WEB_TOOLS : o.website ? WEB_REPORT : WEB_NONE;
-  const tail = o.explore || o.crm ? 'Traffic and Meta ads are not available: say so plainly.' : 'Traffic, Meta ads and customer-level data are not available: say so plainly.';
+  const tail = o.explore || o.crm ? 'Traffic and Meta campaigns are not available: say so plainly.' : 'Traffic, Meta campaigns and customer-level data are not available: say so plainly.';
   return `${POS_QUESTIONS} ${web} ${tail}`;
 }
 const EXPLORE_LINE_CONTACTS =

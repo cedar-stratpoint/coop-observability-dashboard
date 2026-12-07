@@ -94,7 +94,7 @@ describe('describeData', () => {
     if ('error' in r) throw new Error(r.error);
     expect(r.unavailable).toEqual([...UNAVAILABLE]);
     const what = r.unavailable.map((u) => u.what).join('|');
-    for (const w of ['Traffic', 'Meta ads', 'Shopee', 'Lazada', 'Website', 'Customer-level', 'before the first order']) expect(what).toContain(w);
+    for (const w of ['Traffic', 'Meta campaigns', 'Shopee', 'Lazada', 'Website', 'Customer-level', 'before the first order']) expect(what).toContain(w);
     expect(r.coverage.note).toMatch(/no order data/);
   });
 

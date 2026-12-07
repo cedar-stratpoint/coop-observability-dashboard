@@ -45,10 +45,11 @@ const COLUMNS: MetricResult['columns'] = [
   {key: 'actual', label: 'Actual', unit: 'text', role: 'measure'},
   {key: 'target', label: 'Target', unit: 'text', role: 'measure'},
   {key: 'status', label: 'Status', unit: 'text', role: 'category'},
+  {key: 'why', label: 'Why', unit: 'text', role: 'category'},
 ];
 const UNIT_COLUMN: Record<string, MetricResult['columns'][number]['unit']> = {'₱': 'PHP', '%': 'percent', count: 'count'};
 
-const NOTE = 'Same numbers as the Business Health Report page (/health-report). ₱ in whole pesos, % to one decimal. status: met / missed (past month vs its target), waiting (no actual yet: say it is waiting, never 0), partial (a source is incomplete, so the value is understated), in progress (current month, not judged), not judged. A closed month is locked and judged against the plan version it closed under. The worksheet has no tax or interest lines: its bottom line is EBITDA. Quote these figures; never compute a P&L figure yourself.';
+const NOTE = 'Same numbers as the Business Health Report page (/health-report). ₱ in whole pesos, % to one decimal. status: met / missed (past month vs its target), waiting (no actual yet: say it is waiting, never 0), partial (a source is incomplete, so the value is understated), in progress (current month, not judged), not started (a future month), modelled (from plan assumptions, never judged), not judged. A closed month is locked and judged against the plan version it closed under. The worksheet has no tax or interest lines: its bottom line is EBITDA. Quote these figures; never compute a P&L figure yourself.';
 
 /** The stored result (for render_table / render_chart / render_kpi) and the compact payload the model reads. */
 export function shapePlanPnl(req: PlanPnlRequest, src: PlanPnlSource): {result: MetricResult; model: Record<string, unknown>} | {error: string} {
@@ -65,12 +66,18 @@ export function shapePlanPnl(req: PlanPnlRequest, src: PlanPnlSource): {result: 
     if (picked.length === 0) picked = all.slice(0, 1); // the plan starts after today: its first month (targets only)
   }
   const months = picked.map((m) => ({...m, rows: req.lines ? m.rows.filter((r) => req.lines!.includes(r.line)) : m.rows}));
-  const rows: MetricRow[] = months.flatMap((m) => m.rows.map((r) => ({month: m.month, line: r.line, unit: r.unit, actual: r.actual, target: r.target, status: r.status})));
-  // One unit across the rows (a narrowed result, e.g. one CM line by month): the value columns carry it, so a chart can draw them.
-  const units = new Set(rows.map((r) => r.unit as string));
-  const one = units.size === 1 ? UNIT_COLUMN[[...units][0]] : undefined;
-  const columns = one ? COLUMNS.map((c) => (c.key === 'actual' || c.key === 'target' ? {...c, unit: one} : c)) : COLUMNS;
+  const rows: MetricRow[] = months.flatMap((m) => m.rows.map((r) => ({month: m.month, line: r.line, unit: r.unit, actual: r.actual, target: r.target, status: r.status, why: r.why ?? null})));
   const first = months[0].month, last = months[months.length - 1].month;
+  // Demo mode or an empty plan: nothing to quote, so one short answer instead of a page of empty "waiting" rows.
+  if (rows.every((r) => r.actual === null && r.target === null)) {
+    return {error: `The plan has no targets or results for ${first === last ? first : `${first} to ${last}`}${src.notes.length ? ` (${src.notes.join(' ')})` : ''}. Say so plainly; do not guess any figure.`};
+  }
+  // Exactly ONE line kept (e.g. Marketplace CM3 by month): the value columns carry its unit, so a chart draws one series. Several lines stay text
+  // columns, so a chart refuses instead of zig-zagging two lines into one series.
+  const lineSet = new Set(rows.map((r) => r.line as string));
+  const one = lineSet.size === 1 ? UNIT_COLUMN[rows[0].unit as string] : undefined;
+  // Several lines (or a unit with no chart format): the values are plain text cells, not measures, so render_chart has nothing to plot and says so.
+  const columns = COLUMNS.map((c) => (c.key === 'actual' || c.key === 'target' ? (one ? {...c, unit: one} : {...c, role: 'category' as const}) : c));
   const caveats = [...src.notes];
   if (months.some((m) => m.phase === 'current')) caveats.push(`${src.nowKey} is the current month: its figures are so far, not judged.`);
   const result: MetricResult = {
@@ -84,7 +91,8 @@ export function shapePlanPnl(req: PlanPnlRequest, src: PlanPnlSource): {result: 
       range: {from: `${first}-01`, to: `${last}-01`, label: first === last ? first : `${first} to ${last}`},
       dataFrom: null, dataTo: null, rowCount: rows.length, coverage: 'full', coveredFrom: null, coveredTo: null,
       caveats, share_basis: null, measure: 'actual',
-      measures: [{key: 'actual', label: 'Actual', kind: 'measured', unit: one ?? 'text', method: 'The Business Health Report worksheet: synced GMV, typed lines and the sheet formulas (same compute as the page).'}],
+      // derived: render_table never adds P&L lines into a "Total" (CM3 across months, month-end cash balances, waiting months left out).
+      measures: (['actual', 'target'] as const).map((key) => ({key, label: key === 'actual' ? 'Actual' : 'Target', kind: 'derived' as const, unit: one ?? 'text', method: 'The Business Health Report worksheet: synced GMV, typed lines and the sheet formulas (same compute as the page).'})),
       insights: [], checks: [], reliable: true,
     },
   };
