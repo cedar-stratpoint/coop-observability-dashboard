@@ -1,6 +1,7 @@
 // F4: the per-turn coverage block and the static catalog for the cached system prompt. Pure.
 import {windowLabel, type DigestWindow} from '../digest-windows';
 import {notInDatabaseText, type DataFlags} from './catalog/prompt';
+import {PLAN_PNL_SHORT} from './config';
 import {buildCoverage, phtDate} from './coverage';
 import {METRICS, METRIC_IDS} from './metrics-registry';
 import type {MetricData} from './result-types';
@@ -23,9 +24,9 @@ const salesSources = (flags: DataFlags): string =>
   flags.crm
     ? 'Website orders, customers and abandoned checkouts ARE available live (crm_query, get_crm_metrics, list_crm_*).'
     : flags.website
-      ? 'Website totals for any dates ARE available live through get_channel_report; other Website figures come from the stored digests only.'
-      : 'Website sales come from the stored digests only.';
-const notAvailableBase = (flags: DataFlags): string => `Not available: Traffic (sample data only), Meta ads (not connected). ${salesSources(flags)} ${notInDatabaseText(flags)} ${PET_EVENT}`;
+      ? 'Website totals for any dates ARE available live through get_channel_report; other Website figures come from the stored digests.'
+      : 'Website sales come from the stored digests.';
+const notAvailableBase = (flags: DataFlags): string => `Not available: Traffic (sample data only), Meta campaigns (not connected). ${salesSources(flags)} ${notInDatabaseText(flags)} ${PET_EVENT}`;
 const NOT_AVAILABLE_NO_EXPLORE = 'Contact details (email, phone, instagram) are not exposed by the metrics. Questions no metric covers cannot be answered.';
 const NOT_AVAILABLE_NO_EXPLORE_CRM = 'POS contact details are not exposed by the metrics; website customer contacts come from list_crm_customers. Other questions no tool covers cannot be answered.';
 const EXPLORE_AVAILABLE = 'For questions no metric covers (contacts, leads, stock lots and movements, saved reports, voided orders, hours), use list_tables, describe_table and run_query on the database tables.';
@@ -49,7 +50,7 @@ export function buildPreamble(data: MetricData, now: Date, outline?: string, exp
     const lead = c.source === 'mock' ? 'The data is sample data, not real sales, and covers' : 'Offline POS data is live and covers';
     cover = `${lead} ${shortDate(c.dataFrom)} to ${shortDate(c.dataTo)} (${c.orders} completed orders${share}).`;
   }
-  const base = `${head} ${cover} ${notAvailable(opts.explore === true, opts.flags)} If a question is outside this range, say what the data covers.`;
+  const base = `${head} ${cover} ${notAvailable(opts.explore === true, opts.flags)} ${PLAN_PNL_SHORT} If a question is outside this range, say what the data covers.`;
 const withPage = opts.page ? `${base}\n${opts.page}` : base;
   const withDigests = opts.digests ? `${withPage}\n${opts.digests}` : withPage;
   const withCoverage = exploreCoverage ? `${withDigests}\n${exploreCoverage}` : withDigests;

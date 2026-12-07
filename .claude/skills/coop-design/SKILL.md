@@ -39,6 +39,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 ### Clickable things look clickable
 - Any row or chip that does something gets a **hover fill**, a **cue** (an underline, or a small "← Show on form" chip that slides in over 200ms with the strong ease-out), and **press feedback** (`active:scale-[0.97 to 0.99]`). Use `pointer-fine:` so touch devices don't get sticky hovers. Hovering a nested control (a switch) must not light the row (`has-[[data-pick]:hover]`).
 - **An indicator that stands for pages or items is a way to reach them.** A progress strip, a dot row or a mini-map links each mark to its page, with a styled tooltip ("Page 46 · Committed") and a hit area taller than the drawn bar. A dense strip magnifies like the Mac dock (`.dock` in `globals.css`).
+- **A card that names one job is clickable as a whole** (Overview's Needs you, Dec 3): a pointer-only cover link under the chip, the card lifts and tints in the job's colour, and the chip lights with it (`group/job`). The chip stays the focusable, labelled link.
 - Things that don't act stay still. Per-row actions that would repeat on every row show only on hover or focus, and keep their space so columns don't shift (Hick's law).
 
 ### Never the browser's own controls
@@ -62,6 +63,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **Pagination is `PagerBar` everywhere.** On the left: "1 to 20 of 148 flags" and Per page (10 / 20 / 50 / 100, default 20, remembered with `usePageSize`). On the right: the page numbers. Tile grids keep their own size (12) with no picker.
 - **Numbers are tabular** (`tabular-nums`; all tables already are). Headline figures are compact (₱382.8M) with the exact value in `title` and `sr-only`.
 - **The point of the page is above the fold** at 1440×900. Collapse headers to a title plus a ? (`InfoTip`) holding the explainer, keep one control row and one quiet context line, and measure where the table starts.
+- **No full list above the page's main job** (SKU linking, Dec 3): a list that fills the screen in a closed card reads as the whole page (a false floor). A second job is one more tile or tab, and its list opens in the shared list area below.
 - **Deep in a long list, keep the context**: a `StickyBar` appears once the filters scroll away, with zero height in the flow so nothing shifts.
 - **Cards in a shared grid row hold their height**; a long list scrolls inside with a faded last row instead of stretching its neighbours.
 - **Handled items stay where the user is working, marked resolved.** A page's flags stay in its Needs review list after they're answered, so the reviewer still sees what came in on that page. Only to-do lists elsewhere (counts, Flags To do) drop them.

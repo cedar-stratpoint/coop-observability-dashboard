@@ -38,7 +38,9 @@ export function TriggerContent({icon: Icon, label, active}: {icon: LucideIcon; l
   );
 }
 
-export type FilterOption = {value: string | null; label: string; count?: number};
+/** `group` starts a labelled sub-list (rows after it are indented until the group
+ *  changes); `dot` is a status colour; `sub` is one short line under the label. */
+export type FilterOption = {value: string | null; label: string; count?: number; group?: string; dot?: string; sub?: string};
 
 /**
  * Single-choice dropdown driven by a callback. The first option with value null
@@ -72,18 +74,25 @@ export function FilterMenu({
           <Popover.Popup className={cn(POPUP, width, 'max-h-80 overflow-y-auto p-1')}>
             {options.map((o, i) => {
               const isActive = o.value === selected;
+              const groupStarts = o.group && o.group !== options[i - 1]?.group;
               return (
                 <div key={o.value ?? 'any'}>
+                  {groupStarts && <div className="px-2.5 pt-2 pb-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{o.group}</div>}
                   <button
                     type="button"
                     onClick={() => {onSelect(o.value); setOpen(false);}}
                     aria-pressed={isActive}
                     className={cn(
                       'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted',
+                      o.group && 'pl-4',
                       isActive ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                    {o.dot && <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{background: o.dot}} />}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{o.label}</span>
+                      {o.sub && <span className="block truncate text-[10.5px] font-normal text-muted-foreground">{o.sub}</span>}
+                    </span>
                     {o.count != null && <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{o.count}</span>}
                     <Check className={cn('size-3.5 shrink-0 text-primary', !isActive && 'invisible')} aria-hidden />
                   </button>

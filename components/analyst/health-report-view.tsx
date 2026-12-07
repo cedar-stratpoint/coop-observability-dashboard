@@ -1,7 +1,7 @@
 'use client';
 
 import {NativeSelect} from '@/components/ui/native-select';
-import {Fragment, useCallback, useEffect, useMemo, useState, useTransition} from 'react';
+import {Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {Check, ChevronDown, ChevronLeft, ChevronRight, Lock, Rows3, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
@@ -9,14 +9,26 @@ import {HelpTip as InfoTip} from './help-tip';
 import {axisTicks, fmtAxisTick} from '@/src/plan-axis';
 import {PLAN_HELP} from '@/src/plan-help';
 import type {PlanVersionInfo} from '@/src/plan-data';
-import {closeMonthAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
+import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
+import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
+import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
+import type {TargetChange} from '@/src/plan-save';
+import {lineLabel, type ModelInputs} from '@/src/plan-model';
+import {actualKey, cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type Cell, type DraftEntry} from '@/src/plan-breakdown';
+import {NOTHING_MOVED, nothingChanged, writeParts, type TargetsSaved} from '@/src/plan-write';
+import {BreakdownModal, closeAllowed, closeIfSaved, freshState, type ModalState, type SaveRequest} from './breakdown-modal';
+import type {PlanLogEntry, TypedMeta} from '@/src/plan-compute';
 import {
-  METRICS, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
-  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, REQUIRED_COUNT, derivedActuals, applySnapshots, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, withTotals, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
+  METRICS, INPUT_TARGET_IDS, settingValue, isSettingTarget, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
+  GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, GAP, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {SHEET_ROWS, blockOf, rowOfLine} from '@/src/plan-sheet';
+import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, blockOf, rowOfLine, sheetActuals, sheetRow, targetId} from '@/src/plan-sheet';
+import {CHANNEL_COGS, CHANNEL_NAME, NET_HELP, channelMarginCells, channelNetCells, cm3Line, fmtMarginPct, monthText, type ChannelId, type Cm3Line} from '@/src/plan-channel-margin';
+import {CM_CHANNEL, cmMonths, type CmMonth} from '@/src/plan-cm3';
+import {ChannelMonthsTable} from './channel-months';
+import {ChannelCmPanel} from './channel-cm-panel';
 import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, monthLabel, type Actuals, type Edit} from './plan-sheet-rows';
 
 // Business Health Report: the workbook plan month by month beside the actuals. GMV actuals (BHR-02) come from Coop's readers; a month with
@@ -27,6 +39,8 @@ const WINDOW = 3;
 const axisLabel = (m: string, i: number) => (i === 0 || m.slice(5, 7) === '01' ? monthLabel(m).replace("'", '’') : monthLabel(m).split("'")[0]);
 const shortMonth = (m: string) => monthLabel(m).split("'")[0];
 
+/** A save (or a Revert) whose values are what is already stored: no new plan version, nothing to undo. */
+const NOTHING_CHANGED = 'Nothing changed: those are already the plan\'s values, so no new version was saved.';
 const EMPTY_CLOSES: Record<string, ClosedMonth> = {};
 const EMPTY_ACTUALS: Actuals = {};
 const EMPTY_LINES: LineSeries = {};
@@ -47,20 +61,42 @@ const CARDS = 'grid grid-cols-3 gap-2.5 max-[1000px]:grid-cols-2 max-[560px]:-mx
 /** The month a card leads with: the last month that has ended (the current month is still in progress and shows in the chart and the grid). */
 const leadIndex = (months: readonly string[], nowKey: string) => Math.max(0, currentIndex(months, nowKey) - 1);
 
-type PastMonth = {month: string; value: string; target?: string; chip: string; status: Status};
+/** BHR-12: a channel card's box also shows that month's net revenue and gross margin (plain text, labelled; waiting when missing, never 0). */
+type PastMonthNet = {net: string; margin: string; marginPartial: boolean; netTip?: string; marginTip?: string};
+type PastMonth = {month: string; value: string; target?: string; chip: string; status: Status; extra?: PastMonthNet; cm3?: Cm3Line; /** BHR-13: the box is a button that opens the month's CM panel. */ open?: (from: HTMLElement) => void; openLabel?: string};
 /** The past-3-months view on a card: each of the last three ended months with its own label, value and status chip, most recent last. No data reads waiting, never 0. */
 function PastMonths({label, items}: {label: string; items: PastMonth[]}) {
   if (!items.length) return null;
   return (
     <ul className="mt-1.5 grid grid-cols-3 gap-1.5" aria-label={`${label}, past 3 months`} data-testid="past-months">
-      {items.map((it) => (
-        <li key={it.month} data-month={it.month} data-status={it.chip} className="min-w-0 rounded-md bg-muted/60 px-2 py-1">
+      {items.map((it) => {
+        const body = (<>
           <span className="block text-[10.5px] font-medium uppercase tracking-[0.06em] text-muted-foreground">{shortMonth(it.month)}</span>
           <span className={cn('block truncate text-[13px] font-medium tabular-nums', it.value === '—' && 'text-muted-foreground')}>{it.value}</span>
           {it.target && <span className="block truncate text-[10.5px] tabular-nums text-muted-foreground">target {it.target}</span>}
           <span className={cn('block truncate text-[11px] font-semibold', it.status === 'ok' ? 'text-[var(--status-good)]' : it.status === 'bad' ? 'text-[var(--status-crit)]' : 'font-medium text-muted-foreground')}>{it.chip}</span>
-        </li>
-      ))}
+          {it.extra && (
+            <span className="mt-0.5 block border-t border-border/70 pt-0.5 text-[10.5px] tabular-nums text-muted-foreground" data-testid="past-month-net">
+              <span className="block truncate" title={it.extra.netTip}>{it.extra.net === '—' ? 'net waiting' : <><b className="font-medium text-foreground">{it.extra.net}</b> net</>}</span>
+              <span className="block truncate" title={it.extra.marginTip}>{it.extra.margin === '—' ? 'margin waiting' : <><b className="font-medium text-foreground">{it.extra.margin}</b> {it.extra.marginPartial ? 'partial margin' : 'margin'}</>}</span>
+            </span>
+          )}
+          {it.cm3 && (
+            <span className="mt-0.5 block border-t border-border/70 pt-0.5 text-[10.5px] tabular-nums text-muted-foreground" data-testid="past-month-cm3">
+              <span className="block truncate">{it.cm3.value === '—' ? 'CM3 waiting' : <>CM3 <b className={cn('font-semibold text-foreground', it.cm3.neg && 'text-[var(--status-crit)]')}>{it.cm3.value}</b></>}</span>
+              {/* % of GMV and the target on their own lines; "of GMV" may wrap on a phone rather than be cut (the boxes in a row stretch to one height). */}
+              <span className={cn('block leading-tight', it.cm3.negNote && 'text-[var(--status-crit)]')}>{it.cm3.note || '\u00a0'}</span>
+              <span className="block truncate">target {it.cm3.target}</span>
+            </span>
+          )}
+        </>);
+        return it.open ? (
+          <li key={it.month} data-month={it.month} data-status={it.chip} className="min-w-0">
+            <button type="button" aria-haspopup="dialog" data-cm-month={it.month} onClick={(e) => it.open?.(e.currentTarget)}
+              className="relative block h-full min-h-11 w-full min-w-0 rounded-md bg-muted/60 px-2 py-1 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary">{body}<span className="sr-only">{it.openLabel}</span></button>
+          </li>
+        ) : <li key={it.month} data-month={it.month} data-status={it.chip} className="min-w-0 rounded-md bg-muted/60 px-2 py-1">{body}</li>;
+      })}
     </ul>
   );
 }
@@ -101,7 +137,7 @@ function MonthBar({label, unit, actual, target, p}: {label: string; unit: Metric
   );
 }
 
-function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot}: {foot?: React.ReactNode; m: MetricDef; plan: PlanData; nowKey: string; today: string; actuals: Actuals; onWhy: (id: string, i: number) => void; tip?: string}) {
+function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {/** BHR-12: a channel card's net and margin by month; BHR-13: its CM3 by month and the month boxes open its CM panel. */ channel?: {net: readonly ActualCell[]; margin: readonly ActualCell[]; netTip?: string; cm?: {months: readonly CmMonth[]; id: ChannelId; open: (k: number, from: HTMLElement) => void}}; foot?: React.ReactNode; m: MetricDef; plan: PlanData; nowKey: string; today: string; actuals: Actuals; onWhy: (id: string, i: number) => void; tip?: string}) {
   // GMV (from Coop's readers) leads with the month in progress so the card tracks it (BHR-08); Cash is typed at month end, so it keeps the last ended month.
   const live = m.source === 'coop';
   const cur = currentIndex(plan.months, nowKey);
@@ -117,7 +153,7 @@ function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot}: {foot?: Re
   return (
     <Tile label={m.label} status={st} chip={chip} value={c.value === null ? '—' : fmtPlan(m.unit, c.value)} suffix={live ? 'so far' : undefined} sub={sub} why={st === 'bad' ? () => onWhy(m.id, i) : undefined} foot={foot}
       progress={live && c.value !== null && hasTarget ? <MonthBar label={m.label} unit={m.unit} actual={c.value} target={t} p={p} /> : undefined}
-      months={lastPastMonths(plan.months, nowKey).map((k) => { const cc = cellOf(actuals, m.id, k), ss = statusOf(m, plan, k, nowKey, actuals); return {month: plan.months[k], value: cc.value === null ? '—' : fmtPlan(m.unit, cc.value), target: fmtPlan(m.unit, plan.targets[m.id]?.[k]), chip: cc.value === null ? 'waiting' : (ss === 'ok' || ss === 'bad') && plan.targets[m.id]?.[k] ? pctText(((cc.value - (plan.targets[m.id]?.[k] as number)) / Math.abs(plan.targets[m.id]?.[k] as number)) * 100) : STATUS_TEXT[ss].toLowerCase(), status: cc.value === null ? 'waiting' as Status : ss}; })} tip={tip ?? (live ? liveTip : c.value === null ? PLAN_HELP.cardWaiting : m.modelled ? PLAN_HELP.modelled : undefined)}>
+      months={lastPastMonths(plan.months, nowKey).map((k) => { const cc = cellOf(actuals, m.id, k), ss = statusOf(m, plan, k, nowKey, actuals); return {month: plan.months[k], value: cc.value === null ? '—' : fmtPlan(m.unit, cc.value), target: fmtPlan(m.unit, plan.targets[m.id]?.[k]), chip: cc.value === null ? 'waiting' : (ss === 'ok' || ss === 'bad') && plan.targets[m.id]?.[k] ? pctText(((cc.value - (plan.targets[m.id]?.[k] as number)) / Math.abs(plan.targets[m.id]?.[k] as number)) * 100) : STATUS_TEXT[ss].toLowerCase(), status: cc.value === null ? 'waiting' as Status : ss, ...(channel ? {extra: {net: fmtPlan('php', channel.net[k]?.value), margin: fmtMarginPct(channel.margin[k]?.value), marginPartial: channel.margin[k]?.state === 'partial', netTip: channel.netTip, marginTip: channel.margin[k]?.note}} : {}), ...(channel?.cm?.months[k] ? ((cm) => { const w = cm.months[k], c = CM_CHANNEL[cm.id]; return {cm3: cm3Line(w.actual[c], w.target[c]), open: (from: HTMLElement) => cm.open(k, from), openLabel: `, open the ${CHANNEL_NAME[cm.id]} ${monthText(plan.months[k])} CM1 to CM3 breakdown`}; })(channel.cm) : {})}; })} tip={tip ?? (live ? liveTip : c.value === null ? PLAN_HELP.cardWaiting : m.modelled ? PLAN_HELP.modelled : undefined)}>
       <Spark label={m.label} months={plan.months} cur={cur} lead={i} bars={live} getT={(k) => plan.targets[m.id]?.[k] ?? null}
         getA={(k) => { const ph = monthPhase(plan.months[k], nowKey); return ph === 'past' || (live && ph === 'current') ? cellOf(actuals, m.id, k).value : null; }} st={(k) => statusOf(m, plan, k, nowKey, actuals)}
         tip={(k) => (k === cur ? `${monthLabel(plan.months[k])}: ${fmtPlan(m.unit, cellOf(actuals, m.id, k).value)} so far against target ${fmtPlan(m.unit, plan.targets[m.id]?.[k])} for the month` : `${monthLabel(plan.months[k])}: ${fmtPlan(m.unit, cellOf(actuals, m.id, k).value)} against target ${fmtPlan(m.unit, plan.targets[m.id]?.[k])}`)}
@@ -270,7 +306,7 @@ function StockChart({plan, nowKey}: {plan: PlanData; nowKey: string}) {
   const series = stockOrderSeries(plan);
   const vals = series.filter((v): v is number => v !== null);
   if (vals.length === 0) return null;
-  const cov = plan.targets.coverage?.find((v) => v !== null) ?? null;
+  const cov = settingValue(plan.targets.coverage, plan.months, nowKey); // a setting: the current month's value (BHR-10 Slice D)
   const n = plan.months.length, lastClosed = Math.max(0, currentIndex(plan.months, nowKey) - 1);
   const W = 720, H = 220, L = 52, R = 10, T = 14, B = 30;
   const {hi: mx, ticks: yTicks} = axisTicks(0, Math.max(...vals, 1), 3), bw = (W - L - R) / n;
@@ -358,7 +394,8 @@ const HEAD_BTN = 'inline-flex min-h-9 items-center justify-center rounded-full b
 const dateFmt = new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeric', timeZone: 'Asia/Manila'});
 /** What blocks closing a month, or null: it must have ended, every earlier month must be closed (oldest first), and all three GMV channels must be complete. */
 const earlierOf = (edit: Edit, months: readonly string[], mo: string) => earlierUnclosed(mo, months, edit.closes, edit.today);
-const blockerOf = (edit: Edit, actuals: Actuals, mo: string, i: number, months: readonly string[]) => closeBlocker({month: mo, today: edit.today, tag: monthTag(mo), earlier: ((e) => (e ? monthTag(e) : null))(earlierOf(edit, months, mo)), gmv: {gmv_events: cellOf(actuals, 'gmv_events', i), gmv_website: cellOf(actuals, 'gmv_website', i), gmv_marketplace: cellOf(actuals, 'gmv_marketplace', i)}});
+// Close gating reads the SYNCED GMV (BHR-10: a typed-over channel never makes a month closeable; the close action snapshots the synced GMV too).
+const blockerOf = (edit: Edit, actuals: Actuals, mo: string, i: number, months: readonly string[]) => { const g = edit.gmvSynced ?? actuals; return closeBlocker({month: mo, today: edit.today, tag: monthTag(mo), earlier: ((e) => (e ? monthTag(e) : null))(earlierOf(edit, months, mo)), gmv: {gmv_events: cellOf(g, 'gmv_events', i), gmv_website: cellOf(g, 'gmv_website', i), gmv_marketplace: cellOf(g, 'gmv_marketplace', i)}}); };
 
 /** Per month: Close month (only after the month has ended, with all three GMV channels complete and every typed line filled; what blocks it stays visible under the button), or the lock with who closed it and Unlock. */
 function CloseRow({plan, col, edit, actuals}: {plan: PlanData; col: (i: number) => string; edit: Edit; actuals: Actuals}) {
@@ -399,27 +436,50 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false}: {versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
+  const [monthsOpen, setMonthsOpen] = useState<ChannelId | null>(null); // BHR-12: which channel's See all months table is open
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
   const [lines, setLines] = useState<LineSeries>(savedLines);
   useEffect(() => { setLines(savedLines); }, [savedLines]);
-  // The INPUTS — DRIVERS block (rows 5 to 46) starts collapsed; Fill in and Enter open it when the next line to type lives there.
-  const [inputsOpen, setInputsOpen] = useState(false);
+  // BHR-11 (owner): the INPUTS — DRIVERS block (rows 5 to 46) starts OPEN ("mas nakakalito" closed); its Hide toggle stays.
+  const [inputsOpen, setInputsOpen] = useState(true);
   const router = useRouter();
   const [unlocking, setUnlocking] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [unlockErr, setUnlockErr] = useState<string | null>(null);
   const [unlockPending, startUnlock] = useTransition();
   // Typed lines and the margins computed from them: recalculated here the moment a save succeeds, so the grid never waits on a refresh.
-  // The itemised rows are typed; their totals (overhead row 39, COGS row 55, content and other) are their sums, never typed (withTotals).
-  const summed = useMemo(() => withTotals(lines), [lines]);
-  const actuals = useMemo<Actuals>(() => {
-    const typed: Actuals = {};
-    for (const id of [...LINES.map((l) => l.id), ...MEASURE_LINES.map((l) => l.id), 'overhead', 'cogs', 'content_other']) typed[id] = plan.months.map((_, i): ActualCell => { const v = summed[id]?.[i] ?? null; return v === null ? GAP : {value: v, state: 'ok'}; });
-    const live = applySnapshots(gmv, plan.months, closes); // a closed month's GMV is its snapshot, never live
-    return {...live, ...typed, ...derivedActuals(plan, live, summed)}; // margins, cash, coverage, customers and CAC are derived, never typed
-  }, [gmv, summed, plan, closes]);
+  // One step (resolveActuals): a closed month's GMV is its snapshot; the itemised rows' totals are their sums; the admin's P&L overrides (BHR-10)
+  // replace their line's value and everything below follows; margins, cash, coverage, customers and CAC are derived, never typed.
+  const resolved = useMemo(() => resolveActuals(plan, gmv, lines, closes), [gmv, lines, plan, closes]);
+  const summed = resolved.lines;
+  const actuals: Actuals = resolved.actuals;
+  // BHR-12: each channel's net revenue (Events / Marketplace = their effective GMV, override and snapshot included; Website = Σ totalPrice, live)
+  // and gross margin after that channel's typed COGS. Read-only beside the actuals: no card value or grid cell changes.
+  const channelNet = useMemo(() => Object.fromEntries(GMV_CHANNELS.map((id) => {
+    const net = channelNetCells(id, actuals[id] ?? plan.months.map(() => GAP), webNet);
+    return [id, {net, margin: channelMarginCells(net, summed[CHANNEL_COGS[id]]), netTip: id === 'gmv_website' ? NET_HELP.gmv_website : undefined}];
+  })) as Record<ChannelId, {net: ActualCell[]; margin: ActualCell[]; netTip?: string}>, [actuals, summed, webNet, plan.months]);
+  // BHR-13: each channel's GMV → CM1 → CM2 → CM3 per month (actual and target), from the worksheet's own lines (sheetActuals, as the grid), so the
+  // cards, the See all months table and the CM panel add up to the worksheet's CM rows. The panel is read-only: viewers open it too.
+  const cm = useMemo(() => cmMonths(plan, sheetActuals(plan, actuals, summed)), [plan, actuals, summed]);
+  const [cmOpen, setCmOpen] = useState<{channel: ChannelId; i: number; from: HTMLElement | null} | null>(null);
+  const openCm = useCallback((channel: ChannelId, i: number, from: HTMLElement) => setCmOpen({channel, i, from}), []);
+  // The status line after a save (with Undo), and the History drawer (BHR-10).
+  const [toast, setToast] = useState<{text: string; undo?: () => void; label?: string; ms?: number} | null>(null);
+  const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)) : null), [log, targetChanges, closes, nowKey, plan.months]);
+  // The plan the page shows NOW (its version moves with every target save): what a later Undo or Revert expects.
+  const planRef = useRef(plan);
+  useEffect(() => { planRef.current = plan; }, [plan]);
+  /** A target cell's value now (a setting: its current month's), what the drawer's Revert compares. */
+  const targetNow = useCallback((cell: CellRef): number | null => {
+    const id = targetOf(cell);
+    if (!id) return null;
+    return cell.month === SETTING_CELL ? settingValue(plan.targets[id], plan.months, nowKey) : (plan.targets[id]?.[plan.months.indexOf(cell.month)] ?? null);
+  }, [plan, nowKey]);
   const queue = useMemo(() => closeQueue(plan.months, closes, today), [plan.months, closes, today]);
   const waiting = closeWaiting(plan.months, closes, today); // the oldest unclosed month: the header Close button starts here
   const fill = queue.find((m) => REQUIRED_COUNT - filledCount(lines, plan.months.indexOf(m)) > 0) ?? null; // the oldest one that still has lines to type: Fill in starts here
@@ -434,14 +494,157 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       const el = document.querySelector<HTMLElement>(`#all-months [data-month="${month}"][data-line="${metric}"]`); // an input, or the button of a consolidated line
       if (el && el.offsetParent !== null) {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (smooth) { el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'center'}); setTimeout(() => el.focus({preventScroll: true}), reduce ? 0 : 350); } else el.focus();
+        const start = () => { el.focus({preventScroll: smooth}); if (el.dataset.flow) el.click(); }; // a typed or synced cell opens its breakdown modal: the edit flow starts there
+        if (smooth) { el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'center'}); setTimeout(start, reduce ? 0 : 350); } else start();
       } else if (tries > 0) go(tries - 1);
       else document.getElementById('all-months')?.scrollIntoView({behavior: 'smooth', block: 'start'});
     });
     go(6);
   }, []);
+  /**
+   * Every save of a line goes through here (the modal's actual parts, Undo, Revert): the same action, the same stale check, then the grid takes the
+   * number at once. `from` 'modal' leaves the status line to the modal's save; an Undo or a Revert says what it did.
+   */
+  const saveLine = useCallback(async (month: string, metric: string, pesos: number | null, expected: number | null, from: 'modal' | 'undo' | 'revert', typed?: TypedMeta): Promise<string | null> => {
+    const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected, ...(typed ? {typed} : {})});
+    if (!r.ok) { router.refresh(); return r.error; }
+    const i = plan.months.indexOf(month);
+    setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
+    const tag = monthTag(month), name = lineName(metric) ?? 'Line';
+    if (from !== 'modal') setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
+    return null;
+  }, [plan.months, router]);
+  /** BHR-11: input target changes saved as ONE new plan version (the server works every formula target out again), expecting the version the page shows. */
+  const saveTargets = useCallback(async (changes: TargetChange[], reason: string, typed?: TypedMeta): Promise<TargetsSaved> => {
+    const expectedVersion = planRef.current.versionId ?? null;
+    if (expectedVersion === null) return 'There is no plan version stored yet.';
+    const r = await editTargetsAction({changes, reason, expectedVersion, ...(typed ? {typed} : {})});
+    if (!r.ok) { router.refresh(); return r.error; }
+    return 'unchanged' in r ? NOTHING_MOVED : null; // nothing moved: no version was written
+  }, [router]);
+  /** A target change's input cell value now (a setting: the current month's), what a Revert checks. */
+  const changeNow = useCallback((c: TargetChange): number | null => (isSettingTarget(c.metric) ? settingValue(plan.targets[c.metric], plan.months, nowKey) : (plan.targets[c.metric]?.[plan.months.indexOf(c.month)] ?? null)), [plan, nowKey]);
+  /** Revert one History entry: the old value(s) back through the same save. A target entry sends EVERY input it changed (a new version). */
+  const revertItem = useCallback(async (item: HistoryItem) => {
+    if (!item.cell) return;
+    if (targetOf(item.cell)) {
+      const p = targetRevertPayload(item, changeNow, planRef.current.versionId ?? null, nowKey);
+      if (!p) return;
+      setBusyKey(item.key);
+      const err = await saveTargets(p.changes, p.reason);
+      setBusyKey(null);
+      setToast({text: err === NOTHING_MOVED ? NOTHING_CHANGED : err ?? `Reverted: ${item.what} is ${item.oldText ?? 'empty'} again.`});
+      return;
+    }
+    const p = revertPayload(item, lines[item.cell.metric]?.[plan.months.indexOf(item.cell.month)] ?? null);
+    if (!p) return;
+    setBusyKey(item.key);
+    const err = await saveLine(p.month, p.metric, p.pesos, p.expected, 'revert');
+    setBusyKey(null);
+    if (err) setToast({text: err});
+  }, [lines, plan.months, saveLine, saveTargets, changeNow, nowKey]);
+  /** Scroll to a grid cell (the td) and mark it for about two seconds, opening the INPUTS block and the phone window first. `focus`: also focus its button. */
+  const lightUp = useCallback((month: string, row: number | null, selector: string, ms = 2000, focus = false) => {
+    setReveal((r) => ({month, n: (r?.n ?? 0) + 1}));
+    if (row !== null && blockOf(row) === 'inputs') setInputsOpen(true);
+    const go = (tries: number) => requestAnimationFrame(() => {
+      const td = document.querySelector<HTMLElement>(`#all-months td${selector}`);
+      if (td && td.offsetParent !== null) {
+        td.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center', inline: 'center'});
+        td.classList.add('bhr-flash');
+        if (focus) td.querySelector<HTMLElement>('button')?.focus({preventScroll: true});
+        setTimeout(() => td.classList.remove('bhr-flash'), ms);
+      } else if (tries > 0) go(tries - 1);
+    });
+    go(6);
+  }, []);
+  /** History's "Show in grid": the entry's cell. */
+  const showCell = useCallback((cell: CellRef) => {
+    const t = targetOf(cell);
+    lightUp(cell.month === SETTING_CELL ? plan.months[0] : cell.month, (t ? targetRow(t)?.row : rowOfLine(cell.metric)) ?? null, `[data-cell="${cell.metric}|${cell.month}"]`);
+  }, [lightUp, plan.months]);
+
+  // BHR-11: the breakdown modal. One at a time; its state lives here so "show in grid" can park it and "Back to edit" bring it back.
+  const inputs = useMemo<ModelInputs>(() => ({plan: {months: plan.months, targets: plan.targets, pins: plan.pins}, gmv, raw: lines, closes}), [plan.months, plan.targets, plan.pins, gmv, lines, closes]);
+  // `id` tells one opening from the next, so a save that answers late closes only the modal that started it.
+  const [modal, setModal] = useState<{id: number; state: ModalState; from: HTMLElement | null; key: string} | null>(null);
+  const modalSeq = useRef(0);
+  const setModalState = useCallback((f: ModalState | ((s: ModalState) => ModalState)) => setModal((m) => (m ? {...m, state: typeof f === 'function' ? f(m.state) : f} : m)), []);
+  /** Focus back on a cell's button: the one that opened the modal, or (after a re-render) the one now carrying that cell. */
+  const focusCell = (from: HTMLElement | null, key: string) => {
+    const el = from?.isConnected ? from : document.querySelector<HTMLElement>(`#all-months td[data-mcell="${key}"] button`);
+    el?.focus({preventScroll: true});
+  };
+  const openCell = useCallback((cell: Cell, from: HTMLElement) => { setRing(null); setModal({id: ++modalSeq.current, state: freshState(cell), from, key: cellKey(cell)}); }, []);
+  /** Nothing closes the modal while its save is in flight (Cancel and ✕ are disabled then; Escape and the scrim check too). */
+  const closeModal = (refocus: boolean) => { const m = modal; if (m && !closeAllowed(m.state)) return; setModal(null); if (refocus && m) requestAnimationFrame(() => focusCell(m.from, m.key)); };
+  /** Light up every cell a save changed (the parts and the lines that moved) for a moment. */
+  const flash = (cells: readonly Cell[]) => requestAnimationFrame(() => {
+    const els = cells.map((c) => document.querySelector<HTMLElement>(`#all-months td[data-mcell="${cellKey(c)}"]`)).filter((x): x is HTMLElement => !!x);
+    for (const el of els) el.classList.add('bhr-flash');
+    setTimeout(() => els.forEach((el) => el.classList.remove('bhr-flash')), 1600);
+  });
+  /** Writes a draft through src/plan-write.ts (targets as one version, then the actual lines; what saved is told if a later write fails). */
+  const writeDraft = (draft: DraftEntry[], why: string, typed: TypedMeta | null) => writeParts({...savePayload(draft, inputs, nowKey), reason: why, typed}, {
+    saveTargets: (changes, reason, t) => saveTargets(changes, reason, t),
+    saveLine: (a, t) => saveLine(a.month, a.metric, a.amountPhp, a.expected, 'modal', t),
+  });
+  const saveModal = async (req: SaveRequest): Promise<string | null> => {
+    const savingId = modal?.id, from = modal?.from ?? null;
+    const nowIdx = nowIndex(plan.months, nowKey), focusName = breakdownCellName(req.focus, plan.months);
+    const tag = req.focus.month === null ? null : monthTag(plan.months[req.focus.month]);
+    const w = await writeDraft(req.draft, targetReason('edit', lineLabel(req.focus.line), tag), req.typed);
+    if (w.err && !w.savedTargets && !w.savedActuals.length) return w.err;
+    const close = () => { setModal((m) => closeIfSaved(m, savingId)); if (modalSeq.current === savingId) requestAnimationFrame(() => focusCell(from, cellKey(req.focus))); };
+    if (nothingChanged(w)) { close(); setToast({text: NOTHING_CHANGED}); return null; } // the same values: no new version, nothing to undo
+    const partial = !!w.err;
+    // What did save: all of it, or (a failed second write) the version and the lines before the failure.
+    // (Target parts that moved nothing wrote no version: they are left out of the toast and the flash.)
+    const savedCells = partial || w.unchangedTargets ? req.draft.filter((d) => (d.cell.side === 'target' ? w.savedTargets : w.savedActuals.some((a) => a.metric === actualKey(d.cell.line) && a.month === plan.months[d.cell.month ?? 0]))) : req.draft;
+    if (!partial) close();
+    flash([...savedCells.map((d) => d.cell), ...(partial ? [] : req.changes.map((c) => c.cell))]);
+    const planSaved = w.savedTargets;
+    const what = partial ? `Saved: ${draftText(savedCells, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`
+      : `${req.typed ? `${focusName} → ${fmtValue(req.focus.line, req.typed.value, req.focus.month ?? nowIdx)} · Coop changed ` : ''}${draftText(savedCells, req.base, req.next, plan.months, nowIdx)}.${planSaved ? ' Saved as a new plan version.' : ''}`;
+    // Undo: the saved parts back (targets from the model before the save, actual lines expecting what was just written), as a new save.
+    const back = undoDraft(savedCells.filter((d) => d.cell.side === 'target'), req.base, inputs, nowIdx);
+    setToast({text: what, undo: () => { void (async () => {
+      const t = savePayload(back, inputs, nowKey).targets;
+      const r = t.length ? await saveTargets(t, targetReason('revert', lineLabel(req.focus.line), tag)) : null;
+      let e: string | null = r === NOTHING_MOVED ? null : r;
+      for (const a of w.savedActuals) { if (e) break; const u = undoPayload({month: a.month, metric: a.metric, pesos: a.amountPhp, expected: a.expected}); e = await saveLine(u.month, u.metric, u.pesos, u.expected, 'modal'); }
+      setToast({text: e ?? (partial ? 'Undone: the saved part is back as it was.' : `Undone: ${focusName} is back to ${fmtValue(req.focus.line, valueAt(req.base, req.focus, nowIdx), req.focus.month ?? nowIdx)}.`)});
+      if (!e) flash(savedCells.map((d) => d.cell));
+    })(); }});
+    if (partial) return w.err;
+    // Fill in: a typed line saved from its own modal moves on to the next empty line of the month, as Enter did.
+    const self = req.draft.length === 1 && sameCell(req.draft[0].cell, req.focus) && req.focus.side === 'actual' && req.focus.line !== 'opening_cash' ? TYPED_ROW[req.focus.line] : undefined;
+    if (self && req.focus.month !== null) edit.next(plan.months[req.focus.month], self, true);
+    return null;
+  };
+  /** "show in grid": park the modal, light the part's cell up, and offer "Back to edit". */
+  const locate = (p: Cell) => {
+    const m = modal;
+    if (!m || !closeAllowed(m.state)) return;
+    setModal(null);
+    lightUp(p.month === null ? plan.months[0] : plan.months[p.month], p.line === 'opening_cash' ? 90 : p.line, `[data-mcell="${cellKey(p)}"]`, 4000);
+    setToast({text: `${partName(p, plan.months)} is highlighted in the grid.`, label: 'Back to edit', ms: 12000, undo: () => setModal(m)});
+  };
+  /** A model cell's History cell (input targets, typed and synced lines, opening cash); null for a computed cell. */
+  const historyCell = useCallback((c: Cell): CellRef | null => {
+    if (c.line === 'opening_cash') return {month: plan.months[0], metric: 'opening_cash'};
+    if (c.side === 'actual') { const k = TYPED_ROW[c.line] ?? OVERRIDE_ROW[c.line]; return k && c.month !== null ? {month: plan.months[c.month], metric: k} : null; }
+    const id = targetId(sheetRow(c.line)!);
+    if (c.month === null) return isSettingTarget(id) ? targetCell(id, plan.months[0]) : null;
+    return INPUT_TARGET_IDS.includes(id) || (c.month === 0 && (id === 'gmv_marketplace' || id === 'gmv_website')) ? targetCell(id, plan.months[c.month]) : null;
+  }, [plan.months]);
+  const modalHistory = items ? {
+    of: (c: Cell) => { const r = historyCell(c); return r ? forCell(items, r) : []; }, cellRef: historyCell,
+    revert: (item: HistoryItem) => { if (modal && !closeAllowed(modal.state)) return; setModal(null); void revertItem(item); },
+    open: (cell: CellRef) => { const m = modal; if (m && !closeAllowed(m.state)) return; setModal(null); setDrawer({cell, from: m?.from ?? null}); },
+  } : null;
   const edit = useMemo<Edit>(() => canEdit ? {
-    canEdit: true, lines: summed, closes, today, ring, clearRing,
+    canEdit: true, lines: summed, closes, today, ring, clearRing, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced, openCell,
     next: (month, metric, treatFilled) => {
       const nx = nextEmptyLine(lines, plan.months.indexOf(month), metric, treatFilled ? metric : undefined);
       if (!nx) return false;
@@ -450,14 +653,9 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
     },
     close: async (month) => { const r = await closeMonthAction({month}); if (!r.ok) router.refresh(); return r.ok ? null : r.error; },
     askUnlock: (month) => { setUnlocking(month); setReason(''); setUnlockErr(null); },
-    save: async (month, metric, pesos, expected) => {
-      const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected});
-      if (!r.ok) { router.refresh(); return r.error; }
-      const i = plan.months.indexOf(month);
-      setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
-      return null;
-    },
-  } : {...NO_EDIT, lines: summed, closes, today}, [canEdit, lines, summed, closes, today, ring, clearRing, goCell, plan.months, router]);
+    save: (month, metric, pesos, expected) => saveLine(month, metric, pesos, expected, 'modal'),
+    history: items ? {items, open: (cell, from) => setDrawer({cell, from: from ?? null}), revert: (item) => { void revertItem(item); }} : undefined,
+  } : {...NO_EDIT, lines: summed, closes, today, overrides: lines, sources: resolved.source, gmvSynced: resolved.synced, openCell}, [canEdit, lines, summed, resolved, closes, today, ring, clearRing, goCell, plan, router, saveLine, items, revertItem, openCell]);
   const fillIn = (month: string) => goCell(month, nextEmptyLine(lines, plan.months.indexOf(month)) ?? REQUIRED_LINE_ORDER[0], true);
   const unlock = () => {
     if (!unlocking) return;
@@ -467,13 +665,20 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       setUnlocking(null);
     });
   };
+  const actions: HistoryActions = {
+    canEdit, busy: busyKey,
+    currentOf: (c) => (targetOf(c) ? targetNow(c) : lines[c.metric]?.[plan.months.indexOf(c.month)] ?? null),
+    show: (item) => { if (!item.cell) return; setDrawer(null); showCell(item.cell); },
+    revert: (item) => { void revertItem(item); },
+  };
   const [drill, setDrill] = useState<{id: string; i: number} | null>(null);
   const onWhy = (id: string, i: number) => { setDrill({id, i}); requestAnimationFrame(() => document.querySelector('[data-testid="drilldown"]')?.scrollIntoView({behavior: 'smooth', block: 'nearest'})); };
   const keys = METRICS.filter((m) => m.key);
   const wi = waiting ? plan.months.indexOf(waiting) : -1;
   const closeBtn = closeAction({waiting, tag: waiting ? monthTag(waiting) : '', blocker: waiting ? blockerOf(edit, actuals, waiting, wi, plan.months) : null, filled: wi >= 0 ? filledCount(lines, wi) : 0, required: REQUIRED_COUNT});
   const cur = versions.find((v) => v.id === plan.versionId) ?? versions[0];
-  const versionTip = cur ? `Every target on this page comes from this version. ${cur.reason ?? 'Initial target'} (${cur.by ?? 'seed'}). All targets are calculated from the plan, so they are not editable here.` : 'Every target on this page comes from this version. All targets are calculated from the plan, so they are not editable here.';
+  const VERSION_HOW = 'An admin can change any target on the grid through its breakdown: a save writes the inputs as a new version and every target built from them is worked out again. Closed months keep the version they closed under.';
+  const versionTip = cur ? `Every target on this page comes from this version. ${cur.reason ?? 'Initial target'} (${cur.by ?? 'seed'}). ${VERSION_HOW}` : `Every target on this page comes from this version. ${VERSION_HOW}`;
   // Header close button: bring that month into view, then focus its Close button in the grid's Close row (a blocked one stays put and explains itself in its tooltip).
   const goClose = (month: string | null = waiting) => {
     if (!month) return;
@@ -502,6 +707,11 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
               : <span className="text-xs text-muted-foreground">{syncedAt ? `Updated ${fmtPh(syncedAt)}` : 'Not updated: no answer'}</span>}
             <InfoTip text={PLAN_HELP.sync(syncedAt ? fmtPh(syncedAt) : null)} label="When was this data read?" />
           </span>
+          {items && (
+            <button type="button" data-testid="history-btn" aria-haspopup="dialog" aria-expanded={drawer !== null} onClick={(e) => setDrawer({cell: null, from: e.currentTarget})} className={HEAD_BTN}>
+              History{items.length > 0 && <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{items.length}</span>}
+            </button>
+          )}
           {canEdit && closeBtn && (
             <span className="flex items-center gap-1">
               <button type="button" data-testid="header-close" aria-disabled={closeBtn.blocked || undefined} data-blocked={closeBtn.blocked || undefined} onClick={() => goClose()}
@@ -511,6 +721,11 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
           )}
         </div>
       </div>
+      <SaveToast text={toast?.text ?? ''} onUndo={toast?.undo} undoLabel={toast?.label} ms={toast?.ms} onDone={() => setToast(null)} />
+      {modal && <BreakdownModal inputs={inputs} nowKey={nowKey} canEdit={canEdit} canEditTargets={canEdit && plan.versionId != null} state={modal.state} setState={setModalState}
+        onClose={closeModal} onSave={saveModal} onLocate={canEdit ? locate : undefined} history={modalHistory} />}
+      {drawer && items && <HistoryDrawer items={items} filter={drawer.cell} filterName={drawer.cell ? cellName(drawer.cell) : null}
+        returnTo={drawer.from} onClearFilter={() => setDrawer({cell: null, from: drawer.from})} onClose={() => setDrawer(null)} actions={actions} />}
       {linesNotice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{linesNotice}</p>}
       {plan.notice && <p role="status" className="mb-3 rounded-lg bg-[var(--amber-bg)] px-3.5 py-2 text-[13px] text-[var(--bhr-warn)]">{plan.notice}</p>}
 
@@ -542,9 +757,18 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, lines: save
       </div>
       {gmvOpen && (
         <div id="gmv-details" className={cn(CARDS, 'mt-2.5')} data-testid="gmv-cards">
-          {keys.filter((m) => ['gmv_events', 'gmv_website', 'gmv_marketplace'].includes(m.id)).map((m) => <KeyCard key={m.id} m={m} plan={plan} nowKey={nowKey} today={today} actuals={actuals} onWhy={onWhy} />)}
+          {keys.filter((m) => ['gmv_events', 'gmv_website', 'gmv_marketplace'].includes(m.id)).map((m) => { const id = m.id as ChannelId, on = monthsOpen === id; return <KeyCard key={m.id} m={m} plan={plan} nowKey={nowKey} today={today} actuals={actuals} onWhy={onWhy} channel={{...channelNet[id], cm: {months: cm, id, open: (k, from) => openCm(id, k, from)}}}
+            foot={<button type="button" aria-expanded={on} aria-controls="channel-months" onClick={() => setMonthsOpen(on ? null : id)} data-testid="channel-months-toggle" className="-mb-1 mt-1.5 flex min-h-11 w-full items-center gap-1 border-t border-border text-left text-[13px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-2 focus-visible:outline-primary">{on ? 'Hide all months' : 'See all months'}<ChevronRight className={cn('size-3.5 transition-transform motion-reduce:transition-none', on && 'rotate-90')} aria-hidden /></button>} />; })}
         </div>
       )}
+      {gmvOpen && monthsOpen && <ChannelMonthsTable channel={monthsOpen} months={plan.months} nowKey={nowKey} gmv={actuals[monthsOpen] ?? []} targets={plan.targets[monthsOpen]} cm={cm.map((x) => ({actual: x.actual[CM_CHANNEL[monthsOpen]], target: x.target[CM_CHANNEL[monthsOpen]]}))} onOpen={(k, from) => openCm(monthsOpen, k, from)} onRetry={() => router.refresh()} />}
+      {cmOpen && cm[cmOpen.i] && (() => {
+        const c = CM_CHANNEL[cmOpen.channel], mo = plan.months[cmOpen.i];
+        return <ChannelCmPanel channel={cmOpen.channel} month={mo} current={monthPhase(mo, nowKey) === 'current'} actual={cm[cmOpen.i].actual[c]} target={cm[cmOpen.i].target[c]}
+          onClose={(refocus) => { const from = cmOpen.from; setCmOpen(null); if (refocus) requestAnimationFrame(() => from?.focus({preventScroll: true})); }}
+          // "Open in the P&L ›": the worksheet's CM3 actual cell (row 72) for that month, scrolled to, lit up and focused; the panel closes.
+          onOpenPnl={() => { setCmOpen(null); lightUp(mo, 72, `[data-mcell="${cellKey({line: 72, side: 'actual', month: cmOpen.i})}"]`, 2000, true); }} />;
+      })()}
       {drill && <Drilldown id={drill.id} i={drill.i} plan={plan} actuals={actuals} onClose={() => setDrill(null)} />}
 
       <section className="mt-6">

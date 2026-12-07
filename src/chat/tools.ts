@@ -15,6 +15,7 @@ export const TOOL_ALLOWLIST = Object.freeze([
   'set_report_title',
   'get_digest',
   'get_channel_report',
+  'get_plan_pnl',
   'get_crm_metrics',
   'crm_query',
   'shopify_query',

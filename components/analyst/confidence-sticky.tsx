@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect, useState, type RefObject} from 'react';
+import {useEffect, useRef, useState, type RefObject} from 'react';
 import {ArrowDown} from 'lucide-react';
 import {summarizeConfidence, toneText, type Band} from '@/src/review-confidence';
 import {Button} from '@/components/ui/button';
@@ -39,6 +39,27 @@ export function ConfidenceSticky({
   const s = summarizeConfidence(docConfidence, rowConfidences, flagged);
   const tone = s.band ? TONE[s.band] : undefined;
   const [stuck, setStuck] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // The rows table's heading row pins just under this bar (freeze panes, Dec 3: "parang sa excel,
+  // nafrefreeze ung rows"). Publish where the bar ends while it is pinned, so the heading sits
+  // right below it; without the bar the heading pins under the app header.
+  useEffect(() => {
+    const root = document.documentElement;
+    const el = barRef.current;
+    if (!stuck || !el) {
+      root.style.removeProperty('--review-pin');
+      return;
+    }
+    const set = () => root.style.setProperty('--review-pin', `calc(3.5rem + 0.4rem + ${Math.round(el.getBoundingClientRect().height)}px)`);
+    set();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(set);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.style.removeProperty('--review-pin');
+    };
+  }, [stuck]);
 
   useEffect(() => {
     const el = watch.current;
@@ -61,6 +82,7 @@ export function ConfidenceSticky({
       )}
     >
       <div
+        ref={barRef}
         className={cn('flex items-center gap-3 rounded-xl border bg-card/95 px-4 py-2.5 shadow-md backdrop-blur-sm', stuck && 'pointer-events-auto')}
         style={tone ? {borderColor: `color-mix(in oklab, ${tone} 38%, transparent)`} : undefined}
       >

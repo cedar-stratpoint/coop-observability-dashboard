@@ -27,7 +27,7 @@ export const COOP_KNOWLEDGE = `
 ### Advertising products (what "ad spend" means per channel)
 - **Shopee** — on-platform Product Ads (e.g. the "Shop GMV Max" campaign); metrics come from the "Ads Overall" export (spend, GMV, ROAS, ACOS).
 - **Lazada** — **Sponsored Max**, the on-platform ads suite; Coop reads the combined aggregate (Sponsored Max + Mega Sales Accelerator + Sponsored Discovery). Its report lags the seller-center UI by ~1 day.
-- **Website** — Meta (Facebook/Instagram) ads. **Not yet connected**, so Website ad spend / ROAS is unavailable; say so rather than guessing.
+- **Website** — Meta (Facebook/Instagram) ads. Live Meta campaign data is **not connected**: never guess it.
 
 ### Reporting
 - A digest covers a window of varying length (weekly or about a month), the "period". Every answer names the window it used. Comparisons "vs last month" use the compact prior-period figures provided.

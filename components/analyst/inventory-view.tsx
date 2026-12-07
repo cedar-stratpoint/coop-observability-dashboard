@@ -27,15 +27,17 @@ import {InventorySummary} from './inventory-summary';
 import {BundleControls} from './bundle-controls';
 import type {InventoryPageData} from '@/src/pos-inventory-data';
 import type {LocationStockRow} from '@/src/pos-location-data';
+import type {StockPlace} from '@/src/pos-event-stock';
+import {placeDot} from './place-select';
 import type {FreeTasteSummary} from '@/src/pos-free-taste-data';
 import type {PosBundleRow} from '@/src/pos-types';
 import {ModalShell, useModalExit} from './modal-shell';
 
 type Tab = 'all' | 'bundles' | 'summary';
 
-export function InventoryView({data, bundles, tab, channel, venue, locations, sampling}: {
+export function InventoryView({data, bundles, tab, channel, venue, locations, places, sampling}: {
   data: InventoryPageData; bundles: PosBundleRow[]; tab: Tab; channel: string; venue: string;
-  locations: LocationStockRow[]; sampling: FreeTasteSummary;
+  locations: LocationStockRow[]; places: StockPlace[]; sampling: FreeTasteSummary;
 }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
@@ -58,7 +60,7 @@ export function InventoryView({data, bundles, tab, channel, venue, locations, sa
   const locById = new Map(locations.map((l) => [l.product_id, l]));
   const transferProducts = data.rows.map((r) => {
     const l = locById.get(r.product_id);
-    return {product_id: r.product_id, name: r.name, office: l?.office ?? 0, event: l?.event ?? 0};
+    return {product_id: r.product_id, name: r.name, office: l?.office ?? 0, event: l?.event ?? 0, pools: l?.pools ?? {}};
   });
   const officeTotal = locations.reduce((s, l) => s + l.office, 0);
   const eventTotal = locations.reduce((s, l) => s + l.event, 0);
@@ -74,13 +76,14 @@ export function InventoryView({data, bundles, tab, channel, venue, locations, sa
             <span><span className="font-medium tabular-nums text-foreground">{officeTotal.toLocaleString()}</span> in Office</span>
             <span aria-hidden className="opacity-50">·</span>
             <span><span className="font-medium tabular-nums text-foreground">{eventTotal.toLocaleString()}</span> at Events</span>
+            <EventBreakdown places={places} />
           </HeaderMeta>
         }
         actions={
           <>
             <MoreActions onFreeTaste={() => setTasting(true)} onNewProduct={() => setCreating(true)} />
-            <TransferStockButton products={transferProducts} className="h-8 rounded-lg" />
-            <AddStockButton products={intake} className="h-8 rounded-lg" />
+            <TransferStockButton products={transferProducts} places={places} className="h-8 rounded-lg" />
+            <AddStockButton products={intake} places={places} className="h-8 rounded-lg" />
           </>
         }
       />
@@ -98,6 +101,7 @@ export function InventoryView({data, bundles, tab, channel, venue, locations, sa
       {tab === 'all' ? (
         <InventoryTable
           rows={data.rows}
+          places={places}
           usingMock={data.usingMock}
           venue={{value: venue, options: data.venues.map((v) => ({key: v.key, label: v.label})), onChange: (v) => router.push(href({venue: v}), {scroll: false})}}
         />
@@ -108,8 +112,42 @@ export function InventoryView({data, bundles, tab, channel, venue, locations, sa
       )}
 
       {creating && <NewProductDialog usingMock={data.usingMock} onClose={() => setCreating(false)} onCreated={() => {setCreating(false); router.refresh();}} />}
-      {tasting && <FreeTasteModal products={transferProducts} onClose={() => setTasting(false)} />}
+      {tasting && <FreeTasteModal products={transferProducts} places={places} onClose={() => setTasting(false)} />}
     </div>
+  );
+}
+
+// The header's per-event line (plan D6): "120 Ayala · 191 SM Aura · 14 BGC". Each
+// event pool holding stock, running ones first; an ended event still holding stock
+// reads in amber (it is waiting for Return to Office), a short pool in red.
+const MAX_EVENTS_IN_HEADER = 3;
+function EventBreakdown({places}: {places: StockPlace[]}) {
+  const held = places.filter((p) => p.kind === 'event' && p.units !== 0);
+  if (held.length === 0) return null;
+  const shown = held.slice(0, MAX_EVENTS_IN_HEADER);
+  const more = held.length - shown.length;
+  return (
+    <>
+      {shown.map((p) => (
+        <span key={p.code} className="contents">
+          <span aria-hidden className="opacity-50">·</span>
+          <span className="inline-flex items-center gap-1.5" title={`${p.label}: ${p.detail}`}>
+            <span aria-hidden className="size-1.5 rounded-full" style={{background: placeDot(p)}} />
+            <span className={cn('font-medium tabular-nums',
+              p.units < 0 ? 'text-[var(--status-crit)]' : p.state === 'ended' ? 'text-[var(--status-warn)]' : 'text-foreground')}>
+              {p.units < 0 ? `short ${Math.abs(p.units)}` : p.units.toLocaleString()}
+            </span>
+            <span className="max-w-[10rem] truncate">{p.label}</span>
+          </span>
+        </span>
+      ))}
+      {more > 0 && (
+        <>
+          <span aria-hidden className="opacity-50">·</span>
+          <span title={held.slice(MAX_EVENTS_IN_HEADER).map((p) => `${p.label}: ${p.units}`).join('\n')}>+{more} more</span>
+        </>
+      )}
+    </>
   );
 }
 

@@ -13,7 +13,7 @@
 # branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
 #
 # Both jobs deploy prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output, so Vercel bills no
-# build time. Both are pinned to Lance's Mac (tag lance-macbook-stratty), a macOS arm64 shell runner (image: is ignored);
+# build time. Both run on any runner tagged coop; on a macOS arm64 shell runner image: is ignored and
 # scripts/ci/add-linux-natives.mjs detects the host and makes the output linux x64 (it also handles linux arm64 Docker).
 # VERCEL_ENV is the environment vercel pull reads (pull has no --prod); DEPLOY_ARGS is the build and deploy target.
 
@@ -104,11 +104,9 @@ stages:
 
 deploy:staging:
   extends: .vercel_deploy
-  # Pinned to Lance's Mac (shell runner) while prebuilt staging is on trial. Three runners carry "coop"
-  # (Lance MacBook M4, Rick's M4 with Docker, Dave M5) and GitLab hands the job to whichever polls first;
-  # Rick's Docker was down for #75370. If this Mac is offline the job waits (pending) instead of failing.
+  # Runs on any runner tagged coop (Lance MacBook M4, Rick's M4, Dave M5); owner decision 2026-12-04.
   tags:
-    - lance-macbook-stratty
+    - coop
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
@@ -128,9 +126,9 @@ deploy:staging:
 
 deploy:production:
   extends: .vercel_deploy
-  # Same Mac as staging. If it is offline the release waits (pending) instead of failing.
+  # Same coop runners as staging.
   tags:
-    - lance-macbook-stratty
+    - coop
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   variables:
