@@ -192,6 +192,19 @@ export async function getClosedTargets(closes: Readonly<Record<string, ClosedMon
 }
 
 /**
+ * What /health-report shows, read once for the page AND for Ask Coop's get_plan_pnl (BHR-14, app/api/chat/plan-seam.ts), so the two cannot drift:
+ * the synced GMV, the typed lines and the closes, and the plan with each closed month judged against the version it closed under (BHR-05).
+ * typed / closes null = unreadable. If the closed months' versions cannot be read, a closed month would silently show the newest one, so closesOk is
+ * false and the page treats it like unreadable closes (notice, no edits).
+ */
+export async function getPlanReport(livePlan: PlanData, nowKey: string): Promise<{plan: PlanData; gmv: GmvActuals; webSyncedAt: string | null; webNet: ActualCell[]; typed: {lines: LineSeries} | null; closes: Record<string, ClosedMonth> | null; closesOk: boolean}> {
+  const [{gmv, webSyncedAt, webNet}, typed, closes] = await Promise.all([getGmvActualsSynced(livePlan.months, nowKey), getTypedLines(livePlan.months), getMonthCloses()]);
+  const closedTargets = closes ? await getClosedTargets(closes) : null;
+  const plan = closes && closedTargets ? overlayClosedTargets(livePlan, closes, closedTargets) : livePlan;
+  return {plan, gmv, webSyncedAt, webNet, typed, closes, closesOk: closes !== null && closedTargets !== null};
+}
+
+/**
  * BHR-11: the plan a target save works from, read NOW (never the minute-cached page read): the newest version with the closed months overlaid
  * (each closed month holds the version it closed under, as the page shows it), and the closes. Null when anything could not be read (the save then
  * refuses: it never recomputes from a plan it could not see whole) or there is no stored version.
