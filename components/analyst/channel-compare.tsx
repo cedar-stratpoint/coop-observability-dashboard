@@ -23,6 +23,8 @@ import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} fr
 import {InfoTip} from './info-tip';
 import {GROSS_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
+import type {OfflineEventCosts} from '../../src/offline-event-costs';
+import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
@@ -61,7 +63,7 @@ function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp):
 }
 // gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and a custom range's Website (line items) carry it. The stamped
 // digest comparison has no gross, so Shopee, Lazada and the week's Website read "—" in Gross.
-type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null};
+type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null; /** BHR-15: Offline only, what its Net takes out. */ eventCosts?: OfflineEventCosts | null};
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
 // shopee/lazada: summed from the digest's per-day series; undefined when the row
@@ -151,6 +153,8 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
     // In Gross a channel with sales but no gross keeps its column and reads "—".
     .filter((r): r is {c: Channel; value: number | null} => r.value != null || (isGross && net(r.c) != null));
   const max = Math.max(1, ...rows.map((r) => r.value ?? 0));
+  // BHR-15: Offline's Net is after event costs; its breakdown and the "not in yet" note show only on Revenue · Net.
+  const offlineNet = metric === 'revenue' && basis === 'net' && channels.includes('offline') && metrics.offline?.revenue != null ? metrics.offline.eventCosts ?? null : null;
   const grossNotes = grossGapNotes(
     channels.filter((c) => net(c) != null).map((c) => ({channel: c, revenue: net(c), gross: metrics[c]?.gross})),
     custom ? {} : {website: 'not in the weekly digest; pick dates to see it'},
@@ -224,7 +228,10 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
                     <div className="text-[15px] font-semibold text-muted-foreground" aria-label={`${meta.label}: no gross figure`}>—</div>
                   ) : (
                     <>
-                      <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(metric, value)}</div>
+                      <div className="flex max-w-full items-center text-[15px] font-semibold tabular-nums text-foreground">
+                        <span className="truncate">{fmt(metric, value)}</span>
+                        {offlineNet && c === 'offline' && <OfflineNetTip posNet={metrics.offline?.revenue as number} costs={offlineNet} />}
+                      </div>
                       <div
                         className="w-full max-w-[112px] rounded-t-xl shadow-sm transition-all"
                         style={{
@@ -271,6 +278,7 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
               : `No ${METRICS.find((m) => m.key === metric)?.label.toLowerCase()} data for ${names} in this window.`;
           return <p className="mt-3 text-[11px] text-muted-foreground">{why}{fullOnly.length ? ` ${fullOnlyNote(fullOnly)}` : ''}</p>;
         })()}
+        <OfflineNetNote costs={offlineNet} />
       </CardContent>
     </Card>
   );

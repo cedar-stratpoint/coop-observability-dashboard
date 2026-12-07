@@ -20,6 +20,7 @@ import {adsTotals, sumTotals, type ProductRow, type SalesRangeView as View} from
 import {compareSpans, pctLabel, type Delta} from '../../src/sales-range-compare';
 import type {SeriesBucket} from '../../src/sales-range-series';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
+import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 
 type Channel = 'shopee' | 'lazada' | 'website' | 'offline';
 const CHANNELS: {key: Channel; label: string; icon: React.ComponentType<{className?: string; style?: React.CSSProperties}>; accent: string}[] = [
@@ -179,6 +180,9 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const max = Math.max(...rows.map((r) => r.v ?? 0), 0) || 1;
   const missing = CHANNELS.filter((c) => selected.includes(c.key) && (isGross ? !hasNet(c.key) : value(c.key) === null)).map((c) => c.label);
   const grossNotes = grossGapNotes(chosen.filter((c) => c.revenue !== null));
+  // BHR-15: By channel, Offline's Net is after event costs; its breakdown and the "not in yet" note show only on Revenue · Net.
+  const offlineCh = view.channels.find((x) => x.channel === 'offline');
+  const offlineNet = shownMetric === 'revenue' && basis === 'net' && selected.includes('offline') && offlineCh?.revenue != null ? offlineCh.eventCosts ?? null : null;
   const isAd = shownMetric === 'adSpend' || shownMetric === 'roas';
 
   const tabs = (['website', 'shopee', 'lazada'] as const).filter((t) => selected.includes(t));
@@ -348,7 +352,10 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                           <div className="text-[15px] font-semibold text-muted-foreground" aria-label={`${c.label}: no gross figure`}>—</div>
                         ) : (
                           <>
-                            <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(shownMetric, v)}</div>
+                            <div className="flex max-w-full items-center text-[15px] font-semibold tabular-nums text-foreground">
+                              <span className="truncate">{fmt(shownMetric, v)}</span>
+                              {offlineNet && c.key === 'offline' && <OfflineNetTip posNet={offlineCh!.revenue as number} costs={offlineNet} />}
+                            </div>
                             <div
                               className="w-full max-w-[112px] rounded-t-xl shadow-sm"
                               style={{height: `${Math.max(2, (v / max) * 78)}%`, backgroundImage: `linear-gradient(180deg, ${c.accent} 0%, color-mix(in oklab, ${c.accent} 72%, white) 100%)`}}
@@ -376,6 +383,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                 </div>
               )}
               {!timeMode && !isAd && missing.length > 0 && rows.length > 0 && <p className="mt-3 text-[11px] text-muted-foreground">No figures for {missing.join(', ')} in these dates. See the coverage notes.</p>}
+              {!timeMode && <OfflineNetNote costs={offlineNet} />}
             </CardContent>
           </Card>
 

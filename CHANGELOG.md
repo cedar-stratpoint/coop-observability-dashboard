@@ -8,6 +8,35 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Event costs broken into 4 lines, Offline net after event costs (BHR-15)
+
+Syl 2026-12-04 (ask 5 of `knowledge/tasks/2026-12-04-syl-5-asks-plan.md`): "Offline net after rent, Ditas, drivers, samples" ("Makita natin yung
+net"), said on the Sales Gross / Net screen. Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-15-event-costs-breakdown-offline-net.md`,
+plan `knowledge/tasks/2026-12-07-bhr-15-plan.md`, approved mockup (owner "ok").
+
+- **Decision: Event costs stays a stored, typed line; the SQL rolls the 4 new lines up into it.** New typed lines `event_rent` (booth / venue
+  rent), `event_manpower` (Ditas & manpower), `event_drivers`, `event_samples` (₱). `plan_set_actual` (supabase/plan_report.sql), after a save
+  of one of them, in the same transaction: all 4 stored = `event_costs` is their sum; some = `event_costs` is cleared (waiting); none =
+  `event_costs` is left as typed. Both roll-up writes are logged (reason "Sum of the 4 event cost lines" / "Waiting for all 4 event cost lines").
+  Why not a computed total (withTotals): it overwrites a stored parent, so every month typed as one total before would have gone blank. This way
+  CM2 / CM3 / EBITDA / cash, Close month (still the 21 lines), the channel cards and `get_plan_pnl` read `event_costs` unchanged, and a month
+  nobody splits changes nowhere. A month with any of the 4 lines refuses `event_costs` typed directly (`event_costs_split`).
+  `rollUpEventCosts` / `setLine` (src/plan-compute.ts) are the same rule for the page, so the grid and the breakdown modal move at once.
+- **Worksheet:** the 4 lines sit under row 61 as sheet rows 61.1 to 61.4 (`actualOnly`: no target, never a workbook row number; the loader and
+  every target path skip them via `holdsTarget`). Row 61's ACTUAL is worked out ("= 4 lines below"); a month typed as one total shows
+  "one total · Split" (the cell opens the breakdown modal on the 4 lines; typing one is the Split), a part-typed month shows "waiting". The
+  breakdown modal on Event costs lists the 4 lines, each editable, and says why the total waits. Undo of a split puts the one total back.
+  Fill in walks the 4 lines in Event costs' place. Row 61's target (# events × cost per event) is unchanged.
+- **Health Report Events card:** net = Events GMV − Event costs, labelled "net after event costs" ("net waiting, fill Event costs" when the
+  month has none); margin = (net − Events COGS) ÷ net; its tip lists the 4 lines (src/plan-channel-margin.ts). CM numbers unchanged.
+- **Sales → Compare channels → Net → Offline** (weekly view and By channel on the range view): POS net − the event costs of the dates shown
+  (src/offline-event-costs.ts): a whole month takes its Event costs (its 4 lines when it is the only month), part of a month takes its share
+  by Manila days, a month with no Event costs yet is named in a note ("… event costs are not in yet, so this net is high for those days"),
+  days before the plan are not taken out. An ⓘ beside the Offline value lists the breakdown. Gross, totals, orders and AOV unchanged. Read by
+  `getEventCostRows` (src/plan-data.ts, cached under PLAN_TAG; a line save now expires PLAN_TAG); mock mode or a failed read = POS net, no note.
+- **SQL to apply by hand:** only `plan_set_actual` changes (create or replace, same signature): `knowledge/tasks/2026-12-07-staging-bhr15.sql`,
+  then `2026-12-07-prod-bhr15.sql` with the co-worker's OK. Data catalog updated (tables.md `plan_actuals`, pages.md `/` and `/health-report`).
+
 ## Unreleased — Every event has its own stock (Dec 6)
 
 Two booths can sell on the same day, but stock sat in one shared Event pool, so both booths sold from one count
