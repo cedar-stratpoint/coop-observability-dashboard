@@ -53,6 +53,13 @@ describe('environment from the database (not the address)', () => {
     expect(guardEnvKey(undefined)).toBe('production');
     expect(guardEnvKey('https://other.supabase.co')).toBe('production');
   });
+  it('knows the Pro Coop projects as the same environments (mid-move)', () => {
+    expect(guardEnvKey('https://aufeohbqrxpvylfdvsps.supabase.co')).toBe('staging');
+    expect(resolveEnv('https://sdwspafqbalwzwiutrow.supabase.co', 'localhost:3000').key).toBe('production');
+    expect(nichidoPairOk('https://aufeohbqrxpvylfdvsps.supabase.co', 'https://jcqlnrvplaapvcxyhcns.supabase.co')).toBe(true);
+    expect(nichidoPairOk('https://aufeohbqrxpvylfdvsps.supabase.co', 'https://pfwrkqsjmetibslltmok.supabase.co')).toBe(false);
+  });
+
   it('uses the first value of a forwarded host list', () => {
     expect(envForHost('coop-cedar.vercel.app, proxy.internal').key).toBe('production');
   });

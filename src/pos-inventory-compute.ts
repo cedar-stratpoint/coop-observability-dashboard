@@ -169,7 +169,7 @@ export interface InventoryFilter {
   line: string; // '' = all lines
   sub: string; // '' = all; only applied when line === SUBCATEGORY_CATEGORY
   status: '' | 'out' | 'low' | 'healthy' | 'unlisted';
-  loc: '' | 'office' | 'event';
+  loc: string; // '' | 'office' | 'event' (all event pools) | an event pool code
   showOut: boolean; // false hides products tagged Out
   search: string;
 }
@@ -183,6 +183,7 @@ export interface FilterableInventoryRow {
   status: 'out' | 'low' | 'healthy';
   office: number;
   event: number;
+  pools?: Record<string, number>;
 }
 
 /** In-memory filter for the merged Inventory table (the whole catalog is loaded). */
@@ -196,21 +197,17 @@ export function filterInventoryRows<T extends FilterableInventoryRow>(rows: T[],
     if (f.status && f.status !== 'unlisted' && r.status !== f.status) return false;
     if (f.loc === 'office' && r.office <= 0) return false;
     if (f.loc === 'event' && r.event <= 0) return false;
+    // One event's pool: shown when it holds any count, short ones included, so they can be fixed.
+    if (f.loc && f.loc !== 'office' && f.loc !== 'event' && !(r.pools?.[f.loc])) return false;
     if (q && !(r.name.toLowerCase().includes(q) || r.product_id.toLowerCase().includes(q))) return false;
     return true;
   });
 }
 
 /**
- * RPC args for set_product_stock. `p_location` is only sent for Office so the
- * Event path keeps working against the original 3-argument function until
- * phase4_set_stock_location is applied.
+ * RPC args for set_product_stock. The place (Office or an event pool) is always
+ * sent: since per-event stock the database treats a missing place as Office.
  */
-export function setStockRpcArgs(productId: string, newQty: number, by: string, location: 'office' | 'event') {
-  return {
-    p_product_id: productId,
-    p_new_qty: newQty,
-    p_by: by,
-    ...(location === 'office' ? {p_location: 'office'} : {}),
-  };
+export function setStockRpcArgs(productId: string, newQty: number, by: string, location: string) {
+  return {p_product_id: productId, p_new_qty: newQty, p_by: by, p_location: location};
 }
