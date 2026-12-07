@@ -330,6 +330,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
         ? b.formulaText && <p className="text-muted-foreground">{lineLabel(top.line, top.month)} = <b className="font-semibold text-foreground">{b.formulaText}</b></p>
         : <p className="text-muted-foreground">{kind === 'synced' ? 'A synced number. You can type over it.' : kind === 'typed' ? 'A number you type.' : 'An input: every line built from it is worked out again.'}</p>)}
 
+      {b?.hint && <p data-modal-hint className="rounded-lg bg-muted/60 px-3 py-2 text-muted-foreground">{b.hint}</p>}
       {!b ? <p className="rounded-lg bg-muted/60 px-3 py-2 text-muted-foreground">This line has no breakdown.</p>
         : b.note ? <p data-modal-note className="rounded-lg bg-[var(--status-crit)]/10 px-3 py-2 text-[var(--status-crit)]">{b.note}</p>
         : (

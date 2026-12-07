@@ -124,7 +124,8 @@ describe('the breakdown modal on Event costs', () => {
     const b = breakdown(61, 2, 'actual', model(legacy))!;
     expect(b.operands.map((o) => [o.line, o.kind])).toEqual(EVENT_PART_ROWS.map((r) => [r, 'typed']));
     expect(b.result).toBe(1_000);
-    expect(b.note).toMatch(/Typed as one total/);
+    expect(b.hint).toMatch(/Typed as one total/);
+    expect(b.note).toBeUndefined(); // the 4 lines still show (a note would replace them)
     expect(partsOf(61, 2, 'actual', model(legacy)).map((p) => p.line).sort()).toEqual([...EVENT_PART_ROWS]);
   });
   it('typing the 4 lines in the modal splits the month: Event costs = their sum, CM2 follows; the save writes the 4 lines only', () => {
@@ -140,7 +141,7 @@ describe('the breakdown modal on Event costs', () => {
     const draft = [{cell: {line: 61.1, side: 'actual' as const, month: 2}, value: 300}];
     const next = recompute(applyDraft({plan, gmv, raw: legacy, closes: {}}, draft));
     expect(next.actual[61][2].value).toBeNull();
-    expect(breakdown(61, 2, 'actual', next)!.note).toMatch(/3 of the 4 lines still to type/);
+    expect(breakdown(61, 2, 'actual', next)!.hint).toMatch(/3 of the 4 lines still to type/);
   });
   it('a line has no target side (actual only)', () => {
     expect(breakdown(61.1, 2, 'target', model(legacy))).toBeNull();
