@@ -62,7 +62,7 @@ function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp):
   return f ? f.value : null;
 }
 // gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and Website (CRM line items, passed in for the week) carry it.
-// Shopee and Lazada read "—" in Gross.
+// Lazada's revenue is Σ order.price, already before vouchers, so it is its own gross. Shopee reads "—" in Gross.
 type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null; /** BHR-15: Offline only, what its Net takes out. */ eventCosts?: OfflineEventCosts | null};
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
@@ -126,6 +126,8 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
     offline: null, // filled from pos_orders (passed into ChannelOverview), not the digest
   };
 }
+
+const withLazadaGross = (m: Record<Channel, ChannelMetrics | null>): Record<Channel, ChannelMetrics | null> => ({...m, lazada: m.lazada && {...m.lazada, gross: m.lazada.revenue}});
 
 // A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
 const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString(undefined, {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0})}`;
@@ -592,10 +594,10 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, websit
   const metrics = useMemo(
     () =>
       custom
-        ? {shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null}
+        ? withLazadaGross({shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null})
         : (() => {
             const m = channelMetrics(row);
-            return {...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null};
+            return withLazadaGross({...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null});
           })(),
     [row, offline, websiteGross, custom],
   );
