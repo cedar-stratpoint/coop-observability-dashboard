@@ -62,7 +62,7 @@ function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp):
   return f ? f.value : null;
 }
 // gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and Website (CRM line items, passed in for the week) carry it.
-// Shopee and Lazada read "—" in Gross.
+// Shopee and Lazada: their stored sales totals are already gross (Shopee confirmed-order sales, Lazada order.price before vouchers).
 type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null; /** BHR-15: Offline only, what its Net takes out. */ eventCosts?: OfflineEventCosts | null};
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
@@ -127,6 +127,12 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
   };
 }
 
+const withMarketplaceGross = (m: Record<Channel, ChannelMetrics | null>): Record<Channel, ChannelMetrics | null> => ({
+  ...m,
+  shopee: m.shopee && {...m.shopee, gross: m.shopee.revenue},
+  lazada: m.lazada && {...m.lazada, gross: m.lazada.revenue},
+});
+
 // A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
 const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString(undefined, {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0})}`;
 const fmt = (m: Metric, n: number) => {
@@ -138,7 +144,7 @@ const fmt = (m: Metric, n: number) => {
 // ── comparison chart ─────────────────────────────────────────────────────────────
 function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metrics: Record<Channel, ChannelMetrics | null>; channels: Channel[]; metric: Metric; setMetric: (m: Metric) => void; custom?: CustomView | null}) {
   // Revenue's Gross | Net switch (SALES-GN-01): Net is today's number and the default.
-  const [basis, setBasis] = useState<RevenueBasis>('net');
+  const [basis, setBasis] = useState<RevenueBasis>('gross'); // owner 2026-12-07: Gross is the default
   const isGross = metric === 'revenue' && basis === 'gross';
   // Ad-spend / ROAS: show every channel with a value of 0 when it has no spend
   // (rather than dropping it), so the comparison reads at a glance. Not under a
@@ -592,10 +598,10 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, websit
   const metrics = useMemo(
     () =>
       custom
-        ? {shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null}
+        ? withMarketplaceGross({shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null})
         : (() => {
             const m = channelMetrics(row);
-            return {...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null};
+            return withMarketplaceGross({...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null});
           })(),
     [row, offline, websiteGross, custom],
   );

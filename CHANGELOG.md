@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
+
+Owner 2026-12-07: "bakit naging net ung data ng shopee, gross ung naeexport natin" and "gawin mo din default ang gross". Shopee's stored
+revenue is the Product Overview export's "Sales (Confirmed Order)", Shopee's own sales total before its fees, so like Lazada it is its own
+gross; no channel reads "—" in Gross for a lack of source any more. The Gross | Net switch now opens on **Gross** (weekly view and range
+view). Net is unchanged and one click away; Offline's net-after-event-costs note still shows only on Net. Open point: whether Shopee's
+"Sales" is before or after vouchers is not stated in the export.
+
+## Unreleased — Lazada shows its Gross on Compare channels (Dec 7)
+
+Owner 2026-12-07: "it's coming from the Lazada API, I don't see why we can't get Lazada gross". Right: every Lazada figure Coop stores
+(digest `netRevenue`, the per-day series, `marketplace_daily_sales`) is Σ Lazada `order.price` of live orders, which is the item price
+**before vouchers** (C1 finding, `knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`). Owner option A (2026-12-04): Lazada gross = that
+figure. So Gross now shows it (weekly view, By channel and Over time on the range view); only Shopee reads "—". Lazada's Net still shows the
+same figure until the true net (after seller vouchers) lands with the backend's per-day stamping (backend PR #42). No SQL, no new read.
+
 ## Unreleased — Website shows its Gross on the weekly Sales view (Dec 7)
 
 Owner 2026-12-07: Sales → Compare channels → Revenue → Gross showed "—" for Website on a week ("not in the weekly digest; pick dates to see it").
