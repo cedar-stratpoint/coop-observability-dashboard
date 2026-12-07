@@ -1,6 +1,7 @@
 // F4: the per-turn coverage block and the static catalog for the cached system prompt. Pure.
 import {windowLabel, type DigestWindow} from '../digest-windows';
 import {notInDatabaseText, type DataFlags} from './catalog/prompt';
+import {PLAN_PNL_SHORT} from './config';
 import {buildCoverage, phtDate} from './coverage';
 import {METRICS, METRIC_IDS} from './metrics-registry';
 import type {MetricData} from './result-types';
@@ -49,7 +50,7 @@ export function buildPreamble(data: MetricData, now: Date, outline?: string, exp
     const lead = c.source === 'mock' ? 'The data is sample data, not real sales, and covers' : 'Offline POS data is live and covers';
     cover = `${lead} ${shortDate(c.dataFrom)} to ${shortDate(c.dataTo)} (${c.orders} completed orders${share}).`;
   }
-  const base = `${head} ${cover} ${notAvailable(opts.explore === true, opts.flags)} If a question is outside this range, say what the data covers.`;
+  const base = `${head} ${cover} ${notAvailable(opts.explore === true, opts.flags)} ${PLAN_PNL_SHORT} If a question is outside this range, say what the data covers.`;
 const withPage = opts.page ? `${base}\n${opts.page}` : base;
   const withDigests = opts.digests ? `${withPage}\n${opts.digests}` : withPage;
   const withCoverage = exploreCoverage ? `${withDigests}\n${exploreCoverage}` : withDigests;

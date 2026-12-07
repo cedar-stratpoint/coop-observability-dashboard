@@ -379,10 +379,10 @@ describe('POST /api/chat: live mode (no digest, no period)', () => {
     expect(JSON.stringify(systemOf(lastRequest()))).not.toContain('[digests]');
   });
 
-  it('the tools are the twelve read-only tools plus compare_sku, with tool_choice auto', async () => {
+  it('the tools are the twelve read-only tools plus get_plan_pnl and compare_sku, with tool_choice auto', async () => {
     await drain(await post(ask()));
     const p = lastRequest();
-    expect((p.tools as {name: string}[]).map((t) => t.name)).toEqual(chatTools({explore: false, crm: false, sku: true}).map((t) => t.name));
+    expect((p.tools as {name: string}[]).map((t) => t.name)).toEqual(chatTools({explore: false, crm: false, sku: true, plan: true}).map((t) => t.name));
     expect(p.tool_choice).toEqual({type: 'auto'});
   });
 
@@ -506,19 +506,19 @@ describe('POST /api/chat: Explore gating (fail closed)', () => {
   };
   const toolNames = (p: Record<string, unknown>) => (p.tools as {name: string}[]).map((t) => t.name);
 
-  it('off by default: the base tools plus compare_sku, no run_query, no exploratory prompt block, no coverage query', async () => {
+  it('off by default: the base tools plus get_plan_pnl and compare_sku, no run_query, no exploratory prompt block, no coverage query', async () => {
     await drain(await post(ask()));
-    expect(toolNames(lastRequest())).toEqual(chatTools({explore: false, crm: false, sku: true}).map((t) => t.name));
+    expect(toolNames(lastRequest())).toEqual(chatTools({explore: false, crm: false, sku: true, plan: true}).map((t) => t.name));
     expect(systemOf(lastRequest())[0].text).toBe(buildStaticSystem({tools: true}));
     expect(systemOf(lastRequest())[0].text).not.toMatch(/coop_explore_/);
     expect(h.exploreRuns).toEqual([]);
   });
 
-  it('on for an allowed user: run_query, list_tables and describe_table are sent with contacts and compare_sku (17 tools), the prompt has the catalog and the all-available-data rule, and the preamble carries the coverage line source', async () => {
+  it('on for an allowed user: run_query, list_tables and describe_table are sent with contacts, get_plan_pnl and compare_sku (18 tools), the prompt has the catalog and the all-available-data rule, and the preamble carries the coverage line source', async () => {
     ON();
     await drain(await post(ask()));
     expect(toolNames(lastRequest())).toEqual(expect.arrayContaining(['run_query', 'list_tables', 'describe_table', 'contacts']));
-    expect(toolNames(lastRequest())).toHaveLength(17);
+    expect(toolNames(lastRequest())).toHaveLength(18);
     expect(systemOf(lastRequest())[0].text).toBe(buildStaticSystem({tools: true, explore: true}));
     expect(systemOf(lastRequest())[1].text).toBe(buildLiveContextBlock({explore: true}));
     expect(h.exploreRuns).toHaveLength(1); // the fixed coverage statement, wrapped in the cursor, through the injected driver
@@ -531,7 +531,7 @@ describe('POST /api/chat: Explore gating (fail closed)', () => {
     ON();
     vi.stubEnv('EXPLORE_ALLOWED_EMAILS', 'someone.else@example.test');
     await drain(await post(ask()));
-    expect(toolNames(lastRequest())).toHaveLength(13);
+    expect(toolNames(lastRequest())).toHaveLength(14); // BHR-14: + get_plan_pnl
     expect(h.exploreRuns).toEqual([]);
   });
 
@@ -539,7 +539,7 @@ describe('POST /api/chat: Explore gating (fail closed)', () => {
     ON();
     vi.stubEnv('EXPLORE_DATABASE_URL', 'postgres://postgres:pw@127.0.0.1:54421/postgres');
     await drain(await post(ask()));
-    expect(toolNames(lastRequest())).toHaveLength(13);
+    expect(toolNames(lastRequest())).toHaveLength(14); // BHR-14: + get_plan_pnl
   });
 
   it('on but the live read path is degraded (digest-only): no tools at all, so no run_query', async () => {
@@ -565,7 +565,7 @@ describe('POST /api/chat: website CRM tools gating (Train 4, fail closed)', () =
     vi.stubEnv('CRM_API_READ_TOKEN', 'tok');
     await drain(await post(ask()));
     const n = names();
-    expect(n.slice(n.indexOf('get_channel_report'), n.indexOf('get_channel_report') + 5)).toEqual(['get_channel_report', ...CRM]);
+    expect(n.slice(n.indexOf('get_channel_report'), n.indexOf('get_channel_report') + 6)).toEqual(['get_channel_report', 'get_plan_pnl', ...CRM]);
     vi.stubEnv('CHAT_CRM_TOOLS', 'off');
     await drain(await post(ask()));
     expect(names().filter((x) => CRM.includes(x))).toEqual([]);
