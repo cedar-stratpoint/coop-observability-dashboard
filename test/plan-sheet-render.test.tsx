@@ -33,7 +33,7 @@ const VALUE_KINDS = ['input', 'formula', 'check', 'static'];
 
 describe('the grid is the sheet: a target line per row, an actual line only where an actual can exist', () => {
   const html = render(true);
-  it.each(SHEET_ROWS.filter((r) => VALUE_KINDS.includes(r.kind)).map((r) => r.row))('row %i renders its target line', (row) => {
+  it.each(SHEET_ROWS.filter((r) => VALUE_KINDS.includes(r.kind) && !r.actualOnly).map((r) => r.row))('row %i renders its target line', (row) => {
     expect(line(html, 'data-sheet-row', row)?.attrs, `row ${row}`).toContain('data-line-kind="target"');
   });
   it.each(SHEET_ROWS.filter((r) => r.kind !== 'header').map((r) => r.row))('row %i has an actual line only if it can have an actual', (row) => {
@@ -296,5 +296,47 @@ describe('BHR-13: the worksheet has no CM3-by-channel rows (they moved to the ch
     expect(html).not.toMatch(/data-channel-row|data-channels-toggle|data-channel-caption|data-channel-cell/);
     expect(html).not.toContain('By channel');
     expect(html).not.toContain('The three add up to CM3');
+  });
+});
+
+describe('BHR-15: Event costs and its 4 lines (the approved mockup)', () => {
+  const ms = ['2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01'];
+  const p: PlanData = {source: 'db', notice: null, label: 'v', months: ms, targets: {}};
+  // Sep: typed as one total; Oct: split (all 4); Nov: 1 of 4 (waiting); Dec: nothing.
+  const l = withTotals({event_costs: [48_000, 71_200, null, null], event_rent: [null, 30_000, 36_000, null], event_manpower: [null, 26_000, null, null], event_drivers: [null, 9_000, null, null], event_samples: [null, 6_200, null, null]});
+  const html = renderToStaticMarkup(
+    <table><tbody><SheetRows plan={p} nowKey="2026-12" actuals={{}} edit={{...edit(true), lines: l}} col={() => ''} onWhy={() => {}} inputsOpen={false} setInputsOpen={() => {}} /></tbody></table>,
+  );
+  const cells = (inner: string) => [...inner.matchAll(/<td([^>]*)>(.*?)<\/td>/g)].map((m) => ({attrs: m[1], inner: m[2]}));
+  it('the 4 lines sit right under row 61 as label rows (no target) with typed actual lines', () => {
+    const rows = trs(html).map((t) => /data-sheet-(?:row|actual)="([\d.]+)"/.exec(t.attrs)?.[1]);
+    const k = rows.indexOf('61');
+    expect(rows.slice(k, k + 10)).toEqual(['61', '61', '61.1', '61.1', '61.2', '61.2', '61.3', '61.3', '61.4', '61.4']);
+    expect(line(html, 'data-sheet-row', 61.1)!.attrs).toContain('data-actual-only');
+    expect(line(html, 'data-sheet-actual', 61.1)!.attrs).toContain('data-actual-kind="typed"');
+    expect(line(html, 'data-sheet-row', 61.1)!.inner).toContain('Booth / venue rent');
+  });
+  it('row 61 ACTUAL is worked out ("= 4 lines below"): the one total says so with Split, a part-typed month says waiting', () => {
+    const a = line(html, 'data-sheet-actual', 61)!;
+    expect(a.attrs).toContain('data-actual-kind="computed"');
+    expect(a.inner).toContain('= 4 lines below');
+    const [sep, oct, nov] = cells(a.inner);
+    expect(sep.inner).toContain('48.0');
+    expect(sep.inner).toMatch(/one total.*Split/);
+    expect(oct.inner).toContain('71.2');
+    expect(oct.inner).not.toContain('one total');
+    expect(nov.inner).toContain('waiting');
+  });
+  it('a month typed as one total shows a dash on the 4 lines and never asks for them', () => {
+    const [sepLabel] = cells(line(html, 'data-sheet-row', 61.2)!.inner);
+    expect(sepLabel.inner).toBe('—');
+    const [sepCell, , novCell] = cells(line(html, 'data-sheet-actual', 61.2)!.inner);
+    expect(sepCell.attrs).not.toContain('bhr-need');
+    expect(novCell.attrs).toContain('bhr-need');
+  });
+  it('a viewer sees the one total without Split', () => {
+    const v = renderToStaticMarkup(<table><tbody><SheetRows plan={p} nowKey="2026-12" actuals={{}} edit={{...edit(false), lines: l}} col={() => ''} onWhy={() => {}} inputsOpen={false} setInputsOpen={() => {}} /></tbody></table>);
+    expect(line(v, 'data-sheet-actual', 61)!.inner).toContain('one total');
+    expect(line(v, 'data-sheet-actual', 61)!.inner).not.toContain('Split');
   });
 });

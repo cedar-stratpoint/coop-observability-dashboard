@@ -245,4 +245,56 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
       expect((await set('salaries', -1, null, 'a@x.com', first)).error?.message).toBe('negative_cost');
     });
   });
+
+  describe('BHR-15: Event costs follows its 4 lines', () => {
+    const PARTS = ['event_rent', 'event_manpower', 'event_drivers', 'event_samples'];
+    const ec = () => cell('event_costs');
+    const ecLogs = async () => (await logs()).filter((r) => r.metric === 'event_costs').map((r) => [r.action, r.old_value === null ? null : Number(r.old_value), r.new_value === null ? null : Number(r.new_value), r.reason]);
+    it('a month typed as one total keeps it while none of the 4 lines is typed (legacy unchanged)', async () => {
+      expect((await set('event_costs', 48_000, null)).error).toBeNull();
+      expect((await set('salaries', 1, null)).error).toBeNull();
+      expect(await ec()).toBe(48_000);
+    });
+    it('typing one line splits the month: Event costs is cleared (waiting) and logged; all 4 = their sum, logged', async () => {
+      await set('event_costs', 48_000, null);
+      expect((await set('event_rent', 30_000, null)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_manpower', 26_000, null)).error).toBeNull();
+      expect((await set('event_drivers', 9_000.1, null)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_samples', 6_200.2, null)).error).toBeNull();
+      expect(await ec()).toBe(71_200.3);
+      expect((await set('event_samples', 6_000, 6_200.2)).error).toBeNull();
+      expect(await ec()).toBe(71_000.1);
+      expect(await ecLogs()).toEqual([
+        ['edit', null, 48_000, null],
+        ['clear', 48_000, null, 'Waiting for all 4 event cost lines'],
+        ['edit', null, 71_200.3, 'Sum of the 4 event cost lines'],
+        ['edit', 71_200.3, 71_000.1, 'Sum of the 4 event cost lines'],
+      ]);
+    });
+    it('clearing one of 4 goes back to waiting; clearing the rest leaves Event costs alone (empty); then the one total can be typed again (Undo)', async () => {
+      for (const [k, id] of PARTS.entries()) await set(id, (k + 1) * 1_000, null);
+      expect(await ec()).toBe(10_000);
+      expect((await set('event_rent', null, 1_000)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_costs', 5, null)).error?.message).toBe('event_costs_split');
+      for (const [k, id] of PARTS.slice(1).entries()) expect((await set(id, null, (k + 2) * 1_000)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_costs', 48_000, null)).error).toBeNull();
+      expect(await ec()).toBe(48_000);
+    });
+    it('the 4 lines are never negative, a closed month refuses them, and Close month still counts 21 lines (the 4 never count)', async () => {
+      expect((await set('event_rent', -1, null)).error?.message).toBe('negative_cost');
+      const src = (await sb().rpc('plan_close_month', {p_month: '1999-01-01', p_by: 'x', p_gmv: {}})).error?.message;
+      expect(src).toBeTruthy(); // the close RPC is still there; its 21-line count is checked in test/plan-event-costs.test.ts
+      const v = (await sb().from('plan_versions').select('id').limit(1)).data![0].id;
+      await sb().from('plan_month_closes').insert({month: M, plan_version: v, closed_by: 'x@x.com'});
+      try {
+        expect((await set('event_rent', 1, null)).error?.message).toBe('month_closed');
+      } finally {
+        await sb().from('plan_month_closes').delete().eq('month', M);
+      }
+    });
+  });
 });

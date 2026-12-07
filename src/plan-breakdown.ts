@@ -2,7 +2,7 @@
 // (src/plan-model.ts); the modal keeps a draft of changed PARTS (input targets, typed actuals, synced GMV overrides, opening cash) on top of the page's
 // model inputs, recomputes the whole model per keystroke (< 1 ms), and lists the lines whose shown value moves. A save writes the parts only: target
 // parts as ONE plan version (the server works every formula target out again), actual parts through the line save. No figure lives here.
-import {monthTag, type TypedMeta} from './plan-compute';
+import {holdsTarget, monthTag, setLine, type TypedMeta} from './plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, actualKind, fmtCell, isSingle, sheetRow, targetId, type SheetUnit} from './plan-sheet';
 import {breakdown, lineLabel, recomputeTargets, recomputeWith, type ModelInputs, type ModelLine, type ModelLines, type OperandKind, type Side} from './plan-model';
 import {withPart, type Part} from './plan-solve';
@@ -129,10 +129,7 @@ export function applyDraft(inputs: ModelInputs, draft: readonly DraftEntry[]): M
     if (d.cell.side !== 'actual') continue; // a target input is never blank
     const key = actualKey(d.cell.line);
     if (!key) continue;
-    const at = d.cell.month ?? 0, s = [...(out.raw?.[key] ?? [])];
-    while (s.length <= at) s.push(null);
-    s[at] = null;
-    out = {...out, raw: {...(out.raw ?? {}), [key]: s}};
+    out = {...out, raw: setLine(out.raw ?? {}, key, d.cell.month ?? 0, null)}; // BHR-15: clearing an event cost line rolls Event costs up, as the save does
   }
   return out;
 }
@@ -155,7 +152,7 @@ export function changedLines(base: ModelLines, next: ModelLines, nowIdx: number)
   };
   for (const r of SHEET_ROWS) {
     if (!r.unit) continue;
-    if (isSingle(r)) push({line: r.row, side: 'target', month: null}, base.target[r.row]?.[nowIdx] ?? null, next.target[r.row]?.[nowIdx] ?? null, nowIdx);
+    if (!holdsTarget(r)) { /* BHR-15: an actual-only line has no target */ } else if (isSingle(r)) push({line: r.row, side: 'target', month: null}, base.target[r.row]?.[nowIdx] ?? null, next.target[r.row]?.[nowIdx] ?? null, nowIdx);
     else for (let m = 0; m < n; m++) push({line: r.row, side: 'target', month: m}, base.target[r.row]?.[m] ?? null, next.target[r.row]?.[m] ?? null, m);
     if (actualKind(r.row) !== null) for (let m = 0; m < n; m++) push({line: r.row, side: 'actual', month: m}, base.actual[r.row]?.[m]?.value ?? null, next.actual[r.row]?.[m]?.value ?? null, m);
     if (r.row === 90) push({line: 'opening_cash', side: 'actual', month: 0}, base.openingCash, next.openingCash, 0);
