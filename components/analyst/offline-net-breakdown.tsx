@@ -14,14 +14,14 @@ export function OfflineNetTip({posNet, costs}: {posNet: number; costs: OfflineEv
       <p className="font-semibold text-foreground">Offline net after event costs</p>
       <table className="w-full tabular-nums" data-testid="offline-net-breakdown">
         <tbody>
-          <tr><td className="py-0.5 pr-2">POS net (after discounts)</td><td className="py-0.5 text-right">{peso(posNet)}</td></tr>
+          <tr><td className="py-0.5 pr-2">POS net (after discounts)</td><td className="whitespace-nowrap py-0.5 text-right">{peso(posNet)}</td></tr>
           {costs.lines.map((l) => (
             <tr key={`${l.month}|${l.label}`} className="text-muted-foreground">
               <td className="py-0.5 pr-2">− {l.label}</td>
-              <td className="py-0.5 text-right">{l.amount === null ? <i>not in yet</i> : peso(-l.amount)}</td>
+              <td className="whitespace-nowrap py-0.5 text-right">{l.amount === null ? <i>not in yet</i> : peso(-l.amount)}</td>
             </tr>
           ))}
-          <tr className="border-t border-border font-semibold text-foreground"><td className="pt-1 pr-2">Offline net</td><td className="pt-1 text-right">{peso(posNet - costs.total)}</td></tr>
+          <tr className="border-t border-border font-semibold text-foreground"><td className="pt-1 pr-2">Offline net</td><td className="whitespace-nowrap pt-1 text-right">{peso(posNet - costs.total)}</td></tr>
         </tbody>
       </table>
       <p className="text-muted-foreground">Event costs come from the Health Report (booth / venue rent, Ditas &amp; manpower, drivers, samples). Part of a month takes its share by days. Gross is unchanged.</p>
