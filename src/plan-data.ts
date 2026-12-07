@@ -2,7 +2,7 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
-import {assemblePlan, overlayClosedTargets, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
+import {assemblePlan, overlayClosedTargets, PLAN_MONTHS, GAP, ALL_LINE_IDS, EVENT_COST_PART_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
 import {eventsCells, marketplaceCells, totalCells, websiteCells, websiteNetCells} from './plan-gmv';
 import {readPins} from './plan-model';
 import {getDigests} from './data';
@@ -14,6 +14,7 @@ import {rollupChannels} from './period-rollup';
 import {phDay} from './custom-range';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {mapTargetChanges, type PlanTargetChange} from './plan-history';
+import type {EventCostRow} from './offline-event-costs';
 
 // SERVER-ONLY read seam for the Business Health Report's PLAN (targets only; actuals arrive in BHR-02/03). Service-role, archive project,
 // no dependence on the caller's company context: the page guard (requireHealthReportAccess) decides who may see it, so a Coop Admin works.
@@ -138,6 +139,31 @@ export async function getTypedLines(months: readonly string[]): Promise<{lines: 
   }
 }
 
+
+// ---- BHR-15: Event costs for the Sales page's Offline net ------------------------------------------------------------------------
+const EVENT_COST_METRICS = ['event_costs', ...EVENT_COST_PART_IDS];
+const readEventCostRows = unstable_cache(
+  async (): Promise<EventCostRow[]> => {
+    const sb = createClient(url as string, serviceKey as string, {auth: {persistSession: false}});
+    const rows = await fetchAllRows('plan_actuals', (from, to) => sb.from('plan_actuals').select('month,metric,amount_php').in('metric', EVENT_COST_METRICS).order('month', {ascending: true}).order('metric', {ascending: true}).range(from, to));
+    return (rows as unknown as Array<{month: string; metric: string; amount_php: number | string}>).map((r) => ({month: r.month, metric: r.metric, amount: Number(r.amount_php)}));
+  },
+  ['plan-event-costs'],
+  {revalidate: 60, tags: [PLAN_TAG]}, // a P&L line save expires PLAN_TAG (src/plan-actions.ts), so a typed Event costs shows on Sales at once
+);
+/**
+ * Event costs and its 4 lines by month (plan_actuals, pesos), for Sales → Compare channels → Net → Offline (src/offline-event-costs.ts). Null in mock
+ * mode or when the read fails: Offline net then stays the POS net with no note, never a crash.
+ */
+export async function getEventCostRows(): Promise<EventCostRow[] | null> {
+  if (usingPlanMock()) return null;
+  try {
+    return await readEventCostRows();
+  } catch (error) {
+    console.warn(`plan actuals: event costs read failed: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
 
 // ---- BHR-10: the change log ---------------------------------------------------------------------------------------------------------
 /**

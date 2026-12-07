@@ -12,14 +12,29 @@ export const monthText = (m: string): string => monthTag(m).replace("'", ' ’')
 export const CHANNEL_COGS: Readonly<Record<ChannelId, LineId>> = {gmv_events: 'events_cogs', gmv_website: 'website_cogs', gmv_marketplace: 'marketplace_cogs'};
 
 /**
- * Net revenue per month. Events (Σ pos_orders.total, non-voided) and Marketplace (Shopee confirmed + Lazada net of cancelled/returned) are
- * treated as net (Lazada's part is its order price before vouchers; see NET_HELP), so their net IS their effective GMV cell: an override or a closed month's snapshot carries through. Website GMV is Shopify gross,
+ * Net revenue per month. Marketplace (Shopee confirmed + Lazada net of cancelled/returned) is treated as net (Lazada's part is its order price before
+ * vouchers; see NET_HELP), so its net IS its effective GMV cell: an override or a closed month's snapshot carries through. Website GMV is Shopify gross,
  * so its net is the separate Σ totalPrice series, read live (closed months have no net snapshot). `websiteNet` null = not read: every month waits.
+ * BHR-15 (Syl, Dec 4 ask 5): Events net is AFTER event costs: Events GMV (Σ pos_orders.total, non-voided, already after discounts) − the month's
+ * Event costs line (booth / venue rent + Ditas & manpower + drivers + samples, `eventCosts` = the resolved event_costs line in pesos). No Event costs
+ * typed (or a split month still waiting for its 4 lines) = waiting, never the GMV; a partial GMV gives a partial net.
  */
-export function channelNetCells(channel: ChannelId, gmv: readonly ActualCell[], websiteNet: readonly ActualCell[] | null): ActualCell[] {
-  if (channel !== 'gmv_website') return [...gmv];
-  return gmv.map((_, i) => websiteNet?.[i] ?? GAP);
+export function channelNetCells(channel: ChannelId, gmv: readonly ActualCell[], websiteNet: readonly ActualCell[] | null, eventCosts?: readonly (number | null)[]): ActualCell[] {
+  if (channel === 'gmv_website') return gmv.map((_, i) => websiteNet?.[i] ?? GAP);
+  if (channel === 'gmv_marketplace') return [...gmv];
+  return gmv.map((g, i) => {
+    const cost = eventCosts?.[i];
+    if (g.value === null || typeof cost !== 'number') return GAP;
+    const value = Math.round((g.value - cost) * 100) / 100;
+    return g.state === 'partial' ? {...g, value} : {value, state: 'ok'};
+  });
 }
+/** What a channel card calls its net, and what it says while the net waits (BHR-15: Events is the net after event costs). */
+export const NET_LABEL: Readonly<Record<ChannelId, {label: string; waiting: string}>> = {
+  gmv_events: {label: 'net after event costs', waiting: 'net waiting, fill Event costs'},
+  gmv_website: {label: 'net', waiting: 'net waiting'},
+  gmv_marketplace: {label: 'net', waiting: 'net waiting'},
+};
 
 const PARTIAL_NOTE = 'Net revenue is partial for this month, so this margin is not final.';
 
@@ -61,7 +76,7 @@ export function cm3Line(a: ChannelWaterfall, t: ChannelWaterfall): Cm3Line {
 
 /** What each channel's net revenue is, for the table's tip. Website's net is not frozen at close: a closed month reads it live. */
 export const NET_HELP: Readonly<Record<ChannelId, string>> = {
-  gmv_events: 'Net revenue = Events GMV: POS order totals after discounts, voided orders left out (already net). A closed month uses its frozen snapshot.',
+  gmv_events: 'Net after event costs = Events GMV (POS order totals after discounts, voided orders left out) − Event costs (booth / venue rent + Ditas & manpower + drivers + samples). Margin = (net − Events COGS) ÷ net. A month with no Event costs typed waits. A closed month uses its frozen GMV snapshot.',
   gmv_marketplace: 'Net revenue = Marketplace GMV: Shopee confirmed sales plus Lazada orders without cancelled and returned ones. The Lazada part is the order price BEFORE vouchers (Lazada\'s own figure), so it reads higher than what was paid. A closed month uses its frozen snapshot.',
   gmv_website: 'Net revenue = what customers paid: each Shopify order total after discounts, including shipping and tax, refunds not subtracted. It is read live from the CRM, closed months too (no snapshot), so it can move after a close. GMV here is Shopify gross sales (line price × quantity).',
 };

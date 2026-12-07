@@ -4,7 +4,7 @@
 // moved, in open months only, written as ONE new plan version by plan_edit_targets (supabase/plan_report.sql). A closed month is never written: it
 // keeps the version it closed under (overlayClosedTargets), and the chains that run through it (stock, cash, customers, the GMV growth) carry on from
 // its closed values, as the page shows them. No figure lives here.
-import {INPUT_TARGET_IDS, isSettingTarget, readTypedMeta, type ClosedMonth, type TypedMeta} from './plan-compute';
+import {INPUT_TARGET_IDS, holdsTarget, isSettingTarget, readTypedMeta, type ClosedMonth, type TypedMeta} from './plan-compute';
 import {SHEET_ROWS, SHEET_TARGET_IDS, TYPED_ROW, OVERRIDE_ROW, sheetRow, targetId} from './plan-sheet';
 import {isTargetInput, lineLabel, recomputeTargets, steppedSeries, type Pins, type TargetEdits} from './plan-model';
 
@@ -71,7 +71,7 @@ export function planTargetSave(plan: Plan, closes: Readonly<Record<string, Close
   }
   return {ok: true, writes, edits, before, after, pins: steppedSeries(plan, edits).pins};
 }
-const ROW_OF = new Map<string, number>(SHEET_ROWS.filter((r) => r.unit).map((r) => [targetId(r), r.row]));
+const ROW_OF = new Map<string, number>(SHEET_ROWS.filter(holdsTarget).map((r) => [targetId(r), r.row]));
 
 /** The actual-side inputs a save may write (plan_set_actual's line_ids): every typed line, the three synced GMV channels and opening cash. */
 export const ACTUAL_INPUT_IDS: readonly string[] = [...new Set([...Object.values(TYPED_ROW), ...Object.values(OVERRIDE_ROW), 'opening_cash'])];
