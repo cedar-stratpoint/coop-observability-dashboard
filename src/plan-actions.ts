@@ -38,7 +38,7 @@ const RPC_ERRORS: Record<string, string> = {
   no_changes: 'Change at least one target first.',
   invalid_part: 'That breakdown does not belong to this line.',
   invalid_change: 'One of the targets is not a valid number.',
-  event_costs_split: 'Event costs for this month follows its 4 lines (booth / venue rent, Ditas & manpower, drivers, samples). Change those instead.',
+  event_costs_split: 'Event costs for this month follows its 4 lines (booth / venue rent, Ditas & manpower, transport, samples). Change those instead.',
 };
 const rpcMessage = (message: string | undefined): string => RPC_ERRORS[(message ?? '').trim()] ?? 'Could not save. Please try again.';
 

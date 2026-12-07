@@ -24,7 +24,7 @@ export function OfflineNetTip({posNet, costs}: {posNet: number; costs: OfflineEv
           <tr className="border-t border-border font-semibold text-foreground"><td className="pt-1 pr-2">Offline net</td><td className="whitespace-nowrap pt-1 text-right">{peso(posNet - costs.total)}</td></tr>
         </tbody>
       </table>
-      <p className="text-muted-foreground">Event costs come from the Health Report (booth / venue rent, Ditas &amp; manpower, drivers, samples). Part of a month takes its share by days. Gross is unchanged.</p>
+      <p className="text-muted-foreground">Event costs come from the Health Report (booth / venue rent, Ditas &amp; manpower, transport, samples). Part of a month takes its share by days. Gross is unchanged.</p>
       <p className="text-muted-foreground" data-testid="offline-net-totals">The totals at the top (revenue, AOV) use POS net.</p>
     </InfoPop>
   );
