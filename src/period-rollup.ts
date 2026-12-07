@@ -49,8 +49,8 @@ export interface ChannelPeriod {
   aov: number | null;
   /**
    * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
-   * Lazada: its revenue as stored, Σ `order.price` (Lazada's price before vouchers; owner option A, 2026-12-04). Null when it cannot be
-   * worked out for these dates; absent for Shopee (no gross source yet). `revenue` stays net.
+   * Shopee and Lazada: their revenue as stored (Shopee "Sales (Confirmed Order)", Lazada Σ `order.price` before vouchers; owner
+   * 2026-12-04 / 2026-12-07: the marketplaces' own sales totals are gross). Null when it cannot be worked out for these dates. `revenue` stays net.
    */
   gross?: number | null;
   /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
@@ -197,7 +197,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
     if (blocked.length) notes.push(notCombinable(name, blocked, touching));
   }
   const revenue = revenueC / 100;
-  return {channel, revenue, orders, units, aov: aovOf(revenue, orders), ...(channel === 'lazada' ? {gross: revenue} : {}), status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
+  return {channel, revenue, orders, units, aov: aovOf(revenue, orders), gross: revenue, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
 }
 
 function website(fromDay: string, toDay: string, w: RollupInput['website']): ChannelPeriod {
@@ -250,18 +250,12 @@ export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross' | 'eventCosts'
   return c.revenue !== null && c.eventCosts ? Math.round((c.revenue - c.eventCosts.total) * 100) / 100 : c.revenue;
 }
 
-// Lazada's stored revenue is already before vouchers (`order.price`), so it is its own gross; only Shopee has no gross source.
-const NO_GROSS_SOURCE: readonly RollupChannel[] = ['shopee'];
-
 /**
- * Plain words for the channels that show "—" in Gross: Shopee has no gross source yet; a channel with revenue but no
- * gross says why (`why` overrides the default reason per channel, e.g. a weekly digest that carries no line items).
+ * Plain words for the channels that show "—" in Gross: a channel with revenue but no gross says why (`why` overrides the default
+ * reason per channel, e.g. a weekly digest that carries no line items). Shopee and Lazada always have a gross (their stored sales).
  */
 export function grossGapNotes(channels: readonly WithGross[], why: Partial<Record<RollupChannel, string>> = {}): string[] {
-  const market = channels.filter((c) => NO_GROSS_SOURCE.includes(c.channel)).map((c) => CHANNEL_LABEL[c.channel]);
-  const others = channels.filter((c) => !NO_GROSS_SOURCE.includes(c.channel) && c.revenue !== null && c.gross == null);
-  return [
-    ...(market.length ? [`${market.join(' and ')} gross: not connected yet.`] : []),
-    ...others.map((c) => `${CHANNEL_LABEL[c.channel]} gross: ${why[c.channel] ?? 'not available for these dates (some orders have no line items)'}.`),
-  ];
+  return channels
+    .filter((c) => c.revenue !== null && c.gross == null)
+    .map((c) => `${CHANNEL_LABEL[c.channel]} gross: ${why[c.channel] ?? 'not available for these dates (some orders have no line items)'}.`);
 }
