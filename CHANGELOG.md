@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.39.0 (2026-12-07): Health Report P&L work (BHR-10 to BHR-15), Ask Coop P&L, Sales gross for every channel (prod release)
+
+Catch-up version: these went to main Dec 3 to 7 as `release/<topic>-main` merges without a version bump or tag (see
+`knowledge/lessons/2026-12-07-a-release-is-semver-tag-and-template.md`). v1.39.0 names everything shipped since v1.38.0:
+- BHR-10 every P&L field editable or explained, History, CM3 by channel (!248)
+- BHR-12 channel net and margin + Sales Gross | Net switch, SALES-GN-01 (!255)
+- BHR-11 every P&L field editable through its breakdown (!264)
+- BHR-13 CM1 to CM3 per channel on the cards, click a month for its breakdown (!267)
+- BHR-14 Ask Coop answers P&L questions with get_plan_pnl (!270)
+- BHR-15 Event costs in 4 lines, Offline net after event costs (!273); "Drivers" reads "Transport" (!276)
+- Website gross on the weekly Sales view (!279)
+- Shopee and Lazada gross; Gross is the default basis (!284)
+
+The "Unreleased" entries below for these items are what this version ships.
+
 ## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
 
 Owner 2026-12-07: "bakit naging net ung data ng shopee, gross ung naeexport natin" and "gawin mo din default ang gross". Shopee's stored
