@@ -5,7 +5,7 @@ import {createPortal} from 'react-dom';
 import {X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {POP_BTN} from './cell-popover';
-import {groupByDay, type CellRef, type HistoryItem} from '@/src/plan-history';
+import {FOLLOWS_TEXT, groupByDay, type CellRef, type HistoryItem} from '@/src/plan-history';
 
 // BHR-10 Slice B: the History drawer (right side, an overlay: the grid never moves) and the little status line with Undo that follows a save.
 // Approved look and copy: the owner's mockup (2026-12-03). Entries newest first by day; Revert puts the old number back as a NEW entry.
@@ -54,6 +54,7 @@ export function HistoryList({items, now, actions, filterLabel}: {items: HistoryI
                         <button type="button" data-history-show className={POP_BTN} onClick={() => actions.show(it)}>Show in grid</button>
                         {canRevert && <button type="button" data-history-revert disabled={actions.busy === it.key} className={POP_BTN} onClick={() => actions.revert(it)}>Revert</button>}
                         {actions.canEdit && it.revertible && it.closedMonth && <span data-history-closed className="inline-flex min-h-7 items-center text-xs text-muted-foreground">Month closed</span>}
+                        {actions.canEdit && it.follows && <span data-history-follows className="inline-flex min-h-7 items-center text-xs text-muted-foreground">{FOLLOWS_TEXT}</span>}
                         {actions.canEdit && it.revertible && !it.closedMonth && it.superseded && <span data-history-superseded className="inline-flex min-h-7 items-center text-xs text-muted-foreground">Superseded</span>}
                       </div>
                     )}

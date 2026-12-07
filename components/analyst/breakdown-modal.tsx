@@ -8,13 +8,13 @@ import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
 import {OVERRIDE_SOURCE, monthTag, type TypedMeta} from '@/src/plan-compute';
 import {OVERRIDE_ROW, sheetRow} from '@/src/plan-sheet';
-import {breakdown, lineLabel, recompute, recomputeTargets, type ModelInputs, type ModelLines, type Operand} from '@/src/plan-model';
+import {breakdown, lineLabel, recompute, recomputeTargets, resultTypeable, type ModelInputs, type ModelLines, type Operand} from '@/src/plan-model';
 import {invalidReason, isSingleDriver, option, optionParts, type SolveOption} from '@/src/plan-solve';
 import {
   actualKey, affix, applyDraft, cellKey, displayLines, storedStale, cellKind, changedLines, fmtValue, groupChanges, inputText, nowIndex, parseInput, partLocked, partName, sameCell, typedMeta, valueAt,
   type Cell, type DraftEntry, type LineChange,
 } from '@/src/plan-breakdown';
-import type {CellRef, HistoryItem} from '@/src/plan-history';
+import {FOLLOWS_TEXT, type CellRef, type HistoryItem} from '@/src/plan-history';
 
 // BHR-11: the breakdown modal (approved mockup knowledge/tasks/2026-12-04-bhr-11-mockup.html). Every number on the grid opens it: the cell's formula
 // broken into its parts, each input / typed / synced part editable in place, each computed part drilling into its own breakdown. The result can be
@@ -321,6 +321,7 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
           <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-[10.5px] font-bold text-primary">{last.who.initials}</span>
           <span className="min-w-0">{last.who.name} changed this · {fmtPh(last.at)}{last.reason ? ` · “${last.reason}”` : ''}</span>
           <span className="flex-1" />
+          {canEdit && last.follows && <span data-modal-follows>{FOLLOWS_TEXT}</span>}
           {canEdit && last.revertible && !last.closedMonth && !last.superseded && <button type="button" data-modal-revert className={cn(BTN, 'min-h-7 px-3 text-xs')} onClick={() => history?.revert(last)}>Revert</button>}
           <button type="button" data-modal-history className={cn(BTN, 'min-h-7 px-3 text-xs')} onClick={() => history?.open(histRef)}>History ({items.length})</button>
         </div>
@@ -337,8 +338,8 @@ export function BreakdownPanel({inputs, nowKey, canEdit, canEditTargets, state, 
           <div className="overflow-hidden rounded-xl border border-border" data-breakdown-rows>
             {b.operands.map(partRow)}
             {computed && unit !== 'check' && (
-              <Row op="=" name="Result" kindTag={readOnly ? undefined : 'type a result and Coop adjusts a part'} result>
-                <NumInput id="bm-result" line={top.line} label="Result" placeholder="waiting" disabled={readOnly} value={rtHere ?? inputText(top.line, valueAt(fLines, top, nowIdx))}
+              <Row op="=" name="Result" kindTag={readOnly || !resultTypeable(b) ? undefined : 'type a result and Coop adjusts a part'} result>
+                <NumInput id="bm-result" line={top.line} label="Result" placeholder="waiting" disabled={readOnly || !resultTypeable(b)} value={rtHere ?? inputText(top.line, valueAt(fLines, top, nowIdx))}
                   onChange={(t) => set((s) => ({...s, rt: {key: topKey, text: t}, sel: s.rt?.key === topKey ? s.sel : null, more: false}))} />
               </Row>
             )}

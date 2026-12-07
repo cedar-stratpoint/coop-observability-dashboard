@@ -25,14 +25,20 @@ plan `knowledge/tasks/2026-12-07-bhr-15-plan.md`, approved mockup (owner "ok").
 - **Worksheet:** the 4 lines sit under row 61 as sheet rows 61.1 to 61.4 (`actualOnly`: no target, never a workbook row number; the loader and
   every target path skip them via `holdsTarget`). Row 61's ACTUAL is worked out ("= 4 lines below"); a month typed as one total shows
   "one total · Split" (the cell opens the breakdown modal on the 4 lines; typing one is the Split), a part-typed month shows "waiting". The
-  breakdown modal on Event costs lists the 4 lines, each editable, and says why the total waits. Undo of a split puts the one total back.
+  breakdown modal on Event costs lists the 4 lines, each editable, and says why the total waits; its Result can't be typed until all 4 are in
+  (one line alone never lands a total). Undo of a split puts the one total back. History offers no Revert on an Event costs entry while its
+  month has any of the 4 lines ("Follows its 4 lines: change those.") and keeps it when there are none (the way back to a one-number total).
+  A line value Coop works out for a typed result is saved in whole centavos.
   Fill in walks the 4 lines in Event costs' place. Row 61's target (# events × cost per event) is unchanged.
 - **Health Report Events card:** net = Events GMV − Event costs, labelled "net after event costs" ("net waiting, fill Event costs" when the
   month has none); margin = (net − Events COGS) ÷ net; its tip lists the 4 lines (src/plan-channel-margin.ts). CM numbers unchanged.
-- **Sales → Compare channels → Net → Offline** (weekly view and By channel on the range view): POS net − the event costs of the dates shown
+- **Sales → Compare channels → Net → Offline** (weekly view, and By channel and every Over time bar on the range view, each bar its own days,
+  so one card never shows two Offline nets): POS net − the event costs of the dates shown
   (src/offline-event-costs.ts): a whole month takes its Event costs (its 4 lines when it is the only month), part of a month takes its share
   by Manila days, a month with no Event costs yet is named in a note ("… event costs are not in yet, so this net is high for those days"),
-  days before the plan are not taken out. An ⓘ beside the Offline value lists the breakdown. Gross, totals, orders and AOV unchanged. Read by
+  days before the plan are not taken out; 3 or more such months read as one span ("Aug 1 – Nov 30 … (4 months)"). An Over time bar with a
+  month not in yet is partial and says why. An ⓘ beside the Offline value lists the breakdown and says the totals at the top use POS net.
+  Gross, totals, orders and AOV unchanged. Read by
   `getEventCostRows` (src/plan-data.ts, cached under PLAN_TAG; a line save now expires PLAN_TAG); mock mode or a failed read = POS net, no note.
 - **SQL to apply by hand:** only `plan_set_actual` changes (create or replace, same signature): `knowledge/tasks/2026-12-07-staging-bhr15.sql`,
   then `2026-12-07-prod-bhr15.sql` with the co-worker's OK. Data catalog updated (tables.md `plan_actuals`, pages.md `/` and `/health-report`).

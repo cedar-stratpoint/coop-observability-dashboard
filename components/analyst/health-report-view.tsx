@@ -12,7 +12,7 @@ import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthRepor
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
 import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
-import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
+import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, markFollowsParts, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
 import type {TargetChange} from '@/src/plan-save';
 import {lineLabel, type ModelInputs} from '@/src/plan-model';
 import {actualKey, cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type Cell, type DraftEntry} from '@/src/plan-breakdown';
@@ -470,7 +470,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   const [toast, setToast] = useState<{text: string; undo?: () => void; label?: string; ms?: number} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)) : null), [log, targetChanges, closes, nowKey, plan.months]);
+  const items = useMemo(() => (log && targetChanges ? markFollowsParts(mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)), lines, plan.months) : null), [log, targetChanges, closes, nowKey, plan.months, lines]);
   // The plan the page shows NOW (its version moves with every target save): what a later Undo or Revert expects.
   const planRef = useRef(plan);
   useEffect(() => { planRef.current = plan; }, [plan]);
