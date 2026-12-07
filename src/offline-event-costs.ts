@@ -29,7 +29,7 @@ export function offlineEventCosts(rows: readonly EventCostRow[] | null, fromDay:
   const years = new Set(months.map((m) => m.slice(0, 4)));
   const name = (m: string) => (years.size > 1 ? monthTag(m) : MON.slice((+m.slice(5, 7) - 1) * 3, +m.slice(5, 7) * 3));
   const lines: OfflineCostLine[] = [];
-  const missing: {month: string; span: string}[] = [];
+  const missing: {month: string; a: string; b: string; span: string}[] = [];
   for (const m of months) {
     const last = iso(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0));
     const a = start > m ? start : m, b = toDay < last ? toDay : last;
@@ -37,7 +37,7 @@ export function offlineEventCosts(rows: readonly EventCostRow[] | null, fromDay:
     const cost = amount(m, 'event_costs');
     if (cost === null) {
       lines.push({label: `Event costs, ${name(m)}`, amount: null, month: m});
-      missing.push({month: m, span: `${name(m)} ${+a.slice(8, 10)}${a === b ? '' : `–${+b.slice(8, 10)}`}`});
+      missing.push({month: m, a, b, span: `${name(m)} ${+a.slice(8, 10)}${a === b ? '' : `–${+b.slice(8, 10)}`}`});
       continue;
     }
     if (covered < dim) { lines.push({label: `Event costs, ${name(m)} (${covered} of ${dim} days)`, amount: round2((cost * covered) / dim), month: m}); continue; }
@@ -48,9 +48,31 @@ export function offlineEventCosts(rows: readonly EventCostRow[] | null, fromDay:
   }
   const total = round2(lines.reduce((t, l) => t + (l.amount ?? 0), 0));
   const join = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  // 3 or more months not in yet (a long span, All time): consecutive months read as one span, "Aug 1 – Nov 30 … (4 months)", "Fill Aug–Nov …".
+  const runs: (typeof missing)[] = [];
+  for (const x of missing) {
+    const run = runs[runs.length - 1], prev = run?.[run.length - 1];
+    if (prev && missing.length >= 3 && iso(Date.UTC(+prev.month.slice(0, 4), +prev.month.slice(5, 7), 1)) === x.month) run.push(x);
+    else runs.push([x]);
+  }
+  const spanOf = (r: typeof missing) => (r.length === 1 ? r[0].span : `${name(r[0].month)} ${+r[0].a.slice(8, 10)} – ${name(r[r.length - 1].month)} ${+r[r.length - 1].b.slice(8, 10)}`);
+  const fillOf = (r: typeof missing) => (r.length === 1 ? name(r[0].month) : `${name(r[0].month)}–${name(r[r.length - 1].month)}`);
+  const count = missing.length >= 3 ? ` (${missing.length} months)` : '';
   const notes = [
-    ...(missing.length ? [`${join(missing.map((x) => x.span))} event costs are not in yet, so this net is high for those days. Fill ${join(missing.map((x) => name(x.month)))} Event costs on the Health Report.`] : []),
+    ...(missing.length ? [`${join(runs.map(spanOf))} event costs are not in yet${count}, so this net is high for those days. Fill ${join(runs.map(fillOf))} Event costs on the Health Report.`] : []),
     ...(fromDay < planStart ? [`Event costs start with the plan in ${monthTag(planStart)}: days before it are not taken out.`] : []),
   ];
   return {total, lines, note: notes.length ? notes.join(' ') : null};
+}
+
+/** A channel the Sales page shows; only Offline (with a POS net) carries event costs. */
+type Costed = {channel: string; revenue: number | null; eventCosts?: OfflineEventCosts | null};
+/**
+ * The channels of one span (the page's dates, or one Over time bucket) with Offline's event costs for fromDay..toDay attached, so its Net
+ * (revenueFor 'net') is POS net − event costs. Unchanged when Offline has no POS net or nothing was read (rows null).
+ */
+export function withOfflineEventCosts<C extends Costed>(channels: readonly C[], rows: readonly EventCostRow[] | null, fromDay: string, toDay: string): C[] {
+  const off = channels.find((c) => c.channel === 'offline' && c.revenue !== null);
+  const costs = off ? offlineEventCosts(rows, fromDay, toDay) : null;
+  return costs ? channels.map((c) => (c === off ? {...c, eventCosts: costs} : c)) : [...channels];
 }

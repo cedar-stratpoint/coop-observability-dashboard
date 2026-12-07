@@ -65,3 +65,42 @@ describe('offlineEventCosts', () => {
     expect(c.note).toBe("Jan'27 1–10 event costs are not in yet, so this net is high for those days. Fill Jan'27 Event costs on the Health Report.");
   });
 });
+
+describe('Round 1 (review 1)', () => {
+  it('All time: 3 or more months not in yet read as one span with a count, not a list (Minor 1)', () => {
+    const c = offlineEventCosts([], '2026-08-01', '2026-11-30')!;
+    expect(c.lines.map((l) => l.amount)).toEqual([null, null, null, null]); // the ⓘ table keeps one line per month
+    expect(c.note).toBe('Aug 1 – Nov 30 event costs are not in yet (4 months), so this net is high for those days. Fill Aug–Nov Event costs on the Health Report.');
+    // A gap in the middle splits the span; 1 or 2 months missing read as before.
+    const gap = offlineEventCosts([{month: '2026-10-01', metric: 'event_costs', amount: 5_000}], '2026-08-01', '2026-12-10')!;
+    expect(gap.note).toBe('Aug 1 – Sep 30 and Nov 1 – Dec 10 event costs are not in yet (4 months), so this net is high for those days. Fill Aug–Sep and Nov–Dec Event costs on the Health Report.');
+    expect(offlineEventCosts([], '2026-08-01', '2026-09-30')!.note).toBe('Aug 1–31 and Sep 1–30 event costs are not in yet, so this net is high for those days. Fill Aug and Sep Event costs on the Health Report.');
+  });
+
+  it('Over time: each Offline bar on Revenue · Net is POS net − that month\'s event costs, as By channel; a month not in yet is a partial bar (Important 1)', async () => {
+    const {withOfflineEventCosts} = await import('../src/offline-event-costs');
+    const {bucketValue} = await import('../src/sales-range-series');
+    const ch = (channel: 'offline' | 'website', revenue: number) => ({channel, revenue, orders: 10, units: null, aov: revenue / 10, gross: revenue + 1_000, status: 'ok' as const, notes: []});
+    const OCT_SPLIT: EventCostRow[] = [
+      {month: '2026-10-01', metric: 'event_costs', amount: 71_200},
+      {month: '2026-10-01', metric: 'event_rent', amount: 30_000}, {month: '2026-10-01', metric: 'event_manpower', amount: 26_000},
+      {month: '2026-10-01', metric: 'event_drivers', amount: 9_000}, {month: '2026-10-01', metric: 'event_samples', amount: 6_200},
+    ];
+    // Month buckets of Oct 1 – Nov 30: Oct split, Nov not in yet.
+    const months = [['2026-10-01', '2026-10-31'], ['2026-11-01', '2026-11-30']].map(([fromDay, toDay]) => ({
+      fromDay, toDay, label: fromDay, short: fromDay, clipped: false, channels: withOfflineEventCosts([ch('offline', 200_000), ch('website', 50_000)], OCT_SPLIT, fromDay, toDay),
+    }));
+    const today = '2026-12-07';
+    const [oct, nov] = months.map((b) => bucketValue(b, 'revenue', ['offline', 'website'], today, 'net'));
+    expect(oct).toEqual({v: 200_000 - 71_200 + 50_000, partial: false, why: null});
+    expect(nov.v).toBe(250_000); // nothing to take out yet
+    expect(nov.partial).toBe(true);
+    expect(nov.why).toBe('Partial: Offline event costs are not in yet.');
+    // Gross, orders and AOV never change; Offline switched off = no event costs and no reason.
+    expect(bucketValue(months[0], 'revenue', ['offline'], today, 'gross').v).toBe(201_000);
+    expect(bucketValue(months[0], 'aov', ['offline'], today, 'net').v).toBe(20_000);
+    expect(bucketValue(months[1], 'revenue', ['website'], today, 'net')).toEqual({v: 50_000, partial: false, why: null});
+    // No plan data read: the channels are left as they were (POS net).
+    expect(withOfflineEventCosts([ch('offline', 1)], null, '2026-10-01', '2026-10-31')[0]).not.toHaveProperty('eventCosts');
+  });
+});
