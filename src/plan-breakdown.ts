@@ -2,7 +2,7 @@
 // (src/plan-model.ts); the modal keeps a draft of changed PARTS (input targets, typed actuals, synced GMV overrides, opening cash) on top of the page's
 // model inputs, recomputes the whole model per keystroke (< 1 ms), and lists the lines whose shown value moves. A save writes the parts only: target
 // parts as ONE plan version (the server works every formula target out again), actual parts through the line save. No figure lives here.
-import {holdsTarget, monthTag, setLine, type TypedMeta} from './plan-compute';
+import {holdsTarget, lineUnit, monthTag, setLine, type TypedMeta} from './plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, actualKind, fmtCell, isSingle, sheetRow, targetId, type SheetUnit} from './plan-sheet';
 import {breakdown, lineLabel, recomputeTargets, recomputeWith, type ModelInputs, type ModelLine, type ModelLines, type OperandKind, type Side} from './plan-model';
 import {withPart, type Part} from './plan-solve';
@@ -193,7 +193,9 @@ export function savePayload(draft: readonly DraftEntry[], inputs: ModelInputs, n
     const key = actualKey(d.cell.line);
     if (!key) continue;
     const m = d.cell.month ?? 0;
-    actuals.push({month: months[m], metric: key, amountPhp: d.value, expected: inputs.raw?.[key]?.[m] ?? null});
+    // A peso line the solver worked out is saved in whole centavos (as typed ones are), so the page's Event costs roll-up equals the SQL sum.
+    const amountPhp = d.value !== null && lineUnit(key) === 'php' ? Math.round(d.value * 100) / 100 : d.value;
+    actuals.push({month: months[m], metric: key, amountPhp, expected: inputs.raw?.[key]?.[m] ?? null});
   }
   return {targets, actuals};
 }

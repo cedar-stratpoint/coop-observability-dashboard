@@ -484,6 +484,12 @@ export function breakdown(line: ModelLine, month: number, side: Side, lines: Mod
 }
 
 /**
+ * BHR-15: can a result be typed into this cell (Coop then adjusts a part)? Not into the Event costs actual until all 4 lines are in: one line
+ * alone can't land a total (the total waits for the other 3), so every option would read "can't". The hint says what to do instead.
+ */
+export const resultTypeable = (b: Breakdown): boolean => !(b.side === 'actual' && b.line === EVENT_COSTS_ROW && b.operands.some((o) => o.value === null));
+
+/**
  * BHR-15: what the Event costs actual says beside its 4 lines. A total typed as one number before the split (no line typed) stands until a line is
  * typed; a month with some lines waits for the rest. Undefined when all 4 are in (the total is their sum) or nothing is typed.
  */
