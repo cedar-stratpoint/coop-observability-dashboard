@@ -109,14 +109,14 @@ describe('buildSalesRange', () => {
     const v = buildSalesRange({...base, span: {from: '2026-10-07', to: '2026-10-10'}});
     expect(v.ads.total).toMatchObject({spend: null, roas: null, tag: {kind: 'none'}});
   });
-  it('SALES-GN-01: carries gross for Website, Offline and Lazada (totals and Over time); Net equals revenue for every channel and bucket', () => {
+  it('SALES-GN-01: carries gross for every channel (totals and Over time); Net equals revenue for every channel and bucket', () => {
     const orders = [{createdAt: '2026-10-06T02:00:00.000Z', totalPrice: '480', lineItems: [{title: 'Meaty Treats', quantity: 2, price: 250, total_discount: 20}]}];
     const pos = [{...mkOrder('p1', '2026-10-07T02:00:00.000Z', [line('P1', 'A', 1, 400)]), subtotal: 400, discount: 40, total: 360}];
     const before = buildSalesRange({...base, website: {orders, asOf: '2026-10-20T01:00:00.000Z'}, offline: offlineInput(pos), span: {from: '2026-10-05', to: '2026-10-18'}});
     const by = Object.fromEntries(before.channels.map((c) => [c.channel, c]));
     expect(by.website).toMatchObject({revenue: 480, gross: 500});
     expect(by.offline).toMatchObject({revenue: 360, gross: 400});
-    expect(revenueFor(by.shopee, 'gross')).toBeNull();
+    expect(revenueFor(by.shopee, 'gross')).toBe(by.shopee.revenue);
     expect(revenueFor(by.lazada, 'gross')).toBe(by.lazada.revenue); // option A: Lazada order.price is before vouchers
     for (const c of [...before.channels, ...before.series.week.flatMap((b) => b.channels), ...before.series.month.flatMap((b) => b.channels)]) expect(revenueFor(c, 'net')).toBe(c.revenue);
     expect(before.totals.revenue).toBe(1400 + 1400 + 480 + 360); // totals stay net
