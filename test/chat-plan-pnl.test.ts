@@ -166,6 +166,13 @@ describe('shapePlanPnl: the result the model reads and render_* binds', () => {
     expect((out.model.months as unknown[]).length).toBe(12);
     expect(JSON.stringify(out.model).length).toBeLessThan(64 * 1024);
   });
+  it('one waiting line with no target, kept by lines, is "waiting", not the empty-plan message (review 2, N1)', () => {
+    const t = {...targets, ad_website: MONTHS.map(() => null)};
+    const l: LineSeries = {...LINES_IN, ad_website: [1, 2, 3, null, null, null]};
+    const out = shapePlanPnl({months: ['2026-11'], lines: ['Website ad spend']}, {...SRC, plan: {...PLAN, targets: t}, lines: l});
+    if ('error' in out) throw new Error(out.error);
+    expect(out.result.rows).toEqual([expect.objectContaining({month: '2026-11', line: 'Website ad spend', actual: null, target: null, status: 'waiting'})]);
+  });
   it('a demo or empty plan is one short message, not a page of empty waiting rows', () => {
     const empty: PlanData = {...PLAN, source: 'seed', targets: {}} as PlanData;
     const gaps = Object.fromEntries(Object.keys(GMV).map((k) => [k, MONTHS.map(() => GAP)]));

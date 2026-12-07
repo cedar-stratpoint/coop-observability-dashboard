@@ -68,8 +68,9 @@ export function shapePlanPnl(req: PlanPnlRequest, src: PlanPnlSource): {result: 
   const months = picked.map((m) => ({...m, rows: req.lines ? m.rows.filter((r) => req.lines!.includes(r.line)) : m.rows}));
   const rows: MetricRow[] = months.flatMap((m) => m.rows.map((r) => ({month: m.month, line: r.line, unit: r.unit, actual: r.actual, target: r.target, status: r.status, why: r.why ?? null})));
   const first = months[0].month, last = months[months.length - 1].month;
-  // Demo mode or an empty plan: nothing to quote, so one short answer instead of a page of empty "waiting" rows.
-  if (rows.every((r) => r.actual === null && r.target === null)) {
+  // Demo mode or an empty plan: nothing to quote, so one short answer instead of a page of empty "waiting" rows. Judged on the whole months, before
+  // the lines filter: one waiting line with no target is "waiting", not an empty plan.
+  if (picked.every((m) => m.rows.every((r) => r.actual === null && r.target === null))) {
     return {error: `The plan has no targets or results for ${first === last ? first : `${first} to ${last}`}${src.notes.length ? ` (${src.notes.join(' ')})` : ''}. Say so plainly; do not guess any figure.`};
   }
   // Exactly ONE line kept (e.g. Marketplace CM3 by month): the value columns carry its unit, so a chart draws one series. Several lines stay text
