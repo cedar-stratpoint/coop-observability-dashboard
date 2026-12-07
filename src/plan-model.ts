@@ -6,10 +6,10 @@
 // cashSeries, inventorySeries, coverageSeries, customerSeries, assumptionsAt via sheetActuals); only the rows the actual side has no formula for
 // (the driver rows: GMV growth, cost %, paid share and ROAS, the market-sizing statics) are worked out here, as the workbook has them.
 import {
-  INPUT_TARGET_IDS, LINE_TARGET_ID, assumptionsAt, cashSeries, coverageSeries, customerSeries, inventorySeries, marginCells, resolveActuals,
+  INPUT_TARGET_IDS, LINE_TARGET_ID, assumptionsAt, holdsTarget, cashSeries, coverageSeries, customerSeries, inventorySeries, marginCells, resolveActuals,
   sheetTargetId, totalCells, valueNear, withTotals, type ActualCell, type ClosedMonth, type LineSeries, type ResolvedActuals,
 } from './plan-compute';
-import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, actualKind, computedInfo, isSingle, rowName, sheetActuals, sheetRow, targetId} from './plan-sheet';
+import {EVENT_COSTS_ROW, EVENT_PART_ROWS, OVERRIDE_ROW, SHEET_ROWS, actualKind, computedInfo, isSingle, isTypedRow, rowName, sheetActuals, sheetRow, targetId} from './plan-sheet';
 
 type Series = (number | null)[];
 /**
@@ -214,7 +214,7 @@ export function recomputeTargets(plan: Plan, edits: TargetEdits = {}): Record<st
 
   const out: Record<string, Series> = {};
   for (const r of SHEET_ROWS) {
-    if (!r.unit) continue;
+    if (!holdsTarget(r)) continue;
     const id = sheetTargetId(r);
     out[id] = idx.map((i) => {
       if (isTargetInput(id, i, plan.months) || inPlace.has(id)) return inp[id]?.[i] ?? null;
@@ -251,7 +251,7 @@ export function recomputeWith({plan, gmv = {}, raw = {}, closes = {}}: ModelInpu
   // The actuals read plan values too (next month's planned COGS for coverage, the repeat rate and AOV): the recomputed ones, so an edit reaches them.
   const {rows, resolved} = recomputeActuals({months: plan.months, targets: {...plan.targets, ...targets}}, g, raw, closes);
   const target: Record<number, Series> = {};
-  for (const r of SHEET_ROWS) if (r.unit) target[r.row] = targets[sheetTargetId(r)];
+  for (const r of SHEET_ROWS) if (holdsTarget(r)) target[r.row] = targets[sheetTargetId(r)];
   return {months: plan.months, targets, target, actual: rows, openingCash: resolved.lines.opening_cash?.[0] ?? null};
 }
 
@@ -268,6 +268,8 @@ export interface Breakdown {
   result: number | null;
   /** Why the line has no value here (the first month of a growth line, the last month of an actual coverage). */
   note?: string;
+  /** BHR-15: a line shown above the parts, beside them (not instead of them): how Event costs stands this month (one total, or waiting for its 4 lines). */
+  hint?: string;
 }
 
 /** Short names, the mockup's (by sheet row); any other row uses its sheet label (rowName). */
@@ -313,6 +315,7 @@ const AFORMULA = (first: string): Readonly<Record<number, string>> => ({
   83: `last month's stock (${first}: opening stock) + stock bought − COGS`, 84: "stock on hand ÷ next month's planned COGS",
   121: `last month's base + last month's new customers (${first}: opening customers)`,
   8: "this month's Marketplace GMV ÷ last month's − 1", 12: "this month's Website GMV ÷ last month's − 1",
+  61: 'booth / venue rent + Ditas & manpower + drivers + samples',
   24: 'Marketplace COGS ÷ Marketplace GMV', 25: 'Website COGS ÷ Website GMV', 26: 'Events COGS ÷ Events GMV', 30: 'fulfilment ÷ (Marketplace + Website GMV)',
 });
 /** Target-only wording for the rows the workbook makes formulas in some months (the website share, the restock plug). */
@@ -417,6 +420,7 @@ function parts(row: ModelLine, m: number, side: Side, lines: ModelLines): Ref[] 
     case 25: return [r('', 53), r('÷', 49)];
     case 26: return [r('', 54), r('÷', 50)];
     case 30: return [r('', 60), r('÷ (', 48), close(r('+', 49))];
+    case EVENT_COSTS_ROW: return chain(EVENT_PART_ROWS); // BHR-15: Event costs = its 4 typed lines
     case 90: return [m ? r('', 90, m - 1) : r('', 'opening_cash', 0), r('+', 75), r('+', 55), r('−', 41), r('+', 87), r('−', 88), r('−', 89)];
     case 86: return [r('', 75), r('+', 55), r('−', 41)];
     case 83: return [m ? r('', 83, m - 1) : r('', 44, 0), r('+', 41), r('−', 55)];
@@ -429,7 +433,7 @@ function parts(row: ModelLine, m: number, side: Side, lines: ModelLines): Ref[] 
 /** What kind of operand a line is on a side in a month: an input / typed / synced line, or computed. */
 function kindOf(line: ModelLine, side: Side, m: number | null, months: readonly string[]): OperandKind {
   if (line === 'opening_cash') return 'typed';
-  if (side === 'actual') return OVERRIDE_ROW[line] ? 'synced' : TYPED_ROW[line] ? 'typed' : 'computed';
+  if (side === 'actual') return OVERRIDE_ROW[line] ? 'synced' : isTypedRow(line) ? 'typed' : 'computed';
   const r = sheetRow(line);
   return r && isTargetInput(targetId(r), m ?? 0, months) ? 'input' : 'computed';
 }
@@ -443,7 +447,7 @@ function hasLine(line: ModelLine, side: Side): boolean {
   if (line === 'opening_cash') return side === 'actual';
   const r = sheetRow(line);
   if (!r?.unit) return false;
-  return side === 'target' || actualKind(line) !== null;
+  return side === 'target' ? holdsTarget(r) : actualKind(line) !== null;
 }
 
 /**
@@ -475,5 +479,23 @@ export function breakdown(line: ModelLine, month: number, side: Side, lines: Mod
   const note = side === 'actual' && (line === 8 || line === 12) && month === 0 ? "Growth compares with last month's GMV, and this is the plan's first month, so there is nothing to compare with."
     : side === 'actual' && line === 84 && month + 1 >= n ? "Coverage needs next month's planned COGS, and this is the plan's last month."
     : undefined;
-  return {line, month, side, label, formulaText: text, operands, result, ...(note ? {note} : {})};
+  const hint = side === 'actual' && line === EVENT_COSTS_ROW ? eventCostsNote(operands.map((o) => o.value), result) : undefined;
+  return {line, month, side, label, formulaText: text, operands, result, ...(note ? {note} : {}), ...(hint ? {hint} : {})};
+}
+
+/**
+ * BHR-15: can a result be typed into this cell (Coop then adjusts a part)? Not into the Event costs actual until all 4 lines are in: one line
+ * alone can't land a total (the total waits for the other 3), so every option would read "can't". The hint says what to do instead.
+ */
+export const resultTypeable = (b: Breakdown): boolean => !(b.side === 'actual' && b.line === EVENT_COSTS_ROW && b.operands.some((o) => o.value === null));
+
+/**
+ * BHR-15: what the Event costs actual says beside its 4 lines. A total typed as one number before the split (no line typed) stands until a line is
+ * typed; a month with some lines waits for the rest. Undefined when all 4 are in (the total is their sum) or nothing is typed.
+ */
+export function eventCostsNote(parts: readonly (number | null)[], total: number | null): string | undefined {
+  const n = parts.filter((v) => v !== null).length;
+  if (n === 0 && total !== null) return 'Typed as one total. Type the 4 lines to split it: the total then follows them, and waits until all 4 are in.';
+  if (n > 0 && n < parts.length) return `Waiting: ${parts.length - n} of the 4 lines still to type. Event costs is their sum once all 4 are in.`;
+  return undefined;
 }

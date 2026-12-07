@@ -13,7 +13,9 @@ const scaleOf = (unit) => (unit === 'php' ? 1000 : 1);
 const idOf = (r) => r.id ?? `r${r.row}`;
 const isSingle = (r) => r.kind === 'static' || !!r.single;
 /** metric id -> workbook row and scale, for the monthly rows the page already had an id for (gmv_total, cash, cogs, ...). */
-export const SOURCE = Object.fromEntries(SHEET.filter((r) => r.unit && r.id && !isSingle(r)).map((r) => [r.id, {row: r.row, scale: scaleOf(r.unit)}]));
+// BHR-15: rows marked actualOnly (61.1-61.4, the event cost lines Coop adds under row 61) have no workbook cell and no target: never read.
+const holdsTarget = (r) => !!r.unit && !r.actualOnly;
+export const SOURCE = Object.fromEntries(SHEET.filter((r) => holdsTarget(r) && r.id && !isSingle(r)).map((r) => [r.id, {row: r.row, scale: scaleOf(r.unit)}]));
 /** Scalar workbook inputs (column C): the customer roll's repeat rate (row 118) and average order value (row 119, thousands -> pesos). Stored as plan targets repeat_rate / aov, the same value for every month. */
 export const ASSUMPTION_SOURCE = {repeat_rate: {row: 118, scale: 1}, aov: {row: 119, scale: 1000}};
 
@@ -50,7 +52,7 @@ export async function readWorkbook(file) {
   const round = (v) => Math.round(v * 1e6) / 1e6;
   // Every value row of the sheet is a target series of 17 months. A setting or market-sizing row (one value in column C) repeats that value every month;
   // a check row is 1 for OK and 0 for its failing word; a blank cell is no target (null), never a 0.
-  for (const r of SHEET.filter((x) => x.unit)) {
+  for (const r of SHEET.filter(holdsTarget)) {
     const at = (i) => {
       const c = cell(r.row, i);
       if (c.value === null || c.value === undefined) return null;

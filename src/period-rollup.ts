@@ -14,6 +14,7 @@ import {addDaysKey, dayKeysBetween, mondayOf, rangeLabel} from './chat/range';
 import {computeGross, computeKpis, manilaDayKey} from './pos-sales-compute';
 import type {PosOrder} from './pos-sales-types';
 import type {DigestDocument} from './types';
+import type {OfflineEventCosts} from './offline-event-costs';
 
 export const ROLLUP_CHANNELS = ['shopee', 'lazada', 'website', 'offline'] as const;
 export type RollupChannel = (typeof ROLLUP_CHANNELS)[number];
@@ -51,6 +52,8 @@ export interface ChannelPeriod {
    * Null when it cannot be worked out for these dates; absent for Shopee and Lazada (no gross source yet). `revenue` stays net.
    */
   gross?: number | null;
+  /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
+  eventCosts?: OfflineEventCosts | null;
   status: ChannelStatus;
   /** Plain-language coverage notes, written by code. */
   notes: string[];
@@ -235,11 +238,15 @@ export function rollupChannels(input: RollupInput): RollupBucket[] {
 
 // ── Gross | Net revenue (SALES-GN-01) ──────────────────────────────────────────────
 export type RevenueBasis = 'gross' | 'net';
-type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number | null};
+type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number | null; /** BHR-15: Offline only, the event costs its Net takes out for these dates. */ eventCosts?: OfflineEventCosts | null};
 
-/** Net is the Revenue every page already shows (never recomputed here); gross is before discounts, null when there is none. */
-export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross'>, basis: RevenueBasis): number | null {
-  return basis === 'net' ? c.revenue : (c.gross ?? null);
+/**
+ * Net is the Revenue every page already shows; gross is before discounts, null when there is none. BHR-15: Offline's Net in Compare channels is
+ * after event costs (POS net − the event costs of the dates shown, src/offline-event-costs.ts), when they were read. Gross never changes.
+ */
+export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross' | 'eventCosts'>, basis: RevenueBasis): number | null {
+  if (basis === 'gross') return c.gross ?? null;
+  return c.revenue !== null && c.eventCosts ? Math.round((c.revenue - c.eventCosts.total) * 100) / 100 : c.revenue;
 }
 
 const MARKETPLACES: readonly RollupChannel[] = ['shopee', 'lazada'];
