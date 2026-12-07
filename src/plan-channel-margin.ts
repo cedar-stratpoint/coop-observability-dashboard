@@ -16,7 +16,7 @@ export const CHANNEL_COGS: Readonly<Record<ChannelId, LineId>> = {gmv_events: 'e
  * vouchers; see NET_HELP), so its net IS its effective GMV cell: an override or a closed month's snapshot carries through. Website GMV is Shopify gross,
  * so its net is the separate Σ totalPrice series, read live (closed months have no net snapshot). `websiteNet` null = not read: every month waits.
  * BHR-15 (Syl, Dec 4 ask 5): Events net is AFTER event costs: Events GMV (Σ pos_orders.total, non-voided, already after discounts) − the month's
- * Event costs line (booth / venue rent + Ditas & manpower + drivers + samples, `eventCosts` = the resolved event_costs line in pesos). No Event costs
+ * Event costs line (booth / venue rent + Ditas & manpower + transport + samples, `eventCosts` = the resolved event_costs line in pesos). No Event costs
  * typed (or a split month still waiting for its 4 lines) = waiting, never the GMV; a partial GMV gives a partial net.
  */
 export function channelNetCells(channel: ChannelId, gmv: readonly ActualCell[], websiteNet: readonly ActualCell[] | null, eventCosts?: readonly (number | null)[]): ActualCell[] {
@@ -76,7 +76,7 @@ export function cm3Line(a: ChannelWaterfall, t: ChannelWaterfall): Cm3Line {
 
 /** What each channel's net revenue is, for the table's tip. Website's net is not frozen at close: a closed month reads it live. */
 export const NET_HELP: Readonly<Record<ChannelId, string>> = {
-  gmv_events: 'Net after event costs = Events GMV (POS order totals after discounts, voided orders left out) − Event costs (booth / venue rent + Ditas & manpower + drivers + samples). Margin = (net − Events COGS) ÷ net. A month with no Event costs typed waits. A closed month uses its frozen GMV snapshot.',
+  gmv_events: 'Net after event costs = Events GMV (POS order totals after discounts, voided orders left out) − Event costs (booth / venue rent + Ditas & manpower + transport + samples). Margin = (net − Events COGS) ÷ net. A month with no Event costs typed waits. A closed month uses its frozen GMV snapshot.',
   gmv_marketplace: 'Net revenue = Marketplace GMV: Shopee confirmed sales plus Lazada orders without cancelled and returned ones. The Lazada part is the order price BEFORE vouchers (Lazada\'s own figure), so it reads higher than what was paid. A closed month uses its frozen snapshot.',
   gmv_website: 'Net revenue = what customers paid: each Shopify order total after discounts, including shipping and tax, refunds not subtracted. It is read live from the CRM, closed months too (no snapshot), so it can move after a close. GMV here is Shopify gross sales (line price × quantity).',
 };

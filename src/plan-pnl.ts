@@ -64,7 +64,7 @@ const NAMES: ReadonlyMap<number, string> = (() => {
   }));
 })();
 const ONCE = new Set(['opening_inventory', 'opening_customers']); // typed once, in the first month only
-const ONE_TOTAL = 'typed as one total, not split into booth / venue rent, Ditas & manpower, drivers and samples';
+const ONE_TOTAL = 'typed as one total, not split into booth / venue rent, Ditas & manpower, transport and samples';
 
 export const CHANNEL_LABEL: Readonly<Record<ChannelId, string>> = {mp: 'Marketplace', web: 'Website', ev: 'Events'};
 const CM_IDS: readonly ChannelId[] = ['mp', 'web', 'ev'];
