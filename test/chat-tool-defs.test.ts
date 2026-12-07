@@ -218,12 +218,13 @@ describe('exploreTools (spec 3.1)', () => {
 
 describe('crm_query, shopify_query, compare_sku and the compiled-grammar cap (knowledge/lessons/strict-tool-grammar-cap.md)', () => {
   it('adds no strict tool and no strict byte: 13 strict tools, 8,099 bytes of strict schema with everything on; the three flexible tools are not strict', () => {
-    const all = chatTools({explore: true, crm: true, contacts: true, sku: true});
+    const all = chatTools({explore: true, crm: true, contacts: true, sku: true, plan: true});
     const strict = all.filter((t) => t.strict);
     expect(strict).toHaveLength(13);
     expect(JSON.stringify(strict.map((t) => t.input_schema)).length).toBe(8099); // the last size that ran on PROD (10,375 broke it)
     for (const name of ['crm_query', 'shopify_query', 'compare_sku']) expect(all.find((t) => t.name === name)?.strict, name).toBe(false);
-    expect(all).toHaveLength(24); // RET-10 9B added propose_crm_cohort (not strict): the total now sits AT the ceiling below
-    expect(all.length).toBeLessThanOrEqual(24); // our own sanity ceiling on the total, not Anthropic's
+    for (const name of ['crm_query', 'shopify_query', 'compare_sku', 'get_plan_pnl']) expect(all.find((t) => t.name === name)?.strict, name).toBe(false);
+    expect(all).toHaveLength(25); // RET-10 9B added propose_crm_cohort, BHR-14 get_plan_pnl (both not strict): the total now sits AT the ceiling below
+    expect(all.length).toBeLessThanOrEqual(25); // our own sanity ceiling on the total, not Anthropic's
   });
 });

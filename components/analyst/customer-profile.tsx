@@ -61,6 +61,7 @@ import type {CheckoutStage, CrmCheckout, CrmMembershipConfig, CrmOrder} from '@/
 import type {CustomerContact} from '@/src/customer-contacts';
 import type {CustomerCohort} from '@/src/customer-cohorts';
 import {pawsportLine, type PawsportBadge} from '@/src/pawsport';
+import {PawsportAvatar, PawsportCardButton} from './pawsport-dialog';
 
 export const STATUS_TONE: Record<CartStatus, string> = {
   Active: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
@@ -201,7 +202,7 @@ export function CustomerProfile({
   viewer,
   initialTab,
   openOrderId,
-  paused,
+  paused: hostPaused,
   onClose,
   onLogContact,
   reminderTotal,
@@ -246,6 +247,9 @@ export function CustomerProfile({
   const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [filter, setFilter] = useState<Filter>('all');
   const [expanded, setExpanded] = useState<string | null>(openOrderId);
+  // RET-20: the pet card opens over the drawer; while it is open, Escape and the Tab trap are the card's (like Log contact).
+  const [cardOpen, setCardOpen] = useState(false);
+  const paused = hostPaused || cardOpen;
 
   // A portal (not inline): <main> animates in, and an animated ancestor would trap a fixed panel under the nav. Mounted first so the
   // server render (a deep link renders the drawer) and the first client render agree.
@@ -357,9 +361,17 @@ export function CustomerProfile({
                 </div>
               )}
               {row && pawsport && (
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">{pawsportLine(pawsport)}</span>
-                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs">
+                  <PawsportAvatar badge={pawsport} />
+                  <span className="min-w-0 flex-[1_1_12rem] font-medium text-foreground">{pawsportLine(pawsport)}</span>
+                  <PawsportCardButton
+                    badge={pawsport}
+                    onOpenChange={setCardOpen}
+                    className="inline-flex h-7 shrink-0 items-center rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground transition-[background-color,transform] duration-150 hover:bg-primary/90 active:scale-[0.97]"
+                  >
+                    View PawSport
+                  </PawsportCardButton>
+                </div>
               )}
               {row && !pawsport && pawsportUnavailable && (
                 <p className="mt-1.5 text-xs text-muted-foreground" title="Shopify could not be read through the CRM">PawSport unavailable</p>

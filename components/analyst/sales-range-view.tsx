@@ -11,6 +11,7 @@ import {ShopeeIcon, LazadaIcon} from './brand-icons';
 import {InfoTip} from './info-tip';
 import {SegmentedControl} from './segmented-control';
 import {SalesRangeAsk} from './sales-range-ask';
+import {GROSS_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
 import {ShopeeSyncCard} from './shopee-sync-card';
 import {useShopeeSyncStatus} from './use-shopee-sync-status';
 import {cardVisible} from '../../src/shopee-sync/card-model';
@@ -18,6 +19,7 @@ import type {ShopeeSyncStatus} from '../../src/shopee-sync-data';
 import {adsTotals, sumTotals, type ProductRow, type SalesRangeView as View} from '../../src/sales-range';
 import {compareSpans, pctLabel, type Delta} from '../../src/sales-range-compare';
 import type {SeriesBucket} from '../../src/sales-range-series';
+import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 
 type Channel = 'shopee' | 'lazada' | 'website' | 'offline';
 const CHANNELS: {key: Channel; label: string; icon: React.ComponentType<{className?: string; style?: React.CSSProperties}>; accent: string}[] = [
@@ -107,14 +109,21 @@ const TIME_METRICS: Metric[] = ['revenue', 'orders', 'aov'];
  * the dates cut the week or month short, it reaches today (today is not finished), or a channel has no complete figures for it
  * (a quiet Website week looks the same as an unreadable CRM, so it is marked partial rather than guessed).
  */
-function bucketValue(b: SeriesBucket, metric: TimeMetric, selected: readonly Channel[], todayDay: string): {v: number | null; partial: boolean; why: string | null} {
+function bucketValue(b: SeriesBucket, metric: TimeMetric, selected: readonly Channel[], todayDay: string, basis: RevenueBasis = 'net'): {v: number | null; partial: boolean; why: string | null} {
   const chs = b.channels.filter((c) => selected.includes(c.channel));
   const live = chs.filter((c) => c.revenue !== null && c.orders !== null);
   const rev = live.reduce((s, c) => s + (c.revenue as number), 0);
   const ord = live.reduce((s, c) => s + (c.orders as number), 0);
   const incomplete = chs.filter((c) => c.status !== 'ok' && c.status !== 'not_connected').map((c) => CH[c.channel].label);
-  const reasons = [b.clipped ? 'your dates cut it short' : '', b.toDay >= todayDay ? 'it reaches today, which is not finished' : '', incomplete.length ? `${incomplete.join(' and ')} ${incomplete.length === 1 ? 'has' : 'have'} no complete figures` : ''].filter(Boolean);
-  const v = live.length === 0 ? null : metric === 'revenue' ? rev : metric === 'orders' ? ord : ord > 0 ? rev / ord : null;
+  // Gross sums the channels that have one. Shopee and Lazada never do yet (the note above the chart says so); a Website or Offline
+  // bucket with sales but no gross (an order without line items) makes the bar partial rather than quietly smaller.
+  const gross = metric === 'revenue' && basis === 'gross';
+  const withGross = live.filter((c) => revenueFor(c, 'gross') !== null);
+  const noGross = gross ? live.filter((c) => c.channel !== 'shopee' && c.channel !== 'lazada' && revenueFor(c, 'gross') === null).map((c) => CH[c.channel].label) : [];
+  const reasons = [b.clipped ? 'your dates cut it short' : '', b.toDay >= todayDay ? 'it reaches today, which is not finished' : '', incomplete.length ? `${incomplete.join(' and ')} ${incomplete.length === 1 ? 'has' : 'have'} no complete figures` : '', noGross.length ? `${noGross.join(' and ')} ${noGross.length === 1 ? 'has' : 'have'} no gross figure` : ''].filter(Boolean);
+  const v = gross
+    ? withGross.length === 0 ? null : withGross.reduce((s, c) => s + (revenueFor(c, 'gross') as number), 0)
+    : live.length === 0 ? null : metric === 'revenue' ? rev : metric === 'orders' ? ord : ord > 0 ? rev / ord : null;
   return {v, partial: reasons.length > 0, why: reasons.length ? `Partial: ${reasons.join('; ')}.` : null};
 }
 
@@ -122,6 +131,8 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   const [selected, setSelected] = useState<Channel[]>(initialChannels);
   const [metric, setMetric] = useState<Metric>('revenue');
+  // Revenue's Gross | Net switch (SALES-GN-01). Net is today's number and the default; the choice survives switching pills.
+  const [basis, setBasis] = useState<RevenueBasis>('net');
   const [productTab, setProductTab] = useState<'website' | 'shopee' | 'lazada'>('website');
   const [compare, setCompare] = useState(true);
   const [mode, setMode] = useState<'channel' | 'time'>('channel');
@@ -146,7 +157,8 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const weekAvailable = view.series.week.length > 0;
   const shownGran = gran === 'week' && !weekAvailable ? 'month' : gran;
   const buckets = view.series[shownGran];
-  const bars = timeMode ? buckets.map((b) => ({b, ...bucketValue(b, shownMetric as TimeMetric, selected, view.bounds.max)})) : [];
+  const isGross = shownMetric === 'revenue' && basis === 'gross';
+  const bars = timeMode ? buckets.map((b) => ({b, ...bucketValue(b, shownMetric as TimeMetric, selected, view.bounds.max, basis)})) : [];
   // Partial bars never set the scale and are drawn no taller than the tallest complete bar, so a part-week cannot look like a real peak.
   const complete = bars.filter((x) => !x.partial).map((x) => x.v ?? 0);
   const barMax = Math.max(...(complete.length ? complete : bars.map((x) => x.v ?? 0)), 0) || 1;
@@ -154,14 +166,19 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const value = (c: Channel): number | null => {
     if (shownMetric === 'adSpend') return c === 'shopee' ? view.ads.shopee.spend : c === 'lazada' ? view.ads.lazada.spend : null;
     if (shownMetric === 'roas') return c === 'shopee' ? view.ads.shopee.roas : c === 'lazada' ? view.ads.lazada.roas : null;
-    return view.channels.find((x) => x.channel === c)?.[shownMetric] ?? null;
+    const ch = view.channels.find((x) => x.channel === c);
+    if (!ch) return null;
+    return shownMetric === 'revenue' ? revenueFor(ch, basis) : ch[shownMetric];
   };
-  const rows = CHANNELS.filter((c) => selected.includes(c.key)).flatMap((c) => {
+  // In Gross a channel with sales but no gross keeps its column and reads "—", so it is not mistaken for a channel with no sales.
+  const hasNet = (c: Channel) => view.channels.find((x) => x.channel === c)?.revenue != null;
+  const rows = CHANNELS.filter((c) => selected.includes(c.key)).flatMap((c): {c: (typeof CHANNELS)[number]; v: number | null}[] => {
     const v = value(c.key);
-    return v === null ? [] : [{c, v}];
+    return v !== null ? [{c, v}] : isGross && hasNet(c.key) ? [{c, v: null}] : [];
   });
-  const max = Math.max(...rows.map((r) => r.v), 0) || 1;
-  const missing = CHANNELS.filter((c) => selected.includes(c.key) && value(c.key) === null).map((c) => c.label);
+  const max = Math.max(...rows.map((r) => r.v ?? 0), 0) || 1;
+  const missing = CHANNELS.filter((c) => selected.includes(c.key) && (isGross ? !hasNet(c.key) : value(c.key) === null)).map((c) => c.label);
+  const grossNotes = grossGapNotes(chosen.filter((c) => c.revenue !== null));
   const isAd = shownMetric === 'adSpend' || shownMetric === 'roas';
 
   const tabs = (['website', 'shopee', 'lazada'] as const).filter((t) => selected.includes(t));
@@ -261,7 +278,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
             <CardContent className="p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-                  Compare channels <InfoTip text={HINTS[shownMetric]} />
+                  Compare channels <InfoTip text={isGross ? GROSS_HINT : HINTS[shownMetric]} />
                 </div>
                 <SegmentedControl
                   options={[
@@ -274,8 +291,11 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                 />
               </div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="max-md:-mx-1 max-md:overflow-x-auto max-md:px-1 [&_button]:whitespace-nowrap">
-                  <SegmentedControl options={metricOptions} value={shownMetric} onChange={setMetric} ariaLabel="Metric" />
+                <div className="flex min-w-0 flex-col gap-2">
+                  <div className="max-md:-mx-1 max-md:overflow-x-auto max-md:px-1 [&_button]:whitespace-nowrap">
+                    <SegmentedControl options={metricOptions} value={shownMetric} onChange={setMetric} ariaLabel="Metric" />
+                  </div>
+                  {shownMetric === 'revenue' && <RevenueBasisSwitch value={basis} onChange={setBasis} notes={grossNotes} />}
                 </div>
                 {timeMode && weekAvailable && <SegmentedControl options={[{value: 'week', label: 'Week'}, {value: 'month', label: 'Month'}]} value={shownGran} onChange={setGran} ariaLabel="Group by" />}
               </div>
@@ -285,7 +305,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                   <p className="py-6 text-center text-sm text-muted-foreground">No figures for these dates in the selected channels.</p>
                 ) : (
                   <>
-                    <div className="flex items-end gap-2 overflow-x-auto border-b border-border" style={{height: 240}} role="group" aria-label={`${METRICS.find((m) => m.value === shownMetric)?.label} by ${shownGran}`}>
+                    <div className="flex items-end gap-2 overflow-x-auto border-b border-border" style={{height: 240}} role="group" aria-label={`${isGross ? 'Gross revenue' : METRICS.find((m) => m.value === shownMetric)?.label} by ${shownGran}`}>
                       {bars.map(({b, v, partial, why}) => (
                         <div key={b.fromDay} className="flex h-full min-w-[34px] flex-1 flex-col items-center justify-end gap-1" title={`${b.label}${why ? `. ${why}` : ''}`}>
                           <span className="text-[11px] tabular-nums text-muted-foreground">{v === null ? 'no data' : fmt(shownMetric, v)}</span>
@@ -324,11 +344,17 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                   >
                     {rows.map(({c, v}) => (
                       <div key={c.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-                        <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(shownMetric, v)}</div>
-                        <div
-                          className="w-full max-w-[112px] rounded-t-xl shadow-sm"
-                          style={{height: `${Math.max(2, (v / max) * 78)}%`, backgroundImage: `linear-gradient(180deg, ${c.accent} 0%, color-mix(in oklab, ${c.accent} 72%, white) 100%)`}}
-                        />
+                        {v === null ? (
+                          <div className="text-[15px] font-semibold text-muted-foreground" aria-label={`${c.label}: no gross figure`}>—</div>
+                        ) : (
+                          <>
+                            <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(shownMetric, v)}</div>
+                            <div
+                              className="w-full max-w-[112px] rounded-t-xl shadow-sm"
+                              style={{height: `${Math.max(2, (v / max) * 78)}%`, backgroundImage: `linear-gradient(180deg, ${c.accent} 0%, color-mix(in oklab, ${c.accent} 72%, white) 100%)`}}
+                            />
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>

@@ -14,6 +14,7 @@ import type {CrmGet} from './crm/tools';
 import {paramsFingerprint} from './explore/fingerprint';
 import {compareForChat, readCompareInput, skuCompareResult} from './sku-compare-tool';
 import {askOwner, isClarify, type ClarifyResult} from './clarify';
+import {readPlanPnlInput, shapePlanPnl} from './plan-pnl-tool';
 import {rangeLabel} from './range';
 import {describeData} from './coverage';
 import {createCrmExecutors} from './crm/executors';
@@ -196,6 +197,24 @@ export function createExecutors(ctx: ChatToolContext): ChatExecutors {
       session.store.set(id, {...result, id});
       return compact(result, id);
     },
+    // BHR-14: the /health-report P&L through the route's seam (the page's own loaders). Stored like get_channel_report: render_* can draw it, it is
+    // not recorded into a saved report (no re-runnable recipe). An unreadable plan is said plainly, never a guess.
+    ...(ctx.plan ? {get_plan_pnl: async (input: unknown) => {
+      const req = readPlanPnlInput(input);
+      if ('error' in req) return {error: req.error};
+      let src: Awaited<ReturnType<NonNullable<ChatToolContext['plan']>>>;
+      try {
+        src = await ctx.plan!();
+      } catch {
+        return {error: 'The Business Health Report plan could not be read right now, so there are no P&L figures to quote. Say so plainly and point to the Business Health Report page; do not guess any figure.'};
+      }
+      const out = shapePlanPnl(req, src);
+      if ('error' in out) return {error: out.error};
+      counter += 1;
+      const id = `r${counter}`;
+      session.store.set(id, {...out.result, id});
+      return {id, ...out.model};
+    }} : {}),
     ...(ctx.leads ? {contacts: async (input: unknown) => {
       const req = readContactsInput(input);
       if ('error' in req) return {error: req.error};
@@ -280,6 +299,7 @@ export function statusFor(name: string, input: unknown): string {
   if (name === 'describe_table') return "Reading a table's columns";
   if (name === 'get_digest') return 'Reading a stored digest';
   if (name === 'get_channel_report') return 'Building the channel report';
+  if (name === 'get_plan_pnl') return 'Reading the P&L';
   if (name === 'get_crm_metrics') return 'Reading the website CRM totals';
   if (name === 'crm_query') return 'Querying the website CRM';
   if (name === 'shopify_query') return 'Reading live from Shopify (slower)';

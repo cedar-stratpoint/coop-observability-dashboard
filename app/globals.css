@@ -269,7 +269,9 @@
   from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: none; }
 }
-.coop-app-in { animation: coop-app-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both; }
+/* `backwards`, not `both`: a fill that holds the last keyframe keeps a transform on <main> after the entrance, which makes <main> the containing block
+   of every `position: fixed` element inside a page (BHR-11: the report's toast landed thousands of pixels down on a phone). The end state is the default. */
+.coop-app-in { animation: coop-app-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s backwards; }
 
 /* Once-per-session splash: on repeat loads within a session the pre-paint script
    (app/layout.tsx) marks <html> so the overlay is hidden before first paint. */
@@ -472,6 +474,7 @@ html.coop-splash-seen .coop-splash { display: none; }
 td.bhr-need { box-shadow: inset 0 0 0 1.5px var(--bhr-warn); background: var(--amber-bg); }
 td.bhr-tgt { background: var(--accent); box-shadow: inset 0 0 0 3px var(--primary); animation: bhr-tgt-pulse 1.1s ease-in-out infinite; }
 td.bhr-tgt::after { content: attr(data-tip); position: absolute; right: 4px; top: -9px; z-index: 25; white-space: nowrap; pointer-events: none; font-size: 10px; font-weight: 600; background: var(--primary); color: var(--primary-foreground); border-radius: 5px; padding: 1px 6px; }
+td.bhr-flash { box-shadow: inset 0 0 0 3px var(--primary); background: var(--accent); }
 @keyframes bhr-tgt-pulse { 50% { box-shadow: inset 0 0 0 3px var(--primary), 0 0 0 4px var(--accent); } }
 @media (prefers-reduced-motion: reduce) { td.bhr-tgt { animation: none; } }
 
@@ -597,3 +600,20 @@ table { font-variant-numeric: tabular-nums; }
 .po-mark-picked { animation: po-mark-pulse 900ms cubic-bezier(0.23, 1, 0.32, 1) 1; }
 @keyframes po-mark-pulse { from { outline: 2px solid color-mix(in oklab, currentColor 45%, transparent); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 7px; } }
 @media (prefers-reduced-motion: reduce) { .po-mark-picked { animation: none; } }
+
+/* Sign-in button working state (app/signin/google-button.tsx, Dec 3): a thin arc turns around
+   the G while Google opens, and the label fades up when it changes. Reduced motion: the arc
+   breathes (opacity only) instead of turning, and the label just swaps. */
+@keyframes signin-ring-turn { to { transform: rotate(360deg); } }
+@keyframes signin-ring-breathe { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes signin-label-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: none; }
+}
+.signin-ring { opacity: 0; transition: opacity 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+[data-working] .signin-ring { opacity: 1; animation: signin-ring-turn 0.8s linear infinite; }
+[data-working] .signin-label { animation: signin-label-in 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) {
+  [data-working] .signin-ring { animation: signin-ring-breathe 0.9s ease-in-out infinite alternate; }
+  [data-working] .signin-label { animation: none; }
+}
