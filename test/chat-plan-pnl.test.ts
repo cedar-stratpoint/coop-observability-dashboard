@@ -7,6 +7,7 @@ import {cmMonths, pctOfGmv} from '../src/plan-cm3';
 import {PNL_LINE_NAMES, planPnl, pnlValue, type PlanPnlSource} from '../src/plan-pnl';
 import {readPlanPnlInput, shapePlanPnl} from '../src/chat/plan-pnl-tool';
 import {chatTools} from '../src/chat/tool-defs';
+import {bindBlock, totalRow} from '../src/chat/bind';
 import {assertRequestShape} from '../src/chat/request-shape';
 import {createExecutors, statusFor} from '../src/chat/tool-executors';
 import {TOOL_ALLOWLIST} from '../src/chat/tools';
@@ -134,6 +135,44 @@ describe('shapePlanPnl: the result the model reads and render_* binds', () => {
     expect(out.result.rows.map((r) => r.line)).toEqual(Array(5).fill('Marketplace CM3'));
     expect(out.result.columns.find((c) => c.key === 'actual')?.unit).toBe('PHP');
   });
+  it('several lines keep text value columns, so a chart refuses instead of zig-zagging them into one series', () => {
+    const out = shapePlanPnl({months: null, lines: ['Marketplace CM1', 'Marketplace CM3']}, SRC);
+    if ('error' in out) throw new Error(out.error);
+    expect(out.result.columns.filter((c) => c.key === 'actual' || c.key === 'target').map((c) => c.unit)).toEqual(['text', 'text']);
+    let k = 0;
+    const bound = bindBlock('render_chart', {block: 'new', source: 'r1', kind: 'auto', title: 'CM'}, new Map([['r1', {...out.result, id: 'r1'}]]), () => `b${++k}`);
+    expect('error' in bound ? [] : bound.blocks.filter((b) => b.kind === 'chart')).toEqual([]); // no chart of two lines interleaved in one series
+    const single = shapePlanPnl({months: null, lines: ['Marketplace GMV']}, SRC);
+    if ('error' in single) throw new Error(single.error);
+    const ok = bindBlock('render_chart', {block: 'new', source: 'r2', kind: 'line', title: 'GMV'}, new Map([['r2', {...single.result, id: 'r2'}]]), () => `b${++k}`);
+    expect('error' in ok ? [] : ok.blocks.filter((b) => b.kind === 'chart')).toHaveLength(1); // one line by month still draws
+  });
+  it('never adds P&L lines into a Total row (CM3 across months, month-end balances), and keeps each row\'s why', () => {
+    const one = shapePlanPnl({months: null, lines: ['Cash balance, month-end']}, SRC);
+    if ('error' in one) throw new Error(one.error);
+    expect(one.result.meta.measures.map((m) => [m.key, m.kind])).toEqual([['actual', 'derived'], ['target', 'derived']]);
+    expect(totalRow(one.result, one.result.columns, one.result.rows)).toBeNull();
+    const cm = shapePlanPnl({months: ['2026-11'], lines: ['Marketplace CM1']}, SRC);
+    if ('error' in cm) throw new Error(cm.error);
+    expect(cm.result.rows[0]).toMatchObject({status: 'waiting', actual: null, why: expect.stringMatching(/fill/)});
+  });
+  it('twelve months of the whole worksheet stay under 64 KB (the Explore and CRM result caps)', () => {
+    const months12 = Array.from({length: 12}, (_, i) => new Date(Date.UTC(2026, 7 + i, 1)).toISOString().slice(0, 10));
+    const t12: Record<string, (number | null)[]> = Object.fromEntries(Object.entries(targets).map(([k, v]) => [k, months12.map((_, i) => v[i % n])]));
+    const g12 = Object.fromEntries(Object.entries(GMV).map(([k, v]) => [k, months12.map((_, i) => v[i % 4])]));
+    const l12: LineSeries = Object.fromEntries(Object.entries(LINES_IN).map(([k, v]) => [k, months12.map((_, i) => v?.[i % 4] ?? null)]));
+    const out = shapePlanPnl({months: months12.map((m) => m.slice(0, 7)), lines: null}, {plan: {...PLAN, months: months12, targets: t12}, nowKey: '2027-08', gmv: g12, lines: l12, closes: {}, notes: []});
+    if ('error' in out) throw new Error(out.error);
+    expect((out.model.months as unknown[]).length).toBe(12);
+    expect(JSON.stringify(out.model).length).toBeLessThan(64 * 1024);
+  });
+  it('a demo or empty plan is one short message, not a page of empty waiting rows', () => {
+    const empty: PlanData = {...PLAN, source: 'seed', targets: {}} as PlanData;
+    const gaps = Object.fromEntries(Object.keys(GMV).map((k) => [k, MONTHS.map(() => GAP)]));
+    const out = shapePlanPnl({months: null, lines: null}, {plan: empty, nowKey: NOW_KEY, gmv: gaps, lines: {}, closes: {}, notes: ['Demo mode: no database is connected.']});
+    expect(out).toEqual({error: expect.stringMatching(/^The plan has no targets or results for 2026-08 to 2026-12 \(Demo mode/)});
+    expect(JSON.stringify(out).length).toBeLessThan(300);
+  });
 });
 
 describe('get_plan_pnl wiring', () => {
@@ -162,7 +201,12 @@ describe('get_plan_pnl wiring', () => {
 });
 
 describe('prompt variants (knowledge/lessons/prompt-must-not-contradict-the-tools.md)', () => {
-  const DENY = /(p&l|profit|margin|plan|target|net income|ebitda|cash)[^.\n]*(not available|cannot be answered|only from the digest|not connected)|(not available|cannot)[^.\n]*(p&l|profit|margin|net income|ebitda)/i;
+  // A sentence that names P&L data (or Website figures, ad spend, Meta ads: the P&L has Website GMV and ad spend lines) and denies it, without naming
+  // get_plan_pnl as the exception. Catches the pre-fix lines "Website ad spend / ROAS is unavailable", "Website figures come only from the digest" and
+  // "Meta ads … not available".
+  const TOPIC = /p&l|profit|margin|plan|target|net income|ebitda|cash|ad spend|website|meta ads/i;
+  const DENIAL = /not available|unavailable|cannot be answered|only from the (stored )?digests?|from the (stored )?digests? only|\bdigest only|not connected/i;
+  const denials = (text: string) => text.split(/(?<=[.!?])\s+|\n/).filter((x) => TOPIC.test(x) && DENIAL.test(x) && !/get_plan_pnl/.test(x));
   const data = {source: 'live', orders: [], events: [], prices: [], priceChanges: [], bulkReads: []} as unknown as MetricData;
   const NOW = new Date('2026-12-07T04:00:00Z');
   it('every variant that sends the tool names get_plan_pnl in its per-turn preamble (the cached prompt is at its budget), and no prompt text denies P&L data', () => {
@@ -172,8 +216,13 @@ describe('prompt variants (knowledge/lessons/prompt-must-not-contradict-the-tool
       const live = buildLiveContextBlock({explore, crm, website});
       const pre = buildPreamble(data, NOW, '', null, {explore, flags: {website, crm}});
       expect(pre, tag).toMatch(/get_plan_pnl/);
-      for (const text of [sys, live, pre]) expect(text.match(DENY), tag).toBeNull();
+      for (const text of [sys, live, pre]) expect(denials(text), tag).toEqual([]);
       expect(chatTools({explore, crm, contacts: explore, sku: true, plan: true}).find((t) => t.name === 'get_plan_pnl')?.description).toMatch(/P&L/);
+    }
+  });
+  it('the check catches the lines it was written for (review 1, Important 1)', () => {
+    for (const old of ['- **Website** — Meta (Facebook/Instagram) ads. **Not yet connected**, so Website ad spend / ROAS is unavailable; say so rather than guessing.', 'Website figures come only from the digest.', 'Traffic, Meta ads and customer-level data are not available: say so plainly.', 'Not available: Traffic (sample data only), Meta ads (not connected).']) {
+      expect(denials(old), old).not.toEqual([]);
     }
   });
   it('digest-only mode (no tools sent) never names the tool', () => {

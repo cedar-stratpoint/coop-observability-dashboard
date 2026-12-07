@@ -43,8 +43,8 @@ export function buildCoverage(data: MetricData): CoverageSummary {
 
 export const UNAVAILABLE: readonly {what: string; why: string}[] = Object.freeze([
   {what: 'Traffic', why: 'The Traffic page shows sample data, not real figures.'},
-  {what: 'Meta ads', why: 'Not connected.'},
-  {what: 'Shopee, Lazada and Website sales', why: 'Shopee and Lazada: get_digest (one published window) or get_channel_report (any dates). Website: stored digests only.'},
+  {what: 'Meta campaigns', why: 'Not connected. Monthly ad spend per channel (the plan\'s P&L lines) comes from get_plan_pnl.'},
+  {what: 'Shopee, Lazada and Website sales', why: 'Shopee and Lazada: get_digest (one published window) or get_channel_report (any dates). Website: stored digests, plus the monthly P&L lines from get_plan_pnl.'},
   {what: 'Customer-level data', why: 'Not exposed; only totals are available.'},
   {what: 'Anything before the first order date', why: 'There is no data before the first order.'},
 ]);
