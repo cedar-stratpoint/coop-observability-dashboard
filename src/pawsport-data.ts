@@ -18,9 +18,10 @@ import {usingPosMock} from './pos-data';
 const PAWSPORT_REVALIDATE = 600;
 
 const MOCK_HOLDERS: PawsportHolder[] = [
-  {shopifyCustomerId: 'gid://shopify/Customer/9000001', email: 'mia@example.com', phone: '9171234567', number: 'ZMY26-MOCK-0001', issuedAt: '2026-11-12T03:00:00Z', pet: {name: 'Mimi', type: 'cat'}, route: 'qr'},
-  {shopifyCustomerId: 'gid://shopify/Customer/9000002', email: 'leo@example.com', phone: null, number: 'ZMY26-MOCK-0002', issuedAt: '2026-11-15T03:00:00Z', pet: {name: 'Bruno', type: 'dog'}, route: 'form'},
+  {shopifyCustomerId: 'gid://shopify/Customer/9000001', email: 'mia@example.com', phone: '9171234567', number: 'ZMY26-MOCK-0001', issuedAt: '2026-11-12T03:00:00Z', pet: {name: 'Mimi', type: 'cat', breed: 'Persian', oneWord: 'Sassy', birthday: '2021-03-04', furparent: 'Mia Santos', instagram: 'mimi.thecat', photoUrl: 'https://cdn.shopify.com/s/files/1/0000/0001/files/mock-mimi.jpg'}, route: 'qr'},
+  {shopifyCustomerId: 'gid://shopify/Customer/9000002', email: 'leo@example.com', phone: null, number: 'ZMY26-MOCK-0002', issuedAt: '2026-11-15T03:00:00Z', pet: {name: 'Bruno', type: 'dog', breed: 'Aspin', oneWord: null, birthday: null, furparent: 'Leo Reyes', instagram: null, photoUrl: null}, route: 'form'},
 ];
+// RET-20: Mimi's photo URL is a placeholder that 404s in mock mode, so the paw fallback (AC 5) shows; Bruno has no photo (AC 3).
 
 export const getPawsportHolders = cache(async (): Promise<PawsportRead> => {
   const access = resolveCrmAccess(process.env);

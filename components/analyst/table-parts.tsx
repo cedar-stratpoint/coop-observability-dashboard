@@ -51,7 +51,10 @@ const CHIP =
   `group/chip relative z-10 inline-flex h-6 items-center rounded-full bg-[var(--chip)] px-2.5 text-xs whitespace-nowrap text-background outline-none transition-[background-color,color,box-shadow,transform,opacity] duration-[220ms] ${EASE} ` +
   'shadow-[0_0_0_0_color-mix(in_oklab,var(--chip)_0%,transparent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.97] active:duration-150 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-[background-color,color,box-shadow,opacity] motion-reduce:active:scale-100 ' +
   'pointer-fine:hover:bg-[color-mix(in_oklab,var(--chip)_64%,var(--foreground))] pointer-fine:hover:text-[color-mix(in_oklab,var(--chip)_30%,var(--background))] pointer-fine:hover:shadow-[0_0_0_3px_color-mix(in_oklab,var(--chip)_30%,transparent),0_4px_14px_-4px_color-mix(in_oklab,var(--chip)_60%,transparent)] ' +
-  'focus-visible:bg-[color-mix(in_oklab,var(--chip)_64%,var(--foreground))] focus-visible:text-[color-mix(in_oklab,var(--chip)_30%,var(--background))]';
+  'focus-visible:bg-[color-mix(in_oklab,var(--chip)_64%,var(--foreground))] focus-visible:text-[color-mix(in_oklab,var(--chip)_30%,var(--background))] ' +
+  // Inside a whole-card job (`group/job`, Overview's Needs you, Dec 3) hovering anywhere on the card
+  // lights the chip as if it were hovered itself, since the card goes to the same place.
+  'pointer-fine:group-hover/job:bg-[color-mix(in_oklab,var(--chip)_64%,var(--foreground))] pointer-fine:group-hover/job:text-[color-mix(in_oklab,var(--chip)_30%,var(--background))] pointer-fine:group-hover/job:shadow-[0_0_0_3px_color-mix(in_oklab,var(--chip)_30%,transparent),0_4px_14px_-4px_color-mix(in_oklab,var(--chip)_60%,transparent)]';
 // A quiet job (Dec 3 UI/UX laws audit, 04): the same chip as an outline, in the job's ink, for a job
 // that repeats on most rows (Restock's row Approve) so the filled ones keep standing out. Hover fills it
 // lightly in the hue and the label goes semibold, as the filled chip does.
@@ -91,7 +94,7 @@ export function TodoChip({
         <span
           className={cn(
             LABEL,
-            'font-medium delay-0 pointer-fine:group-hover/chip:opacity-0 pointer-fine:group-hover/chip:delay-[70ms] group-focus-visible/chip:opacity-0 group-focus-visible/chip:delay-[70ms]',
+            'font-medium delay-0 pointer-fine:group-hover/chip:opacity-0 pointer-fine:group-hover/chip:delay-[70ms] pointer-fine:group-hover/job:opacity-0 pointer-fine:group-hover/job:delay-[70ms] group-focus-visible/chip:opacity-0 group-focus-visible/chip:delay-[70ms]',
           )}
         >
           {label}
@@ -100,7 +103,7 @@ export function TodoChip({
           aria-hidden
           className={cn(
             LABEL,
-            'font-semibold opacity-0 delay-[70ms] pointer-fine:group-hover/chip:opacity-100 pointer-fine:group-hover/chip:delay-0 group-focus-visible/chip:opacity-100 group-focus-visible/chip:delay-0',
+            'font-semibold opacity-0 delay-[70ms] pointer-fine:group-hover/chip:opacity-100 pointer-fine:group-hover/chip:delay-0 pointer-fine:group-hover/job:opacity-100 pointer-fine:group-hover/job:delay-0 group-focus-visible/chip:opacity-100 group-focus-visible/chip:delay-0',
           )}
         >
           {label}

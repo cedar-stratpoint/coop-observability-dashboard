@@ -30,7 +30,7 @@ describe('the itemised rows are typed lines, each with its own sheet row and tar
     }
     for (const child of [...OVERHEAD, ...COGS, ...CONTENT]) expect(validateLine(child, 1), child).toBeNull();
     const sql = readFileSync(path.resolve(__dirname, '../supabase/plan_report.sql'), 'utf8');
-    const allowed = /p_metric not in \(([^)]*)\)/.exec(sql)![1];
+    const allowed = /line_ids\s+constant\s+text\[\]\s*:=\s*array\[([^\]]*)\]/.exec(sql)![1];
     for (const parent of ['overhead', 'cogs', 'content_other']) expect(allowed).not.toContain(`'${parent}'`);
     for (const child of [...OVERHEAD, ...COGS, ...CONTENT]) expect(allowed).toContain(`'${child}'`);
   });

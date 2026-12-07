@@ -71,11 +71,21 @@ describe('filterInventoryRows', () => {
 });
 
 describe('setStockRpcArgs', () => {
-  it('omits p_location for Event so the original 3-argument function still matches', () => {
-    expect(setStockRpcArgs('A1', 7, 'a@b.c', 'event')).toEqual({p_product_id: 'A1', p_new_qty: 7, p_by: 'a@b.c'});
-  });
-
-  it('sends p_location only for Office', () => {
+  it('always sends the place, since a missing place now means Office', () => {
     expect(setStockRpcArgs('A1', 7, 'a@b.c', 'office')).toEqual({p_product_id: 'A1', p_new_qty: 7, p_by: 'a@b.c', p_location: 'office'});
+    const pool = 'event-11111111-1111-4111-8111-111111111111';
+    expect(setStockRpcArgs('A1', 7, 'a@b.c', pool)).toEqual({p_product_id: 'A1', p_new_qty: 7, p_by: 'a@b.c', p_location: pool});
+  });
+});
+
+describe('one event pool filter', () => {
+  const pool = 'event-11111111-1111-4111-8111-111111111111';
+  it('keeps products holding any count there, a short one included', () => {
+    const rs = [
+      row({product_id: 'P1', pools: {[pool]: 4}}),
+      row({product_id: 'P2', pools: {[pool]: -2}}),
+      row({product_id: 'P3', pools: {office: 9}}),
+    ];
+    expect(ids(filterInventoryRows(rs, {...NONE, loc: pool}))).toEqual(['P1', 'P2']);
   });
 });
