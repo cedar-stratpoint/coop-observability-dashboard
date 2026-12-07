@@ -18,7 +18,7 @@ import {cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync-data';
 import {adsTotals, sumTotals, type ProductRow, type SalesRangeView as View} from '../../src/sales-range';
 import {compareSpans, pctLabel, type Delta} from '../../src/sales-range-compare';
-import type {SeriesBucket} from '../../src/sales-range-series';
+import {bucketValue, type TimeMetric} from '../../src/sales-range-series';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 
@@ -103,31 +103,7 @@ function Kpi({label, value, tag, hint, delta, vs}: {label: string; value: string
   );
 }
 
-type TimeMetric = 'revenue' | 'orders' | 'aov';
 const TIME_METRICS: Metric[] = ['revenue', 'orders', 'aov'];
-
-/**
- * One bar of the Over time chart: the metric over the channels switched on, and whether the bar is partial and why. Partial means:
- * the dates cut the week or month short, it reaches today (today is not finished), or a channel has no complete figures for it
- * (a quiet Website week looks the same as an unreadable CRM, so it is marked partial rather than guessed).
- */
-function bucketValue(b: SeriesBucket, metric: TimeMetric, selected: readonly Channel[], todayDay: string, basis: RevenueBasis = 'net'): {v: number | null; partial: boolean; why: string | null} {
-  const chs = b.channels.filter((c) => selected.includes(c.channel));
-  const live = chs.filter((c) => c.revenue !== null && c.orders !== null);
-  const rev = live.reduce((s, c) => s + (c.revenue as number), 0);
-  const ord = live.reduce((s, c) => s + (c.orders as number), 0);
-  const incomplete = chs.filter((c) => c.status !== 'ok' && c.status !== 'not_connected').map((c) => CH[c.channel].label);
-  // Gross sums the channels that have one. Shopee and Lazada never do yet (the note above the chart says so); a Website or Offline
-  // bucket with sales but no gross (an order without line items) makes the bar partial rather than quietly smaller.
-  const gross = metric === 'revenue' && basis === 'gross';
-  const withGross = live.filter((c) => revenueFor(c, 'gross') !== null);
-  const noGross = gross ? live.filter((c) => c.channel !== 'shopee' && c.channel !== 'lazada' && revenueFor(c, 'gross') === null).map((c) => CH[c.channel].label) : [];
-  const reasons = [b.clipped ? 'your dates cut it short' : '', b.toDay >= todayDay ? 'it reaches today, which is not finished' : '', incomplete.length ? `${incomplete.join(' and ')} ${incomplete.length === 1 ? 'has' : 'have'} no complete figures` : '', noGross.length ? `${noGross.join(' and ')} ${noGross.length === 1 ? 'has' : 'have'} no gross figure` : ''].filter(Boolean);
-  const v = gross
-    ? withGross.length === 0 ? null : withGross.reduce((s, c) => s + (revenueFor(c, 'gross') as number), 0)
-    : live.length === 0 ? null : metric === 'revenue' ? rev : metric === 'orders' ? ord : ord > 0 ? rev / ord : null;
-  return {v, partial: reasons.length > 0, why: reasons.length ? `Partial: ${reasons.join('; ')}.` : null};
-}
 
 export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'website', 'offline'], shopeeSync}: {view: View; initialChannels?: Channel[]; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
@@ -181,7 +157,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const max = Math.max(...rows.map((r) => r.v ?? 0), 0) || 1;
   const missing = CHANNELS.filter((c) => selected.includes(c.key) && (isGross ? !hasNet(c.key) : value(c.key) === null)).map((c) => c.label);
   const grossNotes = grossGapNotes(chosen.filter((c) => c.revenue !== null));
-  // BHR-15: By channel, Offline's Net is after event costs; its breakdown and the "not in yet" note show only on Revenue · Net.
+  // BHR-15: Offline's Net is after event costs (By channel and every Over time bar); its breakdown and the "not in yet" note show only on Revenue · Net.
   const offlineCh = view.channels.find((x) => x.channel === 'offline');
   const offlineNet = shownMetric === 'revenue' && basis === 'net' && selected.includes('offline') && offlineCh?.revenue != null ? offlineCh.eventCosts ?? null : null;
   const isAd = shownMetric === 'adSpend' || shownMetric === 'roas';
@@ -384,7 +360,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                 </div>
               )}
               {!timeMode && !isAd && missing.length > 0 && rows.length > 0 && <p className="mt-3 text-[11px] text-muted-foreground">No figures for {missing.join(', ')} in these dates. See the coverage notes.</p>}
-              {!timeMode && <OfflineNetNote costs={offlineNet} />}
+              <OfflineNetNote costs={offlineNet} />
             </CardContent>
           </Card>
 
