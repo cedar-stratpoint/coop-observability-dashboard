@@ -61,8 +61,8 @@ function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp):
   const f = (figs ?? []).find((x) => re.test(x.label) && (!exclude || !exclude.test(x.label)));
   return f ? f.value : null;
 }
-// gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and a custom range's Website (line items) carry it. The stamped
-// digest comparison has no gross, so Shopee, Lazada and the week's Website read "—" in Gross.
+// gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and Website (CRM line items, passed in for the week) carry it.
+// Shopee and Lazada read "—" in Gross.
 type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null; /** BHR-15: Offline only, what its Net takes out. */ eventCosts?: OfflineEventCosts | null};
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
@@ -158,7 +158,7 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
   const offlineNet = metric === 'revenue' && basis === 'net' && channels.includes('offline') && metrics.offline?.revenue != null ? metrics.offline.eventCosts ?? null : null;
   const grossNotes = grossGapNotes(
     channels.filter((c) => net(c) != null).map((c) => ({channel: c, revenue: net(c), gross: metrics[c]?.gross})),
-    custom ? {} : {website: 'not in the weekly digest; pick dates to see it'},
+    custom ? {} : {website: 'could not read the week’s website orders'},
   );
 
   return (
@@ -576,7 +576,7 @@ function ChannelDetail({channel, row}: {channel: Channel; row: DigestArchiveRow}
 }
 
 // ── the unified overview ─────────────────────────────────────────────────────────
-export function ChannelOverview({row, priorRow, initialChannels, offline, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
+export function ChannelOverview({row, priorRow, initialChannels, offline, websiteGross, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; /** The week's Website gross from CRM orders (the digest has none). */ websiteGross?: number | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   // The card is about the data as a whole (every missing day), not the week on screen.
   const syncView = sync.status;
@@ -593,8 +593,11 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, custom
     () =>
       custom
         ? {shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null}
-        : {...channelMetrics(row), offline: offline ?? null},
-    [row, offline, custom],
+        : (() => {
+            const m = channelMetrics(row);
+            return {...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null};
+          })(),
+    [row, offline, websiteGross, custom],
   );
   // No like-for-like prior for an arbitrary range → no deltas.
   const priorMetrics = useMemo(() => (priorRow && !custom ? channelMetrics(priorRow) : null), [priorRow, custom]);
