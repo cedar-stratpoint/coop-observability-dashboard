@@ -194,3 +194,28 @@ describe('Undo of a split puts the one total back', () => {
     expect(splitUndo(before, [{month: '2026-09-01', metric: 'salaries'}], ms)).toEqual([]);
   });
 });
+
+describe('BHR-15 review 1', () => {
+  const plan = planFixture();
+  const inputs = {plan, gmv, raw: {...raw}, closes: {}};
+  it('Minor 7: the Event costs Result can\'t be typed until all 4 lines are in (one line alone never lands a total)', async () => {
+    const {resultTypeable} = await import('../src/plan-model');
+    const {options} = await import('../src/plan-solve');
+    const legacy = breakdown(61, 2, 'actual', recompute(inputs))!;
+    expect(resultTypeable(legacy)).toBe(false);
+    // Proof the input offered nothing: every option for a typed result is disabled.
+    expect(options(inputs, 61, 2, 'actual', 2_000).every((o) => o.disabled !== null)).toBe(true);
+    const waiting = {...inputs, raw: withParts(raw, 2, [300, null, null, null])};
+    expect(resultTypeable(breakdown(61, 2, 'actual', recompute(waiting))!)).toBe(false);
+    const split = {...inputs, raw: withParts(raw, 2, [300, 200, 100, 50])};
+    expect(resultTypeable(breakdown(61, 2, 'actual', recompute(split))!)).toBe(true);
+    expect(options(split, 61, 2, 'actual', 2_000).some((o) => o.disabled === null)).toBe(true);
+    expect(resultTypeable(breakdown(62, 2, 'actual', recompute(inputs))!)).toBe(true); // other rows unchanged
+  });
+  it('Minor 4: a peso line the solver worked out is saved in whole centavos; a multiple is not rounded', () => {
+    const draft = [{cell: {line: 61.1, side: 'actual' as const, month: 2}, value: 1_234.56789}, {cell: {line: 9, side: 'actual' as const, month: 2}, value: 3.14159}];
+    const a = savePayload(draft, inputs, '2026-12').actuals;
+    expect(a.find((x) => x.metric === RENT)!.amountPhp).toBe(1_234.57);
+    expect(a.find((x) => x.metric === 'roas')!.amountPhp).toBe(3.14159);
+  });
+});

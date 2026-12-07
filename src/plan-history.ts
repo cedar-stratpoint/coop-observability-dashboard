@@ -1,7 +1,7 @@
 // BHR-10 Slice B: the History drawer's data, pure. plan_actuals_log entries (PlanLogEntry, newest first) become what the drawer shows: who, when, the
 // line named the way the sheet names it (rowName, never a raw metric id), old -> new, a badge, and whether Revert is offered. Revert is the same save
 // the grid makes with the entry's old value, so it is logged as a new entry and nothing is deleted.
-import {INPUT_TARGET_IDS, PLAN_MONTHS, holdsTarget, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, readTypedMeta, type PlanLogEntry, type TypedMeta} from './plan-compute';
+import {INPUT_TARGET_IDS, PLAN_MONTHS, eventCostsMode, type LineSeries, holdsTarget, isSettingTarget, lineUnit, monthTag, fmtPlan, isOverride, OVERRIDE_LABEL, readTypedMeta, type PlanLogEntry, type TypedMeta} from './plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, fmtCell, isSingle, rowName, sheetRow, targetId, type SheetRow} from './plan-sheet';
 import {STEPPED_FROM, lineLabel} from './plan-model';
 import {isInputCell, isInputTargetId, type TargetChange} from './plan-save';
@@ -41,6 +41,8 @@ export interface HistoryItem {
   adjusted?: string | null;
   /** BHR-11, a target save: the input cells a Revert writes back (their old values); the server works every formula target out again from them. */
   revertChanges?: TargetChange[];
+  /** BHR-15: an Event costs entry while its month has any of its 4 lines: the total follows them, so no Revert (the RPC would refuse it). */
+  follows?: boolean;
 }
 
 const PH_MS = 8 * 3600_000;
@@ -95,6 +97,22 @@ export function historyItems(log: readonly PlanLogEntry[], closes: Readonly<Reco
     }
   }
   return out;
+}
+
+/** BHR-15: shown in place of Revert on an Event costs entry whose month has any of its 4 lines. */
+export const FOLLOWS_TEXT = 'Follows its 4 lines: change those.';
+
+/**
+ * BHR-15: Event costs entries of a month that has any of its 4 lines (split or waiting) offer no Revert: the total follows the 4 lines and
+ * plan_set_actual refuses it (event_costs_split). A month with none of them (typed as one total, or emptied) keeps Revert: reverting the roll-up's
+ * clear is the way back to a total typed as one number.
+ */
+export function markFollowsParts(items: readonly HistoryItem[], lines: LineSeries, months: readonly string[]): HistoryItem[] {
+  return items.map((it) => {
+    if (it.cell?.metric !== 'event_costs' || !it.revertible) return it;
+    const mode = eventCostsMode(lines, months.indexOf(it.cell.month));
+    return mode === 'split' || mode === 'waiting' ? {...it, revertible: false, follows: true} : it;
+  });
 }
 
 /** A value of a model line as History says it: pesos in full (₱1,250,000), anything else as the grid formats the row. */
