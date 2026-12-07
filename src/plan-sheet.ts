@@ -3,7 +3,7 @@
 // Every workbook value is a TARGET (knowledge/lessons/plan-workbook-is-targets-only.md). An actual is Coop's own number for that row, computed by the
 // sheet's formula from GMV and the typed lines (one per itemised sheet row); a row Coop has no number for has no actual row at all.
 import RAW from './plan-sheet.json';
-import {GAP, LINE_TARGET_ID, fmtPlan, sheetTargetId, valueNear, type ActualCell, type LineSeries, type MonthPhase, type OverrideId, type PlanUnit, type Status} from './plan-compute';
+import {EVENT_COST_PART_IDS, GAP, LINE_TARGET_ID, fmtPlan, holdsTarget, sheetTargetId, valueNear, type ActualCell, type LineSeries, type MonthPhase, type OverrideId, type PlanUnit, type Status} from './plan-compute';
 
 export type SheetKind = 'header' | 'section' | 'label' | 'spacer' | 'input' | 'formula' | 'check' | 'static';
 /**
@@ -42,11 +42,16 @@ export interface SheetRow {
   fmt?: string;
   /** The first month's format where the sheet formats it differently (row 46: the buffer in months, then a percent). */
   fmtFirst?: string;
+  /**
+   * BHR-15: a line Coop adds under a workbook row, with an actual and no target (no workbook value): the 4 event cost lines under row 61. Their sheet
+   * row is 61.1 to 61.4, so it never collides with a workbook row and sorts, blocks and names like a sub-row of 61.
+   */
+  actualOnly?: boolean;
 }
 
 export const SHEET_ROWS: readonly SheetRow[] = RAW as SheetRow[];
 export const targetId = (r: SheetRow): string => sheetTargetId(r);
-export const SHEET_TARGET_IDS: readonly string[] = SHEET_ROWS.filter((r) => r.unit).map(targetId);
+export const SHEET_TARGET_IDS: readonly string[] = SHEET_ROWS.filter(holdsTarget).map(targetId);
 const BY_ROW = new Map(SHEET_ROWS.map((r) => [r.row, r]));
 export const sheetRow = (row: number): SheetRow | undefined => BY_ROW.get(row);
 /** Values in the sheet's thousands become pesos (x1000); every other unit is stored as the sheet has it. */
@@ -135,7 +140,17 @@ export const LINE_ROW: Readonly<Record<string, SheetRow>> = Object.fromEntries(O
 export const TYPED_ROW: Readonly<Record<number, string>> = {
   ...Object.fromEntries(Object.entries(LINE_ROW).map(([line, r]) => [r.row, line])),
   9: 'roas', 44: 'opening_inventory', 120: 'opening_customers',
+  ...Object.fromEntries(EVENT_COST_PART_IDS.map((id, k) => [61 + (k + 1) / 10, id])),
 };
+/**
+ * BHR-15: a stored line the save RPC keeps equal to the sum of the typed rows under it (src/plan-compute.ts rollUpEventCosts), so its actual is
+ * worked out, never typed: Event costs (row 61) = its 4 lines (rows 61.1-61.4). A month typed as one total before the split keeps that total.
+ */
+export const EVENT_COSTS_ROW = 61;
+export const EVENT_PART_ROWS: readonly number[] = EVENT_COST_PART_IDS.map((_, k) => EVENT_COSTS_ROW + (k + 1) / 10);
+export const ROLLUP_ROWS: Readonly<Record<number, readonly number[]>> = {[EVENT_COSTS_ROW]: EVENT_PART_ROWS};
+/** A sheet row whose actual is typed in its own cell (not a rolled-up total). */
+export const isTypedRow = (row: number): boolean => !!TYPED_ROW[row] && !ROLLUP_ROWS[row];
 /** BHR-10: the synced GMV rows an admin may type over on their ACTUAL line (after a warning), and the override each one stores. */
 export const OVERRIDE_ROW: Readonly<Record<number, OverrideId>> = {48: 'gmv_marketplace', 49: 'gmv_website', 50: 'gmv_events'};
 /** The sheet row a typed line (or measure) is entered on. Opening cash is entered under row 90. */
@@ -189,6 +204,7 @@ function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Reco
     52: same('marketplace_cogs'), 53: same('website_cogs'), 54: same('events_cogs'), 55: same('cogs'), 56: same('cm1'), 57: same('cm1_pct'),
     58: shareOf(same('platform_fees'), ['gmv_marketplace', 'gmv_website']), // row 59 = (48 + 49) x row 58
     59: same('platform_fees'), 60: same('fulfilment'), 61: same('event_costs'), 62: same('cm2'), 63: same('cm2_pct'),
+    61.1: same('event_rent'), 61.2: same('event_manpower'), 61.3: same('event_drivers'), 61.4: same('event_samples'),
     66: same('ad_marketplace'), 67: same('ad_website'), 68: same('event_marketing'), 69: same('content_socials'), 70: same('other_spend'),
     71: ads, 72: same('cm3'), 73: same('cm3_pct'),
     74: (i) => f([g('overhead', i)], ([o]) => -o), // the sheet stores overhead negative here (= -row 39)
@@ -207,7 +223,7 @@ function rowFormulas(plan: Plan, g: (id: string, i: number) => ActualCell): Reco
 }
 const ACTUAL_ROWS: ReadonlySet<number> = new Set(Object.keys(rowFormulas({months: [], targets: {}}, () => GAP)).map(Number));
 /** What a sheet row's second line holds: an entry cell (a typed line), a value computed by the sheet's formula, or nothing (target line only). */
-export const actualKind = (row: number): 'typed' | 'computed' | null => (TYPED_ROW[row] ? 'typed' : ACTUAL_ROWS.has(row) ? 'computed' : null);
+export const actualKind = (row: number): 'typed' | 'computed' | null => (isTypedRow(row) ? 'typed' : ACTUAL_ROWS.has(row) ? 'computed' : null);
 
 /**
  * BHR-07: where an actual line's number comes from. type = an admin types it (`from`: every month, once in the first month, or optional);
@@ -225,7 +241,7 @@ const CALC: Readonly<Record<number, ActualSource>> = {
   24: calc('= 52 ÷ 48', [52]), 25: calc('= 53 ÷ 49', [53]), 26: calc('= 54 ÷ 50', [54]), 30: calc('= 60 ÷ (48 + 49)', [60]),
   39: calc('= rows 33-38', OVH),
   55: calc('= rows 52-54', COGS), 56: calc('= 51 − 55', COGS), 57: calc('= 56 ÷ 51', COGS), 58: calc('= 59 ÷ (48 + 49)', [59]),
-  62: calc('= 56 − 59 − 60 − 61', CM2), 63: calc('= 62 ÷ 51', CM2),
+  61: calc(`= ${EVENT_PART_ROWS.join(' + ')}`, EVENT_PART_ROWS), 62: calc('= 56 − 59 − 60 − 61', CM2), 63: calc('= 62 ÷ 51', CM2),
   71: calc('= rows 66-70', ADS), 72: calc('= 62 − 71', CM3), 73: calc('= 72 ÷ 51', CM3),
   74: calc('= − 39', OVH), 75: calc('= 72 + 74', EBITDA), 76: calc('= 75 ÷ 51', EBITDA), 77: calc('= one ÷ 63', CM2),
   81: calc('= 75', EBITDA), 83: calc('= last month + 41 − 55', STOCK), 84: calc('= 83 ÷ next month planned 55', STOCK), 85: calc('= 84 vs 45', STOCK),
@@ -240,13 +256,13 @@ const ONCE = new Set(['opening_inventory', 'opening_customers', 'opening_cash'])
 /** The source of a sheet row's actual line (or the opening-cash line typed under row 90). Null = the row has no actual line. */
 export function actualSource(row: number | 'opening_cash'): ActualSource | null {
   if (row === 'opening_cash') return {kind: 'type', from: 'once'};
-  const typed = TYPED_ROW[row];
+  const typed = isTypedRow(row) ? TYPED_ROW[row] : undefined;
   if (typed) return {kind: 'type', from: ONCE.has(typed) ? 'once' : LINE_ROW[typed] ? 'every month' : 'optional'};
   if (AUTO[row]) return {kind: 'auto', from: AUTO[row]};
   return ACTUAL_ROWS.has(row) ? CALC[row] ?? null : null;
 }
 /** The row numbers a formula text cites, ranges expanded ("= rows 33-38", "= 51 − 55"). */
-export const rowRefs = (text: string): number[] => [...text.matchAll(/(\d+)(?:-(\d+))?/g)].flatMap((m) => (m[2] ? span(Number(m[1]), Number(m[2])) : [Number(m[1])]));
+export const rowRefs = (text: string): number[] => [...text.matchAll(/(\d+(?:\.\d)?)(?:-(\d+))?/g)].flatMap((m) => (m[2] ? span(Number(m[1]), Number(m[2])) : [Number(m[1])]));
 /**
  * The grid never shows row numbers (owner, 2026-11-06: "hindi naman maidentify ni user anong row number yun"), so tips name the lines. A line's short
  * name comes from its sheet label: no "less:", no units in brackets, no "→ drives ..." or "= ..." tail; an overhead sub-row is its own word (Salaries).
@@ -263,7 +279,7 @@ export function rowName(row: number): string {
 export function namedFormula(from: string): string {
   return from.replace(/^=\s*/, '').replace(/\+ 74\b/, '− 39').replace(/^− 39$/, '− 39') // row 74 is overhead stored negative: read it as minus the overhead total
     .replace(/rows (\d+)-(\d+)/g, (_, a, b) => span(Number(a), Number(b)).map(rowName).join(' + '))
-    .replace(/\b(\d{2,3})\b/g, (_, n) => rowName(Number(n)))
+    .replace(/\b(\d{2,3}(?:\.\d)?)\b/g, (_, n) => rowName(Number(n))) // 61.1: a line Coop adds under row 61 (BHR-15)
     .replace(/\bone\b/g, '1').replace(/\btwelve\b/g, '12');
 }
 /** The typed lines a calc line needs, in words; a whole block reads as its group ("the ad spend lines"). */

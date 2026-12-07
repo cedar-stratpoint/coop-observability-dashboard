@@ -3,6 +3,7 @@
 // model (src/plan-model.ts), read the cell, and solve f(x) = value — a secant (exact in one step for the many lines that are linear in the part), then
 // a bracketed bisection for what is not smooth (the restock plug rounds to ₱10k). options() lists the parts that feed a cell, in the approved mockup's
 // order (knowledge/tasks/2026-12-04-bhr-11-mockup.html, its PREF / candidates / valid), each with the value it needs or why it can't. Pure, no I/O.
+import {setLine} from './plan-compute';
 import {OVERRIDE_ROW, TYPED_ROW, sheetRow, targetId} from './plan-sheet';
 import {PLUG_ROUND, breakdown, lineLabel, recompute, recomputeTargets, recomputeWith, type ModelInputs, type ModelLine, type ModelLines, type OperandKind, type Side} from './plan-model';
 
@@ -77,11 +78,7 @@ export function withPart(inputs: ModelInputs, part: Part, x: number): ModelInput
   }
   const key = line === 'opening_cash' ? 'opening_cash' : TYPED_ROW[line] ?? OVERRIDE_ROW[line];
   if (!key) throw new Error(`actual row ${line} is not typed or synced`);
-  const at = month ?? 0;
-  const series = [...(inputs.raw?.[key] ?? [])];
-  while (series.length <= at) series.push(null);
-  series[at] = x;
-  return {...inputs, raw: {...(inputs.raw ?? {}), [key]: series}};
+  return {...inputs, raw: setLine(inputs.raw ?? {}, key, month ?? 0, x)}; // BHR-15: an event cost line rolls Event costs up, as the save does
 }
 
 /* ---------- the parts that feed a cell ---------- */
