@@ -127,7 +127,8 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
   };
 }
 
-const money = (n: number) => `₱${n.toLocaleString(undefined, {maximumFractionDigits: n < 100 ? 2 : 0})}`;
+// A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
+const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString(undefined, {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0})}`;
 const fmt = (m: Metric, n: number) => {
   const meta = METRICS.find((x) => x.key === m);
   if (meta?.ratio) return `${n.toFixed(2)}×`;

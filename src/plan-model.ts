@@ -268,6 +268,8 @@ export interface Breakdown {
   result: number | null;
   /** Why the line has no value here (the first month of a growth line, the last month of an actual coverage). */
   note?: string;
+  /** BHR-15: a line shown above the parts, beside them (not instead of them): how Event costs stands this month (one total, or waiting for its 4 lines). */
+  hint?: string;
 }
 
 /** Short names, the mockup's (by sheet row); any other row uses its sheet label (rowName). */
@@ -476,9 +478,9 @@ export function breakdown(line: ModelLine, month: number, side: Side, lines: Mod
   const text = (side === 'actual' ? AFORMULA(shortMonth(lines.months[0]))[line as number] : TFORMULA(lines.months, month)[line as number]) ?? FORMULA[line as number] ?? computedInfo(line as number, side)?.formula ?? null;
   const note = side === 'actual' && (line === 8 || line === 12) && month === 0 ? "Growth compares with last month's GMV, and this is the plan's first month, so there is nothing to compare with."
     : side === 'actual' && line === 84 && month + 1 >= n ? "Coverage needs next month's planned COGS, and this is the plan's last month."
-    : side === 'actual' && line === EVENT_COSTS_ROW ? eventCostsNote(operands.map((o) => o.value), result)
     : undefined;
-  return {line, month, side, label, formulaText: text, operands, result, ...(note ? {note} : {})};
+  const hint = side === 'actual' && line === EVENT_COSTS_ROW ? eventCostsNote(operands.map((o) => o.value), result) : undefined;
+  return {line, month, side, label, formulaText: text, operands, result, ...(note ? {note} : {}), ...(hint ? {hint} : {})};
 }
 
 /**

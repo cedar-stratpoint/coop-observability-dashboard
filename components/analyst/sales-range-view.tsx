@@ -49,7 +49,8 @@ const HINTS: Record<Metric, string> = {
   roas: 'Total ad revenue divided by total ad spend over those windows, never an average of ROAS.',
 };
 
-const money = (n: number) => `₱${n.toLocaleString('en-PH', {maximumFractionDigits: n < 100 ? 2 : 0})}`;
+// A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
+const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString('en-PH', {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0})}`;
 const count = (n: number) => n.toLocaleString('en-PH');
 const fmt = (m: Metric, v: number) => (m === 'roas' ? `${v.toFixed(2)}x` : m === 'orders' || m === 'units' ? count(v) : money(v));
 const tagTone = (kind: 'ex' | 'wk' | 'none') => (kind === 'ex' ? 'bg-primary/10 text-foreground' : 'text-[color:var(--amber-fg)]');
