@@ -110,7 +110,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const [selected, setSelected] = useState<Channel[]>(initialChannels);
   const [metric, setMetric] = useState<Metric>('revenue');
   // Revenue's Gross | Net switch (SALES-GN-01). Net is today's number and the default; the choice survives switching pills.
-  const [basis, setBasis] = useState<RevenueBasis>('net');
+  const [basis, setBasis] = useState<RevenueBasis>('gross'); // owner 2026-12-07: Gross is the default
   const [productTab, setProductTab] = useState<'website' | 'shopee' | 'lazada'>('website');
   const [compare, setCompare] = useState(true);
   const [mode, setMode] = useState<'channel' | 'time'>('channel');

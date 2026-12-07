@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
+
+Owner 2026-12-07: "bakit naging net ung data ng shopee, gross ung naeexport natin" and "gawin mo din default ang gross". Shopee's stored
+revenue is the Product Overview export's "Sales (Confirmed Order)", Shopee's own sales total before its fees, so like Lazada it is its own
+gross; no channel reads "—" in Gross for a lack of source any more. The Gross | Net switch now opens on **Gross** (weekly view and range
+view). Net is unchanged and one click away; Offline's net-after-event-costs note still shows only on Net. Open point: whether Shopee's
+"Sales" is before or after vouchers is not stated in the export.
+
 ## Unreleased — Lazada shows its Gross on Compare channels (Dec 7)
 
 Owner 2026-12-07: "it's coming from the Lazada API, I don't see why we can't get Lazada gross". Right: every Lazada figure Coop stores
