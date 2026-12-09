@@ -21,6 +21,7 @@ import {compareSpans, pctLabel, type Delta} from '../../src/sales-range-compare'
 import {bucketValue, type TimeMetric} from '../../src/sales-range-series';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
+import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 
 type Channel = 'shopee' | 'lazada' | 'website' | 'offline';
 const CHANNELS: {key: Channel; label: string; icon: React.ComponentType<{className?: string; style?: React.CSSProperties}>; accent: string}[] = [
@@ -159,6 +160,8 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
   const grossNotes = grossGapNotes(chosen.filter((c) => c.revenue !== null));
   // BHR-15: Offline's Net is after event costs (By channel and every Over time bar); its breakdown and the "not in yet" note show only on Revenue · Net.
   const offlineCh = view.channels.find((x) => x.channel === 'offline');
+  const lazadaCh = view.channels.find((x) => x.channel === 'lazada');
+  const lazadaTip = shownMetric === 'revenue' && lazadaCh?.revenue != null && lazadaCh.gross != null ? {gross: lazadaCh.gross, net: lazadaCh.revenue} : null;
   const offlineNet = shownMetric === 'revenue' && basis === 'net' && selected.includes('offline') && offlineCh?.revenue != null ? offlineCh.eventCosts ?? null : null;
   const isAd = shownMetric === 'adSpend' || shownMetric === 'roas';
 
@@ -332,6 +335,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
                             <div className="flex max-w-full items-center text-[15px] font-semibold tabular-nums text-foreground">
                               <span className="truncate">{fmt(shownMetric, v)}</span>
                               {offlineNet && c.key === 'offline' && <OfflineNetTip posNet={offlineCh!.revenue as number} costs={offlineNet} />}
+                              {lazadaTip && c.key === 'lazada' && <LazadaRevenueTip gross={lazadaTip.gross} net={lazadaTip.net} basis={basis} />}
                             </div>
                             <div
                               className="w-full max-w-[112px] rounded-t-xl shadow-sm"

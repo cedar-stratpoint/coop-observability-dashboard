@@ -26,6 +26,7 @@ import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-swi
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 import type {OfflineEventCosts} from '../../src/offline-event-costs';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
+import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
@@ -243,6 +244,7 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
                       <div className="flex max-w-full items-center text-[15px] font-semibold tabular-nums text-foreground">
                         <span className="truncate">{fmt(metric, value)}</span>
                         {offlineNet && c === 'offline' && <OfflineNetTip posNet={metrics.offline?.revenue as number} costs={offlineNet} />}
+                        {metric === 'revenue' && c === 'lazada' && metrics.lazada?.revenue != null && metrics.lazada.gross != null && <LazadaRevenueTip gross={metrics.lazada.gross} net={metrics.lazada.revenue} basis={basis} />}
                       </div>
                       <div
                         className="w-full max-w-[112px] rounded-t-xl shadow-sm transition-all"
