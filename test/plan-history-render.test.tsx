@@ -105,3 +105,13 @@ describe('the toast on a phone (BHR-11)', () => {
     expect(on).toContain('md:bottom-4');
   });
 });
+
+describe('BHR-15: an Event costs entry whose month has any of its 4 lines', () => {
+  it('says it follows its 4 lines in place of Revert', async () => {
+    const {markFollowsParts} = await import('../src/plan-history');
+    const items = markFollowsParts(historyItems([e({metric: 'event_costs', oldValue: 48_000, newValue: null})], {}), {event_rent: [300]}, ['2026-10-01']);
+    const h = renderToStaticMarkup(<HistoryList items={items} now={NOW} actions={actions({currentOf: () => null})} />);
+    expect(h).toContain('Follows its 4 lines: change those.');
+    expect(h).not.toContain('data-history-revert');
+  });
+});

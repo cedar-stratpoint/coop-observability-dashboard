@@ -14,6 +14,7 @@ import {addDaysKey, dayKeysBetween, mondayOf, rangeLabel} from './chat/range';
 import {computeGross, computeKpis, manilaDayKey} from './pos-sales-compute';
 import type {PosOrder} from './pos-sales-types';
 import type {DigestDocument} from './types';
+import type {OfflineEventCosts} from './offline-event-costs';
 
 export const ROLLUP_CHANNELS = ['shopee', 'lazada', 'website', 'offline'] as const;
 export type RollupChannel = (typeof ROLLUP_CHANNELS)[number];
@@ -48,9 +49,14 @@ export interface ChannelPeriod {
   aov: number | null;
   /**
    * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
-   * Null when it cannot be worked out for these dates; absent for Shopee and Lazada (no gross source yet). `revenue` stays net.
+   * Shopee: its revenue as stored ("Sales (Confirmed Order)"; owner 2026-12-04 / 2026-12-07: its own sales total is gross), so Net = Gross.
+   * Lazada (owner 2026-12-09): Σ `order.price` before any voucher; per day the live rows' `gross`, else the stored revenue (the digests count
+   * Σ price). Its `revenue` (Net) is Σ price − voucher_seller where read live (Seller Center's Revenue). Null when it cannot be worked out
+   * for these dates. `revenue` stays net.
    */
   gross?: number | null;
+  /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
+  eventCosts?: OfflineEventCosts | null;
   status: ChannelStatus;
   /** Plain-language coverage notes, written by code. */
   notes: string[];
@@ -165,6 +171,12 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
 
   const daily = covered.length ? dailyRangeMetrics(covered.map((d) => merged.get(d) as DaySales), {fromDay, toDay}) : undefined;
   let revenueC = Math.round((daily?.revenue ?? 0) * 100);
+  // Gross: a day's `gross` when its source tells it apart (Lazada live: Σ price), else its revenue (Shopee's sales, and the digests' Lazada
+  // Σ price, are already gross). Summed in cents like revenue.
+  let grossC = covered.reduce((s, day) => {
+    const d = merged.get(day) as DaySales;
+    return s + Math.round((d.gross ?? d.revenue) * 100);
+  }, 0);
   let orders = daily?.orders ?? 0;
   let units: number | null = daily?.units ?? 0;
   const notes: string[] = [];
@@ -181,6 +193,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
     for (const d of tiled) {
       const c = d.digest.comparison?.[channel];
       revenueC += Math.round((c?.revenue ?? 0) * 100);
+      grossC += Math.round((c?.revenue ?? 0) * 100); // a published window's revenue is Σ price, i.e. gross
       orders += c?.orders ?? 0;
       units = units === null || typeof c?.units !== 'number' ? null : units + c.units;
     }
@@ -193,7 +206,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
     if (blocked.length) notes.push(notCombinable(name, blocked, touching));
   }
   const revenue = revenueC / 100;
-  return {channel, revenue, orders, units, aov: aovOf(revenue, orders), status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
+  return {channel, revenue, orders, units, aov: aovOf(revenue, orders), gross: grossC / 100, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
 }
 
 function website(fromDay: string, toDay: string, w: RollupInput['website']): ChannelPeriod {
@@ -235,24 +248,23 @@ export function rollupChannels(input: RollupInput): RollupBucket[] {
 
 // ── Gross | Net revenue (SALES-GN-01) ──────────────────────────────────────────────
 export type RevenueBasis = 'gross' | 'net';
-type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number | null};
-
-/** Net is the Revenue every page already shows (never recomputed here); gross is before discounts, null when there is none. */
-export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross'>, basis: RevenueBasis): number | null {
-  return basis === 'net' ? c.revenue : (c.gross ?? null);
-}
-
-const MARKETPLACES: readonly RollupChannel[] = ['shopee', 'lazada'];
+type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number | null; /** BHR-15: Offline only, the event costs its Net takes out for these dates. */ eventCosts?: OfflineEventCosts | null};
 
 /**
- * Plain words for the channels that show "—" in Gross: Shopee and Lazada have no gross source yet; a channel with revenue but no
- * gross says why (`why` overrides the default reason per channel, e.g. a weekly digest that carries no line items).
+ * Net is the Revenue every page already shows; gross is before discounts, null when there is none. BHR-15: Offline's Net in Compare channels is
+ * after event costs (POS net − the event costs of the dates shown, src/offline-event-costs.ts), when they were read. Gross never changes.
+ */
+export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross' | 'eventCosts'>, basis: RevenueBasis): number | null {
+  if (basis === 'gross') return c.gross ?? null;
+  return c.revenue !== null && c.eventCosts ? Math.round((c.revenue - c.eventCosts.total) * 100) / 100 : c.revenue;
+}
+
+/**
+ * Plain words for the channels that show "—" in Gross: a channel with revenue but no gross says why (`why` overrides the default
+ * reason per channel, e.g. a weekly digest that carries no line items). Shopee and Lazada always have a gross (their stored sales).
  */
 export function grossGapNotes(channels: readonly WithGross[], why: Partial<Record<RollupChannel, string>> = {}): string[] {
-  const market = channels.filter((c) => MARKETPLACES.includes(c.channel)).map((c) => CHANNEL_LABEL[c.channel]);
-  const others = channels.filter((c) => !MARKETPLACES.includes(c.channel) && c.revenue !== null && c.gross == null);
-  return [
-    ...(market.length ? [`${market.join(' and ')} gross: not connected yet.`] : []),
-    ...others.map((c) => `${CHANNEL_LABEL[c.channel]} gross: ${why[c.channel] ?? 'not available for these dates (some orders have no line items)'}.`),
-  ];
+  return channels
+    .filter((c) => c.revenue !== null && c.gross == null)
+    .map((c) => `${CHANNEL_LABEL[c.channel]} gross: ${why[c.channel] ?? 'not available for these dates (some orders have no line items)'}.`);
 }

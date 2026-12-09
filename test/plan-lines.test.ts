@@ -174,7 +174,7 @@ describe('closing a month (pure)', () => {
 describe('ROAS: the one optional typed measure (workbook row 9 is an input)', () => {
   it('is typed in its own unit and kept out of the lines that gate Close month', () => {
     expect(MEASURE_LINES.map((l) => [l.id, l.unit])).toEqual([['roas', 'x'], ['opening_cash', 'php'], ['opening_inventory', 'php'], ['opening_customers', 'count']]);
-    expect(ALL_LINE_IDS).toHaveLength(25); // 21 typed lines + ROAS + the three opening balances
+    expect(ALL_LINE_IDS).toHaveLength(29); // 21 typed lines + ROAS + the three opening balances + the 4 event cost lines (BHR-15)
     const lines = Object.fromEntries(LINES.map((l) => [l.id, [0]]));
     expect(monthComplete(lines, 0)).toBe(true); // no ROAS typed, still closable
     expect(filledCount({...lines, roas: [3.2]}, 0)).toBe(21); // ROAS is not counted

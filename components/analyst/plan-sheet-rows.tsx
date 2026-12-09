@@ -6,10 +6,10 @@ import {cn} from '@/lib/utils';
 import {HelpTip as InfoTip} from './help-tip';
 import {PLAN_HELP} from '@/src/plan-help';
 import {
-  GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, fmtPlan, INPUT_TARGET_IDS, isSettingTarget, lineInputText, monthPhase, monthTag, settingValue,
+  EVENT_COST_PARTS, GAP, GRID_LINE_LABEL, LINES, MEASURE_LINES, OVERRIDE_LABEL, eventCostsMode, fmtPlan, isEventCostPart, INPUT_TARGET_IDS, isSettingTarget, lineInputText, monthPhase, monthTag, settingValue,
   type ActualCell, type ClosedMonth, type LineSeries, type OverrideId, type PlanData, type Status,
 } from '@/src/plan-compute';
-import {SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type SheetRow} from '@/src/plan-sheet';
+import {EVENT_COSTS_ROW, SHEET_ROWS, OVERRIDE_ROW, actualKind, actualSource, blockOf, feedNames, namedFormula, rowName, fmtCell, isSingle, judgedAs, sheetActuals, sheetCtx, sheetStatus, shownRows, targetId, TYPED_ROW, type ActualSource, type SheetRow} from '@/src/plan-sheet';
 import {changedExisting, forCell, targetCell, type CellRef, type HistoryItem} from '@/src/plan-history';
 import {cellKey, type Cell} from '@/src/plan-breakdown';
 
@@ -57,7 +57,7 @@ export const GROUP_ROW = 'sticky left-0 z-10 whitespace-normal border-b border-b
 export const LABEL_CELL = 'sticky left-0 z-10 max-w-[108px] whitespace-normal border-b border-r-2 border-border bg-card px-2 py-[5px] text-left leading-snug md:min-w-[150px] md:max-w-none md:whitespace-nowrap';
 export const SUB_CELL = 'sticky left-0 z-10 border-b border-r-2 border-border bg-card py-[5px] md:py-[3px] pl-5 pr-2 text-left text-[11px] font-medium text-muted-foreground max-md:pl-3.5';
 const SHEET_LABEL = 'sticky left-0 z-10 max-w-[116px] whitespace-normal border-b border-r-2 border-border bg-card px-2 py-[5px] md:py-[3px] text-left text-[11px] leading-snug md:min-w-[220px] md:max-w-[260px] md:text-[12.5px]';
-const LINE_LABEL: Record<string, string> = {...Object.fromEntries([...LINES, ...MEASURE_LINES].map((l) => [l.id, l.label])), ...OVERRIDE_LABEL};
+const LINE_LABEL: Record<string, string> = {...Object.fromEntries([...LINES, ...MEASURE_LINES, ...EVENT_COST_PARTS].map((l) => [l.id, l.label])), ...OVERRIDE_LABEL};
 /**
  * Sheet labels as the sheet has them; leading spaces mark a sub-row, shown indented. On a phone a long label is clamped to three lines at a smaller size, so a sub-row's own word (Salaries, Rent) still shows (the text in the
  * DOM, so its accessible name, stays the full sheet label; the title shows it on hover).
@@ -134,7 +134,8 @@ function TypedCell({row, metric, mo, i, nowKey, edit, status, col}: {row: number
   const open = edit.canEdit && phase !== 'future' && !closed;
   const tgt = open && edit.ring?.month === mo && edit.ring.metric === metric;
   // BHR-07: every empty typed cell in an open month (past or current, not closed) is waiting for someone to type it, required or not.
-  const need = saved === null && phase !== 'future' && !closed;
+  // BHR-15: not an event cost line of a month whose Event costs was typed as one total (nothing waits there; typing one is the Split).
+  const need = saved === null && phase !== 'future' && !closed && !(isEventCostPart(metric) && eventCostsMode(edit.lines, i) === 'legacy');
   // BHR-10: a typed cell whose latest logged entry changed or cleared an existing value is amber (a first fill is normal, and stays in History).
   const history = edit.history ? forCell(edit.history.items, {month: mo, metric}) : [];
   const edited = changedExisting(history[0]);
@@ -207,7 +208,7 @@ function OnceCell({i, plan, win, col}: {i: number; plan: PlanData; win?: PhoneWi
 export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsOpen, setInputsOpen}: {plan: PlanData; nowKey: string; actuals: Actuals; edit: Edit; col: (i: number) => string; win?: PhoneWindow; onWhy: (id: string, i: number) => void; inputsOpen: boolean; setInputsOpen: (open: boolean) => void}) {
   const sheet = useMemo(() => sheetActuals(plan, actuals, edit.lines), [plan, actuals, edit.lines]);
   const n = plan.months.length;
-  const ActualLabel = ({row}: {row: number}) => <th scope="row" className={cn(SUB_CELL, 'md:max-w-[260px]')}><span className="uppercase">actual</span><SourceTip source={actualSource(row)!} /></th>;
+  const ActualLabel = ({row}: {row: number}) => <th scope="row" className={cn(SUB_CELL, 'md:max-w-[260px]')}><span className="uppercase">actual</span><SourceTip source={actualSource(row)!} />{row === EVENT_COSTS_ROW && <span className="ml-1 whitespace-nowrap text-[10.5px] font-normal" data-ec="sum-label">= 4 lines below</span>}</th>;
   return (
     <>
       {shownRows(inputsOpen).map((r) => {
@@ -240,7 +241,14 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
         const id = targetId(r), kind = actualKind(r.row), typed = TYPED_ROW[r.row];
         const greyed = r.kind === 'static';
         const statusAt = (i: number) => sheetStatus({row: r, actual: sheet[r.row]?.[i] ?? GAP, target: plan.targets[id]?.[i] ?? null, phase: monthPhase(plan.months[i], nowKey), ctx: sheetCtx(r, plan, actuals, i)});
-        const targetLine = isSingle(r) ? (
+        // BHR-15: a line Coop adds under a workbook row (the 4 event cost lines under row 61) has no target: its first line is the label alone.
+        // A month typed as one total shows a dash there, as the approved mockup: nothing was split.
+        const targetLine = r.actualOnly ? (
+          <tr data-sheet-row={r.row} data-line-kind="label" data-actual-only>
+            <th scope="row" title={r.label.trim()} className={cn(SHEET_LABEL, 'font-semibold')}>{sheetLabel(r)}</th>
+            {plan.months.map((mo, i) => <td key={mo} className={cn('border-b border-r border-border px-2 py-[5px] text-right text-muted-foreground md:py-[3px]', col(i))}>{monthPhase(mo, nowKey) !== 'future' && eventCostsMode(edit.lines, i) === 'legacy' ? '—' : ''}</td>)}
+          </tr>
+        ) : isSingle(r) ? (
           <tr data-sheet-row={r.row} data-line-kind="target" data-greyed={greyed || undefined} className={cn(greyed && 'text-muted-foreground')}>
             <th scope="row" title={r.label.trim()} className={cn(SHEET_LABEL, 'font-normal', greyed && 'text-muted-foreground')}>{sheetLabel(r)}</th>
             {isSettingTarget(id) ? (
@@ -283,9 +291,13 @@ export function SheetRows({plan, nowKey, actuals, edit, col, win, onWhy, inputsO
                   const s = statusAt(i);
                   const cls = cn('border-b border-r border-border px-2 py-[5px] text-right font-semibold md:py-[3px]', cellActual(s), s === 'live' && 'font-normal italic', col(i));
                   const fill = phase !== 'future' && c.value === null ? stillToFill(src, edit.lines, i) : null;
-                  const shown = phase === 'future' ? null : c.value === null ? <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span>
-                    : <>{fmtCell(r, c.value, i)}{c.state === 'partial' && <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">partial</span>}</>;
-                  const title = fill ? `Waiting: ${fill.full}` : s === 'ok' || s === 'bad' ? `${STATUS_TEXT[s]}${judgedAs(r)}` : s === 'modelled' ? 'Modelled from plan assumptions, not judged' : c.note;
+                  // BHR-15: Event costs = its 4 lines; a month typed as one total says so (and opens on its 4 lines to split it), a part-typed month waits visibly.
+                  const ecMode = r.row === EVENT_COSTS_ROW && phase !== 'future' ? eventCostsMode(edit.lines, i) : null;
+                  const canSplit = ecMode === 'legacy' && edit.canEdit && !edit.closes[mo] && !!edit.openCell;
+                  const shown = phase === 'future' ? null : c.value === null ? (ecMode === 'waiting' ? <span className="font-normal text-muted-foreground" data-ec="waiting">waiting<span className="sr-only">, {fill?.full ?? 'fill the 4 event cost lines'}</span></span> : <span className="sr-only">{fill ? `waiting, ${fill.full}` : 'waiting'}</span>)
+                    : <>{fmtCell(r, c.value, i)}{c.state === 'partial' && <span className="block text-[10px] font-normal not-italic text-muted-foreground/80">partial</span>}
+                      {ecMode === 'legacy' && <span className="block text-[10px] font-normal not-italic text-muted-foreground" data-ec="one-total">one total{canSplit && <> · <span className="font-medium text-foreground underline decoration-dotted underline-offset-2">Split</span></>}</span>}</>;
+                  const title = ecMode === 'legacy' ? `Typed as one total.${canSplit ? ' Open it and type the 4 lines to split it.' : ''}` : fill ? `Waiting: ${fill.full}` : s === 'ok' || s === 'bad' ? `${STATUS_TEXT[s]}${judgedAs(r)}` : s === 'modelled' ? 'Modelled from plan assumptions, not judged' : c.note;
                   const ov = OVERRIDE_ROW[r.row];
                   if (ov && phase !== 'future') return (
                     <OverrideCell key={mo} row={r} metric={ov} mo={mo} i={i} edit={edit} status={s} title={title} waiting={c.value === null ? (fill ? `waiting, ${fill.full}` : 'waiting') : null}

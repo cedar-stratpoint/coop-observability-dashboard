@@ -6,14 +6,15 @@ const session = vi.hoisted(() => ({email: 'a@x.com' as string | null}));
 const memberships = vi.hoisted(() => ({rows: [] as Array<{companyId: string | null; role: string; status?: string}>}));
 const rpc = vi.hoisted(() => vi.fn(async () => ({error: null as null | {message: string}})));
 const revalidatePath = vi.hoisted(() => vi.fn());
+const updateTag = vi.hoisted(() => vi.fn());
 
 vi.mock('server-only', () => ({}));
-vi.mock('next/cache', () => ({revalidatePath, unstable_cache: (f: unknown) => f}));
+vi.mock('next/cache', () => ({revalidatePath, updateTag, unstable_cache: (f: unknown) => f}));
 vi.mock('@/auth', () => ({auth: async () => (session.email ? {user: {email: session.email}, memberships: [{companyId: null, role: 'coop_admin'}]} : null)}));
 vi.mock('@/src/dev-auth', () => ({devSessionWithMemberships: () => null}));
 vi.mock('@/src/company', async () => ({...(await vi.importActual<typeof import('../src/company')>('../src/company')), fetchMemberships: async () => memberships.rows}));
 const gmv = vi.hoisted(() => vi.fn(async () => ({gmv_events: [{value: 5, state: 'ok'}], gmv_website: [{value: null, state: 'gap'}], gmv_marketplace: [{value: 1, state: 'partial'}], gmv_total: [{value: 6, state: 'partial'}]})));
-vi.mock('../src/plan-data', () => ({planClient: () => ({rpc}), getGmvActuals: gmv}));
+vi.mock('../src/plan-data', () => ({planClient: () => ({rpc}), getGmvActuals: gmv, PLAN_TAG: 'plan-report'}));
 
 import {closeMonthAction, savePlanLineAction, unlockMonthAction} from '../src/plan-actions';
 
@@ -28,6 +29,15 @@ describe('savePlanLineAction', () => {
     memberships.rows = [{companyId: 'zoomy', role: 'company_admin'}];
     expect((await savePlanLineAction(ok)).ok).toBe(true);
     expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('BHR-15: a saved line expires the PLAN_TAG cache (the Sales Offline net reads Event costs through it); the 4 event cost lines save through the same RPC', async () => {
+    updateTag.mockClear();
+    expect(await savePlanLineAction({...ok, metric: 'event_rent', amountPhp: 30_000})).toEqual({ok: true});
+    expect(rpc).toHaveBeenCalledWith('plan_set_actual', expect.objectContaining({p_metric: 'event_rent', p_amount: 30_000}));
+    expect(updateTag).toHaveBeenCalledWith('plan-report');
+    rpc.mockResolvedValueOnce({error: {message: 'event_costs_split'}});
+    expect(await savePlanLineAction({...ok, metric: 'event_costs'})).toEqual({ok: false, error: expect.stringMatching(/follows its 4 lines/)});
   });
 
   it.each([

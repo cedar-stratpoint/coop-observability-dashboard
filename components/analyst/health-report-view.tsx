@@ -9,11 +9,12 @@ import {HelpTip as InfoTip} from './help-tip';
 import {axisTicks, fmtAxisTick} from '@/src/plan-axis';
 import {PLAN_HELP} from '@/src/plan-help';
 import type {PlanVersionInfo} from '@/src/plan-data';
+import type {MarketplaceSplit} from '@/src/plan-gmv';
 import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
 import {HistoryDrawer, SaveToast, type HistoryActions} from './plan-history';
-import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
+import {SETTING_CELL, cellName, fmtLogValue, forCell, historyItems, lineName, markFollowsParts, mergeHistory, revertPayload, targetCell, targetHistoryItems, targetOf, targetReason, targetRevertPayload, targetRow, undoPayload, type CellRef, type HistoryItem, type PlanTargetChange} from '@/src/plan-history';
 import type {TargetChange} from '@/src/plan-save';
 import {lineLabel, type ModelInputs} from '@/src/plan-model';
 import {actualKey, cellKey, cellName as breakdownCellName, draftText, fmtValue, nowIndex, partName, sameCell, savePayload, undoDraft, valueAt, type Cell, type DraftEntry} from '@/src/plan-breakdown';
@@ -22,10 +23,10 @@ import {BreakdownModal, closeAllowed, closeIfSaved, freshState, type ModalState,
 import type {PlanLogEntry, TypedMeta} from '@/src/plan-compute';
 import {
   METRICS, INPUT_TARGET_IDS, settingValue, isSettingTarget, cardMonths, currentIndex, fmtPlan, metricStatus, monthPhase, runwayMonths, stepWindow, windowStart,
-  GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, GAP, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
+  GRID_LINE_LABEL, REQUIRED_COUNT, resolveActuals, setLine, splitUndo, isOverride, overrideSavedText, closeQueue, closeWaiting, closeWaitingWho, earlierUnclosed, lastPastMonths, monthProgress, daysSinceMonthEnd, nextEmptyLine, REQUIRED_LINE_ORDER, filledCount, monthComplete, monthEnded, closeAction, closeBlocker, monthTag, stockOrderSeries, GAP, type ActualCell, type ClosedMonth, type LineSeries, type MetricDef, type MonthProgress, type PlanData, type Status,
 } from '@/src/plan-compute';
 import {OVERRIDE_ROW, SHEET_ROWS, TYPED_ROW, blockOf, rowOfLine, sheetActuals, sheetRow, targetId} from '@/src/plan-sheet';
-import {CHANNEL_COGS, CHANNEL_NAME, NET_HELP, channelMarginCells, channelNetCells, cm3Line, fmtMarginPct, monthText, type ChannelId, type Cm3Line} from '@/src/plan-channel-margin';
+import {CHANNEL_COGS, CHANNEL_NAME, NET_HELP, NET_LABEL, channelMarginCells, channelNetCells, cm3Line, fmtMarginPct, monthText, type ChannelId, type Cm3Line} from '@/src/plan-channel-margin';
 import {CM_CHANNEL, cmMonths, type CmMonth} from '@/src/plan-cm3';
 import {ChannelMonthsTable} from './channel-months';
 import {ChannelCmPanel} from './channel-cm-panel';
@@ -62,7 +63,7 @@ const CARDS = 'grid grid-cols-3 gap-2.5 max-[1000px]:grid-cols-2 max-[560px]:-mx
 const leadIndex = (months: readonly string[], nowKey: string) => Math.max(0, currentIndex(months, nowKey) - 1);
 
 /** BHR-12: a channel card's box also shows that month's net revenue and gross margin (plain text, labelled; waiting when missing, never 0). */
-type PastMonthNet = {net: string; margin: string; marginPartial: boolean; netTip?: string; marginTip?: string};
+type PastMonthNet = {net: string; margin: string; marginPartial: boolean; netTip?: string; marginTip?: string; /** BHR-15: Events says "net after event costs". */ netLabel?: {label: string; waiting: string}};
 type PastMonth = {month: string; value: string; target?: string; chip: string; status: Status; extra?: PastMonthNet; cm3?: Cm3Line; /** BHR-13: the box is a button that opens the month's CM panel. */ open?: (from: HTMLElement) => void; openLabel?: string};
 /** The past-3-months view on a card: each of the last three ended months with its own label, value and status chip, most recent last. No data reads waiting, never 0. */
 function PastMonths({label, items}: {label: string; items: PastMonth[]}) {
@@ -77,7 +78,7 @@ function PastMonths({label, items}: {label: string; items: PastMonth[]}) {
           <span className={cn('block truncate text-[11px] font-semibold', it.status === 'ok' ? 'text-[var(--status-good)]' : it.status === 'bad' ? 'text-[var(--status-crit)]' : 'font-medium text-muted-foreground')}>{it.chip}</span>
           {it.extra && (
             <span className="mt-0.5 block border-t border-border/70 pt-0.5 text-[10.5px] tabular-nums text-muted-foreground" data-testid="past-month-net">
-              <span className="block truncate" title={it.extra.netTip}>{it.extra.net === '—' ? 'net waiting' : <><b className="font-medium text-foreground">{it.extra.net}</b> net</>}</span>
+              <span className="block leading-tight" title={it.extra.netTip} data-testid="past-month-net-value">{it.extra.net === '—' ? (it.extra.netLabel?.waiting ?? 'net waiting') : <><b className="font-medium text-foreground">{it.extra.net}</b> {it.extra.netLabel?.label ?? 'net'}</>}</span>
               <span className="block truncate" title={it.extra.marginTip}>{it.extra.margin === '—' ? 'margin waiting' : <><b className="font-medium text-foreground">{it.extra.margin}</b> {it.extra.marginPartial ? 'partial margin' : 'margin'}</>}</span>
             </span>
           )}
@@ -137,7 +138,7 @@ function MonthBar({label, unit, actual, target, p}: {label: string; unit: Metric
   );
 }
 
-function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {/** BHR-12: a channel card's net and margin by month; BHR-13: its CM3 by month and the month boxes open its CM panel. */ channel?: {net: readonly ActualCell[]; margin: readonly ActualCell[]; netTip?: string; cm?: {months: readonly CmMonth[]; id: ChannelId; open: (k: number, from: HTMLElement) => void}}; foot?: React.ReactNode; m: MetricDef; plan: PlanData; nowKey: string; today: string; actuals: Actuals; onWhy: (id: string, i: number) => void; tip?: string}) {
+function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {/** BHR-12: a channel card's net and margin by month; BHR-13: its CM3 by month and the month boxes open its CM panel. */ channel?: {net: readonly ActualCell[]; margin: readonly ActualCell[]; netTip?: string; netLabel?: {label: string; waiting: string}; cm?: {months: readonly CmMonth[]; id: ChannelId; open: (k: number, from: HTMLElement) => void}}; foot?: React.ReactNode; m: MetricDef; plan: PlanData; nowKey: string; today: string; actuals: Actuals; onWhy: (id: string, i: number) => void; tip?: string}) {
   // GMV (from Coop's readers) leads with the month in progress so the card tracks it (BHR-08); Cash is typed at month end, so it keeps the last ended month.
   const live = m.source === 'coop';
   const cur = currentIndex(plan.months, nowKey);
@@ -153,7 +154,7 @@ function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {
   return (
     <Tile label={m.label} status={st} chip={chip} value={c.value === null ? '—' : fmtPlan(m.unit, c.value)} suffix={live ? 'so far' : undefined} sub={sub} why={st === 'bad' ? () => onWhy(m.id, i) : undefined} foot={foot}
       progress={live && c.value !== null && hasTarget ? <MonthBar label={m.label} unit={m.unit} actual={c.value} target={t} p={p} /> : undefined}
-      months={lastPastMonths(plan.months, nowKey).map((k) => { const cc = cellOf(actuals, m.id, k), ss = statusOf(m, plan, k, nowKey, actuals); return {month: plan.months[k], value: cc.value === null ? '—' : fmtPlan(m.unit, cc.value), target: fmtPlan(m.unit, plan.targets[m.id]?.[k]), chip: cc.value === null ? 'waiting' : (ss === 'ok' || ss === 'bad') && plan.targets[m.id]?.[k] ? pctText(((cc.value - (plan.targets[m.id]?.[k] as number)) / Math.abs(plan.targets[m.id]?.[k] as number)) * 100) : STATUS_TEXT[ss].toLowerCase(), status: cc.value === null ? 'waiting' as Status : ss, ...(channel ? {extra: {net: fmtPlan('php', channel.net[k]?.value), margin: fmtMarginPct(channel.margin[k]?.value), marginPartial: channel.margin[k]?.state === 'partial', netTip: channel.netTip, marginTip: channel.margin[k]?.note}} : {}), ...(channel?.cm?.months[k] ? ((cm) => { const w = cm.months[k], c = CM_CHANNEL[cm.id]; return {cm3: cm3Line(w.actual[c], w.target[c]), open: (from: HTMLElement) => cm.open(k, from), openLabel: `, open the ${CHANNEL_NAME[cm.id]} ${monthText(plan.months[k])} CM1 to CM3 breakdown`}; })(channel.cm) : {})}; })} tip={tip ?? (live ? liveTip : c.value === null ? PLAN_HELP.cardWaiting : m.modelled ? PLAN_HELP.modelled : undefined)}>
+      months={lastPastMonths(plan.months, nowKey).map((k) => { const cc = cellOf(actuals, m.id, k), ss = statusOf(m, plan, k, nowKey, actuals); return {month: plan.months[k], value: cc.value === null ? '—' : fmtPlan(m.unit, cc.value), target: fmtPlan(m.unit, plan.targets[m.id]?.[k]), chip: cc.value === null ? 'waiting' : (ss === 'ok' || ss === 'bad') && plan.targets[m.id]?.[k] ? pctText(((cc.value - (plan.targets[m.id]?.[k] as number)) / Math.abs(plan.targets[m.id]?.[k] as number)) * 100) : STATUS_TEXT[ss].toLowerCase(), status: cc.value === null ? 'waiting' as Status : ss, ...(channel ? {extra: {net: fmtPlan('php', channel.net[k]?.value), margin: fmtMarginPct(channel.margin[k]?.value), marginPartial: channel.margin[k]?.state === 'partial', netTip: channel.netTip, netLabel: channel.netLabel, marginTip: channel.margin[k]?.note}} : {}), ...(channel?.cm?.months[k] ? ((cm) => { const w = cm.months[k], c = CM_CHANNEL[cm.id]; return {cm3: cm3Line(w.actual[c], w.target[c]), open: (from: HTMLElement) => cm.open(k, from), openLabel: `, open the ${CHANNEL_NAME[cm.id]} ${monthText(plan.months[k])} CM1 to CM3 breakdown`}; })(channel.cm) : {})}; })} tip={tip ?? (live ? liveTip : c.value === null ? PLAN_HELP.cardWaiting : m.modelled ? PLAN_HELP.modelled : undefined)}>
       <Spark label={m.label} months={plan.months} cur={cur} lead={i} bars={live} getT={(k) => plan.targets[m.id]?.[k] ?? null}
         getA={(k) => { const ph = monthPhase(plan.months[k], nowKey); return ph === 'past' || (live && ph === 'current') ? cellOf(actuals, m.id, k).value : null; }} st={(k) => statusOf(m, plan, k, nowKey, actuals)}
         tip={(k) => (k === cur ? `${monthLabel(plan.months[k])}: ${fmtPlan(m.unit, cellOf(actuals, m.id, k).value)} so far against target ${fmtPlan(m.unit, plan.targets[m.id]?.[k])} for the month` : `${monthLabel(plan.months[k])}: ${fmtPlan(m.unit, cellOf(actuals, m.id, k).value)} against target ${fmtPlan(m.unit, plan.targets[m.id]?.[k])}`)}
@@ -436,7 +437,7 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, mpSplit = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; /** v1.42.0: Marketplace GMV by Shopee / Lazada per month, for the CM panel; null = not read. */ mpSplit?: readonly (MarketplaceSplit | null)[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
   const [monthsOpen, setMonthsOpen] = useState<ChannelId | null>(null); // BHR-12: which channel's See all months table is open
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
@@ -455,12 +456,13 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   const resolved = useMemo(() => resolveActuals(plan, gmv, lines, closes), [gmv, lines, plan, closes]);
   const summed = resolved.lines;
   const actuals: Actuals = resolved.actuals;
-  // BHR-12: each channel's net revenue (Events / Marketplace = their effective GMV, override and snapshot included; Website = Σ totalPrice, live)
+  // BHR-12: each channel's net revenue (Marketplace = its effective GMV, override and snapshot included; Events = its GMV − Event costs (BHR-15); Website = Σ totalPrice, live)
   // and gross margin after that channel's typed COGS. Read-only beside the actuals: no card value or grid cell changes.
   const channelNet = useMemo(() => Object.fromEntries(GMV_CHANNELS.map((id) => {
-    const net = channelNetCells(id, actuals[id] ?? plan.months.map(() => GAP), webNet);
-    return [id, {net, margin: channelMarginCells(net, summed[CHANNEL_COGS[id]]), netTip: id === 'gmv_website' ? NET_HELP.gmv_website : undefined}];
-  })) as Record<ChannelId, {net: ActualCell[]; margin: ActualCell[]; netTip?: string}>, [actuals, summed, webNet, plan.months]);
+    // BHR-15: Events net is after event costs (Events GMV − the month's Event costs line).
+    const net = channelNetCells(id, actuals[id] ?? plan.months.map(() => GAP), webNet, summed.event_costs);
+    return [id, {net, margin: channelMarginCells(net, summed[CHANNEL_COGS[id]]), netTip: id === 'gmv_marketplace' ? undefined : NET_HELP[id], netLabel: NET_LABEL[id]}];
+  })) as Record<ChannelId, {net: ActualCell[]; margin: ActualCell[]; netTip?: string; netLabel: {label: string; waiting: string}}>, [actuals, summed, webNet, plan.months]);
   // BHR-13: each channel's GMV → CM1 → CM2 → CM3 per month (actual and target), from the worksheet's own lines (sheetActuals, as the grid), so the
   // cards, the See all months table and the CM panel add up to the worksheet's CM rows. The panel is read-only: viewers open it too.
   const cm = useMemo(() => cmMonths(plan, sheetActuals(plan, actuals, summed)), [plan, actuals, summed]);
@@ -470,7 +472,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
   const [toast, setToast] = useState<{text: string; undo?: () => void; label?: string; ms?: number} | null>(null);
   const [drawer, setDrawer] = useState<{cell: CellRef | null; from: HTMLElement | null} | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const items = useMemo(() => (log && targetChanges ? mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)) : null), [log, targetChanges, closes, nowKey, plan.months]);
+  const items = useMemo(() => (log && targetChanges ? markFollowsParts(mergeHistory(historyItems(log, closes), targetHistoryItems(targetChanges, closes, nowKey, plan.months)), lines, plan.months) : null), [log, targetChanges, closes, nowKey, plan.months, lines]);
   // The plan the page shows NOW (its version moves with every target save): what a later Undo or Revert expects.
   const planRef = useRef(plan);
   useEffect(() => { planRef.current = plan; }, [plan]);
@@ -509,7 +511,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
     const r = await savePlanLineAction({month, metric, amountPhp: pesos, expected, ...(typed ? {typed} : {})});
     if (!r.ok) { router.refresh(); return r.error; }
     const i = plan.months.indexOf(month);
-    setLines((prev) => ({...prev, [metric]: (prev[metric] ?? plan.months.map(() => null)).map((v, k) => (k === i ? pesos : v))}));
+    setLines((prev) => setLine(prev, metric, i, pesos)); // BHR-15: an event cost line rolls Event costs up here as the RPC did
     const tag = monthTag(month), name = lineName(metric) ?? 'Line';
     if (from !== 'modal') setToast({text: from === 'undo' ? `Undone: ${name} for ${tag} is ${fmtLogValue(metric, pesos) ?? 'empty'} again.` : `Reverted ${name} for ${tag} to ${fmtLogValue(metric, pesos) ?? 'empty'}.`});
     return null;
@@ -613,6 +615,8 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
       const r = t.length ? await saveTargets(t, targetReason('revert', lineLabel(req.focus.line), tag)) : null;
       let e: string | null = r === NOTHING_MOVED ? null : r;
       for (const a of w.savedActuals) { if (e) break; const u = undoPayload({month: a.month, metric: a.metric, pesos: a.amountPhp, expected: a.expected}); e = await saveLine(u.month, u.metric, u.pesos, u.expected, 'modal'); }
+      // BHR-15: undoing a split puts back the Event costs total the month was typed as before (the 4 lines are empty again, so the RPC takes it).
+      for (const t of splitUndo(inputs.raw ?? {}, w.savedActuals, plan.months)) { if (e) break; e = await saveLine(t.month, 'event_costs', t.amount, null, 'modal'); }
       setToast({text: e ?? (partial ? 'Undone: the saved part is back as it was.' : `Undone: ${focusName} is back to ${fmtValue(req.focus.line, valueAt(req.base, req.focus, nowIdx), req.focus.month ?? nowIdx)}.`)});
       if (!e) flash(savedCells.map((d) => d.cell));
     })(); }});
@@ -764,7 +768,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
       {gmvOpen && monthsOpen && <ChannelMonthsTable channel={monthsOpen} months={plan.months} nowKey={nowKey} gmv={actuals[monthsOpen] ?? []} targets={plan.targets[monthsOpen]} cm={cm.map((x) => ({actual: x.actual[CM_CHANNEL[monthsOpen]], target: x.target[CM_CHANNEL[monthsOpen]]}))} onOpen={(k, from) => openCm(monthsOpen, k, from)} onRetry={() => router.refresh()} />}
       {cmOpen && cm[cmOpen.i] && (() => {
         const c = CM_CHANNEL[cmOpen.channel], mo = plan.months[cmOpen.i];
-        return <ChannelCmPanel channel={cmOpen.channel} month={mo} current={monthPhase(mo, nowKey) === 'current'} actual={cm[cmOpen.i].actual[c]} target={cm[cmOpen.i].target[c]}
+        return <ChannelCmPanel channel={cmOpen.channel} month={mo} current={monthPhase(mo, nowKey) === 'current'} actual={cm[cmOpen.i].actual[c]} target={cm[cmOpen.i].target[c]} split={cmOpen.channel === 'gmv_marketplace' ? mpSplit?.[cmOpen.i] ?? null : null}
           onClose={(refocus) => { const from = cmOpen.from; setCmOpen(null); if (refocus) requestAnimationFrame(() => from?.focus({preventScroll: true})); }}
           // "Open in the P&L ›": the worksheet's CM3 actual cell (row 72) for that month, scrolled to, lit up and focused; the panel closes.
           onOpenPnl={() => { setCmOpen(null); lightUp(mo, 72, `[data-mcell="${cellKey({line: 72, side: 'actual', month: cmOpen.i})}"]`, 2000, true); }} />;
