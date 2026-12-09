@@ -86,6 +86,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **Empty and finished states are designed moments**, not grey text: a cleared state with what to do next, and an end card ("Scan filed") with real figures only. Animate the moment only when it actually happens while the user watches, never on arrival.
 
 ### Both themes, both sizes
+- **Use the whole page.** Every page sits in `GL_PAGE` with `PageHeader`, including forms and Settings; lay sections out in a grid that fills the width (two columns at xl) instead of a narrow centred column (owner, Dec 10).
 - **Check light and dark every time.** Text is at least 4.5:1. Use `var(--muted-foreground)` (light #67625A) and the status inks (light: good #336C4F, warn #8F5E0B, crit #A8412B); never a raw hex in a themed surface. Light mode lifts cards with `--elev-1`, and dark mode uses lighter fills. A **document** (a printed form or a scan) stays white with fixed inks in both themes.
 - **Phone, 390 wide**: no sideways scroll (grid columns `minmax(0,1fr)`, `min-w-0` on flex and grid children), 16px gutters, and the phone tab bar is Uploads / Inventory / Flags / Reconcile / More.
 - Lay out cards by their container, not the window (`@container`, `@lg:` / `@xl:`).

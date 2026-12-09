@@ -1,4 +1,6 @@
 import {getActiveContext, getNavContext, getSession} from '@/src/active-context';
+import {GL_PAGE} from '@/src/goldline-ui';
+import {SettingsHeader} from '@/components/analyst/profile/settings-header';
 import {shouldRedirectFromZoomy} from '@/src/company-nav';
 import {fetchViewPrefs} from '@/src/company';
 import {StartViewSettings} from '@/components/analyst/start-view-settings';
@@ -21,21 +23,20 @@ export default async function Page() {
   const companies = [...new Set(views.filter((v) => v.companyId).map((v) => v.name))].sort();
   const coopAdmin = views.some((v) => !v.companyId);
 
+  const startingView =
+    multi && nav ? (
+      <section id="starting-view" className="scroll-mt-24">
+        <SectionHead title="Starting view" note="Where you land each time you sign in. You can still switch any time from the menu at the top." />
+        <StartViewSettings views={nav.views} defaultView={prefs?.defaultView ?? null} lastView={prefs?.lastView ?? null} />
+      </section>
+    ) : null;
+
+  // The whole page width, like every other page (owner, Dec 10: "utilize the whole page").
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-4 py-8 md:px-6 md:py-10">
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground">Your profile, how Coop looks, and where you land.</p>
-      </header>
+    <div className={GL_PAGE}>
+      <SettingsHeader />
 
-      <ProfileSettings companies={companies} coopAdmin={coopAdmin} />
-
-      {multi && nav && (
-        <section id="starting-view" className="scroll-mt-24">
-          <SectionHead title="Starting view" note="Where you land each time you sign in. You can still switch any time from the menu at the top." />
-          <StartViewSettings views={nav.views} defaultView={prefs?.defaultView ?? null} lastView={prefs?.lastView ?? null} />
-        </section>
-      )}
+      <ProfileSettings companies={companies} coopAdmin={coopAdmin} aside={startingView} />
 
       {zoomy && (
         <section id="digest" className="scroll-mt-24">

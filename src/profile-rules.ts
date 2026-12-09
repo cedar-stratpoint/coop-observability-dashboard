@@ -15,6 +15,8 @@ export const AVATAR_PX = 512;
 export const AVATAR_MAX_BYTES = 512 * 1024;
 export const AVATAR_KEY_RE = /^[0-9a-f-]{36}\.(webp|jpg)$/;
 export type AvatarType = 'image/webp' | 'image/jpeg';
+/** Where a photo came from: copied from Google, uploaded in Settings, or removed on purpose. */
+export type AvatarSource = 'google' | 'upload' | 'none';
 export const avatarExt = (t: AvatarType) => (t === 'image/webp' ? 'webp' : 'jpg');
 export const avatarTypeOf = (key: string): AvatarType => (key.endsWith('.jpg') ? 'image/jpeg' : 'image/webp');
 
@@ -63,3 +65,33 @@ export function initialsOf(nameOrEmail: string | null | undefined): string {
 }
 
 export const avatarUrl = (key: string | null | undefined): string | null => (key && AVATAR_KEY_RE.test(key) ? `/api/avatar/${key}` : null);
+
+/**
+ * The Google picture to copy, at 512px, or null when it isn't a Google image URL. Only
+ * Google's own image host is ever fetched (the server downloads it, so no other host).
+ */
+export function googlePhotoUrl(picture: string | null | undefined): string | null {
+  if (!picture) return null;
+  let u: URL;
+  try {
+    u = new URL(picture);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !/(^|\.)googleusercontent\.com$/.test(u.hostname)) return null;
+  // Google sizes by a suffix on the path ("=s96-c"); ask for 512px, square-cropped, as JPEG (-rj:
+  // it otherwise sends PNG, which Coop doesn't store).
+  const path = /=[a-z0-9-]+$/i.test(u.pathname) ? u.pathname.replace(/=[a-z0-9-]+$/i, '=s512-c-rj') : `${u.pathname}=s512-c-rj`;
+  return `${u.origin}${path}`;
+}
+
+/**
+ * Should this page load copy the Google photo in? Yes when Google gave a picture this profile
+ * hasn't tried yet, and the person hasn't uploaded their own or removed theirs on purpose.
+ * (The database write re-checks the same rule, so a race can't break it.)
+ */
+export function shouldSyncGoogle(picture: string | null | undefined, p: {avatarSource: AvatarSource | null; googlePicture: string | null} | null): boolean {
+  if (!googlePhotoUrl(picture)) return false;
+  if (p?.avatarSource === 'upload' || p?.avatarSource === 'none') return false;
+  return p?.googlePicture !== picture;
+}
