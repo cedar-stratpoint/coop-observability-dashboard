@@ -1,5 +1,6 @@
 'use client';
 
+import {InfoPop} from '@/components/analyst/info-tip';
 import {PagerBar} from '@/components/analyst/pager-bar';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
@@ -157,8 +158,17 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <h2 className="font-heading text-base font-semibold">{serverUploading ? ((q.serverRun?.length ?? 1) > 1 ? `Uploading ${q.serverRun!.length} scans` : 'Uploading scan') : !hasItems ? 'Add files' : (q.serverRun?.length ?? 1) > 1 ? `${q.serverRun!.length} scans` : q.forms ? `${q.forms.filter((f) => !f.unsorted).length} forms in this scan` : manyForms ? 'Several forms in this scan' : 'This store’s form'}</h2>
-            <p className="text-xs text-muted-foreground">
+            <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
+              <span>{serverUploading ? ((q.serverRun?.length ?? 1) > 1 ? `Uploading ${q.serverRun!.length} scans` : 'Uploading scan') : !hasItems ? 'Add files' : (q.serverRun?.length ?? 1) > 1 ? `${q.serverRun!.length} scans` : q.forms ? `${q.forms.filter((f) => !f.unsorted).length} forms in this scan` : manyForms ? 'Several forms in this scan' : 'This store’s form'}</span>
+              {!serverUploading && !hasItems && (
+                <InfoPop label="What a scan can hold">
+                  <p className="font-medium text-foreground">One form, or many stores in one PDF</p>
+                  <p>Coop splits a scan into one form per store.</p>
+                  <p className="text-muted-foreground">Up to {MAX_BATCH_FILES} pages, 25 MB a page. A whole multi-page scan can be much larger.</p>
+                </InfoPop>
+              )}
+            </h2>
+            <p className="text-xs text-muted-foreground empty:hidden">
               {serverUploading ? (
                 sb!.phase === 'uploading'
                   ? `${sb!.part && sb!.part.total > 1 ? `Scan ${sb!.part.index} of ${sb!.part.total}` : 'The whole scan'} is ${Math.round(sb!.uploadFrac * 100)}% uploaded. Keep this page open until the upload finishes.`
@@ -198,9 +208,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                     .
                   </>
                 )
-              ) : (
-                `One store’s form, or many stores scanned into one PDF: Coop splits it into one form per store. Up to ${MAX_BATCH_FILES} pages, 25 MB per page (a whole multi-page scan can be much larger).`
-              )}
+              ) : null}
             </p>
           </div>
           {hasItems && !busy && (
@@ -286,17 +294,25 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
               )}
             </span>
             {pending.length === 0 && (
-            <span className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <FileTypeBadge filename="x.pdf" /> Inventory form (pages or whole form)
+              // What each file does, at a glance (Dec 9): the kind, then where it goes.
+              <span className="grid w-full max-w-2xl gap-2 sm:grid-cols-3">
+                {[
+                  {file: 'x.pdf', kind: 'Inventory form', where: 'Read, then you review', tone: 'var(--status-warn)'},
+                  {file: 'x.csv', kind: 'POS sales export', where: 'Saved right away', tone: 'var(--status-good)'},
+                  {file: 'x.xlsx', kind: 'Watsons, one month', where: 'Saved right away', tone: 'var(--status-good)'},
+                ].map((k) => (
+                  <span key={k.file} className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2 text-left">
+                    <FileTypeBadge filename={k.file} />
+                    <span className="flex min-w-0 flex-col leading-tight">
+                      <span className="truncate text-xs font-medium text-foreground">{k.kind}</span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span aria-hidden className="size-1.5 rounded-full" style={{background: k.tone}} />
+                        {k.where}
+                      </span>
+                    </span>
+                  </span>
+                ))}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <FileTypeBadge filename="x.csv" /> POS sales export
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <FileTypeBadge filename="x.xlsx" /> POS Sales Data (Watsons, one month)
-              </span>
-            </span>
             )}
           </div>
         ) : (

@@ -1,5 +1,6 @@
 'use client';
 
+import {InfoPop} from '@/components/analyst/info-tip';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -419,7 +420,16 @@ export function UploadsView({
     <div className={cn(GL_PAGE, 'gap-8')}>
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="font-heading text-xl font-semibold tracking-tight">Uploads</h1>
+          {/* Title plus a ⓘ (Dec 9, owner: the two-line paragraph was "too wordy"; the drop zone below
+              now says what each file does). */}
+          <h1 className="flex items-center gap-2 font-heading text-xl font-semibold tracking-tight">
+            Uploads
+            <InfoPop label="What you can upload">
+              <p className="font-medium text-foreground">Three kinds of file</p>
+              <p>A store&apos;s inventory form (every page at once), a POS sales export, or a month of Watsons POS Sales Data.</p>
+              <p className="text-muted-foreground">Scans are read automatically and wait for your review. Sales files are saved right away.</p>
+            </InfoPop>
+          </h1>
           <Link
             href="/uploads/forms"
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm transition-colors hover:border-foreground/25"
@@ -427,10 +437,6 @@ export function UploadsView({
             <LayoutGrid className="size-3.5 text-muted-foreground" /> All forms
           </Link>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Add a store&apos;s inventory form (every page at once), a POS sales export, or a month of Watsons POS Sales Data.
-          Scans are read automatically and wait for your review; sales are saved right away.
-        </p>
       </header>
 
       <BatchUploader canEdit={canEdit} configured={configured} stores={stores} />
