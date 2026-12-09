@@ -17,7 +17,7 @@ import {stepCounts, type StockJobs} from './goldline-steps';
 // Cached a minute per company and store scope, dropped by any stock write (glTags.stock) or upload.
 
 export {type StockJobs} from './goldline-steps';
-export const NO_JOBS: StockJobs = {scans: 0, toDecide: 0, decideStores: 0, readyToSend: 0, onTheWay: 0, toRecord: 0};
+export const NO_JOBS: StockJobs = {scans: 0, toDecide: 0, decideStores: 0, readyToSend: 0, onTheWay: 0, toRecord: 0, toRecordLines: 0};
 
 type RecRow = {id: string; store_code: string; suggested: number | null; holds: string[] | null; decision: string; final_qty: number | null};
 type PoLineRow = {id: string; po_id: string; recommendation_id: string | null; received_qty: number | null; shipments: {arrives_on: string | null} | Array<{arrives_on: string | null}> | null};
@@ -72,7 +72,7 @@ export async function stockJobs(companyId: string, scope: string[] | null): Prom
         today,
       });
     },
-    ['gl-stock-jobs', companyId, scope ? [...scope].sort().join(',') : 'all'],
+    ['gl-stock-jobs', 'v2', companyId, scope ? [...scope].sort().join(',') : 'all'],
     {tags: [glTags.stock(companyId), glTags.uploads(companyId)], revalidate: 60},
   )();
 }

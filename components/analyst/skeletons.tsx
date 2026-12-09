@@ -100,29 +100,32 @@ export function OverviewSkeleton() {
   return (
     <Shell label="overview" className={GL_PAGE}>
       <Head title="w-72" sub={['w-56']} right={pill('w-32', 'h-7')} />
-      {/* Needs you in two groups, Scans and Stock, then the step strip (Dec 9 first-glance P4). */}
-      <div className="flex flex-col gap-3">
-        <Bone className="h-3.5 w-28" />
-        {[3, 2].map((n, g) => (
-          <div key={g} className="flex flex-col gap-2">
-            <Bone className="h-3 w-12" />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {/* Needs you: one card, Scans | Stock, the step strip under Stock (Dec 9 mockup). */}
+      <div className={cn(CARD, 'flex flex-col gap-3 p-6')}>
+        <Bone className="h-3.5 w-56" />
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+          {[3, 2].map((n, g) => (
+            <div key={g} className="flex flex-col gap-4">
+              <Bone className="h-3 w-14" />
               {Array.from({length: n}, (_, i) => (
-                <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between gap-3 px-4')}>
-                  <Bone className="h-3.5 w-40" />
+                <div key={i} className="flex items-center gap-4">
+                  <Bone className="h-5 w-12" />
+                  <Bone className="h-3.5 flex-1" />
                   <Bone className="h-6 w-20 rounded-full" />
                 </div>
               ))}
+              {g === 1 && (
+                <div className="flex flex-wrap gap-2">
+                  {[120, 120, 110, 120].map((w, i) => (
+                    <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
-        <div className="flex flex-wrap gap-2 pt-1">
-          {[150, 150, 150, 140].map((w, i) => (
-            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
       </div>
-      <Stats n={3} cols="md:grid-cols-3" h="h-[8.5rem]" icon />
+      <Stats n={3} cols="md:grid-cols-3" h="h-[7.5rem]" />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className={cn(CARD, 'flex h-[26rem] flex-col gap-6 p-6')}>
           <div className="flex justify-between">
