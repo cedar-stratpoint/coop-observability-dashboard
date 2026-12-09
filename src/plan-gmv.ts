@@ -177,8 +177,15 @@ function nextKey(k: string): string {
 /* ---------- Marketplace ---------- */
 
 /**
- * Shopee + Lazada per PH day, from rollupChannels(['shopee','lazada'], 'month'). ok = both channels cover the whole month; one channel
- * or part of a month = partial (value understated, grey); neither = gap. `buckets` is null when the digests could not be read.
+ * A rollup channel's GMV: its gross (owner 2026-12-09: the P&L is on Gross; Lazada's `revenue` is Net from the Dec 14 digests on), else its
+ * revenue (older digests and Shopee have gross == revenue). null when the channel has no usable figure for the bucket.
+ */
+const channelGmv = (c: RollupBucket['channels'][number]): number | null =>
+  (c.status === 'ok' || c.status === 'partial') ? (c.gross ?? c.revenue ?? null) : null;
+
+/**
+ * Shopee + Lazada per PH day, from rollupChannels(['shopee','lazada'], 'month'), on Gross (channelGmv). ok = both channels cover the whole
+ * month; one channel or part of a month = partial (value understated, grey); neither = gap. `buckets` is null when the digests could not be read.
  */
 export function marketplaceCells(months: readonly string[], nowKey: string, buckets: readonly RollupBucket[] | null): ActualCell[] {
   if (!buckets) return months.map(() => GAP);
@@ -186,11 +193,30 @@ export function marketplaceCells(months: readonly string[], nowKey: string, buck
   return months.map((m) => {
     const b = byMonth.get(key(m));
     if (!b || key(m) > nowKey) return GAP;
-    const have = b.channels.filter((c) => (c.status === 'ok' || c.status === 'partial') && c.revenue !== null);
+    const have = b.channels.filter((c) => channelGmv(c) !== null);
     if (have.length === 0) return GAP;
-    const value = round2(have.reduce((a, c) => a + (c.revenue as number), 0));
+    const value = round2(have.reduce((a, c) => a + (channelGmv(c) as number), 0));
     const whole = have.length === b.channels.length && have.every((c) => c.status === 'ok');
     return {value, state: whole ? 'ok' : 'partial', ...(whole ? {} : {note: 'Some Shopee or Lazada days are missing.'})};
+  });
+}
+
+/** One month's Marketplace GMV by channel (null = that channel has no figure that month). */
+export interface MarketplaceSplit {shopee: number | null; lazada: number | null}
+
+/**
+ * v1.42.0 (owner 2026-12-09): the Shopee / Lazada split of each month's Marketplace GMV, from the SAME buckets and rule as marketplaceCells (no extra
+ * read), so the two add up to its value. null where marketplaceCells is a gap. The CM panel shows it only when it adds up to the GMV on screen.
+ */
+export function marketplaceSplit(months: readonly string[], nowKey: string, buckets: readonly RollupBucket[] | null): (MarketplaceSplit | null)[] {
+  if (!buckets) return months.map(() => null);
+  const byMonth = new Map(buckets.map((b) => [key(b.fromDay), b] as const));
+  return months.map((m) => {
+    const b = byMonth.get(key(m));
+    if (!b || key(m) > nowKey) return null;
+    const of = (ch: 'shopee' | 'lazada') => { const c = b.channels.find((x) => x.channel === ch); const v = c ? channelGmv(c) : null; return v === null ? null : round2(v); };
+    const split = {shopee: of('shopee'), lazada: of('lazada')};
+    return split.shopee === null && split.lazada === null ? null : split;
   });
 }
 
