@@ -5,13 +5,15 @@ import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
-import {ArrowUpRight, CircleAlert, Search, Store, UserRound, UsersRound} from 'lucide-react';
+import {ArrowUpRight, Search, Store, UserRound, UsersRound} from 'lucide-react';
 import type {BaDirectory, BaScorecard, BaScoreRow, BaStoreRow} from '@/src/goldline-ba-data';
 import {FLAG_CAUSES, type BaTag} from '@/src/goldline-checks';
 import {CAUSE, TAG, tint, toneVar} from '@/components/analyst/goldline-flags';
 import {NativeSelect} from '@/components/ui/native-select';
 import {assignBaAction, renameBaAction, type BaActionResult} from '@/app/bas/actions';
 import {Button} from '@/components/ui/button';
+import {PageHeader} from '@/components/analyst/page-header';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
 
@@ -35,10 +37,6 @@ const monthStart = () => `${new Date().toISOString().slice(0, 7)}-01`;
 const field =
   'h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-none transition-colors hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40';
 const LIST_COLS = 'md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_9rem_7rem]';
-const TAB_HELP: Record<Tab, string> = {
-  scorecard: 'Each BA’s month: flags count as points, and the points set the tag.',
-  list: 'Coop learns each BA from the name written on the forms. Change a store’s BA here only to correct it.',
-};
 
 /** Two letters for an avatar: first and last word ("Liza Mendoza" → LM, "Cubao" → CU). */
 const initials = (name: string) => {
@@ -77,6 +75,9 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
   const rows = list.slice((safePage - 1) * pageSize, safePage * pageSize);
   // Open on the list while forms are landing with no BA and nothing is scored yet.
   const [tab, setTab] = useState<Tab>(scorecard.scores.length || !missing ? 'scorecard' : 'list');
+  // The scorecard opens on the newest month; its tab counts that month's BAs, not every month's rows.
+  const latestMonth = scorecard.months[0] ?? '';
+  const latestScored = scorecard.scores.filter((r) => r.month === latestMonth).length;
   const showMissing = () => {
     setTab('list');
     setOnlyMissing(true);
@@ -86,36 +87,43 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
 
   return (
     <div className={GL_PAGE}>
-      <header className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex max-w-2xl flex-col gap-1.5">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">BAs</h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">Each BA’s month at a glance, and who covers each store. Every flag counts against the BA on the form; a form with no name uses the store’s BA.</p>
-        </div>
-        <dl className="flex gap-8">
-          <Stat label="Stores" value={data.stores.length} />
-          <Stat label="BAs known" value={data.bas.length} />
-          <Stat label="Need a BA" value={missing} tone={missing ? 'warn' : undefined} />
-        </dl>
-      </header>
-
-      {missing > 0 && (
-        <div className="flex flex-col gap-3 rounded-xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between" style={{borderColor: tint('warn', 35), background: tint('warn', 7)}}>
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full" style={{background: tint('warn', 16), color: toneVar('warn')}}>
-              <CircleAlert aria-hidden className="size-4" />
-            </span>
-            <div className="flex flex-col gap-0.5">
-              <p className="text-sm font-medium">
-                {missing} {missing === 1 ? 'store needs' : 'stores need'} a BA
-              </p>
-              <p className="text-sm text-muted-foreground">Their saved forms have no BA name, so their flags count against nobody until a BA is set.</p>
-            </div>
-          </div>
-          <Button size="sm" variant="outline" onClick={showMissing} className="shrink-0 self-start sm:self-auto">
-            Show {missing === 1 ? 'it' : 'them'}
-          </Button>
-        </div>
-      )}
+      {/* Page anatomy (Dec 10, owner: "quite a lot before reaching the actual contents"): the header, one row of
+          pills, the tabs, then the table. "Stores with no BA" was said three times (a number, two banners); now once,
+          as one amber pill, with Set BAs as the page's one button. The rules live in the ⓘ. */}
+      <PageHeader
+        icon={UsersRound}
+        title={
+          <span className="inline-flex items-center gap-2">
+            BAs
+            <InfoTip text="Every flag counts against the BA named on the form; a form with no name uses the store's BA. In a month, a BA's flags count as points, and the points set the tag: Clear, At risk or Delinquent. Coop learns each store's BA from the names written on the forms; change it here only to correct it." />
+          </span>
+        }
+        subtitle="Each BA's month, and who covers each store"
+        actions={
+          missing > 0 && (
+            <Button onClick={showMissing}>
+              <UserRound className="size-4" /> Set BAs
+            </Button>
+          )
+        }
+        stats={[
+          {key: 'stores', value: data.stores.length, label: data.stores.length === 1 ? 'store' : 'stores', hint: 'Stores with a saved form, in your view.'},
+          {key: 'bas', value: data.bas.length, label: data.bas.length === 1 ? 'BA' : 'BAs', hint: 'BAs Coop has read from the forms.'},
+          ...(missing > 0
+            ? [
+                {
+                  key: 'missing',
+                  value: missing,
+                  label: `${missing === 1 ? 'store needs' : 'stores need'} a BA`,
+                  tone: 'var(--status-warn)',
+                  hint: 'Their saved forms have no BA name, so their flags count against nobody until a BA is set. Click to list them.',
+                  onClick: showMissing,
+                  active: tab === 'list' && onlyMissing,
+                },
+              ]
+            : []),
+        ]}
+      />
 
       {notice && (
         <p role="status" className={cn('-my-2 text-sm', notice.kind === 'ok' ? 'text-muted-foreground' : 'text-destructive')}>
@@ -131,18 +139,17 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
             active={tab}
             onChange={(k) => setTab(k as Tab)}
             tabs={[
-              {key: 'scorecard', label: 'Scorecard', count: scorecard.scores.length},
+              {key: 'scorecard', label: 'Scorecard', count: latestScored},
               {key: 'list', label: 'BA list', count: data.stores.length},
             ]}
             className="w-full"
           />
         </div>
-        <p key={tab} className="tab-panel-in pt-1 text-sm leading-relaxed text-muted-foreground">{TAB_HELP[tab]}</p>
       </div>
 
       <TabPanel tab={tab} className="flex flex-col gap-6">
       {tab === 'scorecard' ? (
-        <Scorecard data={scorecard} onList={showMissing} />
+        <Scorecard data={scorecard} />
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -241,16 +248,6 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
   );
 }
 
-function Stat({label, value, tone}: {label: string; value: number; tone?: 'warn'}) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-heading text-2xl font-semibold tabular-nums" style={tone ? {color: toneVar(tone)} : undefined}>
-        {value}
-      </dd>
-    </div>
-  );
-}
 
 function Empty({Icon, title, text}: {Icon: typeof Store; title: string; text: string}) {
   return (
@@ -432,7 +429,7 @@ const TAG_RULE: Record<BaTag, string> = {
 };
 const SCORE_COLS = 'lg:grid-cols-[minmax(0,1.1fr)_4rem_minmax(0,1.2fr)_6rem_minmax(0,1fr)]';
 
-function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
+function Scorecard({data}: {data: BaScorecard}) {
   const [month, setMonth] = useState(data.months[0] ?? '');
   const [tag, setTag] = useState<BaTag | 'all'>('all');
   const inMonth = data.scores.filter((r) => r.month === month);
@@ -450,7 +447,8 @@ function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
   }
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* One row: the month, then the tags as pills that filter the table (Dec 10; were three tiles and a banner). */}
+      <div className="flex flex-wrap items-center gap-2">
         <NativeSelect aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
           {data.months.map((m) => (
             <option key={m} value={m}>
@@ -458,57 +456,33 @@ function Scorecard({data, onList}: {data: BaScorecard; onList: () => void}) {
             </option>
           ))}
         </NativeSelect>
-        {tag !== 'all' && (
-          <button type="button" onClick={() => setTag('all')} className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-            Show every tag
-          </button>
-        )}
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
         {(['delinquent', 'at_risk', 'clear'] as BaTag[]).map((t) => {
-          const {label, tone, Icon} = TAG[t];
+          const {label, tone} = TAG[t];
           const on = tag === t;
           return (
             <button
               key={t}
               type="button"
               aria-pressed={on}
+              title={`${TAG_RULE[t]}. ${on ? 'Click to show every BA.' : 'Click to show only these.'}`}
               onClick={() => setTag(on ? 'all' : t)}
               className={cn(
-                'flex items-center gap-4 rounded-xl border bg-card px-5 py-4 text-left transition-[border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.99]',
-                on ? 'ring-1' : 'hover:border-foreground/25',
+                'inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs outline-none transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] pointer-fine:hover:border-foreground/25 motion-reduce:active:scale-100',
               )}
-              style={on ? {borderColor: toneVar(tone), boxShadow: `0 0 0 1px ${toneVar(tone)}`} : undefined}
+              style={on ? {borderColor: toneVar(tone), background: tint(tone, 10)} : undefined}
             >
-              <span className="grid size-10 shrink-0 place-items-center rounded-full" style={{background: tint(tone, 16), color: toneVar(tone)}}>
-                <Icon aria-hidden className="size-5" />
-              </span>
-              <span className="flex min-w-0 flex-col">
-                <span className="flex items-baseline gap-2">
-                  <span className="font-heading text-2xl font-semibold tabular-nums">{counts[t]}</span>
-                  <span className="text-sm font-medium">{label}</span>
-                </span>
-                <span className="truncate text-xs text-muted-foreground">{TAG_RULE[t]}</span>
-              </span>
+              <span aria-hidden className="size-2 rounded-full" style={{background: toneVar(tone)}} />
+              <b className="font-semibold tabular-nums">{counts[t]}</b>
+              <span className="text-muted-foreground">{label}</span>
             </button>
           );
         })}
+        {noBa > 0 && (
+          <span className="text-xs text-muted-foreground" title="Forms with no BA name: their flags count against nobody until a BA is set.">
+            · {plural(noBa, 'flag')} on forms with no BA, counted against nobody
+          </span>
+        )}
       </div>
-
-      {noBa > 0 && (
-        <div className="flex flex-col gap-2 rounded-xl border px-5 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between" style={{borderColor: tint('warn', 35), background: tint('warn', 7)}}>
-          <p className="flex items-start gap-2">
-            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" style={{color: toneVar('warn')}} />
-            <span>
-              {plural(noBa, 'flag')} in {fmtMonth(month)} {noBa === 1 ? 'is' : 'are'} on forms with no BA name, so {noBa === 1 ? 'it counts' : 'they count'} against nobody yet.
-            </span>
-          </p>
-          <Button size="sm" variant="outline" onClick={onList} className="shrink-0 self-start sm:self-auto">
-            Set BAs
-          </Button>
-        </div>
-      )}
 
       {rows.length === 0 ? (
         <Empty
