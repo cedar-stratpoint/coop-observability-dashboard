@@ -10,7 +10,10 @@ import {Activity, BarChart3, CalendarDays, CalendarRange, ChevronDown, ChevronLe
 import type {DigestArchiveRow} from '../../src/types';
 import {cn} from '@/lib/utils';
 import {fmtRange, hasNoSalesData, periodKind} from '../../src/week';
-import {ThemeToggle} from './theme-toggle';
+import {AccountMenu} from './profile/account-menu';
+import {Avatar} from './profile/avatar';
+import {useProfile} from './profile/profile-context';
+import {ThemeSwitch} from './profile/theme-switch';
 import {ViewSwitcher} from './company-switcher';
 import {EnvStrip, EnvSwitcher} from './env-switcher';
 import {UploadQueueProvider} from './upload-queue';
@@ -58,7 +61,7 @@ const FLAT_TABS: NavItem[] = [
   {href: '/reports', label: 'Reports', icon: FileBarChart},
   {href: '/traffic', label: 'Traffic', icon: Activity},
   {href: '/repricer', label: 'Repricer', icon: Tag},
-  {href: '/settings', label: 'Settings', icon: Settings},
+  // Settings lives in the avatar menu now (owner ask, Dec 10), not the rail.
 ];
 
 /** The Coop wordmark — lowercase, with the second "o" in brand green. */
@@ -72,7 +75,6 @@ function CoopMark() {
 
 export function DashboardShell({
   digests,
-  user,
   nav,
   serverUpload = false,
   endMoments = false,
@@ -84,7 +86,6 @@ export function DashboardShell({
   serverUpload?: boolean;
   /** Peak-end plan (GOLDLINE_END_MOMENTS_COMPANIES): "(Ready)" tab title and opt-in notice when a scan finishes reading. */
   endMoments?: boolean;
-  user?: {name?: string | null; email?: string | null; image?: string | null};
   /** Tenant chrome: active company + companies to switch between. Absent = the
    *  single-tenant (Zoomy) path, which renders exactly as before. */
   nav?: {
@@ -103,19 +104,13 @@ export function DashboardShell({
   useEffect(() => {
     clearStepNav();
   }, [pathname]);
-  const [accountOpen, setAccountOpen] = useState(false);
   // Mobile "More" sheet (below md). Deterministic false default → matches SSR, so
   // desktop hydration is unaffected (mirrors the navExpanded pattern below).
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // Sign-out confirmation — signing out is easy to hit by accident and costs a
   // re-auth, so both entry points open a confirm dialog instead of acting directly.
   const [signOutOpen, setSignOutOpen] = useState(false);
-  const initials = (user?.name || user?.email || 'ZY')
-    .split(/[\s@.]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((s) => s[0]?.toUpperCase())
-    .join('');
+  const {me, name: myName} = useProfile();
   const searchParams = useSearchParams();
   const currentWeek = searchParams.get('week') ?? digests[0]?.window_from ?? '';
   // Query-safe: merges ?week into hrefs that may already carry a query (e.g. the
@@ -237,9 +232,6 @@ export function DashboardShell({
   const basTab: NavItem = {href: '/bas', label: 'BAs', icon: Contact};
   const healthTab: NavItem = {href: '/store-health', label: 'Health', icon: HeartPulse};
   const usersTab: NavItem = {href: '/admin/users', label: 'Users & Roles', icon: Users};
-  // Settings for non-Zoomy views only matters to multi-role users (Starting view).
-  const multiView = Boolean(nav && nav.views.length > 1);
-  const settingsTab: NavItem = {href: '/settings', label: 'Settings', icon: Settings};
   // The one Zoomy page the Coop Admin may open (it is one of the plan's two editors): plan vs actual, no customer data.
   const healthReportTab: NavItem = {href: '/health-report', label: 'Business Health Report', icon: ClipboardList};
 
@@ -250,7 +242,7 @@ export function DashboardShell({
   const flatTabs = isZoomy
     ? FLAT_TABS
     : isCoopAdminView
-      ? [usersTab, healthReportTab, ...(multiView ? [settingsTab] : [])]
+      ? [usersTab, healthReportTab]
       : [];
   // Company view (owner decision, Nov 29): grouped by the daily loop. WORK is the scan to
   // inventory to restock loop, CHECK is the forecast and insights pages (Flags, Reconcile, and
@@ -265,9 +257,6 @@ export function DashboardShell({
     : [];
   // The less-used company tabs, collapsed under a single "More" disclosure in the rail.
   const moreTabs: NavItem[] = isCompanyView ? [basTab, storesTab, actionsTab, healthTab] : [];
-  // Settings sits below the More group (pinned to the bottom) for the company view; Zoomy
-  // and the Coop Admin console keep it inside flatTabs as before.
-  const moreTail: NavItem[] = isCompanyView && multiView ? [settingsTab] : [];
   // Whether the current page lives under "More" — highlights the group and auto-opens the
   // accordion so the active tab is never hidden behind a collapsed section.
   const moreGroupActive = moreTabs.some((t) => leafActive(t.href, pathname, channel));
@@ -305,11 +294,10 @@ export function DashboardShell({
         {href: '/reports', label: 'Reports', icon: FileBarChart},
         {href: '/traffic', label: 'Traffic', icon: Activity},
         {href: '/repricer', label: 'Repricer', icon: Tag},
-        {href: '/settings', label: 'Settings', icon: Settings},
       ]
     : isCoopAdminView
-      ? [healthReportTab, ...(multiView ? [settingsTab] : [])]
-      : [skuLinksTab, overviewTab, restockTab, ordersTab, basTab, storesTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
+      ? [healthReportTab]
+      : [skuLinksTab, overviewTab, restockTab, ordersTab, basTab, storesTab, actionsTab, healthTab];
   const moreActive = moreItems.some((i) => leafActive(i.href, pathname, channel));
 
 
@@ -579,43 +567,11 @@ export function DashboardShell({
           <CustomRangePicker min={spanBounds.firstDay} max={spanBounds.todayDay} />
         )}
 
-        {/* Right cluster: Ask Coop · theme · avatar */}
+        {/* Right cluster: Ask Coop · avatar (the theme lives in the avatar menu, Dec 10) */}
         <div className="ml-auto flex items-center gap-2">
           {/* Ask Coop reads Zoomy data; hidden for non-Zoomy companies (the API 403s them). */}
           {!showUploads && <AskCoopPill />}
-          <ThemeToggle />
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setAccountOpen((o) => !o)}
-              aria-label="Account"
-              aria-expanded={accountOpen}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-              style={{backgroundColor: 'var(--primary)'}}
-            >
-              {initials || 'ZY'}
-            </button>
-            {accountOpen && (
-              <>
-                <button className="fixed inset-0 z-10 cursor-default" aria-hidden onClick={() => setAccountOpen(false)} />
-                <div className="absolute right-0 z-20 mt-2 w-56 overflow-hidden rounded-xl border border-border bg-popover shadow-lg">
-                  <div className="border-b border-border px-3 py-2.5">
-                    <div className="truncate text-[13px] font-medium text-foreground">{user?.name || 'Signed in'}</div>
-                    {user?.email && <div className="truncate text-[11px] text-muted-foreground">{user.email}</div>}
-                  </div>
-                  <button
-                    onClick={() => {
-                      setAccountOpen(false);
-                      setSignOutOpen(true);
-                    }}
-                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] text-foreground transition-colors hover:bg-muted"
-                  >
-                    <LogOut className="size-3.5 text-muted-foreground" /> Sign out
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+          <AccountMenu onSignOut={() => setSignOutOpen(true)} />
         </div>
       </header>
 
@@ -861,13 +817,6 @@ export function DashboardShell({
             </div>
           ))}
 
-          {/* Settings, pinned to the bottom of the rail for the company view. */}
-          {moreTail.length > 0 && (
-            <div className={cn('mt-auto flex flex-col gap-1 border-t border-sidebar-border pt-3', navExpanded ? 'items-stretch' : 'items-center')}>
-              {moreTail.map((t) => renderTab(t))}
-            </div>
-          )}
-
           {/* Expand / collapse toggle — straddles the rail's right edge, vertically centered. */}
           <button
             type="button"
@@ -996,19 +945,42 @@ export function DashboardShell({
           </div>
           )}
           <div className={cn('px-3 py-3', moreItems.length > 0 && 'border-t border-border')}>
-            <div className="mb-2 px-1">
-              <div className="truncate text-[13px] font-medium text-foreground">{user?.name || 'Signed in'}</div>
-              {user?.email && <div className="truncate text-[11px] text-muted-foreground">{user.email}</div>}
-            </div>
-            <button
-              onClick={() => {
-                setMobileNavOpen(false);
-                setSignOutOpen(true);
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-muted active:scale-[0.99]"
+            {/* Same as the desktop avatar menu: you (opens your profile), theme, Settings, Sign out. */}
+            <Link
+              href="/settings#profile"
+              tabIndex={mobileNavOpen ? 0 : -1}
+              onClick={() => setMobileNavOpen(false)}
+              className="flex items-center gap-3 rounded-xl px-1 py-1.5 transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.99]"
             >
-              <LogOut className="size-4 text-muted-foreground" /> Sign out
-            </button>
+              <Avatar src={me.avatar} name={myName} size={40} tone="me" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[14px] font-semibold text-foreground">{myName}</span>
+                {me.email && <span className="truncate text-[12px] text-muted-foreground">{me.email}</span>}
+              </span>
+              <span className="shrink-0 text-[12px] font-medium text-muted-foreground">Edit</span>
+            </Link>
+            <div className="mt-3 px-1">
+              <ThemeSwitch />
+            </div>
+            <div className="mt-2 flex flex-col">
+              <Link
+                href="/settings"
+                tabIndex={mobileNavOpen ? 0 : -1}
+                onClick={() => setMobileNavOpen(false)}
+                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left text-[13px] text-foreground transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.99]"
+              >
+                <Settings className="size-4 text-muted-foreground" /> Settings
+              </Link>
+              <button
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setSignOutOpen(true);
+                }}
+                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left text-[13px] text-foreground transition-[background-color,transform] duration-150 hover:bg-muted active:scale-[0.99]"
+              >
+                <LogOut className="size-4 text-muted-foreground" /> Sign out
+              </button>
+            </div>
           </div>
         </div>
       </div>
