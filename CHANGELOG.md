@@ -8,6 +8,19 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P3: Orders as one list (Dec 9)
+
+Approved Orders mockup ("One list of orders that says what arrived and what to do about it"):
+- **One list of every purchase order**, newest first (`listOrders`), instead of month → date → order. Each row: store
+  and PO, from which Restock half month, Sent, Arrival with "Arrived, not recorded yet", products, value, a received
+  bar, and its job: **Record received** (amber) once the arrival date has passed, "Due Dec 12" while on the way, a
+  green Received when done. Opens on "Arrived, to record" when there are any; status filter, search and page in the URL.
+- **Open call Q1, default applied**: a PO lists its own lines and says "60 more products sent without a PO" when the
+  same store got other shipments that day (the Dec 1 delivery to 854: 12 on PO-0003, 60 from Inventory).
+- Shared page header and the step strip with Receive lit. The old `/stock/orders/date/…` and `?date=` links land on the
+  list. The order page goes back to the list ("Orders", as you left it) and says "Decisions on Restock" and "From the
+  first December half on Restock". The empty state tells the Decide · Ship · Receive trip. Skeleton redrawn.
+
 ## Unreleased — Stock pages first glance, P2: Inventory reads at a glance (Dec 9)
 
 Approved Inventory mockup ("Same numbers, plain names, and the table on the first screen"):
