@@ -260,11 +260,11 @@ function HoverNumber({label, children, card, className, width = 'w-80'}: {label:
 }
 
 /** "Inventory says" for one row: the number, opening the math. */
-export function InventorySays({r}: {r: SoldRow}) {
+export function InventorySays({r, className}: {r: SoldRow; className?: string}) {
   if (r.counted == null) return <span className="font-normal text-muted-foreground">no count</span>;
   const card = r.gaps ? <StoresMath r={r} /> : <CountsMath math={r.math} month={r.month} watsonsState={r.watsonsState} watsons={r.watsons} />;
   return (
-    <HoverNumber label={`Inventory says ${r.counted} for ${r.label}: how it's worked out`} card={card} className="text-xs font-semibold">
+    <HoverNumber label={`Inventory says ${r.counted} for ${r.label}: how it's worked out`} card={card} className={cn('text-xs font-semibold', className)}>
       {r.counted.toLocaleString('en-US')}
     </HoverNumber>
   );
@@ -272,7 +272,7 @@ export function InventorySays({r}: {r: SoldRow}) {
 
 /** "Watsons says" for one row: the number (or why there's none), opening what the file says.
  *  An amber dot marks any difference from the counts. */
-export function WatsonsSays({r, product, sku, store}: {r: SoldRow; product: string; sku: string | null; store: string | null}) {
+export function WatsonsSays({r, product, sku, store, className}: {r: SoldRow; product: string; sku: string | null; store: string | null; className?: string}) {
   const shown = r.watsonsState === 'not_linked' ? 'not linked' : r.watsonsState === 'not_loaded' ? 'not in yet' : (r.watsons ?? 0).toLocaleString('en-US');
   const isNumber = r.watsons != null;
   return (
@@ -282,7 +282,7 @@ export function WatsonsSays({r, product, sku, store}: {r: SoldRow; product: stri
         label={`Watsons says ${shown} for ${r.label}: where it comes from`}
         card={<WatsonsMath r={r} product={product} sku={sku} store={store} />}
         width="w-72"
-        className={isNumber ? 'text-xs font-semibold' : 'font-sans text-xs font-normal text-muted-foreground'}
+        className={cn(isNumber ? 'text-xs font-semibold' : 'font-sans text-xs font-normal text-muted-foreground', className)}
       >
         {shown}
       </HoverNumber>
