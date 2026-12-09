@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — BAs page: the table on the first screen (Dec 10)
+
+Owner 2026-12-10: "quite a lot before reaching the actual contents of it… it's right at the very bottom". Nine layers
+sat above the table, and "stores with no BA" was said three times (a number and two banners).
+- **Page anatomy** (coop-design): `PageHeader` (icon, "Each BA's month, and who covers each store", the rules in the ⓘ)
+  with **Set BAs** as its one button; one row of pills (7 stores · 9 BAs · 2 stores need a BA, which opens the list of
+  them); the tabs; then on Scorecard one row with the month and Delinquent / At risk / Clear as filter pills (were three
+  tiles), and the table. The tab sentence and both banners are gone; flags on forms with no BA are one quiet note beside
+  the month, which follows the month picked. The table starts at 327px at 1440×900 (was near the bottom).
+- Scorecard's tab count is the newest month's BAs (it counted every month's rows). Skeleton redrawn.
+
 ## Unreleased — Settings uses the whole page; Google photo by default (Dec 10)
 
 Owner 2026-12-10, on the new Settings page: "Make this page utilize the whole page, there's unnecessary whitespace.
