@@ -36,6 +36,7 @@ export interface ChartMonth {
   isForecast: boolean;
   isCurrent: boolean; // the latest real month (boxed on the axis)
   sold: number | null;
+  soldSource?: 'sales' | 'counts' | 'mixed'; // Goldline: where a real month's sold came from
   soldForecast: number | null;
   soldLastYear: number | null;
   stockEnd: number | null;

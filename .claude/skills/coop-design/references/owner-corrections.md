@@ -20,6 +20,8 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-09
+- **A figure worked out from the counts was labelled "sales report"** (product page Sep 11 for Chill Pill while Watsons sold 0). → Every number names its real source per month; a computed number opens its math on hover or tap ("48 + 0 − 37 = 11"), and the raw source sits beside it (Inventory says / Watsons says) with pills for the state (From counts, Watsons: none recorded, Delivery may not be counted yet). *Patterns 1, 2.*
+- **The chart's ⓘ was a cream paragraph bubble.** → A themed legend card: one short line per mark, each with a swatch drawn like the chart. Long explainers are lists, never a paragraph in a tooltip.
 - **A cell with a figure and a quiet line under it: the figure didn't stand out** ("add highlight to 19 and 22", Restock run and Inventory mockups). → The figure a cell exists for (last year's total, on hand, sold over 3 months) is semibold in full ink; its parts or context sit underneath, smaller and muted (`Figure` in `table-parts.tsx`). Two lines of the same weight read as one block. *Pattern 2.*
 - **The item code under a product name was as loud as the name's first part** ("reduce the tint or the opacity of 24/7SEPUM"). → A code under a name goes a step quieter than other muted text (`CODE` in `table-parts.tsx`: 88% of `--muted-foreground` over the card, measured 4.7:1 light and 5.4:1 dark), so the eye goes name, then figures. *Pattern 7.*
 - **The PO mockup dropped the printed form's header** (TO / FROM, BA, store, code, date, module, the Shipped pill and run) to make room for the order's Received on date. → A document keeps its printed layout; a new control goes in its own strip under the header, never in place of it. *Pattern 2.*
