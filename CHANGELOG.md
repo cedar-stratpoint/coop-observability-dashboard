@@ -8,6 +8,54 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: By store first, a store's lines when you open it (Dec 9)
+
+Owner 2026-12-09: on the first load of Restock, show only the summary and By store; clicking a store shows its
+lines, with proper back navigation and a skeleton so it doesn't feel slow.
+
+- **All stores** shows the header, the warning, the summary strip and By store. The 139-line table is gone from
+  this view (it was every store's lines at once).
+- **Opening a store** (the whole row, or its Review N chip) is a real step (`router.push`), so the browser's Back
+  returns to By store. The store view has an "All stores" link above the summary (ReturnLink: it steps back when
+  the list is the previous entry, so one press is one step). Coming back restores the list's scroll and marks the
+  store you opened (`leaveList` / `useReturnTrip`, list key `restock-stores`; the run remounts per store).
+- **Skeletons**: while a store (or All stores) loads, the view under the header shows its skeleton at once
+  (`RestockViewSkeleton`), so the tabs and picker never move; the first-load skeleton now draws By store instead
+  of a lines table. The store picker and run date stay filters (replace), now with the same skeleton.
+- By store rows: hover fill, chevron that slides, press feedback; the chip keeps its hint.
+## Unreleased — Product page redesign: the answer first (Dec 9)
+
+Owner 2026-12-09 approved the "Product page redesign" plan (Top of the page, Chart, Phone, Motion and hover,
+Dark mode) and approved Tables and All stores with edits: keep today's tables in their layout and place ("they
+are already used to this"), stack each date under its label, turn the two table subtitles into an ⓘ, and show
+why the order is that size on the button's hover. Goldline product page only; the POS product page keeps its chart.
+
+- **The answer comes first** (Hick, Von Restorff). Four tiles become one card: "Order 8 for DS Sta Rosa 2", tinted
+  in the status colour only when it needs the reader (amber Reorder, red Out), with when it was last counted and
+  "ran out around Oct 21" in words. Three facts under it: On the shelf, Sold in <month> (opens its working),
+  Now/Cover ("Likely out, since about Oct 21, estimated" once the run-out date has passed). All stores names the
+  stores that need it ("Gaisano-Davao 2 is out, and DS Sta Rosa 2 needs 8") and the ones that left it off a count.
+- **Open Restock to approve 8** (Fitts): a 48px button next to the number replaces the 12px "Restock view" link;
+  "Brings the shelf to 10, about a month at the recent pace." shows on hover and focus, and under the button on a
+  phone. With no order it is a quiet "Open in Restock".
+- **One chart, one pieces axis** (Miller, Jakob, Proximity): bars for sold (dashed forecast), a line for on the shelf
+  (dotted if nothing is ordered), the run-out marked on the line, the axis stopping at the next round number (12,
+  not 20), legend in the header, "This year | vs last year" as a sliding toggle. Drawn at the card's width: fits a
+  358px phone card with no sideways scroll. Hover, focus or tap a month: the column lights, other bars fade, one
+  tooltip glides between months, and "How many sold" lights the same month (hovering its row lights the chart).
+- **Title**: the product name leads ("Glamour Lashes 84469"); line, code and price sit small under it.
+- **Tables stay as they were, in the same place**: dates under their label ("Oct A" / "Oct 15", "Oct 2026" / "so
+  far"); "straight from the count sheets" and "Inventory counts vs Watsons sales…" move into an ⓘ; only the unusual
+  months keep a pill (Watsons: none recorded, Delivery may not be counted yet); "From counts" and "Watsons not in
+  yet" live in the number's hover and the cell.
+- **By store** (Table fix 3 and 4): Status and Order become one To do chip (Ship now red, Order 8 amber, opening
+  Restock for that store); covered stores stay quiet; the whole row opens the store with hover, arrow and press.
+- Removed: the amber "Runs out" line and the "Sold from" line under the chart (both now on the chart and in its
+  tooltip); green on Suggested order. Skeleton redrawn to the new layout. A new store's figures fade in (180ms).
+- Tests: `src/goldline-product-verdict.test.ts` (every status's wording, all-stores naming, the axis scale).
+- All stores: the card's button is a quiet "Open in Restock" with no number (owner pick): the 8 was one store's order, and each store's Ship now / Order N chip is on its row.
+- Review pass: "today" is the Manila date (`manilaDate`), not UTC, so "likely out" and "7 weeks ago" are right before 8 am; the two table ⓘ use the themed InfoPop card, not the cream InfoTip bubble; the year toggle's pill slides on transform only. Skeleton checked against the page by size (answer card 19.5rem, chart card 26rem).
+
 ## Unreleased — Product page: Inventory says vs Watsons says, with the math (Dec 9)
 
 Owner 2026-12-09, from the Flags/Reconcile evaluation: 19 pairs showed 0 sold on Reconcile but 1 to 11 on the

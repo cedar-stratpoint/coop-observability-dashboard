@@ -22,6 +22,7 @@
 
 import {onHandOf, type InventoryRowIn} from './goldline-inventory';
 import {storeMovement, type ItemMovement} from './goldline-movement';
+import {manilaDate} from './goldline-supply';
 import type {ChartMonth} from './pos-product-detail';
 
 export type ItemCount = InventoryRowIn & {period_start: string; period_end: string};
@@ -570,6 +571,7 @@ export type ProductViewData = {
   item: ProductInfo;
   stores: Array<{code: string; name: string | null}>;
   store: string | null; // null = all stores
+  asOf: string; // today (YYYY-MM-DD): "likely out" when a store's stock-out date has passed
   chart: ChartMonth[];
   hasLastYear: boolean;
   lastCountedWeeksAgo: number | null;
@@ -587,6 +589,7 @@ export type ProductViewData = {
     deadStock: boolean;
     latestEnd: string | null;
     missingFromLatest: boolean;
+    cycleDays: number | null; // the store's count cycle (the order tops up 2 of them)
     source: SoldSource;
     registerCheck: boolean | null;
     countLines: CountLine[];
@@ -601,6 +604,8 @@ export type ProductViewData = {
     status: Status;
     deadStock: boolean; // on hand, nothing sold in the last 2 cycles
     latestEnd: string | null;
+    missingFromLatest: boolean; // the store counted since, without this item
+    storeLatestEnd: string | null; // the store's latest count of any item
   }>;
 };
 
@@ -620,6 +625,7 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
     item,
     stores: all.map((s) => ({code: s.storeCode, name: s.storeName})),
     store: single?.storeCode ?? null,
+    asOf: manilaDate(now), // today in Manila, not UTC (before 8 am the UTC date is yesterday)
     chart: page.chart,
     hasLastYear: page.hasLastYear,
     lastCountedWeeksAgo: page.lastCountedWeeksAgo,
@@ -638,6 +644,7 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
           deadStock: single.movement?.deadStock ?? false,
           latestEnd: single.latestEnd,
           missingFromLatest: single.missingFromLatest,
+          cycleDays: single.cycleDays,
           source: single.source,
           registerCheck: single.registerCheck,
           countLines: single.countLines,
@@ -655,6 +662,8 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
           status: s.movement?.status ?? 'not_counted',
           deadStock: s.movement?.deadStock ?? false,
           latestEnd: s.latestEnd,
+          missingFromLatest: s.missingFromLatest,
+          storeLatestEnd: inputs.find((i) => i.storeCode === s.storeCode)?.storeLatestEnd ?? null,
         })),
   };
 }
