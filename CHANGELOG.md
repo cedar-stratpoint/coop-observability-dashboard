@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.40.0 (2026-12-09): Lazada live on the Sales page, matching Seller Center (prod release)
+
+Ships the "Lazada live on the Sales range view, matching Seller Center" entry below (!286 develop, !287 staging). Needs
+`LAZADA_APP_KEY` / `LAZADA_APP_SECRET` on Vercel Production (added by the owner 2026-12-09) and reads the PROD `marketplace_tokens`
+Lazada token. The staging browser check was skipped by the owner's call (staging has no Lazada token and no digests); verified on PROD.
+
 ## Unreleased — Lazada live on the Sales range view, matching Seller Center (Dec 9)
 
 Two gaps: Lazada only arrived with the weekly digest (the open week, Dec 7-13, was empty), and Coop's Lazada revenue was Σ `order.price`
