@@ -8,6 +8,11 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.42.0 (2026-12-09): P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (prod release)
+
+Ships the "P&L Marketplace GMV on Gross; Shopee/Lazada split" entry below (!298 develop, !299 staging). The GMV fix lands before the first
+digest that keeps Lazada revenue as Net (Dec 7-13, built on the first Sync on/after Dec 14).
+
 ## Unreleased — P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (Dec 9)
 
 **Decision (owner 2026-12-09): the P&L is on Gross.** The Health Report's Marketplace GMV summed each channel's `revenue`; the backend's
