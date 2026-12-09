@@ -6,6 +6,7 @@ import {glTags} from './goldline-ref-data';
 import {lineState, runCycle} from './goldline-restock';
 import {manilaDate} from './goldline-supply';
 import {stepCounts, type StockJobs} from './goldline-steps';
+import {stockOnHand} from './goldline-stock-value';
 
 // The stock to-dos, counted once (Dec 9 first-glance plan, P0). Overview's Needs you, the drawer,
 // the Count › Decide › Ship › Receive strip and the Action feed all read these, so a number never
@@ -17,7 +18,7 @@ import {stepCounts, type StockJobs} from './goldline-steps';
 // Cached a minute per company and store scope, dropped by any stock write (glTags.stock) or upload.
 
 export {type StockJobs} from './goldline-steps';
-export const NO_JOBS: StockJobs = {scans: 0, toDecide: 0, decideStores: 0, readyToSend: 0, onTheWay: 0, toRecord: 0, toRecordLines: 0};
+export const NO_JOBS: StockJobs = {scans: 0, sendToday: 0, toDecide: 0, decideStores: 0, readyToSend: 0, onTheWay: 0, toRecord: 0, toRecordLines: 0};
 
 type RecRow = {id: string; store_code: string; suggested: number | null; holds: string[] | null; decision: string; final_qty: number | null};
 type PoLineRow = {id: string; po_id: string; recommendation_id: string | null; received_qty: number | null; shipments: {arrives_on: string | null} | Array<{arrives_on: string | null}> | null};
@@ -25,6 +26,12 @@ const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? nu
 
 export async function stockJobs(companyId: string, scope: string[] | null): Promise<StockJobs> {
   if (!nichidoConfigured()) return NO_JOBS;
+  // Check's number is Inventory's own Send today, from the same cached board as Overview's Stock on hand.
+  const [jobs, board] = await Promise.all([countJobs(companyId, scope), stockOnHand(companyId, scope).catch(() => null)]);
+  return {...jobs, sendToday: board?.sendToday ?? 0};
+}
+
+async function countJobs(companyId: string, scope: string[] | null): Promise<StockJobs> {
   return unstable_cache(
     async (): Promise<StockJobs> => {
       const db = nichidoDb();
@@ -72,7 +79,7 @@ export async function stockJobs(companyId: string, scope: string[] | null): Prom
         today,
       });
     },
-    ['gl-stock-jobs', 'v2', companyId, scope ? [...scope].sort().join(',') : 'all'],
+    ['gl-stock-jobs', 'v3', companyId, scope ? [...scope].sort().join(',') : 'all'],
     {tags: [glTags.stock(companyId), glTags.uploads(companyId)], revalidate: 60},
   )();
 }

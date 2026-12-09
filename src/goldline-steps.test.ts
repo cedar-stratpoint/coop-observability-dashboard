@@ -38,10 +38,19 @@ describe('stepCounts', () => {
   });
 });
 
+describe('STEPS', () => {
+  it('five steps, one page each, numbered in order', () => {
+    expect(STEPS.map((s) => `${s.n} ${s.label}`)).toEqual(['1 Count', '2 Check', '3 Decide', '4 Ship', '5 Receive']);
+  });
+});
+
 describe('stepView', () => {
   const step = (k: string) => STEPS.find((s) => s.key === k)!;
   it('lights the page’s own step and keeps links to other pages', () => {
-    expect(stepView(step('count'), 'inventory')).toEqual({on: true, link: true, go: 'Go to Uploads'});
+    expect(stepView(step('count'), 'uploads')).toEqual({on: true, link: false, go: 'Go to Uploads'});
+    expect(stepView(step('check'), 'inventory')).toEqual({on: true, link: false, go: 'Go to Inventory'});
+    expect(stepView(step('count'), 'inventory')).toEqual({on: false, link: true, go: 'Go to Uploads'});
+    expect(stepView(step('check'), 'restock')).toEqual({on: false, link: true, go: 'Go to Inventory'});
     expect(stepView(step('decide'), 'restock')).toEqual({on: true, link: false, go: 'Show them'});
     expect(stepView(step('receive'), 'orders')).toEqual({on: true, link: false, go: 'Go to Orders'});
     expect(stepView(step('decide'), 'overview')).toEqual({on: false, link: true, go: 'Go to Restock'});

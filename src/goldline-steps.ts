@@ -1,16 +1,20 @@
-// The stock flow's four steps, Count › Decide › Ship › Receive (Dec 9 first-glance plan, D4).
+// The stock flow's five steps, Count › Check › Decide › Ship › Receive (Dec 9 first-glance plan, D4; Check
+// added Dec 10, owner: "Inventory is also an important step"). One step, one page: the lit step is the job
+// done on that page.
 // Pure: the step list, where each one goes, and the counts behind it (stepCounts is unit-tested;
 // goldline-stock-jobs.ts reads the rows on the server). One colour per step, the app's job
 // colours: Count red like Upload, Decide green like Approve, Ship amber like Order, Receive blue
-// like Review.
+// like Review, Check plum (Inventory's own colour).
 
-export type StepKey = 'count' | 'decide' | 'ship' | 'receive';
+export type StepKey = 'count' | 'check' | 'decide' | 'ship' | 'receive';
 /** The page a strip sits on: it lights that page's step, and a step pointing at this page isn't a link. */
-export type StepPage = 'overview' | 'inventory' | 'restock' | 'orders';
+export type StepPage = 'overview' | 'uploads' | 'inventory' | 'restock' | 'orders';
 
 export type StockJobs = {
   /** Scan pages waiting for review (Count). */
   scans: number;
+  /** Products Inventory says to send today (Check): its Send today pill. */
+  sendToday: number;
   /** This half month's suggested lines nobody has decided yet (Decide), and the stores they're at. */
   toDecide: number;
   decideStores: number;
@@ -53,8 +57,19 @@ export const STEPS: Step[] = [
     value: (j) => j.scans,
   },
   {
-    key: 'decide',
+    key: 'check',
     n: 2,
+    label: 'Check',
+    colour: 'var(--sheet-3)',
+    tint: 'color-mix(in oklab, var(--sheet-3) 14%, var(--card))',
+    href: '/stock',
+    dest: 'Inventory',
+    hint: (v) => (v ? `${plural(v, 'product')} to send today on Inventory, and what's running low. Opens Inventory.` : "Nothing has to go out today. Opens Inventory, to see what's running low."),
+    value: (j) => j.sendToday,
+  },
+  {
+    key: 'decide',
+    n: 3,
     label: 'Decide',
     colour: 'var(--status-good)',
     tint: 'color-mix(in oklab, var(--status-good) 14%, var(--card))',
@@ -65,7 +80,7 @@ export const STEPS: Step[] = [
   },
   {
     key: 'ship',
-    n: 3,
+    n: 4,
     label: 'Ship',
     colour: 'var(--status-warn)',
     tint: 'color-mix(in oklab, var(--status-warn) 14%, var(--card))',
@@ -76,7 +91,7 @@ export const STEPS: Step[] = [
   },
   {
     key: 'receive',
-    n: 4,
+    n: 5,
     label: 'Receive',
     colour: 'var(--sheet-2)',
     tint: 'color-mix(in oklab, var(--sheet-2) 14%, var(--card))',
@@ -88,9 +103,9 @@ export const STEPS: Step[] = [
 ];
 
 /** Which step a page lights. */
-export const STEP_OF: Record<StepPage, StepKey | null> = {overview: null, inventory: 'count', restock: 'decide', orders: 'receive'};
+export const STEP_OF: Record<StepPage, StepKey | null> = {overview: null, uploads: 'count', inventory: 'check', restock: 'decide', orders: 'receive'};
 /** The page each step's link lands on (a step whose page is the current one isn't a link, except Ship, which filters Restock). */
-const PAGE_OF: Record<StepKey, StepPage | 'uploads'> = {count: 'uploads', decide: 'restock', ship: 'restock', receive: 'orders'};
+const PAGE_OF: Record<StepKey, StepPage> = {count: 'uploads', check: 'inventory', decide: 'restock', ship: 'restock', receive: 'orders'};
 
 /** How the strip shows one step on one page: lit, a link (and its hover words), or both. Restock holds two
  *  steps: Decide (its suggestions) and Ship (?show=ready, the approved lines with no order yet); `current`
@@ -115,6 +130,7 @@ export function stepCounts(input: {scans: number; recs: Rec[]; poLines: PoLineLi
   const arrivedPos = new Set(arrived.map((l) => l.poId));
   return {
     scans: input.scans,
+    sendToday: 0, // from Inventory's board, filled in by stockJobs
     toDecide: pending.length,
     decideStores: new Set(pending.map((r) => r.storeCode)).size,
     readyToSend: ready.length,
