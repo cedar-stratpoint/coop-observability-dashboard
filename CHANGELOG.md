@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — BAs: Add BA instead of "Set BAs" (Dec 10)
+
+Owner 2026-12-10: "Why is Set BA having a dedicated button? It kind of feels random when there are filter pills. What I
+expected from my usability test is that it will add a new BA." "Set BAs" only repeated the amber "2 stores need a BA"
+pill (both opened the stores with no BA).
+- The page's button is now **Add BA**: full name (pick a known BA or type a new one), the store they cover (starts on a
+  store that needs a BA) and the day they started (defaults to the first of the month of that store's latest form, so its
+  saved forms with no BA name count against them). Saves like a store's "Set BA" (`assignBaAction`).
+- The amber pill stays the way to the stores with no BA.
+
 ## Unreleased — Restock decides in one click; Inventory sends through the flow (Dec 10)
 
 Owner 2026-12-10: "What does Send differ from Restock's Check?", "this Check contains a lot of clicks and could be
