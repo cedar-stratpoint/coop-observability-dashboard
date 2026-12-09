@@ -33,7 +33,6 @@ const LIST = {show: '', q: '', page: '1'};
 const day = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}) : '—');
 const half = (c: string) =>
   c ? `the ${c.endsWith('a') ? 'first' : 'second'} ${new Date(`${c.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})} half` : null;
-const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /** Which list an order belongs to. */
 function viewOf(r: OrderRow, today: string): Exclude<View, 'all'> {
@@ -135,6 +134,8 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
               ] as const
             ).map(([key, label, dot, hint]) => {
               const on = view === key;
+              // Dec 10 simplify pass: a status with no orders shows no pill.
+              if (!counts[key] && !on) return null;
               return (
                 <li key={key}>
                   <button
@@ -161,7 +162,6 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                 <thead>
                   <tr className={TH}>
                     <th className="py-3 pr-4 pl-6 font-medium">Store · PO</th>
-                    <th className="py-3 pr-4 font-medium">Sent</th>
                     <th className="py-3 pr-4 font-medium">Arrival</th>
                     <th className="py-3 pr-4 text-right font-medium">Products</th>
                     <th className="py-3 pr-6 text-right font-medium">Value</th>
@@ -184,19 +184,10 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                           <div className="text-xs text-muted-foreground">
                             <span className="font-mono">{r.number}</span>
                             {from && <> · from {from}</>}
-                            {r.sentWithoutPo > 0 && (
-                              <span title="Shipments recorded for this store the same day, outside a purchase order (sent from Inventory).">
-                                {' '}
-                                · {plural(r.sentWithoutPo, 'more product')} sent without a PO
-                              </span>
-                            )}
                           </div>
                         </td>
-                        <td className="py-4 pr-4 whitespace-nowrap tabular-nums">{day(r.shippedOn ?? r.date)}</td>
                         <td className="py-4 pr-4 whitespace-nowrap tabular-nums">
-                          <div>{day(r.arrivesOn)}</div>
-                          {v === 'to_record' && <div className="text-xs text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))]">Arrived, not recorded yet</div>}
-                          {v === 'on_the_way' && <div className="text-xs text-muted-foreground">On the way</div>}
+                          {day(r.arrivesOn)}
                         </td>
                         <td className="py-4 pr-4 text-right font-medium tabular-nums">{r.lines}</td>
                         <td className="py-4 pr-6 text-right tabular-nums">{peso(r.approvedTotal)}</td>
@@ -205,9 +196,8 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                         </td>
                         <td className="relative z-10 py-4 pr-6 whitespace-nowrap">
                           {v === 'received' ? (
-                            <span className="inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-                              Received
-                            </span>
+                            // Nothing left to do: the Received column already says "All received" (Dec 10 simplify pass).
+                            <span className="text-muted-foreground">—</span>
                           ) : v === 'on_the_way' ? (
                             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                               <Truck className="size-3.5" aria-hidden /> Due {day(r.arrivesOn)}
@@ -227,7 +217,7 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                   })}
                   {pageRows.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-6 py-10 text-center text-sm text-muted-foreground">
+                      <td colSpan={6} className="px-6 py-10 text-center text-sm text-muted-foreground">
                         No orders match.
                       </td>
                     </tr>

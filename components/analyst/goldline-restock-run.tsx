@@ -71,6 +71,14 @@ export function lookReason(l: RunLine): string | null {
   if (l.lyUnits.length > 0 && l.lyUnits.every((u) => !u)) return 'No sales last year';
   return null;
 }
+/** The short note by a line's number when it needs a look (Dec 10 simplify pass): what's unusual about it. */
+export function noteOf(l: RunLine): string | null {
+  const r = lookReason(l);
+  if (!r) return null;
+  if (l.warehouseShort) return `capped from ${num(l.rawSend ?? 0)}`;
+  if (l.onHand == null) return 'shelf not counted';
+  return 'no sales last year';
+}
 // A line's name is "Product line · Shade": the shade tells lines apart, so it keeps the ink and the
 // repeated product line goes quiet (stock tables audit, Dec 9). Display only.
 export function splitName(name: string): {line: string | null; shade: string} {
@@ -191,7 +199,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const firstToDecide = [...data.stores].sort((a, b) => b.pending - a.pending)[0]?.pending ? [...data.stores].sort((a, b) => b.pending - a.pending)[0].storeCode : null;
   // One store: the lines Approve N as suggested would send, and how many need a look first.
   const quietIds = store ? (byStore.get(store)?.quiet ?? []) : [];
-  const checkCount = store ? (byStore.get(store)?.check ?? 0) : 0;
   const readyUnits = data.lines.reduce((a, l) => (!l.po && (l.decision === 'approved' || l.decision === 'edited') ? a + (l.finalQty ?? l.suggested ?? 0) : a), 0);
   const skipped = run?.skipped;
 
@@ -409,16 +416,19 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   items={[
                     {key: 'decide', dot: 'var(--sheet-2)', value: num(counts.to_decide), label: `to decide${data.toDecide > counts.to_decide ? ` of ${num(data.toDecide)}` : ''}`},
                     {key: 'units', dot: 'var(--muted-foreground)', value: num(scoped ? scoped.sendUnits : 0), label: 'units to send'},
-                    {key: 'ready', dot: 'var(--status-good)', value: num(quietIds.length), label: 'ready as suggested'},
-                    ...(checkCount ? [{key: 'check', dot: 'var(--status-warn)', value: num(checkCount), label: 'to check first'}] : []),
                     ...(data.newerCounts.includes(store) ? [{key: 'newer', dot: 'var(--status-warn)', value: '', label: 'Sent a newer count', tone: 'warn' as const}] : []),
                   ]}
                 />
               </div>
               {data.canDecide && quietIds.length > 0 && (
-                <Button onClick={() => decide(quietIds, 'approved')} disabled={pending} className="bg-[var(--status-good)] text-white hover:bg-[color-mix(in_oklab,var(--status-good)_88%,black)] dark:text-[var(--background)]">
-                  <Check className="size-4" /> Approve {num(quietIds.length)} as suggested
-                </Button>
+                <span className="flex flex-col items-end gap-1">
+                  <Button onClick={() => decide(quietIds, 'approved')} disabled={pending} className="bg-[var(--status-good)] text-white hover:bg-[color-mix(in_oklab,var(--status-good)_88%,black)] dark:text-[var(--background)]">
+                    <Check className="size-4" /> Approve {num(quietIds.length)} as suggested
+                  </Button>
+                  {(byStore.get(store)?.check ?? 0) > 0 && (
+                    <span className="text-xs text-muted-foreground">Leaves out {num((byStore.get(store)?.check ?? 0))} with a note by the number</span>
+                  )}
+                </span>
               )}
             </div>
           )}
@@ -451,14 +461,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     options={[
                       {value: 'to_decide', label: 'To decide', count: counts.to_decide, dot: 'var(--sheet-2)', hint: 'Lines waiting for your approve, edit or reject'},
                       {value: 'decided', label: 'Decided', count: counts.decided, dot: 'var(--status-good)', hint: 'Lines you approved, edited or rejected for this half month'},
-                      ...(counts.ready > 0 || filter === 'ready'
+                      ...(filter === 'ready'
                         ? ([{value: 'ready', label: 'Ready to send', count: counts.ready, dot: 'var(--status-warn)', hint: 'Approved lines with no purchase order yet. Make purchase orders sends them.'}] as const)
-                        : []),
-                      ...(store
-                        ? ([
-                            {value: 'covered', label: 'Has enough', count: counts.covered, dot: 'var(--muted-foreground)', hint: 'The store already has enough stock, so nothing is sent'},
-                            {value: 'held', label: 'Needs data', count: counts.held, dot: 'var(--status-warn)', hint: 'Coop gives no number until the data is fixed, on the Data check tab'},
-                          ] as const)
                         : []),
                       {value: 'all', label: 'All', count: counts.all, hint: 'Every line for this half month'},
                     ]}
@@ -516,11 +520,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         // the name on every row). Lines come ordered by store.
                         const newStore = !store && (idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode);
                         const storeLines = newStore ? rows.filter((x) => x.storeCode === l.storeCode).length : 0;
-                        // One store, To decide (Dec 9 mockup): "Check first" lines, then "Ready as suggested".
-                        const grouped = Boolean(store) && filter === 'to_decide';
-                        const look = Boolean(lookReason(l));
-                        const newGroup = grouped && (idx === 0 || Boolean(lookReason(pageRows[idx - 1])) !== look);
-                        const groupCount = newGroup ? rows.filter((x) => Boolean(lookReason(x)) === look).length : 0;
                         const leaving = leavingIds.has(l.id);
                         // The Ready to send list names each store and its lines, nothing to decide there.
                         const sq = newStore && filter !== 'ready' ? byStore.get(l.storeCode) : undefined;
@@ -528,19 +527,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         const reason = lookReason(l);
                         return (
                           <Fragment key={l.id}>
-                            {newGroup && (
-                              <tr className="border-b border-border/50 bg-muted/30">
-                                <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-normal">
-                                  <span className="inline-flex items-center gap-2">
-                                    <span aria-hidden className="size-1.5 rounded-full" style={{background: look ? 'var(--status-warn)' : 'var(--status-good)'}} />
-                                    <span className="font-medium text-foreground">
-                                      {look ? 'Check first' : 'Ready as suggested'} · {num(groupCount)}
-                                    </span>
-                                    <span className="text-muted-foreground">{look ? 'each says why under its name' : 'approve one, or all with the button above'}</span>
-                                  </span>
-                                </th>
-                              </tr>
-                            )}
                             {newStore && (
                               <tr className="border-b border-border/50 bg-muted/30">
                                 <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-medium">
@@ -588,7 +574,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                               <th scope="row" className={cn(TD, 'text-left font-normal')}>
                                 <LineName
                                   line={l}
-                                  reason={l.decision === 'pending' ? reason : null}
+                                  reason={null}
                                   working={<Working line={l} months={run.months} lastYear={run.lastYear} />}
                                   chart={
                                     <Link
@@ -612,7 +598,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                               </td>
                               <td className={cn(TD, NUM, 'tabular-nums')}>{l.safety == null ? <span className="text-muted-foreground">—</span> : num(l.safety)}</td>
                               <td className={cn(TD, NUM, 'relative z-10 whitespace-nowrap tabular-nums')}>
-                                <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
+                                <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} note={l.decision === 'pending' ? noteOf(l) : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                               </td>
                               <td className={cn(TD, DECIDE, 'relative z-10')}>
                                 {leaving ? (
@@ -663,7 +649,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         <li data-kept-id={l.id} className={cn('relative flex cursor-pointer flex-col gap-2.5 border-b border-border/50 px-4 py-3.5 transition-colors duration-150 active:bg-muted/40', selected.has(l.id) && 'bg-primary/[0.06]')}>
                           <div className="flex items-start gap-3">
                             <div className="min-w-0 flex-1 text-sm">
-                              <LineName line={l} reason={l.decision === 'pending' ? reason : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
+                              <LineName line={l} reason={null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                             </div>
                             {/* The card opens the product's year of sales, like the row's chart icon on desktop. */}
                             <Link
@@ -677,7 +663,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             <span className="inline-flex items-baseline gap-2 text-sm">
                               <span className="text-xs text-muted-foreground">Send</span>
                               <span className="text-lg tabular-nums">
-                                <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
+                                <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} note={l.decision === 'pending' ? noteOf(l) : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                               </span>
                             </span>
                             <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
@@ -928,9 +914,10 @@ function DecisionCell({
         <>
           {reason ? (
             <TodoChip
-              label={`Approve ${num(l.suggested ?? 0)}`}
+              quiet
+              label="Approve"
               tone="var(--status-good)"
-              hint={`${reason}. Sends ${num(l.suggested ?? 0)} to ${l.storeName ? titleName(l.storeName) : `store ${l.storeCode}`}. Hover the reason to see how Coop got it; change or reject it from the ⋯ menu.`}
+              hint={`Sends ${num(l.suggested ?? 0)} as Coop suggests. ${reason}: hover the note by the number to see how Coop got it. Change or reject it from the ⋯ menu.`}
               onClick={onApprove}
               disabled={pending}
               srSuffix={l.name}
@@ -963,9 +950,10 @@ function DecisionCell({
 }
 
 /** The units to send: Coop's number (a button to change it while the line waits), or the decided one. */
-function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick: boolean; pending: boolean; onEdit: () => void}) {
+function SendValue({line: l, canPick, pending, onEdit, note, working}: {line: RunLine; canPick: boolean; pending: boolean; onEdit: () => void; note?: string | null; working?: React.ReactNode}) {
   return (
-    <>
+    <span className="inline-flex flex-col items-end">
+    <span>
       {/* The cap explains the number, so it sits with it, before the digits so they stay
                                     right-aligned (a covered line's chip already says it). */}
                                                                 {l.state === 'held' ? (
@@ -989,7 +977,13 @@ function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick:
                                 ) : (
                                   <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
                                 )}
-    </>
+    </span>
+      {note && (
+        <Hint hint={<span className="block max-w-sm text-left leading-relaxed">{working}</span>}>
+          <span className="relative z-10 cursor-help text-[11px] whitespace-nowrap text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))]">{note}</span>
+        </Hint>
+      )}
+    </span>
   );
 }
 
