@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P1: Restock without Make run (Dec 9)
+
+Owner 2026-12-09 ("what does Make run do, is it necessary?") chose option A: automatic.
+- **No Make run button.** pg_cron (`supabase/nichido/p17_restock_schedule.sql`) asks the new protected
+  `/api/goldline/restock-run` to make each company's suggestions on the 1st and 16th at 09:30 Manila, reusing
+  the scan pump's vault URL and secret. Same `makeRestockRun`, so decided lines keep their numbers.
+- **Freshness chip** under the suggestions line: green "Up to date", or amber "N stores sent newer counts" with
+  **Update suggestions** (the old confirm dialog, reworded). With no suggestions yet, admins get "Make them now".
+- **Words** (approved Words page): tabs Suggestions · Data check · Accuracy (URLs unchanged); "Enough stock to
+  last until March, based on last year's January to March sales"; "12 of 12 approved as suggested" instead of
+  Hit rate 100%; Has enough, Needs data, Buffer.
+- **One store** opens on what's left to decide and shows only that store's numbers; the group button reads
+  "Approve 32 as suggested"; approving lands as a toast with Undo.
+- **Ready to send** filter (`?show=ready`), the Ship step's target, lists approved lines with no PO yet.
+
 ## Unreleased — Stock pages first glance, P0: one set of stock counts and the step strip (Dec 9)
 
 Owner 2026-12-09 approved the stock-page mockups ("Stock pages mockups.pdf", plan
