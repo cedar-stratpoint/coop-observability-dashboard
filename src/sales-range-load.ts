@@ -6,7 +6,7 @@ import {phDay} from './custom-range';
 import {dailyRowsToDigests} from './daily-sales-digests';
 import {getMarketplaceDaily} from './marketplace-daily-data';
 import {getLazadaLive} from './lazada-live-data';
-import {buildSalesRange, firstDigestDay, offlineInput, resolveSpan, type SalesRangeView, type SpanRequest} from './sales-range';
+import {buildSalesRange, firstDigestDay, offlineInput, readWindow, resolveSpan, type SalesRangeView, type SpanRequest} from './sales-range';
 import {getShopeeAdsWeeks, getShopeeSkuWeeks} from './shopee-weekly-data';
 import {adsWeeksToDigests, skuCoverageNotes, skuWeeksToDigests} from './shopee-weekly-digests';
 import type {DigestArchiveRow} from './types';
@@ -34,9 +34,11 @@ export async function loadSalesRange(span: SpanRequest, digests?: DigestArchiveR
   const first = [firstDigestDay(rows), firstDigestDay(savedDaily)].filter((d): d is string => d !== null).sort()[0] ?? todayDay;
   // Imported weekly Shopee ads and SKU reports feed ad spend, ROAS and top products; the coverage note is worked out for the dates the page will show.
   const dates = resolveSpan(span, {firstDay: first, todayDay});
-  // Lazada live from its API for the dates shown (up to today): one synthetic run created now, so it wins over the digests per day.
+  // Lazada live from its API for the dates shown (up to today) and the span before them (Compare with the span before), so both sides of
+  // the change use the same live basis: one fetch, one synthetic run created now, so it wins over the digests per day.
   // Null (not configured, token expired, API down) leaves the stored digests in charge.
-  const live = await soft(() => getLazadaLive(dates.fromDay, dates.toDay));
+  const liveDays = readWindow(dates.fromDay, dates.toDay, first);
+  const live = await soft(() => getLazadaLive(liveDays.fromDay, liveDays.toDay));
   const dailyDigests = live ? [...savedDaily, live] : savedDaily;
   const weeklyDigests = [...adsWeeksToDigests(adsWeeks ?? []), ...skuWeeksToDigests(skuWeeks ?? [])];
   const view = buildSalesRange({
