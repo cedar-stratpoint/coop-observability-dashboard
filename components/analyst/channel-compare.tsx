@@ -21,6 +21,7 @@ import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} from './playbook';
 import {InfoTip} from './info-tip';
+import {dailyGross} from '../../src/custom-range';
 import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 import type {OfflineEventCosts} from '../../src/offline-event-costs';
@@ -107,7 +108,10 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
             roas: m.roas,
           }
         : null;
-    return {shopee: pick(c.shopee), lazada: pick(c.lazada), website: pick(c.website), offline: null};
+    // Lazada gross: Σ the digest's per-day gross (digests built since 2026-12-09 keep revenue = Net, price − Zoomy's vouchers).
+    const lazada = pick(c.lazada);
+    const lzGross = dailyGross(d.daily?.lazada);
+    return {shopee: pick(c.shopee), lazada: lazada && {...lazada, gross: lzGross ?? lazada.revenue}, website: pick(c.website), offline: null};
   }
   const sh = d.shopee?.sales?.figures;
   const lz = d.lazada?.sales?.figures;
@@ -127,10 +131,11 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
   };
 }
 
+// A marketplace's gross is the one its source gives (Lazada: the digest's per-day `gross`, price before vouchers), else its revenue.
 const withMarketplaceGross = (m: Record<Channel, ChannelMetrics | null>): Record<Channel, ChannelMetrics | null> => ({
   ...m,
-  shopee: m.shopee && {...m.shopee, gross: m.shopee.revenue},
-  lazada: m.lazada && {...m.lazada, gross: m.lazada.revenue},
+  shopee: m.shopee && {...m.shopee, gross: m.shopee.gross ?? m.shopee.revenue},
+  lazada: m.lazada && {...m.lazada, gross: m.lazada.gross ?? m.lazada.revenue},
 });
 
 // A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
