@@ -29,7 +29,7 @@ import {NumberDialog, priceSubmit, ShipmentDialog, SupplySettingsDialog, warehou
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
 import {cn} from '@/lib/utils';
 import {InfoTip} from '@/components/analyst/info-tip';
-import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
+import {stockPeso, GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 import {CODE, Exception, Figure, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 export type BoardViewData = {
@@ -1122,7 +1122,7 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
   );
 }
 
-const pesoShort = (n: number) => `₱${new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: n >= 1e6 ? 2 : 0}).format(n)}`;
+const pesoShort = stockPeso;
 
 /**
  * What the stock is worth, and how much of it is moving (Dec 9, owner: the value strip "looks flat, and
