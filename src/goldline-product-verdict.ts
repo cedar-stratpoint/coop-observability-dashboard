@@ -147,9 +147,18 @@ export function allStoresVerdict(data: ProductViewData): Verdict {
       text: ` ${missing.length <= 3 ? joinAnd(missing.map((r) => storeName(r.code, r.name))) : `${missing.length} stores`} left it off ${missing.length === 1 ? 'its' : 'their'} last count.`,
     });
   // All stores: no number on the card's button (owner, Dec 9). Each store's job (Ship now, Order 8) is on
-  // its own row in By store, so the card only opens Restock, quietly.
+  // its own row in By store, so the card only opens Restock, quietly; its hover gives each store's reason.
   const order = 0;
-  const why = null;
+  const reason = (r: (typeof rows)[number]) => {
+    const name = storeName(r.code, r.name);
+    const tops =
+      r.suggestedOrder > 0 && r.onHand != null && r.cycleDays
+        ? `, brings its shelf to ${r.onHand + r.suggestedOrder}, ${coverWords(r.cycleDays * 2)} at its recent pace`
+        : '';
+    if (r.status === 'out') return r.suggestedOrder > 0 ? `${name}: out. Order ${r.suggestedOrder}${tops}.` : `${name}: out, with no recent sales to size an order.`;
+    return r.suggestedOrder > 0 ? `${name}: order ${r.suggestedOrder}${tops}.` : `${name}: running low, no order size yet.`;
+  };
+  const why = needing.length ? needing.slice(0, 5).map(reason).join('\n') + (needing.length > 5 ? `\n${needing.length - 5} more in By store.` : '') : null;
 
   if (!needing.length) {
     if (t.storesCounted === 0)
