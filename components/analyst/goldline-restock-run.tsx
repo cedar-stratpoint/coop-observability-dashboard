@@ -183,7 +183,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
   // A store's own numbers when one is open (Dec 9 plan, P1: no company figures in a store's view).
   const scoped = store ? (data.stores.find((s) => s.storeCode === store) ?? null) : null;
-  const asSuggested = (scoped ? [scoped] : data.stores).reduce((a, s) => ({approved: a.approved + s.approved, decided: a.decided + s.decided}), {approved: 0, decided: 0});
   const byStore = useMemo(() => {
     const m = new Map<string, {quiet: string[]; check: number}>();
     for (const l of data.lines) {
@@ -315,10 +314,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
             </div>
             <Pills
               items={[
-                {key: 'decide', dot: 'var(--sheet-2)', value: num(data.toDecide), label: 'to decide'},
+                // Dec 10 (owner: "Does these things provide value?"): "to decide" repeated the step strip and
+                // "approved as suggested" is the Accuracy tab's; both went. Stores reads as N of all stores.
                 {key: 'units', dot: 'var(--muted-foreground)', value: num(sendUnits), label: 'units to send'},
-                ...(asSuggested.decided ? [{key: 'as', dot: 'var(--status-good)', value: `${num(asSuggested.approved)} of ${num(asSuggested.decided)}`, label: 'approved as suggested', href: '/stock/restock?tab=hits'}] : []),
-                {key: 'stores', dot: 'var(--muted-foreground)', value: num(data.stores.length), label: `stores ready${skipped && skipped.no_count.stores ? ` · ${num(skipped.no_count.stores)} waiting on a count` : ''}`, title: notInRunTitle},
+                {key: 'stores', dot: 'var(--muted-foreground)', value: `${num(data.stores.length)} of ${num(data.stores.length + (skipped?.no_count.stores ?? 0))}`, label: 'stores counted', title: notInRunTitle},
                 ...(data.warehouseSample ? [{key: 'sample', dot: 'var(--status-warn)', value: '', label: 'Warehouse counts are sample data', tone: 'warn' as const, title: "Warehouse stock is still sample data, so the cap on suggestions isn't real yet. Enter real counts on the Inventory board."}] : []),
               ]}
             />
@@ -437,12 +436,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           {!store && filter !== 'ready' && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={openStore} />}
           {/* The Ship step on Restock (owner, Dec 9: "clicking Ship should show the appropriate view"): the
               approved lines with no purchase order yet, ready for Make purchase orders. */}
-          {!store && filter === 'ready' && (
+          {!store && filter === 'ready' && counts.ready > 0 && (
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="font-heading text-xl font-semibold tracking-tight">
                 Ready to send <span className="font-sans text-sm font-normal text-muted-foreground">· {num(counts.ready)} {counts.ready === 1 ? 'line' : 'lines'}{data.toOrder.stores ? ` at ${num(data.toOrder.stores)} ${data.toOrder.stores === 1 ? 'store' : 'stores'}` : ''}</span>
               </h2>
-              <p className="text-sm text-muted-foreground">{counts.ready ? 'Approved, with no purchase order yet. Make purchase orders sends them from the warehouse.' : 'Nothing approved is waiting. Approve lines first.'}</p>
+              {counts.ready > 0 && <p className="text-sm text-muted-foreground">Approved, with no purchase order yet. Make purchase orders sends them from the warehouse.</p>}
             </div>
           )}
 
@@ -451,6 +450,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           {(store || filter === 'ready') && (
           <Card className="py-0">
             <CardContent className="flex flex-col gap-0 px-0 pt-0 pb-0">
+              {/* Dec 10 (owner: Ship, then All, landed on the store list): the Ship view has no filter row; the step
+                  strip moves between Decide and Ship. */}
+              {filter !== 'ready' && (
               <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-4">
                 <div className={GL_SCROLL_ROW_MOBILE}>
                   <SegmentedControl<Filter>
@@ -461,16 +463,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     options={[
                       {value: 'to_decide', label: 'To decide', count: counts.to_decide, dot: 'var(--sheet-2)', hint: 'Lines waiting for your approve, edit or reject'},
                       {value: 'decided', label: 'Decided', count: counts.decided, dot: 'var(--status-good)', hint: 'Lines you approved, edited or rejected for this half month'},
-                      ...(filter === 'ready'
-                        ? ([{value: 'ready', label: 'Ready to send', count: counts.ready, dot: 'var(--status-warn)', hint: 'Approved lines with no purchase order yet. Make purchase orders sends them.'}] as const)
-                        : []),
                       {value: 'all', label: 'All', count: counts.all, hint: 'Every line for this half month'},
                     ]}
                   />
                 </div>
-                {data.canDecide &&
-                  null}
               </div>
+              )}
 
               {rows.length === 0 && filter === 'to_decide' && counts.decided > 0 ? (
                 // Peak-end (Dec 3 UI/UX laws audit, 04): the last decision lands on its real totals and the one next step.
@@ -490,6 +488,22 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   ) : (
                     <Link href="/stock/orders" className={buttonVariants({variant: 'outline'})}>
                       Open Orders
+                    </Link>
+                  )}
+                </ClearedState>
+              ) : rows.length === 0 && filter === 'ready' ? (
+                <ClearedState
+                  compact
+                  title="Nothing to ship"
+                  body={counts.decided > 0 ? 'Every approved line is already on a purchase order.' : 'Lines you approve on Decide wait here for their purchase orders.'}
+                >
+                  {counts.decided > 0 ? (
+                    <Link href="/stock/orders" className={buttonVariants({variant: 'outline'})}>
+                      Open Orders
+                    </Link>
+                  ) : (
+                    <Link href="/stock/restock" className={buttonVariants({variant: 'outline'})}>
+                      Go to Decide
                     </Link>
                   )}
                 </ClearedState>
