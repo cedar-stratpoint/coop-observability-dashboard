@@ -22,6 +22,7 @@ export function DateField({
   onChange,
   labelId,
   allowFuture = true,
+  min,
   className,
 }: {
   /** YYYY-MM-DD */
@@ -30,6 +31,8 @@ export function DateField({
   /** The visible label's id, so the button is announced with it. */
   labelId?: string;
   allowFuture?: boolean;
+  /** Earliest pickable day, YYYY-MM-DD (a delivery can't arrive before it was sent). */
+  min?: string;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -61,6 +64,7 @@ export function DateField({
             <Calendar
               value={{start: value || null, end: value || null}}
               allowFuture={allowFuture}
+              min={min}
               onChange={(next) => {
                 // The range calendar starts a new range on a pick; its first day is the date.
                 const d = next.start ?? next.end;
@@ -72,7 +76,7 @@ export function DateField({
               <button
                 type="button"
                 onClick={() => pick(today)}
-                disabled={value === today}
+                disabled={value === today || (min != null && today < min)}
                 className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium transition-[background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100 focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none motion-reduce:active:scale-100"
               >
                 Today
