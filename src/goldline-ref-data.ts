@@ -29,6 +29,8 @@ export const glTags = {
   poForm: (companyId: string) => `gl-po-form:${companyId}`,
   /** Review marks and Coop's checks: drops the drawer's Flags count when a flag changes. */
   flags: (companyId: string) => `gl-flags:${companyId}`,
+  /** Restock decisions, purchase orders, shipments and receipts: drops the stock to-do counts (Count › Decide › Ship › Receive). */
+  stock: (companyId: string) => `gl-stock:${companyId}`,
 };
 
 export type GlProduct = {

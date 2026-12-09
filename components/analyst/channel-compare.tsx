@@ -21,8 +21,12 @@ import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} from './playbook';
 import {InfoTip} from './info-tip';
-import {GROSS_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
+import {dailyGross} from '../../src/custom-range';
+import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
+import type {OfflineEventCosts} from '../../src/offline-event-costs';
+import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
+import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
@@ -59,9 +63,9 @@ function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp):
   const f = (figs ?? []).find((x) => re.test(x.label) && (!exclude || !exclude.test(x.label)));
   return f ? f.value : null;
 }
-// gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and a custom range's Website (line items) carry it. The stamped
-// digest comparison has no gross, so Shopee, Lazada and the week's Website read "—" in Gross.
-type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null};
+// gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and Website (CRM line items, passed in for the week) carry it.
+// Shopee and Lazada: their stored sales totals are already gross (Shopee confirmed-order sales, Lazada order.price before vouchers).
+type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null; /** BHR-15: Offline only, what its Net takes out. */ eventCosts?: OfflineEventCosts | null};
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
 // shopee/lazada: summed from the digest's per-day series; undefined when the row
@@ -105,7 +109,10 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
             roas: m.roas,
           }
         : null;
-    return {shopee: pick(c.shopee), lazada: pick(c.lazada), website: pick(c.website), offline: null};
+    // Lazada gross: Σ the digest's per-day gross (digests built since 2026-12-09 keep revenue = Net, price − Zoomy's vouchers).
+    const lazada = pick(c.lazada);
+    const lzGross = dailyGross(d.daily?.lazada);
+    return {shopee: pick(c.shopee), lazada: lazada && {...lazada, gross: lzGross ?? lazada.revenue}, website: pick(c.website), offline: null};
   }
   const sh = d.shopee?.sales?.figures;
   const lz = d.lazada?.sales?.figures;
@@ -125,7 +132,15 @@ function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics |
   };
 }
 
-const money = (n: number) => `₱${n.toLocaleString(undefined, {maximumFractionDigits: n < 100 ? 2 : 0})}`;
+// A marketplace's gross is the one its source gives (Lazada: the digest's per-day `gross`, price before vouchers), else its revenue.
+const withMarketplaceGross = (m: Record<Channel, ChannelMetrics | null>): Record<Channel, ChannelMetrics | null> => ({
+  ...m,
+  shopee: m.shopee && {...m.shopee, gross: m.shopee.gross ?? m.shopee.revenue},
+  lazada: m.lazada && {...m.lazada, gross: m.lazada.gross ?? m.lazada.revenue},
+});
+
+// A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
+const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString(undefined, {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0})}`;
 const fmt = (m: Metric, n: number) => {
   const meta = METRICS.find((x) => x.key === m);
   if (meta?.ratio) return `${n.toFixed(2)}×`;
@@ -135,7 +150,7 @@ const fmt = (m: Metric, n: number) => {
 // ── comparison chart ─────────────────────────────────────────────────────────────
 function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metrics: Record<Channel, ChannelMetrics | null>; channels: Channel[]; metric: Metric; setMetric: (m: Metric) => void; custom?: CustomView | null}) {
   // Revenue's Gross | Net switch (SALES-GN-01): Net is today's number and the default.
-  const [basis, setBasis] = useState<RevenueBasis>('net');
+  const [basis, setBasis] = useState<RevenueBasis>('gross'); // owner 2026-12-07: Gross is the default
   const isGross = metric === 'revenue' && basis === 'gross';
   // Ad-spend / ROAS: show every channel with a value of 0 when it has no spend
   // (rather than dropping it), so the comparison reads at a glance. Not under a
@@ -151,9 +166,11 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
     // In Gross a channel with sales but no gross keeps its column and reads "—".
     .filter((r): r is {c: Channel; value: number | null} => r.value != null || (isGross && net(r.c) != null));
   const max = Math.max(1, ...rows.map((r) => r.value ?? 0));
+  // BHR-15: Offline's Net is after event costs; its breakdown and the "not in yet" note show only on Revenue · Net.
+  const offlineNet = metric === 'revenue' && basis === 'net' && channels.includes('offline') && metrics.offline?.revenue != null ? metrics.offline.eventCosts ?? null : null;
   const grossNotes = grossGapNotes(
     channels.filter((c) => net(c) != null).map((c) => ({channel: c, revenue: net(c), gross: metrics[c]?.gross})),
-    custom ? {} : {website: 'not in the weekly digest; pick dates to see it'},
+    custom ? {} : {website: 'could not read the week’s website orders'},
   );
 
   return (
@@ -161,7 +178,7 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
       <CardContent className="p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-            Compare channels <InfoTip text={isGross ? GROSS_HINT : METRIC_HINTS[metric]} />
+            Compare channels <InfoTip text={isGross ? GROSS_HINT : metric === 'revenue' ? NET_HINT_WEEK : METRIC_HINTS[metric]} />
           </div>
           <div className="max-md:-mx-1 max-md:overflow-x-auto max-md:px-1">
           <div
@@ -224,7 +241,11 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
                     <div className="text-[15px] font-semibold text-muted-foreground" aria-label={`${meta.label}: no gross figure`}>—</div>
                   ) : (
                     <>
-                      <div className="max-w-full truncate text-[15px] font-semibold tabular-nums text-foreground">{fmt(metric, value)}</div>
+                      <div className="flex max-w-full items-center text-[15px] font-semibold tabular-nums text-foreground">
+                        <span className="truncate">{fmt(metric, value)}</span>
+                        {offlineNet && c === 'offline' && <OfflineNetTip posNet={metrics.offline?.revenue as number} costs={offlineNet} />}
+                        {metric === 'revenue' && c === 'lazada' && metrics.lazada?.revenue != null && metrics.lazada.gross != null && <LazadaRevenueTip gross={metrics.lazada.gross} net={metrics.lazada.revenue} basis={basis} />}
+                      </div>
                       <div
                         className="w-full max-w-[112px] rounded-t-xl shadow-sm transition-all"
                         style={{
@@ -271,6 +292,7 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
               : `No ${METRICS.find((m) => m.key === metric)?.label.toLowerCase()} data for ${names} in this window.`;
           return <p className="mt-3 text-[11px] text-muted-foreground">{why}{fullOnly.length ? ` ${fullOnlyNote(fullOnly)}` : ''}</p>;
         })()}
+        <OfflineNetNote costs={offlineNet} />
       </CardContent>
     </Card>
   );
@@ -567,7 +589,7 @@ function ChannelDetail({channel, row}: {channel: Channel; row: DigestArchiveRow}
 }
 
 // ── the unified overview ─────────────────────────────────────────────────────────
-export function ChannelOverview({row, priorRow, initialChannels, offline, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
+export function ChannelOverview({row, priorRow, initialChannels, offline, websiteGross, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; /** The week's Website gross from CRM orders (the digest has none). */ websiteGross?: number | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   // The card is about the data as a whole (every missing day), not the week on screen.
   const syncView = sync.status;
@@ -583,9 +605,12 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, custom
   const metrics = useMemo(
     () =>
       custom
-        ? {shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null}
-        : {...channelMetrics(row), offline: offline ?? null},
-    [row, offline, custom],
+        ? withMarketplaceGross({shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null})
+        : (() => {
+            const m = channelMetrics(row);
+            return withMarketplaceGross({...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null});
+          })(),
+    [row, offline, websiteGross, custom],
   );
   // No like-for-like prior for an arbitrary range → no deltas.
   const priorMetrics = useMemo(() => (priorRow && !custom ? channelMetrics(priorRow) : null), [priorRow, custom]);

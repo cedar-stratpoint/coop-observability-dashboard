@@ -94,20 +94,31 @@ function Stats({n, h = 'h-[7.25rem]', cols = 'sm:grid-cols-2 lg:grid-cols-4', ic
 
 // ─── Pages ──────────────────────────────────────────────────────────────────────────────
 
-/** Home / Overview: greeting, three KPI cards, the 12-month chart beside top categories. */
+/** Home / Overview: greeting and freshness chip, Needs you (Scans, Stock, the step strip), three KPI cards, the 12-month chart beside top categories. */
 export function OverviewSkeleton() {
   const bars = [52, 58, 100, 56, 52, 64, 50, 56, 62, 50, 48, 72];
   return (
     <Shell label="overview" className={GL_PAGE}>
       <Head title="w-72" sub={['w-56']} right={pill('w-32', 'h-7')} />
-      <div className="flex flex-col gap-2.5">
+      {/* Needs you in two groups, Scans and Stock, then the step strip (Dec 9 first-glance P4). */}
+      <div className="flex flex-col gap-3">
         <Bone className="h-3.5 w-28" />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {Array.from({length: 3}, (_, i) => (
-            <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between gap-3 px-4')}>
-              <Bone className="h-3.5 w-40" />
-              <Bone className="h-6 w-20 rounded-full" />
+        {[3, 2].map((n, g) => (
+          <div key={g} className="flex flex-col gap-2">
+            <Bone className="h-3 w-12" />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {Array.from({length: n}, (_, i) => (
+                <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between gap-3 px-4')}>
+                  <Bone className="h-3.5 w-40" />
+                  <Bone className="h-6 w-20 rounded-full" />
+                </div>
+              ))}
             </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2 pt-1">
+          {[150, 150, 150, 140].map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
       </div>
@@ -397,40 +408,34 @@ function BaScorecardBody() {
   );
 }
 
-/** Inventory board: store picker and actions, the scans banner, the action cards, the product table. */
+/** Inventory board (Dec 9 first-glance P2): icon header with picker and actions, the step strip, the job pills and value line, the product table. */
 export function InventorySkeleton() {
   return (
     <Shell label="inventory" className={GL_PAGE}>
-      <Head title="w-40" sub={['w-56']} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Bone className="h-9 w-64 rounded-lg" />
-        <div className="ml-auto flex gap-2">
-          {button('w-24')}
-          {button('w-32')}
-          {button('w-36')}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <Bone className="size-11 rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Bone className="h-6 w-36" />
+            <Bone className="h-3 w-72" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Bone className="h-9 w-64 rounded-lg" />
+          <Bone className="size-9 rounded-lg" />
+          {button('w-40')}
         </div>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({length: 4}, (_, i) => (
-          <div key={i} className={cn(CARD, 'flex h-[4.75rem] items-center gap-3 px-4')}>
-            <Bone className="size-9 rounded-full" />
-            <div className="flex flex-col gap-2">
-              <Bone className="h-4 w-32" />
-              <Bone className="h-2.5 w-40" />
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[220, 150, 130, 140].map((w) => (
+          <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
         ))}
       </div>
-      <div className={cn(CARD, 'flex h-[5.25rem] items-center gap-10 px-5')}>
-        <div className="flex flex-col gap-2">
-          <Bone className="h-2.5 w-20" />
-          <Bone className="h-5 w-28" />
-          <Bone className="h-2.5 w-48" />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Bone className="h-2.5 w-36" />
-          <Bone className="h-5 w-40" />
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[140, 140, 170, 170].map((w, i) => (
+          <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+        ))}
+        <Bone className="ml-1 h-3 w-72" />
       </div>
       <TableCard rows={10} cols={['w-48', 'w-12', 'w-12', 'w-14', 'w-16', 'w-10', 'w-12']} />
     </Shell>
@@ -538,7 +543,7 @@ export function PoFormSkeleton() {
   );
 }
 
-/** Restock: title and Make run, the tabs, the run's line and controls, the summary, the decision table. */
+/** Restock: title, the step strip, the tabs, the suggestions' line and controls, the summary, the decision table. */
 export function RestockSkeleton() {
   return (
     <Shell label="restock" className={cn(GL_PAGE, 'min-w-0')}>
@@ -547,12 +552,16 @@ export function RestockSkeleton() {
           <div className="flex items-end gap-3">
             <Bone className="h-8 w-36" />
           </div>
-          <Bone className="h-10 w-32 rounded-full" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[150, 130, 110, 140].map((w) => (
+            <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+          ))}
         </div>
         <div className="flex gap-8 border-b border-border pb-3">
-          <Bone className="h-4 w-10" />
-          <Bone className="h-4 w-14" />
           <Bone className="h-4 w-20" />
+          <Bone className="h-4 w-20" />
+          <Bone className="h-4 w-16" />
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -772,12 +781,27 @@ export function HealthSkeleton() {
   );
 }
 
-/** Orders: title, the month picker, one month's dates table. */
+/** Orders (Dec 9 first-glance P3): icon header and search, the step strip, the status filter, one list of orders. */
 export function OrdersSkeleton() {
   return (
     <Shell label="orders" className={GL_PAGE}>
-      <Head title="w-28" sub={['w-80']} right={<div className="flex items-center gap-1">{button('w-8')}<Bone className="h-9 w-52 rounded-lg" />{button('w-8')}</div>} />
-      <TableCard rows={6} toolbar={false} cols={['w-32', 'w-10', 'w-24', 'w-20', 'w-28']} tall />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <Bone className="size-11 rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Bone className="h-6 w-28" />
+            <Bone className="h-3 w-72" />
+          </div>
+        </div>
+        <Bone className="h-9 w-60 rounded-lg" />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[150, 130, 110, 140].map((w) => (
+          <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+        ))}
+      </div>
+      <Bone className="h-9 w-[34rem] max-w-full rounded-full" />
+      <TableCard rows={4} toolbar={false} cols={['w-40', 'w-14', 'w-20', 'w-10', 'w-16', 'w-24', 'w-28']} tall />
     </Shell>
   );
 }

@@ -16,10 +16,11 @@ import {AlertTriangle, ArrowLeft, CalendarClock, ChartColumn, Check, ChevronDown
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
+import {coverLine} from '@/src/goldline-cover-line';
 import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {keptId, leaveList, ReturnLink, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
-import {RestockActionBone, RestockViewSkeleton} from '@/components/analyst/skeletons';
+import {RestockViewSkeleton} from '@/components/analyst/skeletons';
 import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
 import {RowProgress} from '@/components/analyst/row-progress';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
@@ -47,8 +48,10 @@ export type RestockRunViewData = RestockRunData & {
   nav: React.ReactNode;
 };
 
-type Filter = 'to_decide' | 'decided' | 'send' | 'covered' | 'held' | 'all';
-const FILTER_KEYS: Record<Filter, true> = {to_decide: true, decided: true, send: true, covered: true, held: true, all: true};
+type Filter = 'to_decide' | 'decided' | 'ready' | 'send' | 'covered' | 'held' | 'all';
+const FILTER_KEYS: Record<Filter, true> = {to_decide: true, decided: true, ready: true, send: true, covered: true, held: true, all: true};
+/** Approved or edited with units to send and no purchase order yet: the Ship step's lines (Dec 9). */
+const isReady = (l: RunLine) => (l.decision === 'approved' || l.decision === 'edited') && (l.finalQty ?? 0) > 0 && !l.po;
 
 const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: string | null}> = {
   approved: {label: 'Approved', tone: 'var(--status-good)'},
@@ -86,7 +89,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const {run, store} = data;
   const [lp, setLp] = useListParams(RUN_LIST);
   const {leave} = useReturnTrip('restock');
-  const filter: Filter = (Object.hasOwn(FILTER_KEYS, lp.show) ? lp.show : store ? 'all' : 'to_decide') as Filter;
+  // A store opens on what's left to decide, or on all its lines once nothing is (Dec 9 plan, P1).
+  const storePending = store ? data.lines.some((l) => l.state === 'send' && l.decision === 'pending') : true;
+  const defaultFilter: Filter = store && !storePending ? 'all' : 'to_decide';
+  const filter: Filter = (Object.hasOwn(FILTER_KEYS, lp.show) ? lp.show : defaultFilter) as Filter;
   const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
   const setPage = (n: number) => setLp({page: String(n)});
   const [pageSize, setPageSize] = usePageSize('restock-run');
@@ -136,9 +142,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   };
 
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = {to_decide: 0, decided: 0, send: 0, covered: 0, held: 0, all: data.lines.length};
+    const c: Record<Filter, number> = {to_decide: 0, decided: 0, ready: 0, send: 0, covered: 0, held: 0, all: data.lines.length};
     for (const l of data.lines) {
       c[l.state]++;
+      if (isReady(l)) c.ready++;
       if (l.state === 'send') c[l.decision === 'pending' ? 'to_decide' : 'decided']++;
     }
     return c;
@@ -146,7 +153,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const rows = useMemo(
     () =>
       data.lines.filter((l) =>
-        filter === 'all' ? true : filter === 'to_decide' ? l.state === 'send' && l.decision === 'pending' : filter === 'decided' ? l.state === 'send' && l.decision !== 'pending' : l.state === filter,
+        filter === 'all' ? true : filter === 'ready' ? isReady(l) : filter === 'to_decide' ? l.state === 'send' && l.decision === 'pending' : filter === 'decided' ? l.state === 'send' && l.decision !== 'pending' : l.state === filter,
       ),
     [data.lines, filter],
   );
@@ -156,6 +163,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const selectable = pageRows.filter((l) => l.state === 'send' && l.decision === 'pending');
   const allOnPage = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
+  // A store's own numbers when one is open (Dec 9 plan, P1: no company figures in a store's view).
+  const scoped = store ? (data.stores.find((s) => s.storeCode === store) ?? null) : null;
+  const asSuggested = (scoped ? [scoped] : data.stores).reduce((a, s) => ({approved: a.approved + s.approved, decided: a.decided + s.decided}), {approved: 0, decided: 0});
   const byStore = useMemo(() => {
     const m = new Map<string, {quiet: string[]; check: number}>();
     for (const l of data.lines) {
@@ -177,9 +187,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       const res = await decideRecommendationsAction({company: data.company, ids, decision, ...extra});
       if (!res.ok) return setError(res.error);
       setSelected(new Set());
-      setNotice(decision === 'approved' ? `Approved ${num(res.changed)} ${res.changed === 1 ? 'line' : 'lines'}.` : decision === 'pending' ? 'Decision undone.' : 'Saved.');
       done?.();
       router.refresh();
+      // Approvals land as a toast with Undo (Dec 9 Motion page); undoing puts them back to decide.
+      if (decision === 'approved') toast({kind: 'ok', text: `Approved ${num(res.changed)} ${res.changed === 1 ? 'line' : 'lines'}.`, action: {label: 'Undo', onClick: () => decide(ids, 'pending')}});
+      else setNotice(decision === 'pending' ? 'Back to decide.' : 'Saved.');
     });
   };
   const makeRun = () => {
@@ -193,7 +205,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
         res = await makeRestockRunAction({company: data.company, runDate: data.runDate});
       } catch {
         // The connection dropped: nothing was saved on our side, say so plainly.
-        toast({kind: 'error', text: "Couldn't reach Coop, so the run wasn't made. Check your connection and try again."});
+        toast({kind: 'error', text: "Couldn't reach Coop, so the suggestions weren't updated. Check your connection and try again."});
         return;
       }
       if (!res.ok) {
@@ -203,7 +215,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       router.refresh();
       toast({
         kind: 'ok',
-        text: `${run ? 'Run made again' : 'Run made'}: ${num(res.saved)} lines from stores with a counted form.${run && kept ? ` Your ${num(kept)} ${kept === 1 ? 'decision stays' : 'decisions stay'} as they were.` : ''}`,
+        text: `${run ? 'Suggestions updated' : 'Suggestions made'}: ${num(res.saved)} lines from stores with a counted form.${run && kept ? ` Your ${num(kept)} ${kept === 1 ? 'decision stays' : 'decisions stay'} as they were.` : ''}`,
       });
     });
   };
@@ -229,7 +241,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
     return next;
   };
 
-  const madeBy = run?.updatedBy ? run.updatedBy.split('@')[0] : null;
+  // 'schedule' = made by the 1st/16th job (p17), not a person.
+  const madeBy = run?.updatedBy === 'schedule' ? 'Coop, on schedule' : run?.updatedBy ? run.updatedBy.split('@')[0] : null;
   const notInRun = skipped
     ? [
         skipped.no_count.stores > 0 && `${num(skipped.no_count.stores)} waiting on a form`,
@@ -254,31 +267,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 </span>
               </Button>
             )}
-            <RestockBody tab="run" fallback={<RestockActionBone />}>
-            <Tooltip.Provider delay={350} closeDelay={60}>
-              <Hint
-                side="bottom"
-                hint={
-                  !data.canMakeRun
-                    ? 'Company-wide admins make the run.'
-                    : run
-                      ? "Works out every store's lines again from the latest counts. Lines you've decided keep their numbers."
-                      : "Works out what each store should get, from its latest count and last year's sales."
-                }
-              >
-                <Button
-                  variant={run ? 'outline' : 'default'}
-                  onClick={() => (run ? setConfirmRun(true) : makeRun())}
-                  disabled={making || pending || !data.canMakeRun || !data.configured}
-                  aria-busy={making || undefined}
-                  className="transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] motion-reduce:active:scale-100"
-                >
-                  {making ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />}{' '}
-                  {making ? 'Making the run…' : run ? 'Make run again' : 'Make run'}
-                </Button>
-              </Hint>
-            </Tooltip.Provider>
-            </RestockBody>
           </div>
         </div>
         {data.nav}
@@ -290,14 +278,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
             {run ? (
               <>
                 <p className="text-pretty">
-                  <span className="font-medium">Covers {span(run.months)}</span>
-                  <span className="text-muted-foreground">
-                    {' '}
-                    · {cap(half(run.cycle))} run, from last year&apos;s {span(run.lastYear)}
-                  </span>
+                  <span className="font-medium">{coverLine(run.months, run.lastYear)}</span>
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Made {stamp(run.updatedAt)}
+                  Suggestions for the {half(run.cycle)}, made {stamp(run.updatedAt)}
                   {madeBy && (
                     <>
                       {' '}
@@ -306,9 +290,16 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   )}
                   , for {fmtDay(run.runDate)}
                 </p>
+                <Fresh
+                  newer={data.newerCounts}
+                  canUpdate={data.canMakeRun && !data.preview}
+                  busy={making || pending}
+                  making={making}
+                  onUpdate={() => setConfirmRun(true)}
+                />
               </>
             ) : (
-              <p className="max-w-[60ch] text-muted-foreground text-pretty">No run for the {half(data.cycle)} yet.</p>
+              <p className="max-w-[60ch] text-muted-foreground text-pretty">No suggestions for the {half(data.cycle)} yet.</p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -338,7 +329,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
 
       {making && (
         <div role="status" className="relative -mt-2 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-[var(--elev-1)]">
-          <p className="font-medium">Making the {half(data.cycle)} run…</p>
+          <p className="font-medium">Updating the suggestions for the {half(data.cycle)}…</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Working out each store&apos;s lines from its latest count and last year&apos;s sales. {run && counts.decided ? `Your ${num(counts.decided)} decided ${counts.decided === 1 ? 'line keeps its number' : 'lines keep their numbers'}.` : ''}
           </p>
@@ -357,8 +348,15 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           The restock reads the Nichido database, which isn&apos;t set up in this environment.
         </EmptyCard>
       ) : !run ? (
-        <EmptyCard icon={PackageCheck} title="Make the run after each form">
-          Coop checks whether each store has enough for the coming months plus safety stock, and suggests what to send. Lines that need a check first are on the Inputs tab.
+        <EmptyCard icon={PackageCheck} title={`No suggestions for the ${half(data.cycle)} yet`}>
+          Coop makes them on the 1st and 16th from each store&apos;s latest count and last year&apos;s sales. Lines that need a check first are on the Data check tab.
+          {data.canMakeRun && !data.preview && (
+            <span className="mt-4 flex justify-center">
+              <Button onClick={makeRun} disabled={making || pending} aria-busy={making || undefined}>
+                {making ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />} {making ? 'Making suggestions…' : 'Make them now'}
+              </Button>
+            </span>
+          )}
         </EmptyCard>
       ) : (
         <>
@@ -379,30 +377,35 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           )}
           <Card className="py-0">
             <dl className="grid grid-cols-2 lg:grid-cols-4">
-              <Stat i={0} label="To decide" value={num(data.toDecide)} sub="lines to review" valueClassName={data.toDecide ? 'text-[var(--status-warn)]' : undefined} />
-              <Stat i={1} label="Units to send" value={num(sendUnits)} sub="across every store" />
+              <Stat i={0} label="To decide" value={num(store ? counts.to_decide : data.toDecide)} sub={store ? 'lines at this store' : 'lines to review'} valueClassName={(store ? counts.to_decide : data.toDecide) ? 'text-[var(--status-warn)]' : undefined} />
+              <Stat i={1} label="Units to send" value={num(scoped ? scoped.sendUnits : sendUnits)} sub={store ? 'to this store' : 'across every store'} />
               <Stat
                 i={2}
-                label="Hit rate"
-                value={pct(data.score)}
+                label="As suggested"
+                value={asSuggested.decided ? `${num(asSuggested.approved)} of ${num(asSuggested.decided)}` : 'None yet'}
                 sub={
                   <>
-                    approved as is ·{' '}
+                    approved as suggested ·{' '}
                     <Link href="/stock/restock?tab=hits" className="underline underline-offset-4 hover:text-foreground">
-                      Hit or miss
+                      Accuracy
                     </Link>
                   </>
                 }
               />
-              <Stat i={3} label="Stores" value={num(data.stores.length)} sub={notInRun ? <span title={notInRunTitle}>{notInRun}</span> : 'with a counted form'} />
+              {store ? (
+                <Stat i={3} label="Lines" value={num(counts.all)} sub={`${num(counts.covered)} with enough · ${num(counts.held)} need data`} />
+              ) : (
+                <Stat i={3} label="Stores" value={num(data.stores.length)} sub={notInRun ? <span title={notInRunTitle}>{notInRun}</span> : 'with a counted form'} />
+              )}
             </dl>
           </Card>
 
           {/* Which store first (stock tables audit, Dec 9): above the lines, not under 20 of them and a pager. */}
           {!store && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={openStore} />}
 
-          {/* All stores shows By store only (Dec 9, owner ask); a store's lines open when you pick it. */}
-          {store && (
+          {/* All stores shows By store only (Dec 9, owner ask); a store's lines open when you pick it. The Ship
+              step's "ready to send" list (?show=ready) is the one all-stores line list. */}
+          {(store || filter === 'ready') && (
           <Card className="py-0">
             <CardContent className="flex flex-col gap-0 px-0 pt-0 pb-0">
               <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-4">
@@ -411,17 +414,20 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     ariaLabel="Filter lines"
                     tint
                     value={filter}
-                    onChange={(v) => setLp({show: v === (store ? 'all' : 'to_decide') ? '' : v, page: '1'})}
+                    onChange={(v) => setLp({show: v === defaultFilter ? '' : v, page: '1'})}
                     options={[
                       {value: 'to_decide', label: 'To decide', count: counts.to_decide, dot: 'var(--sheet-2)', hint: 'Lines waiting for your approve, edit or reject'},
-                      {value: 'decided', label: 'Decided', count: counts.decided, dot: 'var(--status-good)', hint: 'Lines you approved, edited or rejected on this run'},
+                      {value: 'decided', label: 'Decided', count: counts.decided, dot: 'var(--status-good)', hint: 'Lines you approved, edited or rejected for this half month'},
+                      ...(counts.ready > 0 || filter === 'ready'
+                        ? ([{value: 'ready', label: 'Ready to send', count: counts.ready, dot: 'var(--status-warn)', hint: 'Approved lines with no purchase order yet. Make purchase orders sends them.'}] as const)
+                        : []),
                       ...(store
                         ? ([
-                            {value: 'covered', label: 'Covered', count: counts.covered, dot: 'var(--muted-foreground)', hint: 'The store already has enough stock, so nothing is sent'},
-                            {value: 'held', label: 'Check data first', count: counts.held, dot: 'var(--status-warn)', hint: 'Coop gives no number until the data is fixed'},
+                            {value: 'covered', label: 'Has enough', count: counts.covered, dot: 'var(--muted-foreground)', hint: 'The store already has enough stock, so nothing is sent'},
+                            {value: 'held', label: 'Needs data', count: counts.held, dot: 'var(--status-warn)', hint: 'Coop gives no number until the data is fixed, on the Data check tab'},
                           ] as const)
                         : []),
-                      {value: 'all', label: 'All', count: counts.all, hint: 'Every line on this run'},
+                      {value: 'all', label: 'All', count: counts.all, hint: 'Every line for this half month'},
                     ]}
                   />
                 </div>
@@ -490,7 +496,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         <th scope="col" className={cn(TH, 'min-w-[16rem]')}>Product</th>
                         <th scope="col" className={cn(TH, NUM)}>Last year, {monthLabel(run.lastYear[0], {month: 'short'})} to {monthLabel(run.lastYear[run.lastYear.length - 1], {month: 'short'})}</th>
                         <th scope="col" className={cn(TH, NUM)}>On hand</th>
-                        <th scope="col" className={cn(TH, NUM)}>Safety</th>
+                        <th scope="col" className={cn(TH, NUM)}>Buffer</th>
                         <th scope="col" className={cn(TH, NUM)}>Send</th>
                         <th scope="col" className={cn(TH, DECIDE)}>Decision</th>
                       </tr>
@@ -533,7 +539,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                     </span>
                                     {data.canDecide && sq && sq.quiet.length > 0 && (
                                       <TodoChip
-                                        label={`Approve ${num(sq.quiet.length)}`}
+                                        label={`Approve ${num(sq.quiet.length)} as suggested`}
                                         tone="var(--status-good)"
                                         hint={`Sends ${num(sq.quiet.length)} ${sq.quiet.length === 1 ? 'line' : 'lines'} for ${storeName} as Coop suggests.${sq.check ? ` The ${num(sq.check)} to check stay for you to decide.` : ''}`}
                                         onClick={() => decide(sq.quiet, 'approved')}
@@ -618,7 +624,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             </span>
                             {data.canDecide && sq && sq.quiet.length > 0 && (
                               <TodoChip
-                                label={`Approve ${num(sq.quiet.length)}`}
+                                label={`Approve ${num(sq.quiet.length)} as suggested`}
                                 tone="var(--status-good)"
                                 hint={`Sends ${num(sq.quiet.length)} ${sq.quiet.length === 1 ? 'line' : 'lines'} for ${storeName} as Coop suggests.`}
                                 onClick={() => decide(sq.quiet, 'approved')}
@@ -661,7 +667,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                           </div>
                           <p className="text-xs text-muted-foreground tabular-nums">
                             Last year {l.need == null ? '—' : num(l.need)} · On hand {l.onHand == null ? 'blank' : num(l.onHand)}
-                            {l.onTheWay > 0 && ` (+${num(l.onTheWay)} on the way)`} · Safety {l.safety == null ? '—' : num(l.safety)}
+                            {l.onTheWay > 0 && ` (+${num(l.onTheWay)} on the way)`} · Buffer {l.safety == null ? '—' : num(l.safety)}
                           </p>
                           {isOpen && (
                             <p className="rounded-lg bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
@@ -747,6 +753,38 @@ const BOX =
   'size-3.5 accent-[var(--primary)] transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-hover/head:opacity-100 pointer-fine:group-focus-within/row:opacity-100 focus-visible:opacity-100';
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** Whether the suggestions are current (Dec 9 plan, D1): Coop makes them on the 1st and 16th, so there is no
+ *  button for that. A store that sent a newer count since turns the chip amber and offers Update suggestions. */
+function Fresh({newer, canUpdate, busy, making, onUpdate}: {newer: string[]; canUpdate: boolean; busy: boolean; making: boolean; onUpdate: () => void}) {
+  if (!newer.length)
+    return (
+      <p className="mt-1 inline-flex w-fit items-center gap-2 text-xs">
+        <span className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
+          <Check className="size-3.5" aria-hidden /> Up to date
+        </span>
+        <span className="text-muted-foreground">Coop updates them on the 1st and 16th, and when a store sends a newer count.</span>
+      </p>
+    );
+  const n = newer.length;
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+      <span
+        className="inline-flex h-7 items-center gap-1.5 rounded-full px-3 font-medium transition-colors duration-300"
+        style={{color: 'color-mix(in oklab, var(--status-warn) 80%, var(--foreground))', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
+        title={`Stores: ${newer.join(', ')}`}
+      >
+        <AlertTriangle className="size-3.5" aria-hidden /> {n === 1 ? `Store ${newer[0]} sent a newer count` : `${num(n)} stores sent newer counts`}
+      </span>
+      {canUpdate && (
+        <Button size="sm" variant="outline" onClick={onUpdate} disabled={busy} aria-busy={making || undefined} className="h-7 active:scale-[0.97] motion-reduce:active:scale-100">
+          {making ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} {making ? 'Updating…' : 'Update suggestions'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+
 /** One cell of the summary strip. Hairlines between cells, not a card per number. */
 function Stat({i, label, value, sub, valueClassName}: {i: number; label: string; value: string; sub: React.ReactNode; valueClassName?: string}) {
   return (
@@ -811,7 +849,7 @@ function DecisionCell({
   if (l.state === 'held') {
     return (
       <span className="ml-auto flex max-w-[18rem] flex-wrap items-center justify-end gap-1">
-        <ToneChip tone="var(--status-warn)">Check data first</ToneChip>
+        <ToneChip tone="var(--status-warn)">Needs data</ToneChip>
         {l.holds.map((h) => (
           <span key={h} title={HOLD_LABEL[h].hint} className="text-xs text-muted-foreground">
             {HOLD_LABEL[h].label}
@@ -824,7 +862,7 @@ function DecisionCell({
     return (
       <span className="flex justify-end whitespace-nowrap" title={l.warehouseShort ? 'The store needs some, but the warehouse has none to spare.' : 'Nothing to send.'}>
         {/* Capped to 0: the store needs some, but the warehouse has none left (not covered). */}
-        {l.warehouseShort ? <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip> : <ToneChip tone={null}>Covered</ToneChip>}
+        {l.warehouseShort ? <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip> : <ToneChip tone={null}>Has enough</ToneChip>}
       </span>
     );
   }
@@ -985,7 +1023,7 @@ function Working({line: l, months, lastYear}: {line: RunLine; months: string[]; 
   return (
     <span className="tabular-nums">
       Covers {span(months)}: last year {parts} = {num(need)}. Minus {haveText}
-      {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''} = {num(need - have)}. Plus safety stock ({num(safety)}) ={' '}
+      {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''} = {num(need - have)}. Plus a buffer ({num(safety)}) ={' '}
       <span className="font-medium text-foreground">{num(Math.max(0, need - have + safety))}</span>
       {need - have + safety <= 0 && ', so the store is good for the window'}.
       {l.warehouseShort && ` The warehouse can't cover every store, so this store's share is ${num(l.suggested ?? 0)}.`}
@@ -1014,13 +1052,13 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
                   </th>
                   <th scope="col" className={cn(TH, 'text-right')}>Units</th>
                   <th scope="col" className={cn(TH, 'text-right')} title="Lines the store already has enough for">
-                    Covered
+                    Has enough
                   </th>
-                  <th scope="col" className={cn(TH, 'text-right')} title="Lines held out of the run until their data is fixed (see Inputs)">
-                    Check data first
+                  <th scope="col" className={cn(TH, 'text-right')} title="Lines held out until their data is fixed (see Data check)">
+                    Needs data
                   </th>
-                  <th scope="col" className={cn(TH, 'text-right')} title="Approved as is ÷ decided">
-                    Approved as is
+                  <th scope="col" className={cn(TH, 'text-right')} title="Lines approved with Coop's number, out of the lines decided">
+                    As suggested
                   </th>
                   <th scope="col" className={cn(TH, 'pr-2')}>
                     To do
@@ -1160,7 +1198,7 @@ function DecideDialog({
   );
 }
 
-/** "Make run again?" with what it changes, in real numbers, before it changes anything. */
+/** "Update the suggestions?" with what it changes, in real numbers, before it changes anything. */
 function MakeRunDialog({stores, toDecide, decided, cycle, onCancel, onConfirm}: {stores: number; toDecide: number; decided: number; cycle: string; onCancel: () => void; onConfirm: () => void}) {
   const {closing, close} = useModalExit(onCancel);
   const row = (n: number, text: string, tone?: string) => (
@@ -1174,9 +1212,9 @@ function MakeRunDialog({stores, toDecide, decided, cycle, onCancel, onConfirm}: 
   return (
     <ModalShell closing={closing} onBackdropClick={close} backdropLabel="Cancel" labelledBy="make-run-title" panelClassName="w-full max-w-md rounded-2xl border bg-popover p-6 shadow-lg">
       <h2 id="make-run-title" className="font-heading text-lg font-semibold">
-        Make the {cycle} run again?
+        Update the suggestions for the {cycle}?
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">Coop works out every store&apos;s lines again from the latest counts.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Coop works out every store&apos;s lines again from the latest counts, including the newer ones.</p>
       <ul className="mt-4 flex flex-col gap-2 rounded-xl bg-muted/40 px-4 py-3">
         {row(stores, stores === 1 ? 'store is worked out again' : 'stores are worked out again')}
         {row(toDecide, toDecide === 1 ? 'line waiting for you gets a fresh number' : 'lines waiting for you get fresh numbers', 'var(--status-warn)')}
@@ -1188,7 +1226,7 @@ function MakeRunDialog({stores, toDecide, decided, cycle, onCancel, onConfirm}: 
           Cancel
         </Button>
         <Button onClick={onConfirm} autoFocus>
-          <PackageCheck className="size-4" /> Make run again
+          <PackageCheck className="size-4" /> Update suggestions
         </Button>
       </div>
     </ModalShell>

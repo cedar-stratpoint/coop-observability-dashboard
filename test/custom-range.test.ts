@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {periodDays, resolveCustomRange, websiteRangeMetrics, inRange, dailyRangeMetrics} from '../src/custom-range';
+import {periodDays, resolveCustomRange, websiteRangeMetrics, inRange, dailyRangeMetrics, dailyGross} from '../src/custom-range';
 
 // A period on PHT midnights (how the scheduled digest writes windows) and one on
 // UTC midnights (how older archive rows were written — starts 08:00 PHT).
@@ -120,5 +120,15 @@ describe('dailyRangeMetrics', () => {
   it('null when no sales fall in the range; undefined when the period has no series', () => {
     expect(dailyRangeMetrics([{day: '2026-09-26', revenue: 149, orders: 1, units: 1}], {fromDay: '2026-09-22', toDay: '2026-09-23'})).toBeNull();
     expect(dailyRangeMetrics(undefined, {fromDay: '2026-09-22', toDay: '2026-09-23'})).toBeUndefined();
+  });
+});
+
+describe('dailyGross: a marketplace week gross from its per-day rows', () => {
+  it('sums each day gross, falling back to revenue on days without one (older digests: revenue is price)', () => {
+    expect(dailyGross([{day: '2026-12-07', revenue: 285.2, gross: 310, orders: 1, units: 2}, {day: '2026-12-08', revenue: 100, orders: 1, units: 1}])).toBe(410);
+  });
+  it('is null when there are no per-day rows', () => {
+    expect(dailyGross(undefined)).toBeNull();
+    expect(dailyGross([])).toBeNull();
   });
 });

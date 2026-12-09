@@ -72,6 +72,21 @@ describe('ChannelCmPanel', () => {
     const html = renderToStaticMarkup(<ChannelCmPanel channel="gmv_events" month="2026-11-01" current={false} actual={w(rows).ev} target={w(rows).ev} onClose={() => {}} onOpenPnl={() => {}} />);
     expect(lines(html)[3]).toEqual(['delivery', '− events cost (+ unsplit fees) 70.0 70.0%']);
   });
+  it('Marketplace: Shopee and Lazada under GMV (₱\'000, % of GMV) only when they add up to the GMV shown', () => {
+    const at = (split: {shopee: number | null; lazada: number | null} | null, channel: 'gmv_marketplace' | 'gmv_website' = 'gmv_marketplace') => renderToStaticMarkup(<ChannelCmPanel channel={channel} month="2026-11-01" current={false} actual={channel === 'gmv_marketplace' ? w(BASE).mp : w(BASE).web} target={w(BASE).mp} split={split} onClose={() => {}} onOpenPnl={() => {}} />);
+    const splits = (html: string) => [...html.matchAll(/<tr data-cm-split="(\w+)"[^>]*>(.*?)<\/tr>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()]);
+    const html = at({shopee: 450e3, lazada: 150e3});
+    expect(splits(html)).toEqual([['shopee', 'Shopee 450.0 75.0%'], ['lazada', 'Lazada 150.0 25.0%']]);
+    expect(html.indexOf('data-cm-split="shopee"')).toBeGreaterThan(html.indexOf('data-cm-line="gmv"'));
+    expect(html.indexOf('data-cm-split="lazada"')).toBeLessThan(html.indexOf('data-cm-line="productCost"'));
+    expect(lines(html)).toHaveLength(8); // the waterfall lines are unchanged
+    expect(splits(at({shopee: 450e3, lazada: 150e3 + 0.6}))).toHaveLength(2); // within ₱1
+    expect(splits(at({shopee: 600e3, lazada: null}))).toEqual([['shopee', 'Shopee 600.0 100.0%'], ['lazada', 'Lazada —']]);
+    // a frozen snapshot or an override that differs from the live split: no split rather than one that does not add up
+    expect(at({shopee: 450e3, lazada: 140e3})).not.toContain('data-cm-split');
+    expect(at(null)).not.toContain('data-cm-split');
+    expect(at({shopee: 200e3, lazada: 100e3}, 'gmv_website')).not.toContain('data-cm-split'); // Marketplace only
+  });
   it('float noise never reads −0.0 or turns red', () => {
     const e = w(BASE).ev;
     const noisy = {...e, cm3: {...e.cm3, value: -1.5e-11}, productCost: {...e.productCost, value: -1.5e-11}};

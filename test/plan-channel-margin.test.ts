@@ -1,6 +1,6 @@
 // BHR-12: each channel's net revenue and gross margin per month. Synthetic numbers only.
 import {describe, expect, it} from 'vitest';
-import {CHANNEL_COGS, channelMarginCells, channelMonthRows, channelNetCells, cm3Line, fmtMarginPct} from '../src/plan-channel-margin';
+import {CHANNEL_COGS, NET_HELP, NET_LABEL, channelMarginCells, channelMonthRows, channelNetCells, cm3Line, fmtMarginPct} from '../src/plan-channel-margin';
 import {GAP, PLAN_MONTHS, resolveActuals, type ActualCell} from '../src/plan-compute';
 import {cmWaterfall} from '../src/plan-cm3';
 
@@ -9,9 +9,24 @@ const partial = (value: number): ActualCell => ({value, state: 'partial', note: 
 
 describe('channelNetCells', () => {
   const gmv = [ok(100_000), partial(50_000), GAP];
-  it('Events and Marketplace net = their effective GMV cell (already net), state and all', () => {
-    expect(channelNetCells('gmv_events', gmv, null)).toEqual(gmv);
+  it('Marketplace net = its effective GMV cell (already net), state and all', () => {
     expect(channelNetCells('gmv_marketplace', gmv, [ok(1), ok(2), ok(3)])).toEqual(gmv);
+  });
+  it('BHR-15: Events net = Events GMV − Event costs; a partial GMV stays partial; no Event costs or no GMV waits, never GMV', () => {
+    expect(channelNetCells('gmv_events', gmv, null, [48_000, 10_000, 5_000])).toEqual([ok(52_000), {...partial(40_000)}, GAP]);
+    expect(channelNetCells('gmv_events', gmv, null, [null, 10_000, null])).toEqual([GAP, partial(40_000), GAP]);
+    expect(channelNetCells('gmv_events', gmv, null)).toEqual([GAP, GAP, GAP]);
+    expect(channelNetCells('gmv_events', [ok(214_000)], null, [48_000.4])).toEqual([ok(165_999.6)]);
+  });
+  it('BHR-15: the Events margin uses the net after event costs: (net − Events COGS) ÷ net', () => {
+    const net = channelNetCells('gmv_events', [ok(214_000)], null, [48_000]);
+    expect(channelMarginCells(net, [64_200])).toEqual([{value: 61.33, state: 'ok'}]);
+    expect(channelMarginCells(channelNetCells('gmv_events', [ok(214_000)], null, [null]), [64_200])).toEqual([GAP]);
+  });
+  it('BHR-15: the Events card says "net after event costs" and its tip lists the 4 lines', () => {
+    expect(NET_LABEL.gmv_events).toEqual({label: 'net after event costs', waiting: 'net waiting, fill Event costs'});
+    expect(NET_LABEL.gmv_marketplace).toEqual({label: 'net', waiting: 'net waiting'});
+    expect(NET_HELP.gmv_events).toMatch(/Events GMV .* − Event costs \(booth \/ venue rent \+ Ditas & manpower \+ transport \+ samples\)/);
   });
   it('Website net = the website net cells, never its gross GMV', () => {
     const net = [ok(90_000), GAP, partial(10_000)];
@@ -67,8 +82,8 @@ describe('A5 negative: with no COGS typed nothing that exists moves', () => {
   const gmv = {gmv_events: [ok(120), ok(80), GAP], gmv_website: [ok(10), GAP, GAP], gmv_marketplace: [partial(5), ok(7), GAP], gmv_total: [partial(135), partial(87), GAP]};
   it('the card cells (the resolved GMV) are the same input the net reads, and every margin is waiting', () => {
     const before = resolveActuals(plan, gmv, {}, {});
-    const net = channelNetCells('gmv_events', before.actuals.gmv_events, null);
-    expect(net).toEqual(before.actuals.gmv_events);
+    const net = channelNetCells('gmv_events', before.actuals.gmv_events, null, before.lines.event_costs);
+    expect(net).toEqual([GAP, GAP, GAP]); // no Event costs typed: the net after event costs waits (BHR-15)
     expect(channelMarginCells(net, before.lines.events_cogs)).toEqual([GAP, GAP, GAP]);
     // Computing net and margin is read-only: the resolved actuals are unchanged afterwards.
     expect(resolveActuals(plan, gmv, {}, {})).toEqual(before);

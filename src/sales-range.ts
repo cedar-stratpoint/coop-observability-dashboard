@@ -75,6 +75,15 @@ export function previousSpan(fromDay: string, toDay: string, firstDay: string): 
   return prevFrom >= firstDay ? {fromDay: prevFrom, toDay: addDaysKey(fromDay, -1)} : null;
 }
 
+/**
+ * The days the range view reads per-day sales for: the dates shown plus, when there is one, the span before (Compare with the span
+ * before). The Over time series stays inside fromDay..toDay. One window, so a live source (Lazada) is fetched once and both spans
+ * use the same basis. "All time" has no span before, so it is just the dates shown.
+ */
+export function readWindow(fromDay: string, toDay: string, firstDay: string): {fromDay: string; toDay: string} {
+  return {fromDay: previousSpan(fromDay, toDay, firstDay)?.fromDay ?? fromDay, toDay};
+}
+
 /** What the page needs from the span before to show a fair change: per-channel figures with their status, and the ad windows. */
 export interface PreviousView {
   fromDay: string;
