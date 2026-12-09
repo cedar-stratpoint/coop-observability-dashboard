@@ -648,6 +648,12 @@ a.gl-step:focus-visible .gl-step-rest { transform: translateY(-100%); opacity: 0
 a.gl-step:focus-visible .gl-step-go { transform: none; opacity: 1; }
 a.gl-step:active { transform: scale(0.97); }
 .dark .gl-steps { --step-ink: var(--background); }
+/* The filled form (NextDecide): solid in the step's colour at rest, a touch deeper on hover. */
+a.gl-step[data-filled] { background: var(--step-c); border-color: var(--step-c); color: var(--step-ink); }
+a.gl-step[data-filled] .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+@media (hover: hover) and (pointer: fine) {
+  a.gl-step[data-filled]:hover { background: color-mix(in oklab, var(--step-c) 88%, var(--foreground)); }
+}
 .gl-step-chev { color: var(--muted-foreground); opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) {
   .gl-step-sw > span { transition: opacity 150ms; }

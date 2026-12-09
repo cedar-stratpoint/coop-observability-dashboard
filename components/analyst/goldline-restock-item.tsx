@@ -99,7 +99,7 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
         <p className="max-w-[70ch] text-sm text-muted-foreground text-pretty">
           A run on <span className="font-medium text-foreground">{fmtDay(w.runDate)}</span> covers <span className="font-medium text-foreground">{span(w.months)}</span>, from last year&apos;s{' '}
           {span(w.lastYear)}
-          {w.safety.length ? `, plus ${list(w.safety.map((m) => monthLabel(m, {month: 'short'})))} as safety` : ', with no safety stock'}.{' '}
+          {w.safety.length ? `, plus ${list(w.safety.map((m) => monthLabel(m, {month: 'short'})))} as a buffer` : ', with no buffer'}.{' '}
           {data.runSaved ? 'Numbers come from the saved run.' : 'No run for this half month yet, so these numbers are a preview.'}
         </p>
         <div className="h-0.5 w-24 rounded-full bg-gradient-to-r from-primary to-transparent" aria-hidden />
@@ -125,7 +125,7 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
               value={one ? (one.need == null ? '·' : num(one.need)) : num(totals.need)}
               sub={one ? one.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ') : `${span(w.lastYear)}, ${totals.stores} ${totals.stores === 1 ? 'store' : 'stores'}`}
             />
-            <Metric label="Safety" value={one ? (one.safety == null ? '·' : num(one.safety)) : num(totals.safety)} sub={w.safety.length ? list(w.safety.map((m) => monthLabel(m))) : 'none'} />
+            <Metric label="Buffer" value={one ? (one.safety == null ? '·' : num(one.safety)) : num(totals.safety)} sub={w.safety.length ? list(w.safety.map((m) => monthLabel(m))) : 'none'} />
             <Metric
               label="On hand"
               value={one ? (one.onHand == null ? 'Blank' : num(one.onHand)) : num(totals.onHand)}
@@ -271,7 +271,7 @@ function StoresCard({lines, itemCode, asOf}: {lines: RestockItemData['lines']; i
               <tr className="border-y border-border bg-muted/40 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
                 <th className={cn(TH, 'pl-4')}>Store</th>
                 <th className={cn(TH, 'text-right')}>Last year</th>
-                <th className={cn(TH, 'text-right')}>Safety</th>
+                <th className={cn(TH, 'text-right')}>Buffer</th>
                 <th className={cn(TH, 'text-right')}>On hand</th>
                 <th className={cn(TH, 'text-right')}>Send</th>
                 <th className={TH}>Status</th>

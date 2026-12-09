@@ -8,6 +8,20 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P5: the pages these connect to (Dec 9)
+
+Owner approved pages 10 and 12 of the mockups and left Flags (page 11) as it is.
+- **Action feed** (page 10): works from the newest half month two stores counted (`pickCurrentPeriod`), and a count
+  inside it or newer counts (`isCurrentCount`). Fixes "473 has no form for Sep 16 to 30" when 473 had 223 counted
+  rows; the real gaps for Oct 1 to 15 are 854 and 2166. Send today and Running low are Inventory's own lists (same
+  board), so the numbers match; Running low says **Decide on Restock** when Restock has a suggestion waiting, else
+  **Send** (open call Q3, default applied). One table with group rows (Counts missing, Send today, Running low,
+  Numbers to check, Not selling) instead of tiles; buttons in the step colours; filter, search and page in the URL.
+- **After a count is committed** (page 12): "② Next: Decide for 854 →" in Decide green on the committed banner and
+  the batch review banner (opens that store on Restock), and "Next: Decide on Restock" on the Scan filed card.
+- **Words on connected pages**: product page Send today, Has enough, Running low; Restock for one product says
+  Buffer; Supply settings "send by" and "make more by"; Ask Coop's page notes for Inventory and Overview.
+
 ## Unreleased — Stock pages first glance, P4: Overview says what's waiting in stock too (Dec 9)
 
 Approved Overview mockup ("One list of everything that needs you, scans and stock together"):

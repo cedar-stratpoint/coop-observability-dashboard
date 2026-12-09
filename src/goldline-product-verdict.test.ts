@@ -59,7 +59,7 @@ describe('single store verdict', () => {
   it('reads like the approved mock: order, stale count, ran out, why 8', () => {
     const v = singleVerdict(view())!;
     expect(v.tone).toBe('warn');
-    expect(v.pill).toBe('Reorder');
+    expect(v.pill).toBe('Running low');
     expect(v.heading).toBe('Order 8 for DS Sta Rosa 2');
     expect(v.body.map((r) => r.text).join('')).toBe('Last counted Oct 15, 7 weeks ago, with 2 on the shelf. At the recent pace that ran out around Oct 21.');
     expect(v.body.find((r) => r.strong)?.text).toBe('Oct 15, 7 weeks ago');
