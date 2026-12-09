@@ -654,6 +654,12 @@ a.gl-step[data-filled] .gl-step-k { background: var(--step-ink); color: var(--st
 @media (hover: hover) and (pointer: fine) {
   a.gl-step[data-filled]:hover { background: color-mix(in oklab, var(--step-c) 88%, var(--foreground)); }
 }
+/* Compact strip for tight spots (Overview's Stock column, Dec 9 mockup): one row in ~560px. */
+.gl-steps-sm { gap: 4px; font-size: 12px; flex-wrap: nowrap; }
+.gl-steps-sm .gl-step { height: 28px; gap: 6px; padding: 0 10px 0 4px; }
+.gl-steps-sm .gl-step-k { width: 18px; height: 18px; font-size: 10.5px; }
+.gl-steps-sm .gl-step-go svg { width: 12px; height: 12px; }
+@media (max-width: 639px) { .gl-steps-sm { flex-wrap: wrap; } }
 .gl-step-chev { color: var(--muted-foreground); opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) {
   .gl-step-sw > span { transition: opacity 150ms; }

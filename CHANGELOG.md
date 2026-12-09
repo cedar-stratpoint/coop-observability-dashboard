@@ -8,6 +8,19 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Overview drawn like the approved mockup (Dec 9)
+
+Owner 2026-12-09, comparing staging with the PDF: "Overview didn't look right compared to the pdf".
+- **Needs you is one card with two columns**, Scans | Stock: each job a row with its number, what it is and its job
+  button (Answer flags, Review, Link · Decide, Record), the blocking row tinted, and the step strip (compact) under
+  Stock. Heading "Needs you · 5 jobs, most urgent first"; "3 deliveries arrived, 22 products to record".
+- **KPI tiles like the mockup**: no icon circles, label with its pill, value, one line "vs ₱21.7M in August · By
+  store ›". Stock on hand shows "59 running low" and "at selling price, latest counts · Inventory ›".
+- **Pills**: "Watsons sales to September" with an amber dot ("October and November not in yet"); "325 stores live" as a
+  plain pill with a green dot. Chart: "Peak Dec 391K · average 214K", "Click a month to see its stores."
+- **Fix**: staging still said "the period before" because the cached overview predates `priorWindow`; the cache key
+  is now versioned (`overview`, `v2`), as are the stock counts and stock on hand.
+
 ## Unreleased — Stock pages first glance, P5: the pages these connect to (Dec 9)
 
 Owner approved pages 10 and 12 of the mockups and left Flags (page 11) as it is.

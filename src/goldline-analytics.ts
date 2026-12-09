@@ -137,7 +137,8 @@ export function getGoldlineOverviewData(companyId: string): Promise<GoldlineOver
   if (!configured()) return Promise.resolve({companyName: companyId, storesLive: 0, overview: buildOverview([], new Map()), trend: []});
   // Cached per company, keyed by the committed sales files: the decrypting sums below
   // dominate the page's time and change only on an upload / catalog / store edit.
-  return cachedSalesView(companyId, ['overview'], () => loadGoldlineOverviewData(companyId));
+  // 'v2' (Dec 9): the overview gained priorWindow; a new key so a cached older shape is never served.
+  return cachedSalesView(companyId, ['overview', 'v2'], () => loadGoldlineOverviewData(companyId));
 }
 
 async function loadGoldlineOverviewData(companyId: string): Promise<GoldlineOverviewData> {

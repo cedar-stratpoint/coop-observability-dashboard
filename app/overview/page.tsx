@@ -2,7 +2,7 @@ import Link from 'next/link';
 import {Suspense} from 'react';
 import {StepStrip} from '@/components/analyst/step-strip';
 import {stockOnHand} from '@/src/goldline-stock-value';
-import {ArrowDownRight, ArrowUpRight, Boxes, ChevronRight, FileSpreadsheet, Package, Store, Wallet} from 'lucide-react';
+import {ArrowDownRight, ArrowUpRight, ChevronRight, FileSpreadsheet, Package, Upload} from 'lucide-react';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
 import {getGoldlineOverviewData, type TrendMonth} from '@/src/goldline-analytics';
@@ -18,6 +18,8 @@ export const dynamic = 'force-dynamic';
 
 const compact = (n: number) => new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1}).format(n);
 const peso = (n: number) => `₱${compact(n)}`;
+/** 391K, 214K: whole thousands for the chart's one-line summary (mockup). */
+const whole = (n: number) => new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 0}).format(n);
 
 /** "Sep 16 – Sep 30, 2026" from two ISO dates (UTC so the day never shifts). */
 function fmtWindow(start: string | null, end: string | null): string | null {
@@ -117,11 +119,15 @@ export default async function Page() {
           {/* Freshness said once (Dec 9 plan, P4): which Watsons sales the figures use, and which months aren't in. */}
           {o.window.end ? (
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs font-medium text-foreground" title={window ? `Figures below are Watsons sales for ${window}.` : undefined}>
-                <FileSpreadsheet aria-hidden className="size-3.5 text-muted-foreground" />
+              <span
+                className="inline-flex h-7 items-center gap-2 rounded-full px-3 text-xs font-medium"
+                style={notIn.length ? {color: 'color-mix(in oklab, var(--status-warn) 85%, var(--foreground))', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'} : {color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}
+                title={window ? `Figures below are Watsons sales for ${window}.` : undefined}
+              >
+                <span aria-hidden className="size-1.5 rounded-full bg-current" />
                 Watsons sales to {FULL[Number(o.window.end.slice(5, 7)) - 1]}
               </span>
-              {notIn.length > 0 && <span>{notIn.length === 1 ? `${notIn[0]} isn't in yet` : `${notIn.slice(0, -1).join(', ')} and ${notIn.at(-1)} aren't in yet`}</span>}
+              {notIn.length > 0 && <span className="text-xs">{notIn.length === 1 ? `${notIn[0]} not in yet` : `${notIn.slice(0, -1).join(', ')} and ${notIn.at(-1)} not in yet`}</span>}
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">Waiting for your first sales upload</p>
@@ -133,8 +139,8 @@ export default async function Page() {
       <NeedsYou jobs={jobs} />
 
       <section aria-label="Sales this window" className="grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2">
-        <KpiTile href="/stores?sort=net" Icon={Wallet} label="Net sales" value={o.hasSales ? peso(o.net.current) : '—'} delta={o.net.deltaPct} sub={sub(o.net, peso)} />
-        <KpiTile href="/stores?sort=units" Icon={Package} label="Units sold" value={o.hasSales ? compact(o.units.current) : '—'} delta={o.units.deltaPct} sub={sub(o.units, compact)} />
+        <KpiTile href="/stores?sort=net" label="Net sales" value={o.hasSales ? peso(o.net.current) : '—'} delta={o.net.deltaPct} sub={sub(o.net, peso)} />
+        <KpiTile href="/stores?sort=units" label="Units sold" value={o.hasSales ? compact(o.units.current) : '—'} delta={o.units.deltaPct} sub={sub(o.units, compact)} />
         {/* Gross sales moved almost exactly with Net, so its place shows the stock on shelves (Dec 9 plan, D3). Streams in on its own. */}
         <Suspense fallback={<StockTileShell />}>
           <StockTile companyId={ctx.companyId} scope={ctx.storeScope ?? null} />
@@ -153,17 +159,12 @@ export default async function Page() {
   );
 }
 
-/** A Needs you card (owner, Dec 3): hovering lifts it 2px, deepens its border and fill in the job's colour
- *  and lights its chip (`group/job` in TodoChip); pressing settles it. Same strong ease-out and 200ms as
- *  GL_CARD_LINK. Keyboard focus on the chip gives the card the same state. The blocking card keeps its
- *  red tint at rest (`--rest`, `--edge`). Touch devices skip the hover and keep the press. */
-const JOB_TILE =
-  'group/job relative flex min-w-0 items-center justify-between gap-3 rounded-xl border px-4 py-3.5 ' +
-  'border-[color-mix(in_oklab,var(--job)_var(--edge),var(--border))] bg-[color-mix(in_oklab,var(--job)_var(--rest),var(--card))] ' +
-  'transition-[border-color,background-color,box-shadow,translate,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ' +
-  'pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-[color-mix(in_oklab,var(--job)_50%,var(--border))] pointer-fine:hover:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] pointer-fine:hover:shadow-[0_10px_28px_-14px_color-mix(in_oklab,var(--job)_55%,transparent)] ' +
-  'has-[:focus-visible]:-translate-y-0.5 has-[:focus-visible]:border-[color-mix(in_oklab,var(--job)_50%,var(--border))] has-[:focus-visible]:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] ' +
-  'active:translate-y-0 active:scale-[0.99] active:duration-100 motion-reduce:translate-y-0 motion-reduce:hover:translate-y-0 motion-reduce:has-[:focus-visible]:translate-y-0 motion-reduce:active:scale-100';
+/** A Needs you row (owner, Dec 3; one card since Dec 9): hovering tints it in the job's colour and lights its chip
+ *  (`group/job` in TodoChip); pressing settles it. Keyboard focus on the chip gives the row the same state. */
+const JOB_ROW =
+  'group/job relative flex min-w-0 items-center gap-4 px-6 py-3 ' +
+  'transition-[background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ' +
+  'pointer-fine:hover:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] has-[:focus-visible]:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))]';
 
 /** "Needs you" (Dec 3 UI/UX laws audit, 02 · Von Restorff, Miller): the queues that need someone, named
  *  with their real counts and one job each, above the sales nobody acts on from here. The counts are the
@@ -172,13 +173,17 @@ const JOB_TILE =
 function NeedsYou({jobs}: {jobs: NavBadges}) {
   const fmt = (n: number) => n.toLocaleString('en-US');
   const skus = jobs.skus + jobs.writtenIn;
-  type Tile = {key: string; text: string; label: string; tone: string; href: string; hint: string; blocks?: boolean};
-  const scans: Tile[] = [];
-  const stock: Tile[] = [];
+  // One card, two columns, as the approved mockup (Dec 9): Scans on the left, Stock on the right with the
+  // Count › Decide › Ship › Receive strip under it. Each job is a row: its number, what it is, and its job
+  // button. Only the job that blocks other work (flags that block a commit) is tinted.
+  type Row = {key: string; n: number; text: React.ReactNode; label: string; tone: string; href: string; hint: string; blocks?: boolean};
+  const scans: Row[] = [];
+  const stock: Row[] = [];
   if (jobs.flagsNeeds > 0)
     scans.push({
       key: 'flags',
-      text: `${fmt(jobs.flagsNeeds)} ${jobs.flagsNeeds === 1 ? 'flag blocks' : 'flags block'} a commit`,
+      n: jobs.flagsNeeds,
+      text: `${jobs.flagsNeeds === 1 ? 'flag blocks' : 'flags block'} a commit`,
       label: 'Answer flags',
       tone: 'var(--status-crit)',
       href: '/flags',
@@ -186,83 +191,73 @@ function NeedsYou({jobs}: {jobs: NavBadges}) {
       blocks: true,
     });
   if (jobs.uploads > 0)
-    scans.push({
-      key: 'uploads',
-      text: `${fmt(jobs.uploads)} ${jobs.uploads === 1 ? 'page' : 'pages'} waiting for review`,
-      label: 'Review',
-      tone: 'var(--sheet-2)',
-      href: '/uploads',
-      hint: 'Opens Uploads. Check each page against its scan, then commit it.',
-    });
+    scans.push({key: 'uploads', n: jobs.uploads, text: `${jobs.uploads === 1 ? 'page' : 'pages'} waiting for review`, label: 'Review', tone: 'var(--status-warn)', href: '/uploads', hint: 'Opens Uploads. Check each page against its scan, then commit it.'});
   if (skus > 0)
-    scans.push({
-      key: 'skus',
-      text: `${fmt(skus)} ${skus === 1 ? 'product' : 'products'} to link`,
-      label: 'Link SKUs',
-      tone: 'var(--status-warn)',
-      href: '/stock/skus',
-      hint: 'Opens SKU linking. Until a Watsons SKU is linked, its sales skew Reconcile and Restock.',
-    });
-  // Stock jobs (Dec 9 first-glance plan, P4): the same counts as the drawer and the step strip.
+    scans.push({key: 'skus', n: skus, text: `${skus === 1 ? 'product' : 'products'} to link to a code`, label: 'Link', tone: 'var(--status-warn)', href: '/stock/skus', hint: 'Opens SKU linking. Until a Watsons SKU is linked, its sales skew Reconcile and Restock.'});
   const st = jobs.stock;
   if (st.toDecide > 0)
     stock.push({
       key: 'decide',
-      text: `${fmt(st.toDecide)} restock ${st.toDecide === 1 ? 'line' : 'lines'} to decide${st.decideStores > 1 ? ` at ${st.decideStores} stores` : ''}`,
+      n: st.toDecide,
+      text: (
+        <>
+          restock {st.toDecide === 1 ? 'line' : 'lines'} to decide{st.decideStores > 1 && <span className="text-muted-foreground"> · {st.decideStores} stores</span>}
+        </>
+      ),
       label: 'Decide',
-      tone: 'var(--status-good)',
+      tone: 'var(--sheet-2)',
       href: '/stock/restock',
       hint: 'Opens Restock. Approve, change or reject what Coop suggests sending this half month.',
     });
   if (st.readyToSend > 0)
-    stock.push({
-      key: 'ship',
-      text: `${fmt(st.readyToSend)} approved ${st.readyToSend === 1 ? 'line' : 'lines'} not sent yet`,
-      label: 'Make orders',
-      tone: 'var(--status-warn)',
-      href: '/stock/restock?show=ready',
-      hint: 'Opens the approved lines on Restock. Make purchase orders sends them from the warehouse.',
-    });
+    stock.push({key: 'ship', n: st.readyToSend, text: `approved ${st.readyToSend === 1 ? 'line' : 'lines'} not sent yet`, label: 'Make orders', tone: 'var(--status-warn)', href: '/stock/restock?show=ready', hint: 'Opens the approved lines on Restock. Make purchase orders sends them from the warehouse.'});
   if (st.toRecord > 0)
     stock.push({
       key: 'receive',
-      text: `${fmt(st.toRecord)} ${st.toRecord === 1 ? 'delivery' : 'deliveries'} to record`,
-      label: 'Record received',
+      n: st.toRecord,
+      text: `${st.toRecord === 1 ? 'delivery' : 'deliveries'} arrived, ${fmt(st.toRecordLines)} ${st.toRecordLines === 1 ? 'product' : 'products'} to record`,
+      label: 'Record',
       tone: 'var(--status-warn)',
       href: '/stock/orders',
       hint: 'Opens Orders on what has arrived. Record what came so the next form check counts it.',
     });
   const total = scans.length + stock.length;
   if (total === 0) return <p className="-mt-2 text-sm text-muted-foreground">Nothing is waiting for you.</p>;
-  const group = (name: string, tiles: Tile[]) =>
-    tiles.length > 0 && (
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-muted-foreground">{name}</h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {tiles.map((t) => (
-            <div
-              key={t.key}
-              className={JOB_TILE}
-              style={{'--job': t.tone, '--rest': t.blocks ? '6%' : '0%', '--edge': t.blocks ? '35%' : '0%', '--lit': t.blocks ? '11%' : '6%'} as React.CSSProperties}
-            >
-              {/* The whole card opens the job (Fitts): a pointer-only cover link under the chip, which
-                  stays the one focusable, labelled link for keyboards and screen readers. */}
-              <Link href={t.href} aria-hidden tabIndex={-1} className="absolute inset-0 rounded-xl" />
-              <span className="min-w-0 text-sm font-medium text-pretty tabular-nums">{t.text}</span>
-              <TodoChip label={t.label} tone={t.tone} href={t.href} hint={t.hint} />
-            </div>
-          ))}
+  const rows = (list: Row[]) =>
+    list.map((r) => (
+      <div
+        key={r.key}
+        className={cn(JOB_ROW, r.blocks && 'bg-[color-mix(in_oklab,var(--status-crit)_7%,var(--card))]')}
+        style={{'--job': r.tone, '--lit': r.blocks ? '11%' : '5%'} as React.CSSProperties}
+      >
+        {/* The whole row opens the job (Fitts): a pointer-only cover link under the chip, which stays the
+            one focusable, labelled link for keyboards and screen readers. */}
+        <Link href={r.href} aria-hidden tabIndex={-1} className="absolute inset-0" />
+        <span className={cn('w-14 shrink-0 font-heading text-xl font-semibold tabular-nums', r.blocks && 'text-[var(--status-crit)]')}>{fmt(r.n)}</span>
+        <span className="min-w-0 flex-1 text-sm text-pretty">{r.text}</span>
+        <TodoChip label={r.label} tone={r.tone} href={r.href} hint={r.hint} />
+      </div>
+    ));
+  return (
+    <section aria-labelledby="needs-you" className="overflow-hidden rounded-xl border bg-card shadow-[var(--elev-1)]">
+      <h2 id="needs-you" className="px-6 pt-5 pb-1 text-sm">
+        <span className="font-semibold">Needs you</span> <span className="text-muted-foreground">· {total} {total === 1 ? 'job' : 'jobs'}, most urgent first</span>
+      </h2>
+      <div className="grid grid-cols-1 lg:grid-cols-2 lg:divide-x lg:divide-border">
+        <div className="flex flex-col pb-3">
+          <h3 className="flex items-center gap-2 px-6 pt-3 pb-2 text-xs text-muted-foreground">
+            <Upload aria-hidden className="size-3.5" /> Scans
+          </h3>
+          {scans.length ? rows(scans) : <p className="px-6 py-3 text-sm text-muted-foreground">Every scan is in.</p>}
+        </div>
+        <div className="flex flex-col pb-4 max-lg:border-t">
+          <h3 className="flex items-center gap-2 px-6 pt-3 pb-2 text-xs text-muted-foreground">
+            <Package aria-hidden className="size-3.5" /> Stock
+          </h3>
+          {stock.length ? rows(stock) : <p className="px-6 py-3 text-sm text-muted-foreground">Nothing waiting on stock.</p>}
+          <StepStrip page="overview" jobs={st} className="gl-steps-sm px-6 pt-3" />
         </div>
       </div>
-    );
-  return (
-    <section aria-label="Needs you" className="flex flex-col gap-3">
-      <h2 className="flex items-baseline gap-2 text-sm font-medium">
-        Needs you <span className="text-xs font-normal text-muted-foreground tabular-nums">{total} {total === 1 ? 'job' : 'jobs'}</span>
-      </h2>
-      {group('Scans', scans)}
-      {group('Stock', stock)}
-      <StepStrip page="overview" jobs={st} className="pt-1" />
     </section>
   );
 }
@@ -274,65 +269,60 @@ async function StockTile({companyId, scope}: {companyId: string; scope: string[]
   return (
     <KpiTile
       href="/stock"
-      Icon={Boxes}
       label="Stock on hand"
       value={stockPeso(s.value)}
       delta={null}
-      sub={s.runningLow > 0 ? `${stockPeso(s.runningLow)} of it running low` : 'At selling price, from the latest counts'}
+      sub="at selling price, latest counts"
       cue="Inventory"
-      aria={`Stock on hand: ${stockPeso(s.value)} at selling price. Open Inventory`}
+      aria={`Stock on hand: ${stockPeso(s.value)} at selling price, ${s.lowCount} products running low. Open Inventory`}
+      pill={
+        s.lowCount > 0 ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums" style={{color: 'color-mix(in oklab, var(--status-warn) 85%, var(--foreground))', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}} title={`${stockPeso(s.runningLow)} of stock is running low`}>
+            <span aria-hidden className="size-1.5 rounded-full bg-current" />
+            {s.lowCount} running low
+          </span>
+        ) : undefined
+      }
     />
   );
 }
 /** The stock tile's frame while its figure loads (same size as a KPI tile). */
 function StockTileShell() {
   return (
-    <Link href="/stock" className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-4 rounded-xl border bg-card px-5 py-5 max-sm:gap-3 max-sm:px-4 max-sm:py-4')}>
-      <span className="flex items-center gap-2.5 text-sm font-medium">
-        <span className="grid size-8 place-items-center rounded-full bg-primary/12 text-primary">
-          <Boxes aria-hidden className="size-4" />
-        </span>
-        Stock on hand
-      </span>
-      <div className="flex flex-col gap-2">
-        <span className="skel-bone h-8 w-28 rounded-md" aria-hidden />
-        <span className="skel-bone h-3 w-40 rounded-md" aria-hidden />
-      </div>
+    <Link href="/stock" className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card px-5 py-4 max-sm:px-4')}>
+      <span className="text-sm text-muted-foreground">Stock on hand</span>
+      <span className="skel-bone h-9 w-32 rounded-md" aria-hidden />
+      <span className="skel-bone h-3 w-44 rounded-md" aria-hidden />
     </Link>
   );
 }
 
-/** A KPI: tinted icon, big value, the change as a small pill, and what it's compared with.
- *  The tile opens Stores ranked by the same figure. */
-function KpiTile({href, Icon, label, value, delta, sub, cue = 'By store', aria}: {href: string; Icon: typeof Wallet; label: string; value: string; delta: number | null; sub: string; cue?: string; aria?: string}) {
+/** A KPI as the mockup draws it (Dec 9): the label with its change pill on the right, the big value, and one
+ *  line saying what it's compared with and where a click goes ("vs ₱21.7M in August · By store ›"). */
+function KpiTile({href, label, value, delta, sub, cue = 'By store', aria, pill}: {href: string; label: string; value: string; delta: number | null; sub: string; cue?: string; aria?: string; pill?: React.ReactNode}) {
   const up = delta != null && delta >= 0;
   const tone = up ? 'var(--status-good)' : 'var(--status-crit)';
   return (
-    <Link href={href} aria-label={aria ?? `${label}: ${value}. See sales by store`} className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-4 rounded-xl border bg-card px-5 py-5 max-sm:gap-3 max-sm:px-4 max-sm:py-4')}>
+    <Link href={href} aria-label={aria ?? `${label}: ${value}. See sales by store`} className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card px-5 py-4 max-sm:px-4')}>
       <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2.5 text-sm font-medium">
-          <span className="grid size-8 place-items-center rounded-full bg-primary/12 text-primary transition-colors duration-200 group-hover/card:bg-primary/20">
-            <Icon aria-hidden className="size-4" />
-          </span>
-          {label}
+        <span className="text-sm text-muted-foreground">{label}</span>
+        {pill ??
+          (delta != null && (
+            <span className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums" style={{color: tone, background: `color-mix(in oklab, ${tone} 14%, transparent)`}}>
+              {up ? <ArrowUpRight aria-hidden className="size-3.5" /> : <ArrowDownRight aria-hidden className="size-3.5" />}
+              {up ? '+' : ''}
+              {delta}%
+            </span>
+          ))}
+      </div>
+      <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums max-sm:text-2xl">{value}</p>
+      <p className="text-xs text-muted-foreground">
+        {sub} ·{' '}
+        <span className="inline-flex items-center font-medium text-foreground">
+          {cue}
+          <ChevronRight className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/card:translate-x-0.5" aria-hidden />
         </span>
-        {delta != null && (
-          <span className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums" style={{color: tone, background: `color-mix(in oklab, ${tone} 14%, transparent)`}}>
-            {up ? <ArrowUpRight aria-hidden className="size-3.5" /> : <ArrowDownRight aria-hidden className="size-3.5" />}
-            {up ? '+' : ''}
-            {delta}%
-          </span>
-        )}
-      </div>
-      <div className="flex flex-col gap-1">
-        <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums max-sm:text-2xl">{value}</p>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <p className="text-xs text-muted-foreground">{sub}</p>
-          <span className={GL_CARD_CUE} aria-hidden>
-            {cue} <ChevronRight className="size-3.5" />
-          </span>
-        </div>
-      </div>
+      </p>
     </Link>
   );
 }
@@ -353,7 +343,7 @@ function TrendCard({trend}: {trend: TrendMonth[]}) {
           Units sold, last 12 months
         </h2>
         <p className="text-xs text-muted-foreground tabular-nums">
-          Peak {MONTHS[Number(peak.month.slice(5, 7)) - 1]} {compact(peak.units)} · monthly average {compact(avg)}
+          Peak {MONTHS[Number(peak.month.slice(5, 7)) - 1]} {whole(peak.units)} · average {whole(avg)}
         </p>
       </div>
       <ol className="flex min-h-56 flex-1 gap-1 sm:gap-2" aria-label="Units sold per month. Pick a month to see its stores.">
@@ -437,7 +427,7 @@ function TrendCard({trend}: {trend: TrendMonth[]}) {
         })}
       </ol>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-        <p className="text-xs text-muted-foreground">Pick a month to see its stores.</p>
+        <p className="text-xs text-muted-foreground">Click a month to see its stores.</p>
         <Link href="/stores?sort=units" className={cn(GL_CARD_CUE, 'group/card rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring')}>
           Units by store, all months <ChevronRight className="size-3.5" />
         </Link>
@@ -451,18 +441,17 @@ function StoresPill({count}: {count: number}) {
   return (
     <Link
       href="/stores"
-      className={cn(
-        'group/pill inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-xs font-medium tabular-nums outline-none sm:self-auto',
-        'ring-1 ring-transparent transition-[box-shadow,background-color,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] active:duration-100 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:active:scale-100',
-        live
-          ? 'bg-[color-mix(in_oklab,var(--status-good)_14%,transparent)] hover:bg-[color-mix(in_oklab,var(--status-good)_22%,transparent)] hover:ring-[color-mix(in_oklab,var(--status-good)_35%,transparent)]'
-          : 'bg-muted text-muted-foreground hover:ring-border',
-      )}
-      style={live ? {color: 'var(--status-good)'} : undefined}
+      className="group/pill inline-flex h-8 items-center gap-2 self-start rounded-full border bg-card px-3.5 text-xs tabular-nums shadow-[var(--elev-1)] outline-none transition-[border-color,background-color,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-foreground/25 active:scale-[0.97] active:duration-100 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:active:scale-100 sm:self-auto"
     >
-      <Store className="size-3.5" aria-hidden />
-      {live ? `${count} ${count === 1 ? 'store' : 'stores'} live` : 'No stores live yet'}
-      <ChevronRight className="-mr-1 size-3.5 opacity-60 transition-[translate,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/pill:translate-x-0.5 group-hover/pill:opacity-100 motion-reduce:group-hover/pill:translate-x-0" aria-hidden />
+      <span aria-hidden className="size-2 rounded-full" style={{background: live ? 'var(--status-good)' : 'var(--muted-foreground)'}} />
+      {live ? (
+        <span>
+          <b className="font-semibold">{count}</b> <span className="text-muted-foreground">{count === 1 ? 'store live' : 'stores live'}</span>
+        </span>
+      ) : (
+        <span className="text-muted-foreground">No stores live yet</span>
+      )}
+      <ChevronRight className="-mr-1 size-3.5 text-muted-foreground transition-[translate] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/pill:translate-x-0.5 motion-reduce:group-hover/pill:translate-x-0" aria-hidden />
     </Link>
   );
 }
