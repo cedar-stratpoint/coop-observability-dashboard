@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Ask Coop fully hidden in the Nichido (non-Zoomy) view (Dec 9)
+
+Owner ask: hide Ask Coop for now when a user switches to the Nichido view. The rail pill and `/api/chat` (403) were already
+fenced to Zoomy, but two entry points leaked into non-Zoomy views: the floating ✨ "Ask coop" FAB (bottom-left, desktop) and the
+⌘K / Ctrl+K shortcut, which opened a drawer whose every question then failed with the 403. **Decision:** gate at the one place all
+entry points route through — `CoopChatProvider` takes `enabled` (shell passes `isZoomy`); when false it renders no FAB, no drawer
+and binds no ⌘K. Covers the Goldline/Nichido view and the data-blind Coop Admin view alike. Turning it back on for Nichido later =
+pass `enabled` for that view, but the chat reads only Zoomy digests, so it needs a Nichido data source first. Checked locally
+as `DEV_AUTH_AS=goldline:company_admin` (no FAB, ⌘K does nothing) and as Zoomy (FAB + ⌘K open the chat). Code:
+`components/analyst/coop-chat.tsx`, `components/analyst/dashboard-shell.tsx`.
 ## Unreleased — PageHeader: modern page titles, first on Uploads (Dec 9)
 
 Owner 2026-12-09, on the title + ⓘ from #996: "I don't like it… it just turned into a (i) tooltip. For titles
