@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {ArrowRight} from 'lucide-react';
-import {STEPS, stepView, type StepPage, type StockJobs} from '@/src/goldline-steps';
+import {STEPS, stepView, type StepKey, type StepPage, type StockJobs} from '@/src/goldline-steps';
 
 // The Count › Decide › Ship › Receive strip on every stock page (Dec 9 first-glance plan, D4).
 // The page's own step is lit; every other step is a link that, on hover or focus, fills with its
@@ -8,12 +8,12 @@ import {STEPS, stepView, type StepPage, type StockJobs} from '@/src/goldline-ste
 // counts as the drawer and Overview's Needs you. `note` adds a short muted phrase after the lit
 // step's number (Inventory: "scans not in yet").
 
-export function StepStrip({page, jobs, note, className}: {page: StepPage; jobs: StockJobs; note?: string; className?: string}) {
+export function StepStrip({page, jobs, note, className, current}: {page: StepPage; jobs: StockJobs; note?: string; className?: string; current?: StepKey | null}) {
   return (
     <nav aria-label="Stock steps" className={['gl-steps', className].filter(Boolean).join(' ')}>
       {STEPS.map((s, i) => {
         const v = s.value(jobs);
-        const view = stepView(s, page);
+        const view = stepView(s, page, current);
         const style = {'--step-c': s.colour, '--step-t': s.tint} as React.CSSProperties;
         const rest = (
           <>

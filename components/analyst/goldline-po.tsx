@@ -359,11 +359,33 @@ function FormHeader({data, date, pending, onModule}: {data: PoViewData; date: st
         </dd>
       </dl>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <PoStatusChip status={data.status} />
+        {/* Record received (Dec 9 Motion page): the bar fills to its new value as the save lands, then the
+            chip turns into its new state (Received in green once every line is in). */}
+        <span key={data.status} className="duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none">
+          <PoStatusChip status={data.status} />
+        </span>
+        <ReceivedBar received={data.lines.filter((l) => l.receivedQty != null).length} lines={data.lines.length} />
         <span>From the {data.cycle.endsWith('a') ? 'first' : 'second'} {new Date(`${data.cycle.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})} half on Restock</span>
         {data.createdBy && <span>Made by {data.createdBy}</span>}
       </div>
     </div>
+  );
+}
+
+/** How many lines are recorded, as a bar that glides to its new width after a save. */
+function ReceivedBar({received, lines}: {received: number; lines: number}) {
+  if (!lines) return null;
+  const done = received === lines;
+  return (
+    <span className="inline-flex items-center gap-2" aria-label={`${received} of ${lines} lines received`}>
+      <span aria-hidden className="relative h-1 w-20 overflow-hidden rounded-full bg-foreground/10">
+        <span
+          className="absolute inset-y-0 left-0 rounded-full transition-[width,background-color] duration-[600ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+          style={{width: `${(received / lines) * 100}%`, background: done ? 'var(--status-good)' : 'var(--primary)'}}
+        />
+      </span>
+      <span className="tabular-nums">{done ? 'All received' : `${received} of ${lines} received`}</span>
+    </span>
   );
 }
 

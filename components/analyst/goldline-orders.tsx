@@ -12,7 +12,6 @@ import Link from 'next/link';
 import {ClipboardList, Info, Search, Truck, X} from 'lucide-react';
 import type {OrderRow} from '@/src/goldline-po-data';
 import {Card} from '@/components/ui/card';
-import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {peso} from '@/components/analyst/goldline-ops-shared';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {PageHeader} from '@/components/analyst/page-header';
@@ -124,19 +123,38 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
         <OrdersEmpty />
       ) : (
         <>
-          <SegmentedControl<View>
-            ariaLabel="Show orders"
-            tint
-            value={view}
-            onChange={(v) => setLp({show: v === defaultView ? '' : v, page: '1'})}
-            options={[
-              {value: 'to_record', label: 'Arrived, to record', count: counts.to_record, dot: 'var(--status-warn)', hint: 'Their arrival date has passed and nobody has recorded what came. Open one to record it.'},
-              {value: 'on_the_way', label: 'On the way', count: counts.on_the_way, dot: 'var(--sheet-2)', hint: 'Sent from the warehouse and not due yet.'},
-              {value: 'partly', label: 'Partly received', count: counts.partly, dot: 'var(--muted-foreground)', hint: 'Some lines recorded, some still to record.'},
-              {value: 'received', label: 'Received', count: counts.received, dot: 'var(--status-good)', hint: 'Every line recorded.'},
-              {value: 'all', label: 'All', count: counts.all, hint: 'Every purchase order, newest first.'},
-            ]}
-          />
+          {/* Status as pills (Dec 9 mockup): number first, then what it is; a click shows only those, a second click
+              shows every order again. */}
+          <ul aria-label="Show orders" className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                ['to_record', 'arrived, to record', 'var(--status-warn)', 'Their arrival date has passed and nobody has recorded what came. Open one to record it.'],
+                ['on_the_way', 'on the way', 'var(--sheet-2)', 'Sent from the warehouse and not due yet.'],
+                ['partly', 'partly received', 'var(--muted-foreground)', 'Some lines recorded, some still to record.'],
+                ['received', 'received', 'var(--status-good)', 'Every line recorded.'],
+              ] as const
+            ).map(([key, label, dot, hint]) => {
+              const on = view === key;
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    title={`${hint} ${on ? 'Click to show every order.' : 'Click to show only these.'}`}
+                    onClick={() => setLp({show: on ? 'all' : key, page: '1'})}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs outline-none transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] pointer-fine:hover:border-foreground/25 motion-reduce:active:scale-100',
+                      on && 'border-foreground/30 bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))]',
+                    )}
+                  >
+                    <span aria-hidden className="size-2 rounded-full" style={{background: dot}} />
+                    <b className="font-semibold tabular-nums">{counts[key]}</b>
+                    <span className="text-muted-foreground">{label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
           <Card className="gap-0 py-0">
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-sm">

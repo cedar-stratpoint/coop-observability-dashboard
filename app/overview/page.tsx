@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {auth} from '@/auth';
 import {Suspense} from 'react';
 import {StepStrip} from '@/components/analyst/step-strip';
 import {stockOnHand} from '@/src/goldline-stock-value';
@@ -40,6 +41,14 @@ function windowLabel(start: string | null, end: string | null): string | null {
   if (start && start.slice(0, 7) === end.slice(0, 7) && start.endsWith('-01') && Number(end.slice(8, 10)) === lastDay)
     return `${FULL[Number(end.slice(5, 7)) - 1]} ${end.slice(0, 4)}`;
   return fmtWindow(start, end);
+}
+
+/** "Lance" from "Lance Amiel Candelaria", or from "lance.candelaria@…" when there's no name. */
+function personName(name: string | null | undefined, email: string | null | undefined): string | null {
+  const first = name?.trim().split(/\s+/)[0];
+  if (first) return first;
+  const local = email?.split('@')[0]?.split(/[._+-]/)[0];
+  return local ? local.charAt(0).toUpperCase() + local.slice(1).toLowerCase() : null;
 }
 
 /** What the change compares with, in words (Dec 9 Words page): "in August" for a whole month, else "the period before". */
@@ -96,7 +105,10 @@ export default async function Page() {
     getGoldlineOverviewData(ctx.companyId),
     ctx.companyId === 'zoomy' ? Promise.resolve(NO_BADGES) : navBadges(ctx.companyId, ctx.storeScope ?? null, linkRole).catch(() => NO_BADGES),
   ]);
-  const firstName = companyName.split(/\s+/)[0] || companyName;
+  // Greet the person, not the company (owner, Dec 9: "use the name of the user like Good Evening, Name"):
+  // their first name from Google sign-in, else from their email, else the company as before.
+  const session = await auth().catch(() => null);
+  const firstName = personName(session?.user?.name, session?.user?.email) ?? (companyName.split(/\s+/)[0] || companyName);
   const window = windowLabel(o.window.start, o.window.end);
   const canEdit = canEditData(ctx.role);
   const notIn = monthsNotIn(o.window.end, new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Manila'}).format(new Date()));
