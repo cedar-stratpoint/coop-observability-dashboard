@@ -660,3 +660,14 @@ a.gl-step[data-filled] .gl-step-k { background: var(--step-ink); color: var(--st
   .gl-step-go, a.gl-step:hover .gl-step-rest, a.gl-step:focus-visible .gl-step-rest { transform: none; }
   a.gl-step:active { transform: none; }
 }
+
+/* ── Profile (Dec 10) ─────────────────────────────────────────────────────── */
+/* Theme switch: the page cross-fades instead of every surface snapping at once. */
+html.theme-fading::view-transition-old(root),
+html.theme-fading::view-transition-new(root) { animation-duration: 220ms; animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); }
+/* Photo crop zoom slider, in Coop's colours rather than the browser's. */
+.zoom-range { -webkit-appearance: none; appearance: none; background: var(--muted); border-radius: 999px; outline: none; cursor: pointer; }
+.zoom-range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 999px; background: var(--background); border: 2px solid var(--primary); box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.zoom-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 999px; background: var(--background); border: 2px solid var(--primary); }
+.zoom-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.zoom-range:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 40%, transparent); }

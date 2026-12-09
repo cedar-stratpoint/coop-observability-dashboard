@@ -1,5 +1,7 @@
-import {getDataContext} from '@/src/active-context';
-import {canEditData} from '@/src/company';
+import {getDataContext, getSession} from '@/src/active-context';
+import {canEditData, type Membership} from '@/src/company';
+import {teamFaces} from '@/src/profile';
+import {TeamFacesProvider} from '@/components/analyst/profile/person';
 import {goldlineConfigured, listStores, listUploads} from '@/src/goldline-data';
 import {UploadsView} from '@/components/analyst/uploads-view';
 
@@ -19,12 +21,15 @@ export default async function Page(props: {searchParams: Promise<{status?: strin
       </div>
     );
   }
-  const [uploads, stores] = await Promise.all([listUploads(ctx.companyId), listStores(ctx.companyId)]);
+  const [uploads, stores, session] = await Promise.all([listUploads(ctx.companyId), listStores(ctx.companyId), getSession()]);
+  // Who uploaded each file, with their photo and name (teammates only, Dec 10).
+  const faces = await teamFaces(uploads.map((u) => u.uploaded_by), (session as {memberships?: Membership[]} | null)?.memberships ?? []);
   // ?status=needs_review (e.g. from Inventory's "Review" link) pre-sets the filter.
   const {status} = await props.searchParams;
   const STATUSES = ['needs_review', 'committed', 'processing', 'failed', 'rejected'] as const;
   const initialStatus = STATUSES.find((s) => s === status) ?? 'all';
   return (
+    <TeamFacesProvider faces={faces}>
     <UploadsView
       company={ctx.companyId}
       canEdit={canEditData(ctx.role)}
@@ -33,5 +38,6 @@ export default async function Page(props: {searchParams: Promise<{status?: strin
       initialStatus={initialStatus}
       stores={stores}
     />
+    </TeamFacesProvider>
   );
 }
