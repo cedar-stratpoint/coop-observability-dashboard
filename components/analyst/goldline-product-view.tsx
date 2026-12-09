@@ -17,7 +17,9 @@ import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components
 import {cn} from '@/lib/utils';
 import {cameFromListPath, ReturnLink} from '@/components/analyst/back-nav';
 import {GL_PAGE, GL_TILES_MOBILE} from '@/src/goldline-ui';
-import {InfoTip} from '@/components/analyst/info-tip';
+import {InfoPop} from '@/components/analyst/info-tip';
+import {InventorySays, SoldPills, soldPills, sourceWords, WatsonsSays} from '@/components/analyst/sold-math';
+import {titleName} from '@/src/goldline-ui';
 import {restockItemHref} from '@/src/goldline-restock-item';
 
 type Status = ItemMovement['status'];
@@ -32,7 +34,6 @@ const TONE_TEXT: Partial<Record<Status, string>> = {
 const storeLabel = (code: string, name: string | null) => (name ? `${code} · ${name}` : `Store ${code}`);
 const coverText = (d: number | null) => (d == null ? '—' : Number.isFinite(d) ? `${Math.floor(d)}d` : 'no sales');
 const num = (v: number | null) => (v == null ? '—' : v.toLocaleString('en-US'));
-const sourceName = (s: SoldSource) => (s === 'sales' ? 'sales report' : 'count sheets');
 
 export function GoldlineProductView({data}: {data: ProductViewData}) {
   const {item, single, totals, chart} = data;
@@ -95,7 +96,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
                   }
                   valueClassName={TONE_TEXT[single.status]} />
                 <Metric sentenceCase label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)}
-                  sub={data.soldLastMonth ? `${data.soldLastMonth.label} · ${sourceName(single.source)}` : '—'} />
+                  sub={data.soldLastMonth ? [data.soldLastMonth.label, sourceWords(data.soldLastMonth.source)].filter(Boolean).join(' · ') : '—'} />
                 <Metric sentenceCase label="Suggested order" value={single.suggestedOrder ? String(single.suggestedOrder) : '—'} sub="tops up to 2 cycles of cover"
                   valueClassName={single.suggestedOrder ? 'text-[var(--status-good)]' : undefined} />
               </>
@@ -105,7 +106,8 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
                 <Metric sentenceCase label="Stores needing it" value={`${totals.needing} of ${data.stores.length}`}
                   sub={totals.needing ? [totals.out && `${totals.out} out`, totals.reorder && `${totals.reorder} to reorder`].filter(Boolean).join(' · ') : 'all covered'}
                   valueClassName={totals.out ? 'text-[var(--status-crit)]' : totals.reorder ? 'text-[var(--status-warn)]' : undefined} />
-                <Metric sentenceCase label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)} sub={data.soldLastMonth ? `${data.soldLastMonth.label} · all stores` : '—'} />
+                <Metric sentenceCase label="Sold last month" value={num(data.soldLastMonth?.sold ?? null)}
+                  sub={data.soldLastMonth ? [data.soldLastMonth.label, 'all stores', sourceWords(data.soldLastMonth.source)].filter(Boolean).join(' · ') : '—'} />
                 <Metric sentenceCase label="Suggested order" value={totals.suggestedOrder ? String(totals.suggestedOrder) : '—'} sub="each store's order, added up"
                   valueClassName={totals.suggestedOrder ? 'text-[var(--status-good)]' : undefined} />
               </>
@@ -117,11 +119,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
                   Sales and stock, month by month{single ? '' : ' · all stores'}
-                  {hasSales && (
-                    <InfoTip
-                      text={`Bars are pieces sold: solid is real${data.soldTable[0]?.partial ? ` (${data.soldTable[0].label.split(' ')[0]} so far)` : ''}, dashed is the forecast (recent pace, shaped by last year once there's a year of history). The blue line is stock on hand: a delivery lifts it, and the dotted part shows it running down if nothing is ordered.${single ? '' : ' Each month adds up every store; stores on different count days still line up.'}`}
-                    />
-                  )}
+                  {hasSales && <ChartLegendTip partialMonth={data.soldTable[0]?.partial ? data.soldTable[0].label.split(' ')[0] : null} allStores={!single} lastYear={data.hasLastYear} />}
                 </h2>
                 <label className={cn('inline-flex items-center gap-2 text-xs', data.hasLastYear ? 'cursor-pointer text-foreground' : 'cursor-not-allowed text-muted-foreground')}
                   title={data.hasLastYear ? undefined : 'Needs a year of counts'}>
@@ -154,16 +152,11 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
                     ) : (
                       data.runsOutMonthLabel && <span className="font-semibold text-[var(--status-crit)]">Runs out ~{data.runsOutMonthLabel} across all stores</span>
                     )}
-                    <span className="inline-flex items-center gap-1.5">
-                      Sold from{' '}
-                      <span className="rounded-full border px-2 py-0.5 text-[11px]">
-                        {single
-                          ? sourceName(single.source)
-                          : totals.sources.sales && totals.sources.counts
-                            ? `sales report · ${totals.sources.sales} · count sheets · ${totals.sources.counts}`
-                            : `${sourceName(totals.sources.sales ? 'sales' : 'counts')} · ${data.stores.length} ${data.stores.length === 1 ? 'store' : 'stores'}`}
+                    {soldFromText(data.soldTable) && (
+                      <span className="inline-flex items-center gap-1.5">
+                        Sold from <span className="rounded-full border px-2 py-0.5 text-[11px]">{soldFromText(data.soldTable)}</span>
                       </span>
-                    </span>
+                    )}
                   </div>
                   {single && <RegisterNote check={single.registerCheck} linked={item.skuLinked} source={single.source} />}
                 </>
@@ -185,7 +178,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             {single ? <CountsCard lines={single.countLines} /> : <StoresCard rows={data.storeRows} item={item.itemCode} lastMonth={data.soldLastMonth?.label ?? null} />}
-            <SoldCard rows={data.soldTable} source={single ? single.source : totals.sources.sales ? 'sales' : 'counts'} mixed={!single && totals.sources.sales > 0 && totals.sources.counts > 0} />
+            <SoldCard rows={data.soldTable} product={item.name} sku={item.skuCode ?? null} store={single ? (single.storeName ? titleName(single.storeName) : `Store ${data.store}`) : null} />
           </div>
         </>
       )}
@@ -210,8 +203,8 @@ function RegisterNote({check, linked, source}: {check: boolean | null; linked: b
     return (
       <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
         {linked
-          ? 'This store has no sales-report rows for this product yet, so sold is estimated from the counts.'
-          : "Sold is estimated from the counts. Once this product's POS SKU is linked, it comes from the sales report and is checked against the register."}
+          ? 'Watsons has no sales of this product at this store yet, so sold is worked out from the inventory counts.'
+          : "Sold is worked out from the inventory counts. Once this product's Watsons SKU is linked, Watsons' figure shows beside it."}
       </p>
     );
   return null;
@@ -323,35 +316,39 @@ function StoresCard({rows, item, lastMonth}: {rows: ProductViewData['storeRows']
   );
 }
 
-function SoldCard({rows, source, mixed}: {rows: ProductViewData['soldTable']; source: SoldSource; mixed: boolean}) {
+/** "How many sold" (Dec 9, owner ask): what the inventory counts say next to what Watsons says,
+ *  each number opening where it comes from, with pills for the month's state. */
+function SoldCard({rows, product, sku, store}: {rows: ProductViewData['soldTable']; product: string; sku: string | null; store: string | null}) {
   return (
     <Card className="py-0">
       <CardContent className="flex flex-col gap-1 px-0 pt-4 pb-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 px-4">
-          <h2 className="font-heading text-base font-semibold">How many sold</h2>
-          <span className="text-xs text-muted-foreground">{mixed ? 'sales report + count sheets' : sourceName(source)}</span>
-        </div>
-        <p className="px-4 text-xs text-muted-foreground">
-          {source === 'sales' && !mixed
-            ? 'Straight from the sales report.'
-            : 'Estimated per cycle: last on hand + delivered − this on hand, added up by the month each count ends in.'}
-        </p>
+        <h2 className="px-4 font-heading text-base font-semibold">How many sold</h2>
+        <p className="px-4 text-xs text-muted-foreground">Inventory counts vs Watsons sales. Hover or tap a number to see where it comes from.</p>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-y border-border bg-muted/40 text-left text-xs font-medium whitespace-nowrap text-muted-foreground">
                 <th className="py-2 pr-3 pl-4 font-medium">Month</th>
-                <th className="py-2 pr-4 text-right font-medium">Pieces sold</th>
+                <th className="py-2 pr-3 text-right font-medium">Inventory says</th>
+                <th className="py-2 pr-4 text-right font-medium">Watsons says</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.month} className="border-b border-border/60 last:border-b-0">
-                  <td className="py-2 pr-3 pl-4">
-                    {r.label}
-                    {r.partial && <span className="text-xs text-muted-foreground"> · so far</span>}
+                <tr key={r.month} className="border-b border-border/60 align-top last:border-b-0">
+                  <td className="py-2.5 pr-3 pl-4">
+                    <span className="whitespace-nowrap">
+                      {r.label}
+                      {r.partial && <span className="text-xs text-muted-foreground"> · so far</span>}
+                    </span>
+                    <SoldPills kinds={soldPills(r)} className="mt-1.5" />
                   </td>
-                  <td className="py-2 pr-4 text-right font-mono text-xs font-semibold tabular-nums">{r.sold == null ? <span className="font-normal text-muted-foreground">no data</span> : num(r.sold)}</td>
+                  <td className="py-2.5 pr-3 text-right">
+                    <InventorySays r={r} />
+                  </td>
+                  <td className="py-2.5 pr-4 text-right">
+                    <WatsonsSays r={r} product={product} sku={sku} store={store} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -359,6 +356,57 @@ function SoldCard({rows, source, mixed}: {rows: ProductViewData['soldTable']; so
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** "Watsons · Aug · counts · Sep": where each month's chart figure came from, oldest first. */
+function soldFromText(rows: ProductViewData['soldTable']): string | null {
+  const parts: string[] = [];
+  let last: string | null = null;
+  for (const r of [...rows].reverse()) {
+    if (r.sold == null || !r.source) continue;
+    const word = r.source === 'sales' ? 'Watsons' : r.source === 'counts' ? 'counts' : 'Watsons + counts';
+    const mon = r.label.split(' ')[0];
+    if (word === last) parts[parts.length - 1] += `, ${mon}`;
+    else parts.push(`${word} · ${mon}`);
+    last = word;
+  }
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/** The chart's ⓘ (Dec 9, owner ask: "modernize and make it more aesthetic"): a legend card,
+ *  one short line per mark, each with a swatch drawn like the chart. */
+function ChartLegendTip({partialMonth, allStores, lastYear}: {partialMonth: string | null; allStores: boolean; lastYear: boolean}) {
+  const row = (swatch: React.ReactNode, name: string, line: string) => (
+    <li className="grid grid-cols-[1.25rem_1fr] items-start gap-x-2.5">
+      <span className="mt-1 flex h-3.5 items-center justify-center" aria-hidden>{swatch}</span>
+      <span className="flex flex-col">
+        <span className="text-xs font-medium text-foreground">{name}</span>
+        <span className="text-[11px] leading-snug text-muted-foreground">{line}</span>
+      </span>
+    </li>
+  );
+  return (
+    <InfoPop label="How to read this chart" delay={350} className="font-sans">
+      <p className="text-[13px] font-semibold text-foreground">How to read this chart</p>
+      <ul className="mt-2.5 flex flex-col gap-2.5">
+        {row(<span className="h-3.5 w-2.5 rounded-[2px] bg-emerald-600 dark:bg-emerald-400" />, 'Pieces sold', partialMonth ? `Real months. ${partialMonth} is so far.` : 'Real months.')}
+        {row(<span className="h-3.5 w-2.5 rounded-[2px] border-[1.5px] border-dashed border-emerald-600 bg-emerald-600/10 dark:border-emerald-400" />, 'Forecast', 'Recent pace, shaped by last year once there’s a year of history.')}
+        {lastYear && row(<span className="h-3.5 w-3 rounded-[2px] bg-muted-foreground/30" />, 'Same month last year', 'Shows with “vs last year” on.')}
+        {row(<span className="h-[2.5px] w-4 rounded bg-blue-600 dark:bg-blue-400" />, 'Stock on hand', 'From each count. A delivery lifts it.')}
+        {row(
+          <svg width="16" height="4" viewBox="0 0 16 4" className="text-blue-600 dark:text-blue-400"><line x1="1.5" y1="2" x2="15" y2="2" stroke="currentColor" strokeWidth="2.5" strokeDasharray="0.1 4.5" strokeLinecap="round" /></svg>,
+          'If nothing is ordered',
+          'Stock running down at the recent pace.',
+        )}
+        {row(
+          <svg width="11" height="10" viewBox="0 0 11 10" className="text-blue-600 dark:text-blue-400"><path d="M5.5 0 L11 10 L0 10 Z" fill="currentColor" /></svg>,
+          'Delivery arrived',
+          'Hover it for how many and when.',
+        )}
+      </ul>
+      {allStores && <p className="mt-2.5 border-t border-border pt-2 text-[11px] text-muted-foreground">Each month adds up every store, even on different count days.</p>}
+    </InfoPop>
   );
 }
 
