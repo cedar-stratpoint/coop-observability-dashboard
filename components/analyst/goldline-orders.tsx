@@ -22,8 +22,10 @@ import {PoStatusChip} from '@/components/analyst/goldline-po-shared';
 import {cn} from '@/lib/utils';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {OrdersEmpty} from '@/components/analyst/orders-empty';
+import {StepStrip} from '@/components/analyst/step-strip';
+import type {StockJobs} from '@/src/goldline-steps';
 
-export type OrderDatesViewData = {configured: boolean; dates: PoDate[]; month: string | null};
+export type OrderDatesViewData = {configured: boolean; dates: PoDate[]; month: string | null; jobs: StockJobs};
 export type OrdersOfDayViewData = {date: string; rows: PoListRow[]};
 
 type StatusFilter = 'all' | Exclude<PoStatus, 'empty'>;
@@ -112,6 +114,7 @@ export function GoldlineOrderDates({data}: {data: OrderDatesViewData}) {
             </button>
           </div>
         )}
+        <StepStrip page="orders" jobs={data.jobs} className="basis-full" />
       </header>
 
       {!data.configured ? (

@@ -9,9 +9,11 @@ import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
+import {StepStrip} from '@/components/analyst/step-strip';
+import type {StockJobs} from '@/src/goldline-steps';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -52,6 +54,8 @@ export type BoardViewData = {
     missingPages: number[];
   } | null;
   pendingReview: number;
+  /** Count › Decide › Ship › Receive counts (the strip under the title). */
+  jobs: StockJobs;
 };
 
 type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'warehouse' | 'shipBy';
@@ -269,27 +273,11 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   {transitDays} {transitDays === 1 ? 'day' : 'days'} from the warehouse, sent today arrives ~{fmtDay(addDaysIso(today, transitDays))}
                 </span>
               )}
-              {/* Scans not in yet: half a line, one amber phrase, instead of a tinted banner (Dec 3 UI/UX laws audit, 06 · Miller, Von Restorff). */}
-              {data.pendingReview > 0 && (
-                <>
-                  {' · '}
-                  <Link
-                    href="/uploads?status=needs_review"
-                    title="The numbers here update once these scans are reviewed and committed."
-                    className="font-medium text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))] underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
-                  >
-                    {data.pendingReview.toLocaleString('en-US')} {data.pendingReview === 1 ? 'scan' : 'scans'} not in yet
-                  </Link>
-                </>
-              )}
             </p>
           </div>
           {data.stores.length > 0 && <StorePicker stores={data.stores} value={store} allLabel={data.stores.length > 1 ? `All stores (${data.stores.length})` : undefined} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={store ? `/stock/restock?store=${encodeURIComponent(store)}` : '/stock/restock'} className={buttonVariants({variant: 'outline', size: 'sm'})}>
-            <CalendarRange className="size-4" /> Restock
-          </Link>
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEdit}>
             <Settings2 className="size-4" /> Supply settings
           </Button>
@@ -300,6 +288,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           )}
         </div>
       </header>
+      <StepStrip page="inventory" jobs={data.jobs} note="scans not in yet" />
 
       {empty ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center">
