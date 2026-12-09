@@ -71,7 +71,7 @@ export function PreferencesForm() {
   const [recipientText, setRecipientText] = useState<string | null>(null); // local edit buffer
 
   return (
-    <div className="space-y-8">
+    <div className="grid items-start gap-x-6 gap-y-8 xl:grid-cols-2">
       {/* Content focus */}
       <section>
         <Eyebrow icon={Sparkles}>Content focus</Eyebrow>
@@ -214,7 +214,7 @@ export function PreferencesForm() {
       </section>
 
       {/* footer */}
-      <div className="flex items-center justify-between border-t pt-4">
+      <div className="flex items-center justify-between border-t pt-4 xl:col-span-2">
         <span
           className={cn(
             'inline-flex items-center gap-1.5 text-xs transition-opacity',
@@ -222,7 +222,7 @@ export function PreferencesForm() {
           )}
           aria-live="polite"
         >
-          <Check className="size-3.5" /> Saved to your browser (mock)
+          <Check className="size-3.5" /> Saved in this browser
         </span>
         <Button variant="ghost" size="sm" onClick={reset} className="gap-1.5">
           <RotateCcw className="size-3.5" /> Reset to defaults
