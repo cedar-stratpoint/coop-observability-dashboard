@@ -8,6 +8,11 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.41.1 (2026-12-09): Weekly view reads Lazada Gross from the digest's per-day gross (prod release)
+
+Ships the "Weekly view: Lazada Gross from the digest's per-day gross" entry below (!292 develop, !293 staging), released with the backend
+coop-pipeline #54/#55 (digests keep Lazada revenue = Net and add per-day gross).
+
 ## Unreleased — Weekly view: Lazada Gross from the digest's per-day gross (Dec 9)
 
 Companion to the backend release of coop-pipeline #54/#55 (owner "go backend", 2026-12-09): weekly digests built from now on keep Lazada
