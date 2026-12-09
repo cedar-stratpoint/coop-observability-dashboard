@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Weekly view: Lazada Gross from the digest's per-day gross (Dec 9)
+
+Companion to the backend release of coop-pipeline #54/#55 (owner "go backend", 2026-12-09): weekly digests built from now on keep Lazada
+revenue as **Net** (price − Zoomy's own vouchers and LazCoins, Seller Center's Revenue) and add a per-day `gross` (price before vouchers).
+Without this, the WEEKLY view's Lazada "Gross" would have shown the Net figure, because it took the digest's revenue as gross. Now
+`channelMetrics` sums `digest.daily.lazada[].gross` (`dailyGross`, falling back to revenue for older digests, whose revenue is already
+price), and `NET_HINT_WEEK` says Lazada Net is after Zoomy's vouchers for weeks built from Dec 2026. Code: `src/custom-range.ts`
+(`dailyGross`, tested), `components/analyst/channel-compare.tsx`, `components/analyst/revenue-basis-switch.tsx`.
+
 ## Unreleased — Lazada Gross vs Net; compare uses live for both spans (Dec 9)
 
 After Lazada went live (entry below), its Gross and Net were the same number (Σ price − voucher_seller). **Owner decision (2026-12-09,

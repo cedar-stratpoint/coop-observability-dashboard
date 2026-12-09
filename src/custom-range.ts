@@ -132,6 +132,15 @@ export type DaySales = {day: string; revenue: number; orders: number; units: num
  * (older rows → still "full period only"); null when no sales fall in the range.
  * Ad spend / ROAS have no daily source, so they stay null.
  */
+/**
+ * A marketplace period's gross from its per-day rows: each day's `gross` (Lazada since 2026-12-09: Σ price before vouchers), else its
+ * revenue (Shopee's sales and older Lazada digests' Σ price are already gross). Null with no rows. Summed in cents.
+ */
+export function dailyGross(days: readonly DaySales[] | undefined): number | null {
+  if (!days?.length) return null;
+  return days.reduce((c, d) => c + Math.round((d.gross ?? d.revenue) * 100), 0) / 100;
+}
+
 export function dailyRangeMetrics(days: DaySales[] | undefined, range: {fromDay: string; toDay: string}): RangeMetrics | null | undefined {
   if (!days?.length) return undefined;
   let revenue = 0;
