@@ -5,6 +5,7 @@ import {crmConfigured, getCrmOrders} from './crm-data';
 import {phDay} from './custom-range';
 import {dailyRowsToDigests} from './daily-sales-digests';
 import {getMarketplaceDaily} from './marketplace-daily-data';
+import {getLazadaLive} from './lazada-live-data';
 import {buildSalesRange, firstDigestDay, offlineInput, resolveSpan, type SalesRangeView, type SpanRequest} from './sales-range';
 import {getShopeeAdsWeeks, getShopeeSkuWeeks} from './shopee-weekly-data';
 import {adsWeeksToDigests, skuCoverageNotes, skuWeeksToDigests} from './shopee-weekly-digests';
@@ -29,10 +30,14 @@ export async function loadSalesRange(span: SpanRequest, digests?: DigestArchiveR
   const rows = digests ?? (await getDigests());
   const todayDay = phDay(Date.now());
   const [pos, crm, daily, adsWeeks, skuWeeks, costRows] = await Promise.all([soft(getPosOrders), crmConfigured() ? soft(getCrmOrders) : Promise.resolve(null), soft(getMarketplaceDaily), soft(getShopeeAdsWeeks), soft(getShopeeSkuWeeks), soft(getEventCostRows)]);
-  const dailyDigests = dailyRowsToDigests(daily ?? []);
-  const first = [firstDigestDay(rows), firstDigestDay(dailyDigests)].filter((d): d is string => d !== null).sort()[0] ?? todayDay;
+  const savedDaily = dailyRowsToDigests(daily ?? []);
+  const first = [firstDigestDay(rows), firstDigestDay(savedDaily)].filter((d): d is string => d !== null).sort()[0] ?? todayDay;
   // Imported weekly Shopee ads and SKU reports feed ad spend, ROAS and top products; the coverage note is worked out for the dates the page will show.
   const dates = resolveSpan(span, {firstDay: first, todayDay});
+  // Lazada live from its API for the dates shown (up to today): one synthetic run created now, so it wins over the digests per day.
+  // Null (not configured, token expired, API down) leaves the stored digests in charge.
+  const live = await soft(() => getLazadaLive(dates.fromDay, dates.toDay));
+  const dailyDigests = live ? [...savedDaily, live] : savedDaily;
   const weeklyDigests = [...adsWeeksToDigests(adsWeeks ?? []), ...skuWeeksToDigests(skuWeeks ?? [])];
   const view = buildSalesRange({
     span,
