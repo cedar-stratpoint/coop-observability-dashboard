@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — PageHeader: modern page titles, first on Uploads (Dec 9)
+
+Owner 2026-12-09, on the title + ⓘ from #996: "I don't like it… it just turned into a (i) tooltip. For titles
+of page like this, I want it to look like modern systems, and aesthetic". New shared `PageHeader`: an icon
+tile with the page's drawer icon, the title, one short line of what the page holds, actions on the right,
+and live figures under it as pills (status dot, hover hint, click filters the page). Uploads uses it:
+"Inventory scans, POS exports and Watsons sales", then to review · committed · failed · last upload. The
+idle "Add files" heading and its ⓘ are gone; the drop zone speaks for itself, with one quiet line of limits.
+
 ## Unreleased — Inventory stock value card; Uploads header and Add files shortened (Dec 9)
 
 Owner 2026-12-09:
