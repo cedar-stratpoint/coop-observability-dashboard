@@ -19,6 +19,8 @@ export type StockJobs = {
   /** PO lines not received yet (Receive), and POs with a line that has arrived but isn't recorded. */
   onTheWay: number;
   toRecord: number;
+  /** PO lines on those arrived POs, not recorded yet (Overview: "N products to record"). */
+  toRecordLines: number;
 };
 
 export type Step = {
@@ -107,7 +109,8 @@ export function stepCounts(input: {scans: number; recs: Rec[]; poLines: PoLineLi
   const pending = input.recs.filter((r) => r.state === 'send' && r.decision === 'pending');
   const ready = input.recs.filter((r) => (r.decision === 'approved' || r.decision === 'edited') && (r.finalQty ?? 0) > 0 && !onPo.has(r.id));
   const open = input.poLines.filter((l) => !l.received);
-  const arrivedPos = new Set(open.filter((l) => l.arrivesOn != null && l.arrivesOn <= input.today).map((l) => l.poId));
+  const arrived = open.filter((l) => l.arrivesOn != null && l.arrivesOn <= input.today);
+  const arrivedPos = new Set(arrived.map((l) => l.poId));
   return {
     scans: input.scans,
     toDecide: pending.length,
@@ -115,5 +118,6 @@ export function stepCounts(input: {scans: number; recs: Rec[]; poLines: PoLineLi
     readyToSend: ready.length,
     onTheWay: open.length,
     toRecord: arrivedPos.size,
+    toRecordLines: arrived.length,
   };
 }
