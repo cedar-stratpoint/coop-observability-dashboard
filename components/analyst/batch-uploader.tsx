@@ -1,6 +1,5 @@
 'use client';
 
-import {InfoPop} from '@/components/analyst/info-tip';
 import {PagerBar} from '@/components/analyst/pager-bar';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
@@ -156,17 +155,12 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
           onChange={(e) => pick(e.target.files)}
         />
 
+        {/* Idle, the drop zone speaks for itself (Dec 9): no heading or ⓘ over it. */}
+        {(serverUploading || hasItems) && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
             <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
               <span>{serverUploading ? ((q.serverRun?.length ?? 1) > 1 ? `Uploading ${q.serverRun!.length} scans` : 'Uploading scan') : !hasItems ? 'Add files' : (q.serverRun?.length ?? 1) > 1 ? `${q.serverRun!.length} scans` : q.forms ? `${q.forms.filter((f) => !f.unsorted).length} forms in this scan` : manyForms ? 'Several forms in this scan' : 'This store’s form'}</span>
-              {!serverUploading && !hasItems && (
-                <InfoPop label="What a scan can hold">
-                  <p className="font-medium text-foreground">One form, or many stores in one PDF</p>
-                  <p>Coop splits a scan into one form per store.</p>
-                  <p className="text-muted-foreground">Up to {MAX_BATCH_FILES} pages, 25 MB a page. A whole multi-page scan can be much larger.</p>
-                </InfoPop>
-              )}
             </h2>
             <p className="text-xs text-muted-foreground empty:hidden">
               {serverUploading ? (
@@ -217,6 +211,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
             </Button>
           )}
         </div>
+        )}
 
         {!configured && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">Uploads aren&apos;t configured for this environment yet.</p>}
         {configured && !canEdit && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Your role can view uploads but not add them.</p>}
@@ -312,6 +307,11 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                     </span>
                   </span>
                 ))}
+              </span>
+            )}
+            {pending.length === 0 && (
+              <span className="text-[11px] text-muted-foreground">
+                One PDF can hold many stores · up to {MAX_BATCH_FILES} pages · 25 MB a page
               </span>
             )}
           </div>
