@@ -10,6 +10,7 @@ import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {StepStrip} from '@/components/analyst/step-strip';
+import {restockItemHref} from '@/src/goldline-restock-item';
 import {PageHeader} from '@/components/analyst/page-header';
 import type {StockJobs} from '@/src/goldline-steps';
 import {useRouter} from 'next/navigation';
@@ -56,6 +57,8 @@ export type BoardViewData = {
   pendingReview: number;
   /** Count › Decide › Ship › Receive counts (the strip under the title). */
   jobs: StockJobs;
+  /** Products with a Restock suggestion waiting for a decision (this store, or any store when all): their row says Decide. */
+  decideItems: string[];
 };
 
 type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'warehouse' | 'shipBy';
@@ -162,6 +165,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const companyWide = data.canEdit && !data.storeScoped;
   // The warehouse serves every store; a store-scoped role only sees its own stores' needs,
   // so warehouse-wide flags (short, produce by) would be wrong for it — not shown.
+  const decideSet = useMemo(() => new Set(data.decideItems), [data.decideItems]);
   const showWarehouse = !data.storeScoped;
   const transitDays = store ? (config.storeTransitDays[store] ?? config.defaultTransitDays) : 0;
 
@@ -483,7 +487,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <tr
                             data-kept-id={r.itemCode}
                             className={cn(
-                              'relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40',
+                              'group/row relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40',
                               r.hidden && 'opacity-55',
                             )}
                           >
@@ -538,7 +542,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               </td>
                             )}
                             <td className="py-2 pr-3 whitespace-nowrap">
-                              <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} />
+                              <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />
                             </td>
                             <td className="relative z-10 py-2 pr-3">
                               <RowMenu
@@ -582,7 +586,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             <StockLine r={r} all={!store} />
                           </div>
                           <div className="relative z-10 flex items-center gap-1">
-                            <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} />
+                            <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />
                             <RowMenu
                               r={r}
                               href={productHref(r)}
@@ -773,14 +777,16 @@ function StockLine({r, all}: {r: BoardRow; all: boolean}) {
  * The job, at the end of the row (Ship by used to say "Now" in orange on every out row). Ship now
  * when it should leave today and there is a need; a later deadline reads quietly as "Ship by Dec 4".
  */
-function TodoCell({r, canEdit, onShip}: {r: BoardRow; canEdit: boolean; onShip: () => void}) {
+function TodoCell({r, canEdit, onShip, decideHref}: {r: BoardRow; canEdit: boolean; onShip: () => void; decideHref: string | null}) {
   // Same rule the old Ship by column used: "now" shows when there's a need, or when it's already out.
   if (r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out'))) return null;
   if (r.shipBy.kind === 'now') {
     if (!canEdit) return <span className="text-xs font-medium text-[var(--status-crit)]">Send today</span>;
-    const hint = r.need
-      ? `Record a shipment of ${r.need}. It has to leave now to arrive before the shelf runs out.`
-      : 'Out of stock. Record a shipment; it has to leave now to reach the shelf soon.';
+    // Restock already has a suggestion for it (Dec 10, owner: "What does Send differ from Restock's Check?"):
+    // decide it there, so it goes through Ship (a purchase order) and shows up on Orders to receive.
+    if (decideHref)
+      return <TodoChip label="Decide" tone="var(--status-good)" href={decideHref} hint="Restock has a suggestion for this product waiting for your OK. Opens it there, so it ships on a purchase order and shows on Orders." srSuffix={r.name} />;
+    const hint = `${r.need ? `Records a shipment of ${r.need} straight from the warehouse. ` : 'Out of stock. Records a shipment straight from the warehouse. '}Restock has no suggestion for it, so this doesn't make a purchase order and won't show on Orders.`;
     // Quiet (Dec 9): Ship now sat filled on every row of page 1; the group header carries the colour.
     return <TodoChip quiet label="Send" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
   }
@@ -895,7 +901,7 @@ function RowMenu({
 }) {
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label={`Actions for ${r.name}`} className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted">
+      <Menu.Trigger aria-label={`Actions for ${r.name}`} className="rounded-md p-1.5 text-muted-foreground transition-[background-color,color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 data-[popup-open]:bg-muted data-[popup-open]:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100">
         <MoreHorizontal className="size-4" />
       </Menu.Trigger>
       <Menu.Portal>
