@@ -1,9 +1,11 @@
 'use client';
 
+import {PageHeader} from '@/components/analyst/page-header';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useMemo, useState, useTransition, type ReactNode} from 'react';
+import {useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {ArrowDown, ArrowUp, Check, Info, Package, ReceiptText, Search, Store, Wallet, type LucideIcon} from 'lucide-react';
+import {ArrowDown, ArrowUp, Check, Search, Store} from 'lucide-react';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import type {SalesSummary, StoreRollup} from '@/src/goldline-analytics';
 import type {StoreScope} from '@/src/goldline-ref-data';
@@ -12,7 +14,7 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
 import {Exception, RowMenu, TableScroll} from '@/components/analyst/table-parts';
-import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
+import {GL_PAGE, titleName} from '@/src/goldline-ui';
 
 // Store leaderboard for the active company: sales rolled up per store (from sales),
 // searchable and sortable, with each store's scope (F2, S2): in scope when it sold in
@@ -140,29 +142,21 @@ export function GoldlineStoresView({
 
   return (
     <div className={GL_PAGE}>
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Stores</h1>
-          <p className="text-sm text-muted-foreground">
-            {month ? (
-              <>Sales by store in {fullMonth(month)}.</>
-            ) : (
-              <>
-                Sales by store, every month on file
-                {summary.periodStart && summary.periodEnd ? ` (${fmtMonth(summary.periodStart)} to ${fmtMonth(summary.periodEnd)})` : ''}.
-              </>
-            )}
-          </p>
-        </div>
-        {months.length > 0 && (
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>Month</span>
-            <NativeSelect
-              value={month ?? ''}
-              onChange={(e) => pickMonth(e.target.value)}
-              aria-label="Show sales for one month"
-              className={cn('min-w-40', month && 'border-primary/50')}
-            >
+      {/* Page anatomy (Dec 10, coop-design): header with the month as its action, one row of figure pills
+          (were four tiles), then the leaderboard. */}
+      <PageHeader
+        icon={Store}
+        title="Stores"
+        subtitle={
+          month ? (
+            <>Sales by store in {fullMonth(month)}</>
+          ) : (
+            <>Sales by store, every month on file{summary.periodStart && summary.periodEnd ? ` (${fmtMonth(summary.periodStart)} to ${fmtMonth(summary.periodEnd)})` : ''}</>
+          )
+        }
+        actions={
+          months.length > 0 && (
+            <NativeSelect value={month ?? ''} onChange={(e) => pickMonth(e.target.value)} aria-label="Show sales for one month" className={cn('min-w-40', month && 'border-primary/50')}>
               <option value="">All months</option>
               {months.map((m) => (
                 <option key={m} value={m}>
@@ -170,30 +164,26 @@ export function GoldlineStoresView({
                 </option>
               ))}
             </NativeSelect>
-          </label>
-        )}
-      </header>
-
-      <div aria-busy={loadingMonth} className={cn('grid grid-cols-2 gap-4 transition-opacity duration-200 lg:grid-cols-4', loadingMonth && 'opacity-60', GL_TILES_MOBILE)}>
-        <Stat Icon={Store} label="Stores" value={stores.length.toLocaleString()} exact={`${stores.length.toLocaleString()} stores`}>
-          {scope.length > 0 ? <RestockSplit on={inCount} paused={scope.length - inCount} /> : <span>with sales{month ? ' this month' : ' on file'}</span>}
-        </Stat>
-        <Stat Icon={Wallet} label="Gross sales" value={`₱${compact(summary.gross)}`} exact={peso(summary.gross)}>
-          {stores.length > 0 && <span className="tabular-nums">{peso(summary.gross / stores.length)} per store</span>}
-        </Stat>
-        <Stat Icon={Package} label="Units" value={compact(summary.units)} exact={`${summary.units.toLocaleString()} units`}>
-          {stores.length > 0 && <span className="tabular-nums">{Math.round(summary.units / stores.length).toLocaleString()} per store</span>}
-        </Stat>
-        <Stat Icon={ReceiptText} label="Net of VAT" value={`₱${compact(summary.net)}`} exact={peso(summary.net)}>
-          {summary.gross > 0 && <span className="tabular-nums">{Math.round((summary.net / summary.gross) * 100)}% of gross</span>}
-        </Stat>
-      </div>
+          )
+        }
+        stats={[
+          {key: 'stores', value: stores.length, label: stores.length === 1 ? 'store' : 'stores', hint: `${stores.length.toLocaleString()} stores with sales${month ? ' this month' : ' on file'}.`},
+          {key: 'gross', value: `₱${compact(summary.gross)}`, label: 'gross sales', hint: <>{peso(summary.gross)}{stores.length > 0 ? <>, {peso(summary.gross / stores.length)} per store</> : null}</>},
+          {key: 'units', value: compact(summary.units), label: 'units', hint: <>{summary.units.toLocaleString()} units{stores.length > 0 ? `, ${Math.round(summary.units / stores.length).toLocaleString()} per store` : ''}</>},
+          {key: 'net', value: `₱${compact(summary.net)}`, label: 'net of VAT', hint: <>{peso(summary.net)}{summary.gross > 0 ? `, ${Math.round((summary.net / summary.gross) * 100)}% of gross` : ''}</>},
+        ]}
+      />
 
       <Card aria-busy={loadingMonth} className={cn('transition-opacity duration-200', loadingMonth && 'opacity-60')}>
         <CardHeader className="gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col gap-0.5">
-              <CardTitle>Leaderboard</CardTitle>
+              <CardTitle className="inline-flex items-center gap-2">
+                Leaderboard
+                {scope.length > 0 && (
+                  <InfoTip text={`Coop restocks stores with a sale in the last 3 months${restockWindow ? ` (${restockWindow})` : ''}. The rest are paused.${canEditScope ? " Override a store from its ⋯ menu." : ''}`} />
+                )}
+              </CardTitle>
               <p className="text-xs text-muted-foreground">Ranked by gross sales. Sort by any column.</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -228,15 +218,6 @@ export function GoldlineStoresView({
               </div>
             </div>
           </div>
-          {scope.length > 0 && (
-            <p className="flex items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-              <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-              <span>
-                Coop restocks stores with a sale in the last 3 months{restockWindow ? ` (${restockWindow})` : ''}. The rest are paused.
-                {canEditScope ? ' Override a store from its ⋯ menu.' : ''}
-              </span>
-            </p>
-          )}
           {notice && (
             <p role="status" className={cn('text-xs', notice.ok ? 'text-muted-foreground' : 'text-destructive')}>
               {notice.text}
@@ -330,43 +311,7 @@ export function GoldlineStoresView({
   );
 }
 
-function Stat({Icon, label, value, exact, children}: {Icon: LucideIcon; label: string; value: string; exact: string; children?: ReactNode}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card px-5 py-5 max-sm:gap-3 max-sm:px-4 max-sm:py-4">
-      <span className="flex items-center gap-2.5 text-sm font-medium">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
-          <Icon aria-hidden className="size-4" />
-        </span>
-        {label}
-      </span>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <p title={exact} className="font-heading text-3xl font-semibold tracking-tight tabular-nums max-sm:text-2xl">
-          {value}
-          <span className="sr-only"> ({exact})</span>
-        </p>
-        <div className="text-xs text-muted-foreground">{children}</div>
-      </div>
-    </div>
-  );
-}
 
-/** Restock on vs paused as one thin bar, then the two counts. */
-function RestockSplit({on, paused}: {on: number; paused: number}) {
-  const total = Math.max(1, on + paused);
-  return (
-    <span className="flex flex-col gap-1.5">
-      <span aria-hidden className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full">
-        <span className="h-full rounded-full" style={{width: `${(on / total) * 100}%`, background: 'var(--status-good)'}} />
-        {paused > 0 && <span className="h-full flex-1 rounded-full bg-muted-foreground/30" />}
-      </span>
-      <span className="flex flex-wrap gap-x-1.5 tabular-nums">
-        <span className="font-medium text-foreground">{on.toLocaleString()} get restock</span>
-        <span aria-hidden>·</span>
-        <span>{paused.toLocaleString()} paused</span>
-      </span>
-    </span>
-  );
-}
 
 /** The top three ranks get a filled badge; the rest stay quiet. */
 function Rank({n}: {n: number}) {
