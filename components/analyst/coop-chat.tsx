@@ -102,7 +102,8 @@ function parseAssistant(raw: string): {text: string; suggestions: string[]; acti
   return {text, suggestions, actions};
 }
 
-export function CoopChatProvider({children, scopeLabel}: {children: React.ReactNode; scopeLabel?: string}) {
+// enabled=false (non-Zoomy views: Goldline / Coop Admin) hides every entry point: FAB, ⌘K and the drawer.
+export function CoopChatProvider({children, scopeLabel, enabled = true}: {children: React.ReactNode; scopeLabel?: string; enabled?: boolean}) {
   const [isOpen, setOpen] = useState(false);
   const [side, setSide] = useState<Side>('right');
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -310,6 +311,7 @@ export function CoopChatProvider({children, scopeLabel}: {children: React.ReactN
 
   // ⌘K / Ctrl+K opens Coop.
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -318,7 +320,7 @@ export function CoopChatProvider({children, scopeLabel}: {children: React.ReactN
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [enabled]);
 
   const newChat = useCallback(() => {
     // A running stream must stop first, or its next chunk would call setMessages with the old conversation and bring it back.
@@ -338,8 +340,8 @@ export function CoopChatProvider({children, scopeLabel}: {children: React.ReactN
   return (
     <CoopChatCtx.Provider value={{ask, open, scopeLabel, openReport}}>
       {children}
-      {!isOpen && <CoopFab onOpen={() => open('left')} />}
-      {isOpen && (
+      {enabled && !isOpen && <CoopFab onOpen={() => open('left')} />}
+      {enabled && isOpen && (
         <CoopChatDrawer
           messages={messages}
           busy={busy}

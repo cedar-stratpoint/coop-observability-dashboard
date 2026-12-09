@@ -398,7 +398,7 @@ export function DashboardShell({
     <ScanReadingProvider company={nav?.companyId ?? null} serverUpload={serverUpload} endMoments={endMoments}>
     <UploadQueueIndicator />
     <ScanReadingDock />
-    <CoopChatProvider scopeLabel={scopeLabel || undefined}>
+    <CoopChatProvider scopeLabel={scopeLabel || undefined} enabled={isZoomy}>
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       {/* ── Top bar ─────────────────────────────────────────────────────────── */}
       {/* Sticky (not relative) so it stays pinned on scroll, flush above the
