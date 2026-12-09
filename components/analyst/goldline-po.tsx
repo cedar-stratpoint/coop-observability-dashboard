@@ -185,19 +185,16 @@ export function GoldlinePurchaseOrder({data}: {data: PoViewData}) {
     <div className={cn(GL_PAGE, 'min-w-0 *:min-w-0')}>
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <nav aria-label="Breadcrumb" className="flex items-baseline gap-2 text-sm text-muted-foreground">
-          <Link href={`/stock/orders?month=${data.date.slice(0, 7)}`} className="underline-offset-4 hover:text-foreground hover:underline">
+          {/* One list of orders now (Dec 9 first-glance plan, P3): back goes to it, as you left it. */}
+          <ReturnLink listKey="orders" fallback="/stock/orders" className="underline-offset-4 hover:text-foreground hover:underline">
             Orders
-          </Link>
-          <span aria-hidden>/</span>
-          <ReturnLink listKey="orders-day" fallback={`/stock/orders/date/${data.date}`} className="underline-offset-4 hover:text-foreground hover:underline">
-            {fmtDay(data.date)}
           </ReturnLink>
           <span aria-hidden>/</span>
           <span className="font-mono text-foreground">{data.number}</span>
         </nav>
         <div className="flex flex-wrap items-center gap-2">
           <Link href={`/stock/restock?store=${encodeURIComponent(data.storeCode)}`} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-            Decisions on the Restock run
+            Decisions on Restock
           </Link>
           <Button size="sm" variant="outline" onClick={() => window.print()}>
             <Printer className="size-4" /> Print
@@ -363,7 +360,7 @@ function FormHeader({data, date, pending, onModule}: {data: PoViewData; date: st
       </dl>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <PoStatusChip status={data.status} />
-        <span>Restock run {data.cycle}</span>
+        <span>From the {data.cycle.endsWith('a') ? 'first' : 'second'} {new Date(`${data.cycle.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})} half on Restock</span>
         {data.createdBy && <span>Made by {data.createdBy}</span>}
       </div>
     </div>

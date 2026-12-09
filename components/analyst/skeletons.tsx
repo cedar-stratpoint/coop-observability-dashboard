@@ -770,12 +770,27 @@ export function HealthSkeleton() {
   );
 }
 
-/** Orders: title, the month picker, one month's dates table. */
+/** Orders (Dec 9 first-glance P3): icon header and search, the step strip, the status filter, one list of orders. */
 export function OrdersSkeleton() {
   return (
     <Shell label="orders" className={GL_PAGE}>
-      <Head title="w-28" sub={['w-80']} right={<div className="flex items-center gap-1">{button('w-8')}<Bone className="h-9 w-52 rounded-lg" />{button('w-8')}</div>} />
-      <TableCard rows={6} toolbar={false} cols={['w-32', 'w-10', 'w-24', 'w-20', 'w-28']} tall />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <Bone className="size-11 rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Bone className="h-6 w-28" />
+            <Bone className="h-3 w-72" />
+          </div>
+        </div>
+        <Bone className="h-9 w-60 rounded-lg" />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[150, 130, 110, 140].map((w) => (
+          <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+        ))}
+      </div>
+      <Bone className="h-9 w-[34rem] max-w-full rounded-full" />
+      <TableCard rows={4} toolbar={false} cols={['w-40', 'w-14', 'w-20', 'w-10', 'w-16', 'w-24', 'w-28']} tall />
     </Shell>
   );
 }
