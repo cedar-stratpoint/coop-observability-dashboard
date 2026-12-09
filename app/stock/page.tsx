@@ -44,6 +44,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
     today: board.today,
     store,
   });
+  const summary = boardSummary(rows, board.today);
   const latestOf = new Map(board.stores.map((s) => [s.storeCode, s.latestEnd]));
   const inView = (code: string) => !store || code === store;
 
@@ -56,7 +57,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
         stores: board.storeList,
         store,
         rows,
-        summary: boardSummary(rows, board.today),
+        summary,
         config: board.config,
         productLines: board.productLines,
         warehouse: board.warehouse,
@@ -75,7 +76,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
               }
             : null,
         pendingReview: counts.pendingReview,
-        jobs,
+        jobs: {...jobs, sendToday: summary.shipNow}, // Check's number, exactly this page's Send today
       }}
     />
   );
