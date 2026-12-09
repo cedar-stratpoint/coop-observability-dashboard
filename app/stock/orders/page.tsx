@@ -1,19 +1,19 @@
 import {redirect} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
-import {getPoDates} from '@/src/goldline-po-data';
-import {GoldlineOrderDates} from '@/components/analyst/goldline-orders';
+import {listOrders} from '@/src/goldline-po-data';
+import {manilaDate} from '@/src/goldline-supply';
+import {GoldlineOrders} from '@/components/analyst/goldline-orders';
 import {NO_JOBS, stockJobs} from '@/src/goldline-stock-jobs';
 
 export const dynamic = 'force-dynamic';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-const MONTH = /^\d{4}-\d{2}$/;
 
-// /stock/orders — Goldline purchase orders (F12), step one: the days POs were made, a
-// month at a time (added up in the database). ?month=YYYY-MM picks the month (default: the
-// newest month with POs). A date opens /stock/orders/date/YYYY-MM-DD; the old ?date= link
-// redirects there. Company + store-scope fenced in the loader.
-export default async function Page(props: {searchParams: Promise<{date?: string; month?: string}>}) {
+// /stock/orders — Goldline purchase orders (F12) as one list, newest first (Dec 9 first-glance plan,
+// P3): when each left, when it arrives, what's received, and its job. ?show= filters by status, ?q=
+// searches. The old month and date views are gone: ?date= and /stock/orders/date/… come here.
+// Company + store-scope fenced in the loader.
+export default async function Page(props: {searchParams: Promise<{date?: string}>}) {
   const ctx = await getDataContext();
   if (!ctx || !ctx.companyId) {
     return (
@@ -24,8 +24,9 @@ export default async function Page(props: {searchParams: Promise<{date?: string;
     );
   }
   const sp = await props.searchParams;
-  if (sp.date && ISO_DAY.test(sp.date)) redirect(`/stock/orders/date/${sp.date}`);
-  const [{configured, dates}, jobs] = await Promise.all([getPoDates(ctx.companyId, ctx.storeScope ?? null), stockJobs(ctx.companyId, ctx.storeScope ?? null).catch(() => NO_JOBS)]);
-  const month = sp.month && MONTH.test(sp.month) ? sp.month : dates[0]?.date.slice(0, 7) || null;
-  return <GoldlineOrderDates data={{configured, dates, month, jobs}} />;
+  if (sp.date && ISO_DAY.test(sp.date)) redirect('/stock/orders');
+  const today = manilaDate();
+  const scope = ctx.storeScope ?? null;
+  const [{configured, rows}, jobs] = await Promise.all([listOrders(ctx.companyId, today, scope), stockJobs(ctx.companyId, scope).catch(() => NO_JOBS)]);
+  return <GoldlineOrders data={{configured, rows, jobs, today}} />;
 }
