@@ -290,7 +290,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           </>
         }
       />
-      <StepStrip page="inventory" jobs={data.jobs} note="scans not in yet" />
+      <StepStrip page="inventory" jobs={data.jobs} />
 
       {empty ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center">

@@ -267,8 +267,11 @@ function NeedsYou({jobs}: {jobs: NavBadges}) {
             <Package aria-hidden className="size-3.5" /> Stock
           </h3>
           {stock.length ? rows(stock) : <p className="px-6 py-3 text-sm text-muted-foreground">Nothing waiting on stock.</p>}
-          <StepStrip page="overview" jobs={st} className="gl-steps-sm px-6 pt-3" />
         </div>
+      </div>
+      {/* The steps at their one standard size (Dec 10), across the card's foot. */}
+      <div className="border-t px-6 py-4">
+        <StepStrip page="overview" jobs={st} />
       </div>
     </section>
   );

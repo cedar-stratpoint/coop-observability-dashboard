@@ -45,7 +45,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const jobsP = stockJobs(ctx.companyId, scope).catch(() => NO_JOBS);
   const navFor = (jobs: Awaited<typeof jobsP>) => (
     <div key="restock-nav" className="flex flex-col gap-5">
-      <StepStrip page="restock" jobs={jobs} current={!hits && !inputs && show === 'ready' ? 'ship' : 'decide'} />
+      <StepStrip page="restock" jobs={jobs} />
       <RestockTabs tab={hits ? 'hits' : inputs ? 'inputs' : 'run'} store={store ?? null} asOf={runDate !== today ? runDate : null} />
     </div>
   );
