@@ -11,13 +11,14 @@ import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, CalendarClock, ChartColumn, Check, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, CalendarClock, ChartColumn, Check, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
 import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
-import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
+import {keptId, leaveList, ReturnLink, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
+import {RestockViewSkeleton} from '@/components/analyst/skeletons';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -89,17 +90,38 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Moving between All stores and one store's lines (Dec 9, owner ask): the header stays put and
+  // the view below shows its skeleton at once, until the store's lines arrive.
+  const [navPending, startNav] = useTransition();
+  const [navTo, setNavTo] = useState<{store: boolean} | null>(null);
+  // Coming back to All stores (our link or the browser's Back): the list's scroll returns and the
+  // store you opened is marked.
+  useReturnTrip(STORES_LIST);
 
-  const go = (next: {store?: string | null; asOf?: string | null}) => {
+  const hrefFor = (s: string | null, a: string | null) => {
     const q = new URLSearchParams();
-    const s = next.store === undefined ? store : next.store;
-    const a = next.asOf === undefined ? (data.preview ? data.runDate : null) : next.asOf;
     if (s) q.set('store', s);
     if (a && a !== data.today) q.set('asOf', a);
+    return q.size ? `${pathname}?${q}` : pathname;
+  };
+  const allStoresHref = hrefFor(null, data.preview ? data.runDate : null);
+
+  const go = (next: {store?: string | null; asOf?: string | null}) => {
+    const s = next.store === undefined ? store : next.store;
+    const a = next.asOf === undefined ? (data.preview ? data.runDate : null) : next.asOf;
     setSelected(new Set());
-    // A store or preview date is a filter on this page, not a step: replace keeps Back meaning
-    // "leave Restock". The new URL has no show/page, so the list resets to the scope's default.
-    router.replace(q.size ? `${pathname}?${q}` : pathname, {scroll: false});
+    setNavTo({store: Boolean(s)});
+    // The picker and the preview date are filters on this page, not steps: replace keeps Back
+    // meaning "leave Restock". The new URL has no show/page, so the list resets to the scope's default.
+    startNav(() => router.replace(hrefFor(s ?? null, a ?? null), {scroll: false}));
+  };
+  // Opening a store from By store is a step (Dec 9): Back, or "All stores", returns to the list.
+  const openStore = (code: string) => {
+    const href = hrefFor(code, data.preview ? data.runDate : null);
+    leaveList(STORES_LIST, keptId(code), href, 'all stores');
+    setSelected(new Set());
+    setNavTo({store: true});
+    startNav(() => router.push(href));
   };
 
   const counts = useMemo(() => {
@@ -286,6 +308,19 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
         <>
           {data.warehouseSample && <Banner>Warehouse stock is still sample data, so the cap on suggestions isn&apos;t real yet. Enter real counts on the Inventory board.</Banner>}
 
+          {navPending && navTo ? (
+            <RestockViewSkeleton store={navTo.store} />
+          ) : (
+          <>
+          {store && (
+            <ReturnLink
+              listKey={STORES_LIST}
+              fallback={allStoresHref}
+              className="-mb-2 inline-flex w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden /> All stores
+            </ReturnLink>
+          )}
           <Card className="py-0">
             <dl className="grid grid-cols-2 lg:grid-cols-4">
               <Stat i={0} label="To decide" value={num(data.toDecide)} sub="lines to review" valueClassName={data.toDecide ? 'text-[var(--status-warn)]' : undefined} />
@@ -308,8 +343,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           </Card>
 
           {/* Which store first (stock tables audit, Dec 9): above the lines, not under 20 of them and a pager. */}
-          {!store && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={(code) => go({store: code})} />}
+          {!store && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={openStore} />}
 
+          {/* All stores shows By store only (Dec 9, owner ask); a store's lines open when you pick it. */}
+          {store && (
           <Card className="py-0">
             <CardContent className="flex flex-col gap-0 px-0 pt-0 pb-0">
               <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-4">
@@ -590,6 +627,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
               />
             </CardContent>
           </Card>
+          )}
+          </>
+          )}
 
         </>
       )}
@@ -614,6 +654,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
 // The shared Nichido frame (GL_PAGE), so the title doesn't jump as you move through the drawer (Dec 3 UI/UX laws audit, 09).
 export const RESTOCK_PAGE = `tab-page ${GL_PAGE} min-w-0 *:min-w-0`;
 const PAGE = RESTOCK_PAGE;
+/** The return trip from one store's lines back to By store. */
+const STORES_LIST = 'restock-stores';
 const THEAD = 'border-b border-border/70 text-left text-xs whitespace-nowrap text-muted-foreground';
 const TH = 'py-3 pr-4 font-medium';
 const TD = 'py-3.5 pr-4 align-middle';
@@ -895,18 +937,31 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
                   <th scope="col" className={cn(TH, 'text-right')} title="Approved as is ÷ decided">
                     Approved as is
                   </th>
-                  <th scope="col" className={cn(TH, 'pr-6')}>
+                  <th scope="col" className={cn(TH, 'pr-2')}>
                     To do
                   </th>
+                  <th scope="col" className="w-8 pr-5" aria-hidden />
                 </tr>
               </thead>
               <tbody>
                 {sorted.map((r) => {
                   const name = r.name ? titleName(r.name) : `Store ${r.storeCode}`;
                   return (
-                    <tr key={r.storeCode} className="border-b border-border/50 transition-colors duration-150 last:border-b-0 hover:bg-muted/35">
+                    <tr
+                      key={r.storeCode}
+                      data-kept-id={keptId(r.storeCode)}
+                      className="group/row relative border-b border-border/50 transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] last:border-b-0 active:scale-[0.995] has-[button:focus-visible]:bg-muted/35 pointer-fine:hover:bg-muted/35 motion-reduce:active:scale-100"
+                    >
                       <th scope="row" className={cn(TD, 'pl-6 text-left font-normal')}>
-                        <span className="font-medium">{name}</span> <span className="ml-1 text-xs text-muted-foreground tabular-nums">{r.storeCode}</span>
+                        <button
+                          type="button"
+                          data-row
+                          onClick={() => onPick(r.storeCode)}
+                          aria-label={`Open ${name}'s lines`}
+                          className="text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                        >
+                          <span className="font-medium">{name}</span> <span className="ml-1 text-xs text-muted-foreground tabular-nums">{r.storeCode}</span>
+                        </button>
                       </th>
                       <td className={cn(TD, 'text-right')}>
                         <Figure sub={r.send === 0 ? null : r.pending ? `${num(r.pending)} to decide` : 'all decided'}>{num(r.send)}</Figure>
@@ -915,7 +970,8 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
                       <td className={cn(TD, 'text-right tabular-nums')}>{num(r.covered)}</td>
                       <td className={cn(TD, 'text-right tabular-nums')}>{num(r.held)}</td>
                       <td className={cn(TD, 'text-right tabular-nums')}>{r.score == null ? <span className="text-muted-foreground">—</span> : `${Math.round(r.score * 100)}%`}</td>
-                      <td className={cn(TD, 'pr-6 whitespace-nowrap')}>
+                      {/* The chip sits above the row's cover button, so its hint opens on hover. */}
+                      <td className={cn(TD, 'relative z-10 pr-2 whitespace-nowrap')}>
                         {r.pending > 0 ? (
                           <TodoChip
                             label={`Review ${num(r.pending)}`}
@@ -927,6 +983,12 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
                         ) : r.send > 0 ? (
                           <ToneChip tone="var(--status-good)">Decided</ToneChip>
                         ) : null}
+                      </td>
+                      <td className={cn(TD, 'w-8 pr-5 text-muted-foreground')}>
+                        <ChevronRight
+                          aria-hidden
+                          className="size-4 transition-[transform,color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] pointer-fine:group-hover/row:translate-x-[3px] pointer-fine:group-hover/row:text-foreground"
+                        />
                       </td>
                     </tr>
                   );

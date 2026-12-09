@@ -52,6 +52,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const data = await getRestockRun(ctx.companyId, runDate, store ?? null, scope);
   return (
     <GoldlineRestockRun
+      key={`${store ?? 'all'}|${runDate}`}
       data={{...data, company: ctx.companyId, runDate, today, preview: runDate !== today, canDecide: canEditData(ctx.role), canMakeRun: companyWide, nav}}
     />
   );

@@ -575,7 +575,56 @@ export function RestockSkeleton() {
           </div>
         ))}
       </div>
-      <TableCard rows={9} tall cols={['w-56', 'w-24', 'w-10', 'w-10', 'w-10', 'w-24']} />
+      <RestockStoresBones />
+    </Shell>
+  );
+}
+
+/** "By store" (the first load of Restock, Dec 9): its title and one row per store. */
+function RestockStoresBones() {
+  return (
+    <div className="flex flex-col gap-3">
+      <Bone className="h-5 w-24" />
+      <div className={cn(CARD, 'overflow-hidden')}>
+        <div className="flex items-center gap-6 border-b border-border px-6 py-3">
+          <Bone className="h-2.5 w-16" />
+          <Bone className="ml-auto h-2.5 w-20" />
+          <Bone className="h-2.5 w-10 max-md:hidden" />
+          <Bone className="h-2.5 w-14 max-md:hidden" />
+          <Bone className="h-2.5 w-24 max-md:hidden" />
+          <Bone className="h-2.5 w-14" />
+        </div>
+        {Array.from({length: 5}, (_, i) => (
+          <div key={i} className="flex h-[3.95rem] items-center gap-6 border-b border-border/50 px-6 last:border-b-0">
+            <Bone className="h-3.5 w-44" />
+            <Bone className="ml-auto h-3.5 w-10" />
+            <Bone className="h-3.5 w-10 max-md:hidden" />
+            <Bone className="h-3.5 w-10 max-md:hidden" />
+            <Bone className="h-3.5 w-10 max-md:hidden" />
+            <Bone className="h-7 w-24 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Restock, while a store's lines (or the all-stores list) load in place under the same header:
+ *  the summary strip, then the lines card or By store. */
+export function RestockViewSkeleton({store}: {store: boolean}) {
+  return (
+    <Shell label={store ? "the store's lines" : 'all stores'} className="flex flex-col gap-6">
+      {store && <Bone className="h-3.5 w-24" />}
+      <div className={cn(CARD, 'grid grid-cols-2 divide-x divide-border lg:grid-cols-4')}>
+        {Array.from({length: 4}, (_, i) => (
+          <div key={i} className="flex flex-col gap-3 px-6 py-5">
+            <Bone className="h-2.5 w-20" />
+            <Bone className="h-7 w-16" />
+            <Bone className="h-3 w-28" />
+          </div>
+        ))}
+      </div>
+      {store ? <TableCard rows={8} tall cols={['w-56', 'w-24', 'w-10', 'w-10', 'w-10', 'w-24']} /> : <RestockStoresBones />}
     </Shell>
   );
 }
