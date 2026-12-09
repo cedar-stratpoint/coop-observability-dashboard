@@ -2,7 +2,7 @@
 
 import {NativeSelect} from '@/components/ui/native-select';
 import {useState} from 'react';
-import {Bell, CalendarClock, Check, RotateCcw, SlidersHorizontal, Sparkles, User} from 'lucide-react';
+import {Bell, CalendarClock, Check, RotateCcw, SlidersHorizontal, Sparkles} from 'lucide-react';
 import {CATEGORY_ORDER, parseRecipients, type Cadence, type Focus} from '@/src/preferences';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
@@ -72,23 +72,6 @@ export function PreferencesForm() {
 
   return (
     <div className="space-y-8">
-      {/* Account (mock) */}
-      <section>
-        <Eyebrow icon={User}>Account</Eyebrow>
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div>
-              <div className="text-sm font-medium">owner@zoomy.example</div>
-              <div className="text-xs text-muted-foreground">Single-owner account · mock</div>
-            </div>
-            <Button variant="outline" size="sm" disabled>
-              Sign out
-            </Button>
-          </CardContent>
-        </Card>
-        <p className="mt-1.5 text-xs text-muted-foreground">Real sign-in / account lands with the auth gate (backlog).</p>
-      </section>
-
       {/* Content focus */}
       <section>
         <Eyebrow icon={Sparkles}>Content focus</Eyebrow>

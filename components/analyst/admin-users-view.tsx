@@ -9,6 +9,9 @@ import type {CompanyRole} from '@/src/company';
 import {grantRoleAction, grantRolesAction, revokeAction, setStatusAction} from '@/app/admin/actions';
 import {PROD_CONFIRM_WORD} from '@/src/coop-env';
 import {Card, CardContent} from '@/components/ui/card';
+import {Avatar} from '@/components/analyst/profile/avatar';
+import {useFace} from '@/components/analyst/profile/person';
+import {useProfile} from '@/components/analyst/profile/profile-context';
 import {Button} from '@/components/ui/button';
 import {NativeSelect} from '@/components/ui/native-select';
 import {cn} from '@/lib/utils';
@@ -38,9 +41,11 @@ const keyOf = (m: AdminMembership) => m.companyId ?? COOP_KEY;
 const roleText = (m: AdminMembership) => ROLE_LABEL[m.role] ?? m.role;
 const accessLabel = (m: AdminMembership) => (m.companyId ? `${m.companyName} · ${roleText(m)}` : 'Coop Admin');
 
-function initials(email: string): string {
-  const parts = email.split('@')[0].split(/[._-]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? parts[0]?.[1] ?? '')).toUpperCase() || '?';
+/** A person's photo (or initials). You always see yourself as you are right now. */
+function UserFace({email, isMe}: {email: string; isMe: boolean}) {
+  const face = useFace(email);
+  const {me, name} = useProfile();
+  return isMe ? <Avatar src={me.avatar} name={name} size={36} tone="me" /> : <Avatar src={face?.avatar} name={face?.name ?? email} size={36} />;
 }
 
 const MENU_POPUP =
@@ -367,24 +372,23 @@ function PersonRow({
   const confirmed = !prod || typed.trim() === PROD_CONFIRM_WORD;
   const held = new Set(user.memberships.map(keyOf));
   const addable = options.filter((o) => !held.has(o.companyKey));
+  const face = useFace(user.email);
+  const {me: self} = useProfile();
+  const faceName = isMe ? self.displayName : (face?.name ?? null);
 
   return (
     <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:gap-4">
       <div className="flex min-w-0 items-center gap-3 sm:w-64 sm:shrink-0">
-        <span
-          aria-hidden
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
-        >
-          {initials(user.email)}
-        </span>
+        <UserFace email={user.email} isMe={isMe} />
         <div className="flex min-w-0 flex-col">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium" title={user.email}>
-              {user.email}
+              {faceName ?? user.email}
             </span>
             {isMe && <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">You</span>}
           </span>
-          <span className="text-xs text-muted-foreground">
+          <span className="truncate text-xs text-muted-foreground">
+            {faceName ? `${user.email} · ` : ''}
             {user.memberships.length} {user.memberships.length === 1 ? 'role' : 'roles'}
           </span>
         </div>
