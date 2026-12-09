@@ -8,6 +8,29 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stores and Store health: the same page anatomy (Dec 10)
+
+Owner 2026-12-10: "Proceed with the UI/UX fix on Stores and Health too", after the BAs page.
+- **Stores**: `PageHeader` with the month picker as its action; one row of figure pills (stores, gross sales, units, net
+  of VAT; per-store figures in their hovers) instead of four tiles; the restock rule moved from a grey box into an ⓘ by
+  "Leaderboard". Get restock / Paused stay where they filter, on the leaderboard (not repeated as pills). The table
+  starts at 278px at 1440×900.
+- **Store health**: `PageHeader` with **Upload forms** as the one button when stores sent no form; one row of pills
+  ("2 of 6 stores sent no form" in red with their names in the hover, health score, in stock, typical cover, dead
+  stock) instead of the big card and four score cards. Table numbers in the normal font (code font only for codes).
+- Skeletons for both use a shared `PageHead` bone set.
+
+## Unreleased — BAs page: the table on the first screen (Dec 10)
+
+Owner 2026-12-10: "quite a lot before reaching the actual contents of it… it's right at the very bottom". Nine layers
+sat above the table, and "stores with no BA" was said three times (a number and two banners).
+- **Page anatomy** (coop-design): `PageHeader` (icon, "Each BA's month, and who covers each store", the rules in the ⓘ)
+  with **Set BAs** as its one button; one row of pills (7 stores · 9 BAs · 2 stores need a BA, which opens the list of
+  them); the tabs; then on Scorecard one row with the month and Delinquent / At risk / Clear as filter pills (were three
+  tiles), and the table. The tab sentence and both banners are gone; flags on forms with no BA are one quiet note beside
+  the month, which follows the month picked. The table starts at 327px at 1440×900 (was near the bottom).
+- Scorecard's tab count is the newest month's BAs (it counted every month's rows). Skeleton redrawn.
+
 ## Unreleased — Settings uses the whole page; Google photo by default (Dec 10)
 
 Owner 2026-12-10, on the new Settings page: "Make this page utilize the whole page, there's unnecessary whitespace.

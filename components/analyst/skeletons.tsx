@@ -707,12 +707,36 @@ export function ProductSkeleton() {
   );
 }
 
-/** Stores: the restock note, four totals, the leaderboard. */
+/** The shared page header's skeleton (Dec 10 page anatomy): icon tile, title and subtitle, an action, a row of pills. */
+function PageHead({title = 'w-28', sub = 'w-72', right, pills}: {title?: string; sub?: string; right?: ReactNode; pills?: number[]}) {
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <Bone className="size-11 rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Bone className={cn('h-6', title)} />
+            <Bone className={cn('h-3', sub)} />
+          </div>
+        </div>
+        {right}
+      </div>
+      {pills && (
+        <div className="flex flex-wrap items-center gap-2">
+          {pills.map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Stores (Dec 10 page anatomy): header with the month, the figure pills, the leaderboard. */
 export function StoresSkeleton() {
   return (
     <Shell label="stores" className={GL_PAGE}>
-      <Head title="w-28" sub={['w-80']} right={<Bone className="h-8 w-48 rounded-md" />} />
-      <Stats n={4} cols="grid-cols-2 lg:grid-cols-4" h="h-[8.5rem]" icon />
+      <PageHead sub="w-96" right={<Bone className="h-9 w-40 rounded-md" />} pills={[90, 130, 90, 130]} />
       <TableCard rows={11} cols={['w-48', 'w-16', 'w-14', 'w-20', 'w-20', 'w-10', 'w-12']} />
     </Shell>
   );
@@ -720,29 +744,36 @@ export function StoresSkeleton() {
 
 /** BAs: totals on the right, the "need a BA" note, the tabs, the three tag tiles, the scorecard. */
 export function BasSkeleton() {
+  // Page anatomy (Dec 10): icon header + Set BAs, one row of pills, the tabs, the month and tag pills, the table.
   return (
     <Shell label="BAs" className={GL_PAGE}>
-      <Head
-        title="w-20"
-        sub={['w-[28rem]', 'w-64']}
-        right={
-          <div className="flex gap-6">
-            {Array.from({length: 3}, (_, i) => (
-              <div key={i} className="flex flex-col items-end gap-2">
-                <Bone className="h-2.5 w-12" />
-                <Bone className="h-6 w-6" />
-              </div>
-            ))}
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <Bone className="size-11 rounded-xl" />
+            <div className="flex flex-col gap-2">
+              <Bone className="h-6 w-20" />
+              <Bone className="h-3 w-72" />
+            </div>
           </div>
-        }
-      />
-      <Bone className="h-14 w-full rounded-xl" />
-      <div className="flex gap-6 border-b border-border pb-3">
-        <Bone className="h-4 w-20" />
-        <Bone className="h-4 w-16" />
+          {button('w-28')}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[80, 70, 150].map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+          ))}
+        </div>
       </div>
-      <Bone className="h-9 w-36 rounded-lg" />
-      <Stats n={3} h="h-[4.5rem]" cols="md:grid-cols-3" />
+      <div className="flex gap-6 border-b border-border pb-3">
+        <Bone className="h-4 w-24" />
+        <Bone className="h-4 w-20" />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Bone className="h-9 w-36 rounded-lg" />
+        {[110, 90, 80].map((w, i) => (
+          <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+        ))}
+      </div>
       <TableCard rows={5} toolbar={false} cols={['w-48', 'w-20', 'w-10', 'w-40', 'w-24']} />
     </Shell>
   );
@@ -786,19 +817,11 @@ export function SkusSkeleton() {
 
 // ─── Dec 3 UI/UX laws audit (15 · Doherty): routes that borrowed a parent's skeleton ───────────────
 
-/** Store health: title, the "no form" card beside four stat cards, the stores table. */
+/** Store health (Dec 10 page anatomy): header with Upload forms, the figure pills, the stores table. */
 export function HealthSkeleton() {
   return (
     <Shell label="store health" className={GL_PAGE}>
-      <Head title="w-44" sub={['w-48']} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_1fr]">
-        <div className={cn(CARD, 'flex flex-col justify-center gap-3 px-6 py-6')}>
-          <Bone className="h-5 w-56" />
-          <Bone className="h-3.5 w-64 max-w-full" />
-          <Bone className="h-6 w-28 rounded-full" />
-        </div>
-        <Stats n={4} cols="grid-cols-2" h="h-[7.25rem]" />
-      </div>
+      <PageHead title="w-44" sub="w-56" right={button('w-36')} pills={[170, 130, 100, 140, 140]} />
       <TableCard rows={6} toolbar={false} cols={['w-48', 'w-10', 'w-12', 'w-12', 'w-16', 'w-12', 'w-24']} />
     </Shell>
   );
