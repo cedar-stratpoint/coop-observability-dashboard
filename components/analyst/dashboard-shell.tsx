@@ -292,7 +292,7 @@ export function DashboardShell({
     {/* Upload queue lives in the shell so uploads keep running across in-app navigation. */}
     <UploadQueueProvider company={nav?.companyId ?? null}>
     <UploadQueueIndicator />
-    <CoopChatProvider scopeLabel={scopeLabel || undefined}>
+    <CoopChatProvider scopeLabel={scopeLabel || undefined} enabled={isZoomy}>
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       {/* ── Top bar ─────────────────────────────────────────────────────────── */}
       {/* Sticky (not relative) so it stays pinned on scroll, flush above the
