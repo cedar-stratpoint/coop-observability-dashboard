@@ -4,7 +4,8 @@
 // node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md) and is a separate piece of work.
 //  - img-src: same-origin, data: and blob:, plus exactly https://cdn.shopify.com (RET-20: the PawSport pet photo, a Shopify Files
 //    upload, drawn only by components/analyst/pawsport-dialog.tsx; src/pawsport.ts drops any photo URL on another host). No
-//    wildcard host. `session.user.image` is passed to the shell but never drawn. This is the second wall behind chat-markdown.tsx
+//    wildcard host. `session.user.image` (Google) is never drawn: profile photos (Dec 10) are served
+//    same-origin from /api/avatar/<key>, and the crop step previews a local blob: URL, so img-src stays as it is. This is the second wall behind chat-markdown.tsx
 //    dropping markdown images: a model-written image URL on any other host would be blocked here too.
 //  - object-src 'none': no plugins. base-uri 'self': no <base> hijack. frame-ancestors 'none': never framed (clickjacking).
 export const CSP_DIRECTIVES = ["img-src 'self' data: blob: https://cdn.shopify.com", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'"];

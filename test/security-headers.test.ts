@@ -27,11 +27,18 @@ describe('security headers', () => {
   });
 
   it('the app draws remote images only in the PawSport dialog (any other <img> needs its host reviewed)', () => {
-    // a cheap tripwire: no <img> element and no next/image import in components/ or app/ (comments aside), except the PawSport photo
+    // a cheap tripwire: no <img> element and no next/image import in components/ or app/ (comments aside), except the PawSport
+    // photo and the two profile-photo files (reviewed Dec 10: same-origin /api/avatar/<key> and local blob: crop previews only)
     const walk = (dir: string): string[] =>
       readdirSync(dir, {withFileTypes: true}).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []));
     const code = (f: string): string => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     const hits = [...walk('components'), ...walk('app')].filter((f) => /<img[\s>]|next\/image/.test(code(f)));
-    expect(hits).toEqual([path.join('components', 'analyst', 'pawsport-dialog.tsx')]);
+    expect(hits.sort()).toEqual(
+      [
+        path.join('components', 'analyst', 'pawsport-dialog.tsx'),
+        path.join('components', 'analyst', 'profile', 'avatar.tsx'),
+        path.join('components', 'analyst', 'profile', 'photo-crop-dialog.tsx'),
+      ].sort(),
+    );
   });
 });

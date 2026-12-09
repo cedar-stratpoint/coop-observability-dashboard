@@ -13,7 +13,6 @@ import {cn} from '@/lib/utils';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {ShopeeIcon, LazadaIcon} from './brand-icons';
 import {ConversionFunnel, TopSkusChart, TrafficDonut} from './charts-lazy';
-import {PreferencesForm} from './settings/preferences-form';
 import {
   AnomalyRadar,
   ComingSoonNote,
@@ -325,20 +324,6 @@ export function TrafficTab({brief, row}: TabProps) {
 }
 
 // ── Settings — account (mock) + digest preferences (mock persistence) ────────────
-export function SettingsTab({before}: {before?: React.ReactNode} = {}) {
-  return (
-    <TabContainer>
-      <h1 className="mb-1 text-xl font-semibold tracking-tight">Settings</h1>
-      <p className="mb-8 text-sm text-muted-foreground">
-        Account and digest preferences. <span className="font-medium">Mock flow</span> — preferences save to your
-        browser; real per-store persistence + sign-in land next.
-      </p>
-      {before && <div className="mb-8">{before}</div>}
-      <PreferencesForm />
-    </TabContainer>
-  );
-}
-
 function TabHeading({icon: Icon, title, row}: {icon: typeof Package; title: string; row: DigestArchiveRow}) {
   return (
     <header className="mb-8">

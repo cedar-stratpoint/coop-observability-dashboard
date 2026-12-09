@@ -10,6 +10,9 @@ import {endMomentsEnabled} from '@/src/goldline-scan-filed';
 import {DashboardShell} from '@/components/analyst/dashboard-shell';
 import {IntroSplash} from '@/components/analyst/intro-splash';
 import {devAuthEnabled, DEV_SESSION} from '@/src/dev-auth';
+import {getProfile} from '@/src/profile';
+import {avatarUrl} from '@/src/profile-rules';
+import {ProfileProvider} from '@/components/analyst/profile/profile-context';
 import './globals.css';
 
 // Coop identity: Inter for UI/data, Newsreader for the editorial serif display.
@@ -45,7 +48,8 @@ export default async function RootLayout({children}: {children: ReactNode}) {
   // The shell (header + week sidebar + tab nav) is shared across all tab routes,
   // so it fetches the week list once here; getDigests() is React-cached so the
   // page doesn't re-fetch. useSearchParams inside the shell needs a Suspense boundary.
-  const nav = authed ? await getNavContext() : null;
+  // The profile (photo, display name, theme) loads beside the nav, not after it.
+  const [nav, profile] = authed ? await Promise.all([getNavContext(), getProfile(session!.user?.email)]) : [null, null];
   // Zoomy's digests must load ONLY for a Zoomy viewer — otherwise the RSC payload
   // would ship Zoomy data to a Goldline user / data-blind Coop Admin on every route
   // (even /uploads), above the per-section guards. Local dev-auth bypass (null nav)
@@ -58,12 +62,12 @@ export default async function RootLayout({children}: {children: ReactNode}) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Seed the theme class before first paint (no flash). Coop is light-first
-            (cream canvas), so default to light unless the user explicitly chose dark. */}
+        {/* Seed the theme class before first paint (no flash): the profile's choice
+            (follows the person across devices, Dec 10), else this browser's last
+            choice, else light (Coop is light-first). "system" asks the computer. */}
         <script
           dangerouslySetInnerHTML={{
-            __html:
-              "(function(){try{var t=localStorage.getItem('zoomy-theme');document.documentElement.classList.toggle('dark',t==='dark');if(sessionStorage.getItem('coop-splash-seen'))document.documentElement.classList.add('coop-splash-seen');}catch(e){}})();",
+            __html: `(function(){try{var p=${JSON.stringify(profile?.theme ?? null)};var t=p||localStorage.getItem('zoomy-theme');if(p)localStorage.setItem('zoomy-theme',p);if(t==='system')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.classList.toggle('dark',t==='dark');if(sessionStorage.getItem('coop-splash-seen'))document.documentElement.classList.add('coop-splash-seen');}catch(e){}})();`,
           }}
         />
       </head>
@@ -72,9 +76,19 @@ export default async function RootLayout({children}: {children: ReactNode}) {
           <>
             <IntroSplash />
             <Suspense>
-              <DashboardShell digests={digests} usingMock={usingMock()} nav={nav ?? undefined} serverUpload={serverUploadEnabled(nav?.companyId ?? '')} endMoments={endMomentsEnabled(nav?.companyId ?? '')} user={{name: session!.user?.name, email: session!.user?.email, image: session!.user?.image}}>
-                {children}
-              </DashboardShell>
+              <ProfileProvider
+                initial={{
+                  email: session!.user?.email ?? null,
+                  googleName: session!.user?.name ?? null,
+                  displayName: profile?.displayName ?? null,
+                  avatar: avatarUrl(profile?.avatarKey),
+                  theme: profile?.theme ?? null,
+                }}
+              >
+                <DashboardShell digests={digests} usingMock={usingMock()} nav={nav ?? undefined} serverUpload={serverUploadEnabled(nav?.companyId ?? '')} endMoments={endMomentsEnabled(nav?.companyId ?? '')}>
+                  {children}
+                </DashboardShell>
+              </ProfileProvider>
             </Suspense>
           </>
         ) : (

@@ -8,6 +8,31 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Profiles: photo, display name, theme in the avatar menu (Dec 10)
+
+Owner 2026-12-10: "Let's make Coop become more personalized. Allow users to upload a profile photo and edit other things.
+I'm also thinking to put the Settings page in here instead, just above the sign out, as well as the dark mode/light mode
+toggle." Decisions (asked and answered the same day):
+- **Fields: photo + display name only** (job title, phone, accent colour offered and declined).
+- **Teammates see them, same company only.** Users & Roles and the Uploads "uploaded by" line show the face and name;
+  a Coop Admin sees everyone (they grant roles to all). Rule pinned in `src/profile-rules.ts` `canSeeProfile` + tests.
+- **Theme: Light · Dark · System, in the avatar menu**; the header moon button is gone. The choice saves to the profile,
+  so it follows the person to any computer; System follows the OS live. The pre-paint seed reads the profile first,
+  then this browser's last pick, then light (Coop stays light-first). A real switch cross-fades (View Transition, 220ms).
+- **Settings moved into the avatar menu**, just above Sign out (out of the rail and the phone More grid), and opens to
+  **Profile first**: Profile, Appearance (three preview cards), Starting view (multi-view only), Zoomy digest (Zoomy
+  only). Settings now exists for everyone; single-view Nichido users used to be redirected home. The mock "Account" card
+  and the "Mock flow" note are gone.
+
+Build: new `company_user_profiles` (service-role only) + private `avatars` bucket (512 KB, WebP/JPEG), applied to old
+Staging `syxw…` and Pro Staging `aufeohbq…` (`supabase/company_user_profiles.sql`, additive). Photos are cropped in the
+browser (round frame, drag 1:1, zoom slider / wheel / keys) to a 512px WebP (JPEG on Safari) and served only through
+`/api/avatar/<random key>` (auth + same-company check, 404 for both unknown and not-allowed, cached immutable), so the
+CSP keeps `img-src 'self'`. Optimistic everywhere (`ProfileProvider`): the menu changes the moment you do, a failure
+puts the old value back with the reason. The name saves on Enter or blur, Escape reverts. The avatar keeps its initials
+under the photo and holds the old photo until a new one has decoded (no blank circle, no flash). Settings has its own
+skeleton drawn from the page, and is prefetched when the menu opens.
+
 ## Unreleased — Step strip: one size everywhere, optimistic and smooth (Dec 10)
 
 Owner 2026-12-10, on the Count › Decide › Ship › Receive strip: "Can the transition or navigation be smooth and apply
