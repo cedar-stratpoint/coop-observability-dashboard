@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: three pills; Ship view without filters (Dec 10)
+
+- Owner: "Does these things provide value?" Restock's pills go from five to three: **units to send**, **N of M stores
+  counted** (was "N stores ready · M waiting on a count") and the sample-data warning while it's true. "132 to decide"
+  repeated the step strip and "19 of 19 approved as suggested" is the Accuracy tab's.
+- Owner: from Ship, clicking the filter row's All landed on the store list ("intended or a navigation bug?"). The Ship
+  view no longer has a filter row (the step strip moves between Decide and Ship). When nothing is waiting it shows
+  "Nothing to ship" with the one next step (Open Orders, or Go to Decide when nothing is approved yet).
+
 ## Unreleased — Simplify pass: Restock, Orders, purchase order (Dec 10)
 
 Owner 2026-12-10: "Looking back, it seemed like we've added complexity… What I only wanted was better UI/UX." Removals
