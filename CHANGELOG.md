@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.41.2 (2026-12-09): Lazada bar shows how its revenue is worked out (prod release)
+
+Ships the "Lazada bar shows how its revenue is worked out" entry below (!295 develop, !296 staging).
+
 ## Unreleased — Lazada bar shows how its revenue is worked out (Dec 9)
 
 Owner 2026-12-09, pointing at the Lazada bar in Compare channels: "dito dapat may tooltip". An ⓘ beside Lazada's value (Revenue, both
