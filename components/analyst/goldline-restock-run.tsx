@@ -19,6 +19,11 @@ import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {keptId, leaveList, ReturnLink, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {RestockViewSkeleton} from '@/components/analyst/skeletons';
+import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
+import {RowProgress} from '@/components/analyst/row-progress';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
+import {Hint} from '@/components/analyst/goldline-combo-chart';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -90,6 +95,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Making the run (Dec 9, owner: "it just loads and the user won't know what's happening"):
+  // confirm what it does first, show it working in place, then land it with the result.
+  const [making, startMaking] = useTransition();
+  const [confirmRun, setConfirmRun] = useState(false);
+  const {toasts, push: toast, dismiss} = useToasts();
   // Moving between All stores and one store's lines (Dec 9, owner ask): the header stays put and
   // the view below shows its skeleton at once, until the store's lines arrive.
   const [navPending, startNav] = useTransition();
@@ -174,11 +184,26 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const makeRun = () => {
     setError(null);
     setNotice(null);
-    start(async () => {
-      const res = await makeRestockRunAction({company: data.company, runDate: data.runDate});
-      if (!res.ok) return setError(res.error);
-      setNotice(`Run saved: ${num(res.saved)} lines from stores with a counted form.`);
+    setConfirmRun(false);
+    const kept = counts.decided;
+    startMaking(async () => {
+      let res: Awaited<ReturnType<typeof makeRestockRunAction>>;
+      try {
+        res = await makeRestockRunAction({company: data.company, runDate: data.runDate});
+      } catch {
+        // The connection dropped: nothing was saved on our side, say so plainly.
+        toast({kind: 'error', text: "Couldn't reach Coop, so the run wasn't made. Check your connection and try again."});
+        return;
+      }
+      if (!res.ok) {
+        toast({kind: 'error', text: res.error});
+        return;
+      }
       router.refresh();
+      toast({
+        kind: 'ok',
+        text: `${run ? 'Run made again' : 'Run made'}: ${num(res.saved)} lines from stores with a counted form.${run && kept ? ` Your ${num(kept)} ${kept === 1 ? 'decision stays' : 'decisions stay'} as they were.` : ''}`,
+      });
     });
   };
   const makeOrders = () => {
@@ -228,14 +253,29 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 </span>
               </Button>
             )}
-            <Button
-              variant={run ? 'outline' : 'default'}
-              onClick={makeRun}
-              disabled={pending || !data.canMakeRun || !data.configured}
-              title={data.canMakeRun ? 'Works out every line again. Decided lines keep their numbers.' : 'Company-wide admins make the run'}
-            >
-              {pending ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />} {run ? 'Make run again' : 'Make run'}
-            </Button>
+            <Tooltip.Provider delay={350} closeDelay={60}>
+              <Hint
+                side="bottom"
+                hint={
+                  !data.canMakeRun
+                    ? 'Company-wide admins make the run.'
+                    : run
+                      ? "Works out every store's lines again from the latest counts. Lines you've decided keep their numbers."
+                      : "Works out what each store should get, from its latest count and last year's sales."
+                }
+              >
+                <Button
+                  variant={run ? 'outline' : 'default'}
+                  onClick={() => (run ? setConfirmRun(true) : makeRun())}
+                  disabled={making || pending || !data.canMakeRun || !data.configured}
+                  aria-busy={making || undefined}
+                  className="transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] motion-reduce:active:scale-100"
+                >
+                  {making ? <Loader2 className="size-4 animate-spin" /> : <PackageCheck className="size-4" />}{' '}
+                  {making ? 'Making the run…' : run ? 'Make run again' : 'Make run'}
+                </Button>
+              </Hint>
+            </Tooltip.Provider>
           </div>
         </div>
         {data.nav}
@@ -289,6 +329,16 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           </div>
         </div>
       </header>
+
+      {making && (
+        <div role="status" className="relative -mt-2 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-[var(--elev-1)]">
+          <p className="font-medium">Making the {half(data.cycle)} run…</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Working out each store&apos;s lines from its latest count and last year&apos;s sales. {run && counts.decided ? `Your ${num(counts.decided)} decided ${counts.decided === 1 ? 'line keeps its number' : 'lines keep their numbers'}.` : ''}
+          </p>
+          <RowProgress on className="absolute inset-x-0 bottom-0" />
+        </div>
+      )}
 
       {(error || notice) && (
         <p role={error ? 'alert' : 'status'} className={cn('-mt-2 text-sm', error ? 'text-destructive' : 'text-muted-foreground')}>
@@ -488,8 +538,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 </th>
                               </tr>
                             )}
-                            <tr data-kept-id={l.id} className={cn('group/row border-b border-border/50 transition-colors duration-150 hover:bg-muted/35', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
-                              <td className={cn(TD, 'pl-6')}>
+                            <tr data-kept-id={l.id} className={cn('group/row relative cursor-pointer border-b border-border/50 transition-colors duration-150 hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35', isOpen && 'bg-muted/25', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
+                              <td className={cn(TD, 'relative z-10 pl-6')}>
                                 {canPick && (
                                   <input
                                     type="checkbox"
@@ -508,7 +558,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
                                   aria-label={`${l.name}: a year of sales`}
                                   title="A year of sales"
-                                  className="ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-[color,background-color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100"
+                                  className="relative z-10 ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-[color,background-color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100"
                                 >
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
@@ -520,10 +570,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <OnHand line={l} />
                               </td>
                               <td className={cn(TD, NUM, 'tabular-nums')}>{l.safety == null ? <span className="text-muted-foreground">—</span> : num(l.safety)}</td>
-                              <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
+                              <td className={cn(TD, NUM, 'relative z-10 whitespace-nowrap tabular-nums')}>
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
                               </td>
-                              <td className={cn(TD, DECIDE)}>
+                              <td className={cn(TD, DECIDE, 'relative z-10')}>
                                 <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                               </td>
                             </tr>
@@ -571,7 +621,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             )}
                           </li>
                         )}
-                        <li data-kept-id={l.id} className={cn('flex flex-col gap-2.5 border-b border-border/50 px-4 py-3.5', selected.has(l.id) && 'bg-primary/[0.06]')}>
+                        <li data-kept-id={l.id} className={cn('relative flex cursor-pointer flex-col gap-2.5 border-b border-border/50 px-4 py-3.5 transition-colors duration-150 active:bg-muted/40', selected.has(l.id) && 'bg-primary/[0.06]')}>
                           <div className="flex items-start gap-3">
                             {canPick && (
                               <input
@@ -579,14 +629,14 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 aria-label={`Select ${l.name} at ${l.storeName ?? l.storeCode}`}
                                 checked={selected.has(l.id)}
                                 onChange={() => setSelected((s) => toggle(s, l.id))}
-                                className="mt-1 size-4 accent-[var(--primary)]"
+                                className="relative z-10 mt-1 size-4 accent-[var(--primary)]"
                               />
                             )}
                             <div className="min-w-0 flex-1 text-sm">
                               <LineName line={l} open={isOpen} reason={l.decision === 'pending' ? reason : null} onToggle={() => setOpen((s) => toggle(s, l.id))} />
                             </div>
                           </div>
-                          <div className="flex items-center justify-between gap-3">
+                          <div className="relative z-10 flex items-center justify-between gap-3">
                             <span className="inline-flex items-baseline gap-2 text-sm">
                               <span className="text-xs text-muted-foreground">Send</span>
                               <span className="text-lg tabular-nums">
@@ -633,6 +683,18 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
 
         </>
       )}
+
+      {confirmRun && run && (
+        <MakeRunDialog
+          stores={data.stores.length}
+          toDecide={counts.to_decide}
+          decided={counts.decided}
+          cycle={half(data.cycle)}
+          onCancel={() => setConfirmRun(false)}
+          onConfirm={makeRun}
+        />
+      )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
 
       {dialog && (
         <DecideDialog
@@ -863,9 +925,11 @@ function LineName({line: l, open, reason, onToggle}: {line: RunLine; open: boole
       onClick={onToggle}
       aria-expanded={open}
       title={open ? 'Hide the working' : "Show how Coop got this number"}
-      className="group/name block text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+      // The whole line opens the working (Dec 9, owner ask): a cover stretched over the row or card.
+      // The row's own controls (box, chart link, Send, decision, menu) sit above it.
+      className="group/name block text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
     >
-      <span className="underline-offset-4 decoration-muted-foreground/50 group-hover/name:underline group-focus-visible/name:underline">
+      <span className="underline-offset-4 decoration-muted-foreground/50 group-hover/name:underline group-focus-visible/name:underline pointer-fine:group-hover/row:underline">
         {line && <span className="text-muted-foreground">{line} · </span>}
         <span className="font-medium">{shade}</span>
       </span>
@@ -1072,5 +1136,40 @@ function DecideDialog({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** "Make run again?" with what it changes, in real numbers, before it changes anything. */
+function MakeRunDialog({stores, toDecide, decided, cycle, onCancel, onConfirm}: {stores: number; toDecide: number; decided: number; cycle: string; onCancel: () => void; onConfirm: () => void}) {
+  const {closing, close} = useModalExit(onCancel);
+  const row = (n: number, text: string, tone?: string) => (
+    <li className="flex items-baseline gap-3">
+      <span className="w-12 shrink-0 text-right font-heading text-xl tabular-nums" style={tone ? {color: tone} : undefined}>
+        {num(n)}
+      </span>
+      <span className="text-sm text-muted-foreground">{text}</span>
+    </li>
+  );
+  return (
+    <ModalShell closing={closing} onBackdropClick={close} backdropLabel="Cancel" labelledBy="make-run-title" panelClassName="w-full max-w-md rounded-2xl border bg-popover p-6 shadow-lg">
+      <h2 id="make-run-title" className="font-heading text-lg font-semibold">
+        Make the {cycle} run again?
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">Coop works out every store&apos;s lines again from the latest counts.</p>
+      <ul className="mt-4 flex flex-col gap-2 rounded-xl bg-muted/40 px-4 py-3">
+        {row(stores, stores === 1 ? 'store is worked out again' : 'stores are worked out again')}
+        {row(toDecide, toDecide === 1 ? 'line waiting for you gets a fresh number' : 'lines waiting for you get fresh numbers', 'var(--status-warn)')}
+        {row(decided, decided === 1 ? 'line you decided keeps its number' : 'lines you decided keep their numbers', 'var(--status-good)')}
+      </ul>
+      <p className="mt-3 text-xs text-muted-foreground">It takes a few seconds. You can keep reading while it works.</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button variant="outline" onClick={close}>
+          Cancel
+        </Button>
+        <Button onClick={onConfirm} autoFocus>
+          <PackageCheck className="size-4" /> Make run again
+        </Button>
+      </div>
+    </ModalShell>
   );
 }

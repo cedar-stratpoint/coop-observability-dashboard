@@ -605,6 +605,7 @@ export type ProductViewData = {
     deadStock: boolean; // on hand, nothing sold in the last 2 cycles
     latestEnd: string | null;
     missingFromLatest: boolean; // the store counted since, without this item
+    cycleDays: number | null; // the store's count cycle (its order tops up 2 of them)
     storeLatestEnd: string | null; // the store's latest count of any item
   }>;
 };
@@ -663,6 +664,7 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
           deadStock: s.movement?.deadStock ?? false,
           latestEnd: s.latestEnd,
           missingFromLatest: s.missingFromLatest,
+          cycleDays: s.cycleDays,
           storeLatestEnd: inputs.find((i) => i.storeCode === s.storeCode)?.storeLatestEnd ?? null,
         })),
   };

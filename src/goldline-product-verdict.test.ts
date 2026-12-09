@@ -51,6 +51,7 @@ const row = (over: Partial<Row>): Row => ({
   latestEnd: '2026-10-15',
   missingFromLatest: false,
   storeLatestEnd: '2026-10-15',
+  cycleDays: 15,
   ...over,
 });
 
@@ -132,7 +133,10 @@ describe('all stores verdict', () => {
       "21 on the shelf across the 3 stores that counted it. SM City San Pablo 1 and Gmall of Digos left it off their last count. Each store's job is in By store.",
     );
     expect(v.order).toBe(0); // the rows carry each store's job; the card's button is a quiet Open in Restock
-    expect(v.why).toBeNull();
+    // The quiet button's hover gives each store's reason, out first (owner, Dec 9).
+    expect(v.why).toBe(
+      'Gaisano-Davao 2: out. Order 4, brings its shelf to 4, about a month at its recent pace.\nDS Sta Rosa 2: order 8, brings its shelf to 10, about a month at its recent pace.',
+    );
   });
 
   it('every store covered is quiet', () => {
@@ -175,5 +179,15 @@ describe('helpers', () => {
     expect(niceAxis(19)).toEqual({top: 20, step: 10});
     expect(niceAxis(5)).toEqual({top: 6, step: 2});
     expect(niceAxis(0).top).toBeGreaterThan(0);
+  });
+});
+
+describe('all stores reasons (Dec 9)', () => {
+  const r = (over: Partial<Row>): Row => ({code: '9', name: 'X', onHand: 0, soldLastMonth: 0, coverDays: 0, suggestedOrder: 0, status: 'out', deadStock: false, latestEnd: '2026-10-15', missingFromLatest: false, storeLatestEnd: '2026-10-15', cycleDays: 15, ...over});
+  it('an out store with no order size says so', () => {
+    const rows = [r({code: '854', name: 'GAISANO-DAVAO 2'})];
+    const v = allStoresVerdict(view({store: null, single: null, stores: [{code: '854', name: 'GAISANO-DAVAO 2'}], storeRows: rows, totals: {onHand: 0, storesCounted: 1, needing: 1, out: 1, reorder: 0, suggestedOrder: 0, sources: {sales: 0, counts: 1}}}));
+    expect(v.why).toBe('Gaisano-Davao 2: out, with no recent sales to size an order.');
+    expect(v.order).toBe(0);
   });
 });

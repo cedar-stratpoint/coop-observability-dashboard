@@ -20,6 +20,8 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-09
+- **"Make run again" just spun** (owner: "the user won't know what's happening"). → A consequential action asks first with real numbers, shows a working strip with what it is doing, and lands in a toast with the result; failures say nothing was saved. *Pattern 5.*
+- **Filters snapped** (owner: "a smooth animation, optimistic UI instead of just snapping"). → SegmentedControl's pill slides on click (house switcher motion) before the page updates. *Pattern 5.*
 - **A redesign replaced tables people already read every day** (product page plan, Dec 9: "they are already used to this and I don't want them to learn again"). → Keep a familiar table's layout, columns and position; improve it in place: the date on its own line under the label, a subtitle that explains moves into the title's ⓘ, a button's reason ("Brings the shelf to 10…") into its hover, staying visible under it on a phone where nothing hovers. *Pattern 7.*
 - **A UI mockup was presented before the design skills ran** (owner: "Did you also utilize our design skills here?"). → Run Impeccable (critique: design review + detector), Emil, Taste and UI/UX Pro Max on any mockup or UI before showing it, and say what each changed; house rules win where they disagree.
 - **A stale figure read as current** ("Cover 6 days" from an Oct 15 count, shown Dec 9). → Any number from a count says when it was counted, and an estimate past its own run-out date says "Likely out, since about <date>, estimated". Never let old counts look like today. *Pattern 2.*
