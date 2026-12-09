@@ -1,5 +1,7 @@
 'use client';
 
+import {clearStepNav, useStepNavTarget} from '@/components/analyst/step-pending';
+import {InventorySkeleton, OrdersSkeleton, OverviewSkeleton, RestockSkeleton, UploadsSkeleton} from '@/components/analyst/skeletons';
 import {useEffect, useState} from 'react';
 import Link from 'next/link';
 import {usePathname, useSearchParams} from 'next/navigation';
@@ -96,6 +98,11 @@ export function DashboardShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname() || '/';
+  // A step in the stock strip was clicked: show where it's going at once (Dec 10), until the page lands.
+  const stepTarget = useStepNavTarget();
+  useEffect(() => {
+    clearStepNav();
+  }, [pathname]);
   const [accountOpen, setAccountOpen] = useState(false);
   // Mobile "More" sheet (below md). Deterministic false default → matches SSR, so
   // desktop hydration is unaffected (mirrors the navExpanded pattern below).
@@ -877,7 +884,7 @@ export function DashboardShell({
             from becoming a scroll container, so position:sticky inside pages pins to the
             viewport (review scan, commit bars, Health header). */}
         <main id="coop-scroll" className="coop-app-in min-w-0 flex-1 overflow-x-clip max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]">
-          {children}
+          {stepTarget && stepTarget !== pathname ? <StepSkeleton path={stepTarget} /> : children}
         </main>
       </div>
 
@@ -1054,4 +1061,14 @@ export function DashboardShell({
     </UploadQueueProvider>
     </PlaybookProvider>
   );
+}
+
+/** The page a step opens, as its own loading skeleton (the same one its loading.tsx shows). */
+function StepSkeleton({path}: {path: string}) {
+  if (path === '/uploads') return <UploadsSkeleton />;
+  if (path === '/stock') return <InventorySkeleton />;
+  if (path === '/stock/restock') return <RestockSkeleton />;
+  if (path === '/stock/orders') return <OrdersSkeleton />;
+  if (path === '/overview') return <OverviewSkeleton />;
+  return null;
 }

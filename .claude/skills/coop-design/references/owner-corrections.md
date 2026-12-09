@@ -19,6 +19,11 @@ Read these first. Most individual corrections below are one of these:
 
 ## Log
 
+### 2026-12-10
+- **The Count › Decide › Ship › Receive strip looked different on each page** ("make their sizes, look, and measurements consistent"): a note beside one number, widths set by the hover label, a smaller copy on Overview. → A shared control has one size everywhere (each step 10.5rem × 32px, words left-aligned), extra notes go in the hover, never a "compact" variant for one page.
+- **Clicking a step froze the old page** ("smooth… the same skeleton loaders… optimistic UI"). → A click lights the step at once and the shell shows the destination's own skeleton immediately (`startStepNav`, `step-pending.ts`); two views of one page (Restock Decide ↔ Ship) switch in place with `history.pushState`, no round trip.
+- **Overview looked different from the approved PDF** (Dec 9). → After building from a mockup, put each built page beside its mockup at the same width and check them before calling it done; don't trust memory of the mockup.
+
 ### 2026-12-09
 - **Title + ⓘ read as lazy, not modern** (owner: "it just turned into a (i) tooltip… look like modern systems, and aesthetic"). → Shortening copy isn't hiding it in an ⓘ: page titles use `PageHeader` (icon tile, title, one short subtitle, actions, live stat pills that filter). *Pattern 6.*
 - **Inventory value strip read flat** (owner: "users won't get much of value by looking at this on first glance"). → A money figure gets a split bar of what it is made of (selling / low / not moving), placed above the job tiles. *Pattern 6.*
