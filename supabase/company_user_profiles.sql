@@ -40,3 +40,16 @@ comment on table public.company_user_profiles is
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('avatars', 'avatars', false, 524288, array['image/webp', 'image/jpeg'])
 on conflict (id) do nothing;
+
+-- Dec 10 (owner): use the Google photo automatically at sign-in, never over an upload.
+--   avatar_source  — 'google' (copied from Google; refreshed when the Google photo changes),
+--                    'upload' (chosen in Settings; never replaced), 'none' (removed on purpose;
+--                    Google is not copied back). Null = never set.
+--   google_picture — the Google picture URL last tried, so each new picture is copied once.
+alter table public.company_user_profiles
+  add column if not exists avatar_source text,
+  add column if not exists google_picture text;
+alter table public.company_user_profiles drop constraint if exists company_user_profiles_avatar_source_check;
+alter table public.company_user_profiles add constraint company_user_profiles_avatar_source_check
+  check (avatar_source is null or avatar_source in ('google', 'upload', 'none'));
+update public.company_user_profiles set avatar_source = 'upload' where avatar_path is not null and avatar_source is null;

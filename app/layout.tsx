@@ -11,7 +11,7 @@ import {DashboardShell} from '@/components/analyst/dashboard-shell';
 import {IntroSplash} from '@/components/analyst/intro-splash';
 import {devAuthEnabled, DEV_SESSION} from '@/src/dev-auth';
 import {getProfile} from '@/src/profile';
-import {avatarUrl} from '@/src/profile-rules';
+import {avatarUrl, shouldSyncGoogle} from '@/src/profile-rules';
 import {ProfileProvider} from '@/components/analyst/profile/profile-context';
 import './globals.css';
 
@@ -83,6 +83,9 @@ export default async function RootLayout({children}: {children: ReactNode}) {
                   displayName: profile?.displayName ?? null,
                   avatar: avatarUrl(profile?.avatarKey),
                   theme: profile?.theme ?? null,
+                  avatarSource: profile?.avatarSource ?? null,
+                  hasGooglePhoto: Boolean(session!.user?.image),
+                  googlePending: shouldSyncGoogle(session!.user?.image, profile),
                 }}
               >
                 <DashboardShell digests={digests} usingMock={usingMock()} nav={nav ?? undefined} serverUpload={serverUploadEnabled(nav?.companyId ?? '')} endMoments={endMomentsEnabled(nav?.companyId ?? '')}>
