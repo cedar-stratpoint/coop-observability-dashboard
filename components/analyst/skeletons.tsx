@@ -118,7 +118,7 @@ export function OverviewSkeleton() {
           ))}
         </div>
         <div className="flex flex-wrap gap-2 border-t pt-4">
-          {[168, 168, 168, 168].map((w, i) => (
+          {[168, 168, 168, 168, 168].map((w, i) => (
             <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
@@ -161,7 +161,29 @@ export function OverviewSkeleton() {
 export function UploadsSkeleton() {
   return (
     <Shell label="uploads" className={GL_PAGE}>
-      <Head title="w-32" sub={['w-[44rem]', 'w-80']} right={button('w-28')} />
+      {/* Icon header, the step strip (Count lit, Dec 10), the stat pills. */}
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <Bone className="size-11 rounded-xl" />
+            <div className="flex flex-col gap-2">
+              <Bone className="h-6 w-28" />
+              <Bone className="h-3 w-72" />
+            </div>
+          </div>
+          {button('w-28')}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[168, 168, 168, 168, 168].map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[120, 120, 90, 150].map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+          ))}
+        </div>
+      </div>
       <div className={cn(CARD, 'flex flex-col gap-4 p-6')}>
         <Bone className="h-4 w-24" />
         <Bone className="h-3 w-[36rem] max-w-full" />
@@ -428,7 +450,7 @@ export function InventorySkeleton() {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {[168, 168, 168, 168].map((w, i) => (
+        {[168, 168, 168, 168, 168].map((w, i) => (
           <Bone key={`${w}-${i}`} className="h-8 rounded-full" style={{width: w}} />
         ))}
       </div>
@@ -555,7 +577,7 @@ export function RestockSkeleton() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {[168, 168, 168, 168].map((w, i) => (
+          {[168, 168, 168, 168, 168].map((w, i) => (
             <Bone key={`${w}-${i}`} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
@@ -797,7 +819,7 @@ export function OrdersSkeleton() {
         <Bone className="h-9 w-60 rounded-lg" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {[168, 168, 168, 168].map((w, i) => (
+        {[168, 168, 168, 168, 168].map((w, i) => (
           <Bone key={`${w}-${i}`} className="h-8 rounded-full" style={{width: w}} />
         ))}
       </div>

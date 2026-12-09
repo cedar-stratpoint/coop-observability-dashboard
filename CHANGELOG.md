@@ -8,6 +8,19 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Step strip: Check (Inventory) is its own step; Uploads shows Count (Dec 10)
+
+Owner 2026-12-10: Inventory lit Count while counting happens on Uploads ("that may bring a confusion to our users,
+especially when navigating to Uploads"), and "Inventory is also an important step".
+- **Five steps, one page each**: Count (Uploads) › **Check (Inventory)** › Decide (Restock) › Ship (Restock, Ready to send)
+  › Receive (Orders). Check is plum (`--sheet-3`) and shows Inventory's Send today (34), the same number as its first
+  pill (`sendToday`, from the cached board shared with Overview's Stock on hand).
+- **Uploads gets the strip** under its title with Count lit, above its stat pills (PageHeader `strip` slot); Inventory
+  lights Check; Overview and the Action feed light none. Same 168 × 32 steps everywhere; five fit on one line at laptop
+  width. Skeletons (including Uploads') draw five.
+- The stock-on-hand cache no longer listens to the Restock decisions tag (a decision doesn't change the board, and every
+  approve would rebuild it); shipments still drop it through the supply tag.
+
 ## Unreleased — Profiles: photo, display name, theme in the avatar menu (Dec 10)
 
 Owner 2026-12-10: "Let's make Coop become more personalized. Allow users to upload a profile photo and edit other things.

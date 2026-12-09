@@ -2,6 +2,8 @@
 
 import {Person} from '@/components/analyst/profile/person';
 import {PageHeader, type HeaderStat} from '@/components/analyst/page-header';
+import {StepStrip} from '@/components/analyst/step-strip';
+import type {StockJobs} from '@/src/goldline-steps';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -306,7 +308,10 @@ export function UploadsView({
   uploads,
   initialStatus = 'all',
   stores = [],
+  jobs,
 }: {
+  /** Count › Check › Decide › Ship › Receive counts (the strip under the title, Count lit). */
+  jobs?: StockJobs;
   company: string;
   canEdit: boolean;
   configured: boolean;
@@ -451,6 +456,7 @@ export function UploadsView({
           </Link>
         }
         stats={headerStats}
+        strip={jobs && <StepStrip page="uploads" jobs={jobs} />}
       />
 
       <BatchUploader canEdit={canEdit} configured={configured} stores={stores} />

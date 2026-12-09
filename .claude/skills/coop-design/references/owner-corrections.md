@@ -20,6 +20,7 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-10
+- **Inventory lit Count, but counting happens on Uploads** ("that may bring a confusion… especially when navigating to Uploads"), and "Inventory is also an important step". → One step, one page: Count › Check › Decide › Ship › Receive = Uploads › Inventory › Restock › Restock (Ready to send) › Orders. The lit step is the job done on that page; pages that gather jobs (Overview, Action feed) light none.
 - **The Count › Decide › Ship › Receive strip looked different on each page** ("make their sizes, look, and measurements consistent"): a note beside one number, widths set by the hover label, a smaller copy on Overview. → A shared control has one size everywhere (each step 10.5rem × 32px, words left-aligned), extra notes go in the hover, never a "compact" variant for one page.
 - **Clicking a step froze the old page** ("smooth… the same skeleton loaders… optimistic UI"). → A click lights the step at once and the shell shows the destination's own skeleton immediately (`startStepNav`, `step-pending.ts`); two views of one page (Restock Decide ↔ Ship) switch in place with `history.pushState`, no round trip.
 - **Overview looked different from the approved PDF** (Dec 9). → After building from a mockup, put each built page beside its mockup at the same width and check them before calling it done; don't trust memory of the mockup.

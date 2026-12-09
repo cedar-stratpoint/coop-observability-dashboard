@@ -19,6 +19,7 @@ export function PageHeader({
   subtitle,
   actions,
   stats,
+  strip,
   className,
 }: {
   icon: LucideIcon;
@@ -26,6 +27,8 @@ export function PageHeader({
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
   stats?: HeaderStat[];
+  /** The stock step strip, between the title row and the stats (Uploads). */
+  strip?: React.ReactNode;
   className?: string;
 }) {
   return (
@@ -45,6 +48,7 @@ export function PageHeader({
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
+      {strip}
       {stats && stats.length > 0 && (
         <Tooltip.Provider delay={350} closeDelay={60}>
           <ul aria-label="At a glance" className="flex flex-wrap items-center gap-2">
