@@ -11,7 +11,7 @@ import {ShopeeIcon, LazadaIcon} from './brand-icons';
 import {InfoTip} from './info-tip';
 import {SegmentedControl} from './segmented-control';
 import {SalesRangeAsk} from './sales-range-ask';
-import {GROSS_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
+import {GROSS_HINT, NET_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
 import {ShopeeSyncCard} from './shopee-sync-card';
 import {useShopeeSyncStatus} from './use-shopee-sync-status';
 import {cardVisible} from '../../src/shopee-sync/card-model';
@@ -259,7 +259,7 @@ export function SalesRangeView({view, initialChannels = ['shopee', 'lazada', 'we
             <CardContent className="p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-                  Compare channels <InfoTip text={isGross ? GROSS_HINT : HINTS[shownMetric]} />
+                  Compare channels <InfoTip text={isGross ? GROSS_HINT : shownMetric === 'revenue' ? NET_HINT : HINTS[shownMetric]} />
                 </div>
                 <SegmentedControl
                   options={[

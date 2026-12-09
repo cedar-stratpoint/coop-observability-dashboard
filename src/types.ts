@@ -123,7 +123,7 @@ export interface DigestDocument {
   comparison?: Partial<Record<'shopee' | 'lazada' | 'website', ChannelComparison>>;
   // Per-PH-day sales (batch-stamped) — lets a custom date range recompute the
   // marketplaces. Absent on rows archived before 2026-09-28.
-  daily?: Partial<Record<'shopee' | 'lazada', {day: string; revenue: number; orders: number; units: number}[]>>;
+  daily?: Partial<Record<'shopee' | 'lazada', {day: string; revenue: number; orders: number; units: number; /** Optional: before vouchers, when the source tells it apart from revenue (absent = revenue is the gross). */ gross?: number}[]>>;
   figures: DigestFigure[];
   recommendations: DigestRec[];
   // Optional sections — present only when the batch job passed the corresponding
