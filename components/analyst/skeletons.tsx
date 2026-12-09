@@ -538,7 +538,7 @@ export function PoFormSkeleton() {
   );
 }
 
-/** Restock: title and Make run, the tabs, the run's line and controls, the summary, the decision table. */
+/** Restock: title, the step strip, the tabs, the suggestions' line and controls, the summary, the decision table. */
 export function RestockSkeleton() {
   return (
     <Shell label="restock" className={cn(GL_PAGE, 'min-w-0')}>
@@ -547,12 +547,16 @@ export function RestockSkeleton() {
           <div className="flex items-end gap-3">
             <Bone className="h-8 w-36" />
           </div>
-          <Bone className="h-10 w-32 rounded-full" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[150, 130, 110, 140].map((w) => (
+            <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+          ))}
         </div>
         <div className="flex gap-8 border-b border-border pb-3">
-          <Bone className="h-4 w-10" />
-          <Bone className="h-4 w-14" />
           <Bone className="h-4 w-20" />
+          <Bone className="h-4 w-20" />
+          <Bone className="h-4 w-16" />
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-4">
