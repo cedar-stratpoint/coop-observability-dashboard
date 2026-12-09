@@ -94,20 +94,31 @@ function Stats({n, h = 'h-[7.25rem]', cols = 'sm:grid-cols-2 lg:grid-cols-4', ic
 
 // ─── Pages ──────────────────────────────────────────────────────────────────────────────
 
-/** Home / Overview: greeting, three KPI cards, the 12-month chart beside top categories. */
+/** Home / Overview: greeting and freshness chip, Needs you (Scans, Stock, the step strip), three KPI cards, the 12-month chart beside top categories. */
 export function OverviewSkeleton() {
   const bars = [52, 58, 100, 56, 52, 64, 50, 56, 62, 50, 48, 72];
   return (
     <Shell label="overview" className={GL_PAGE}>
       <Head title="w-72" sub={['w-56']} right={pill('w-32', 'h-7')} />
-      <div className="flex flex-col gap-2.5">
+      {/* Needs you in two groups, Scans and Stock, then the step strip (Dec 9 first-glance P4). */}
+      <div className="flex flex-col gap-3">
         <Bone className="h-3.5 w-28" />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {Array.from({length: 3}, (_, i) => (
-            <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between gap-3 px-4')}>
-              <Bone className="h-3.5 w-40" />
-              <Bone className="h-6 w-20 rounded-full" />
+        {[3, 2].map((n, g) => (
+          <div key={g} className="flex flex-col gap-2">
+            <Bone className="h-3 w-12" />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {Array.from({length: n}, (_, i) => (
+                <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between gap-3 px-4')}>
+                  <Bone className="h-3.5 w-40" />
+                  <Bone className="h-6 w-20 rounded-full" />
+                </div>
+              ))}
             </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2 pt-1">
+          {[150, 150, 150, 140].map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
       </div>
