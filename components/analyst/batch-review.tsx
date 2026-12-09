@@ -3,6 +3,7 @@
 import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
+import {NextDecide} from '@/components/analyst/step-strip';
 import {NamedReturnLink} from '@/components/analyst/back-nav';
 import {useRouter, useSearchParams} from 'next/navigation';
 import {AlertDialog} from '@base-ui/react/alert-dialog';
@@ -452,9 +453,13 @@ export function BatchReview({
             <CheckCircle2 className="size-4" />
             {done != null ? `Committed ${done} counts from ${reviewable.length} ${reviewable.length === 1 ? 'sheet' : 'sheets'}.` : 'This form is committed.'}
           </span>
-          <Link href={inventoryHref} className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline">
-            View in Inventory <ArrowRight className="size-3.5" />
-          </Link>
+          <span className="inline-flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href={inventoryHref} className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline">
+              View in Inventory <ArrowRight className="size-3.5" />
+            </Link>
+            {/* The next step for this store (Dec 9 first-glance plan, D8). */}
+            <NextDecide store={storeCode || null} />
+          </span>
         </div>
       )}
 

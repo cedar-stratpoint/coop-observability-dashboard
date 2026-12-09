@@ -4,7 +4,10 @@
 
 import type {ItemMovement} from './goldline-movement';
 
-export type ActionKind = 'gap' | 'reorder' | 'anomaly' | 'dead';
+// 'send' and 'low' come from Inventory's own lists (Send today, Running low) on the Action feed page
+// (Dec 9 first-glance plan, P5), so the feed and Inventory always agree; buildActions still makes
+// 'reorder' from movement for any other caller.
+export type ActionKind = 'gap' | 'reorder' | 'send' | 'low' | 'anomaly' | 'dead';
 export type Severity = 'critical' | 'warn' | 'info';
 
 export type Action = {
