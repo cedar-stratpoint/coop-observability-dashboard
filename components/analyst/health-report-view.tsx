@@ -8,6 +8,7 @@ import {HelpTip as InfoTip} from './help-tip';
 import {axisTicks, fmtAxisTick} from '@/src/plan-axis';
 import {PLAN_HELP} from '@/src/plan-help';
 import type {PlanVersionInfo} from '@/src/plan-data';
+import type {MarketplaceSplit} from '@/src/plan-gmv';
 import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
@@ -435,7 +436,7 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, mpSplit = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; /** v1.42.0: Marketplace GMV by Shopee / Lazada per month, for the CM panel; null = not read. */ mpSplit?: readonly (MarketplaceSplit | null)[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
   const [monthsOpen, setMonthsOpen] = useState<ChannelId | null>(null); // BHR-12: which channel's See all months table is open
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
@@ -766,7 +767,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
       {gmvOpen && monthsOpen && <ChannelMonthsTable channel={monthsOpen} months={plan.months} nowKey={nowKey} gmv={actuals[monthsOpen] ?? []} targets={plan.targets[monthsOpen]} cm={cm.map((x) => ({actual: x.actual[CM_CHANNEL[monthsOpen]], target: x.target[CM_CHANNEL[monthsOpen]]}))} onOpen={(k, from) => openCm(monthsOpen, k, from)} onRetry={() => router.refresh()} />}
       {cmOpen && cm[cmOpen.i] && (() => {
         const c = CM_CHANNEL[cmOpen.channel], mo = plan.months[cmOpen.i];
-        return <ChannelCmPanel channel={cmOpen.channel} month={mo} current={monthPhase(mo, nowKey) === 'current'} actual={cm[cmOpen.i].actual[c]} target={cm[cmOpen.i].target[c]}
+        return <ChannelCmPanel channel={cmOpen.channel} month={mo} current={monthPhase(mo, nowKey) === 'current'} actual={cm[cmOpen.i].actual[c]} target={cm[cmOpen.i].target[c]} split={cmOpen.channel === 'gmv_marketplace' ? mpSplit?.[cmOpen.i] ?? null : null}
           onClose={(refocus) => { const from = cmOpen.from; setCmOpen(null); if (refocus) requestAnimationFrame(() => from?.focus({preventScroll: true})); }}
           // "Open in the P&L ›": the worksheet's CM3 actual cell (row 72) for that month, scrolled to, lit up and focused; the panel closes.
           onOpenPnl={() => { setCmOpen(null); lightUp(mo, 72, `[data-mcell="${cellKey({line: 72, side: 'actual', month: cmOpen.i})}"]`, 2000, true); }} />;
