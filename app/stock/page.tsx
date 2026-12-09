@@ -5,6 +5,8 @@ import {getCountSources} from '@/src/goldline-inventory-data';
 import {boardSummary, buildBoard} from '@/src/goldline-supply';
 import {GoldlineInventoryBoard} from '@/components/analyst/goldline-inventory-board';
 import {NO_JOBS, stockJobs} from '@/src/goldline-stock-jobs';
+import {getRestockRun} from '@/src/goldline-restock-data';
+import {manilaDate} from '@/src/goldline-supply';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +27,8 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const {store: requested} = await props.searchParams;
   const scope = ctx.storeScope ?? null;
   // The board and the requested store's count details load in parallel.
+  // Restock's suggestions load alongside the board (for the rows' Decide), never after it.
+  const runP = getRestockRun(ctx.companyId, manilaDate(), requested ?? null, scope).catch(() => null);
   const [board, requestedCounts, jobs] = await Promise.all([
     getBoardData(ctx.companyId, scope),
     getCountSources(ctx.companyId, requested ?? null, scope),
@@ -33,6 +37,9 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   // One store when asked for (and visible) or when it's the only one; else all stores.
   const store = board.storeList.some((s) => s.code === requested) ? (requested as string) : board.storeList.length === 1 ? board.storeList[0].code : null;
   const counts = store === (requested ?? null) ? requestedCounts : await getCountSources(ctx.companyId, store, scope);
+  // Products Restock has a suggestion for, waiting for a decision (Dec 10): their row's job is Decide, not Send.
+  const run = await runP;
+  const decideItems = [...new Set((run?.lines ?? []).filter((l) => l.state === 'send' && l.decision === 'pending').map((l) => l.itemCode))];
 
   const rows = buildBoard({
     stores: board.stores,
@@ -76,6 +83,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
               }
             : null,
         pendingReview: counts.pendingReview,
+        decideItems,
         jobs: {...jobs, sendToday: summary.shipNow}, // Check's number, exactly this page's Send today
       }}
     />
