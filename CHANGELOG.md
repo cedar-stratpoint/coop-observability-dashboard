@@ -8,6 +8,24 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock polish: clickable lines, Make run feedback, sliding filters; All stores reasons (Dec 9)
+
+Owner 2026-12-09, four asks:
+
+- **Make run again explains itself** ("it just loads and the user won't know what's happening"): a styled hover
+  says what it does; clicking asks first with real numbers (stores worked out again, lines waiting that get fresh
+  numbers, decided lines that keep theirs); while it works the button reads "Making the run…" and a strip with the
+  house sweep says what is being worked out; it lands in a toast with the line count and the decisions kept. A
+  dropped connection says the run wasn't made.
+- **Filters slide** ("more modern, a smooth animation, optimistic UI instead of snapping"): the shared
+  SegmentedControl is a soft pill track with one raised pill that slides to the chosen option (transform + width,
+  300ms, house ease, interruptible). The pill moves on click; the page's update runs as a transition behind it.
+  Every filter row in the app gets it (22 uses); same look as the product page's year toggle.
+- **The whole line opens its working** on Restock (row and phone card), like the name; the box, chart link, Send,
+  decision and menu keep their own clicks.
+- **Product page, All stores**: the quiet "Open in Restock" button's hover lists each store's reason ("DS Sta Rosa 2:
+  order 8, brings its shelf to 10, about a month at its recent pace."), under the button on a phone.
+
 ## Unreleased — Restock: By store first, a store's lines when you open it (Dec 9)
 
 Owner 2026-12-09: on the first load of Restock, show only the summary and By store; clicking a store shows its

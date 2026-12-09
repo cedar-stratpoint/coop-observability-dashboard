@@ -200,10 +200,12 @@ function RestockButton({href, order, why}: {href: string; order: number; why: st
   const id = useId();
   if (order <= 0)
     return (
+      <div className="flex flex-col gap-2 md:shrink-0 md:items-end">
       <Tooltip.Provider delay={350} closeDelay={60}>
-        <Hint hint="Opens this product in Restock">
+        <Hint hint={why ? <span className="whitespace-pre-line">{why}</span> : 'Opens this product in Restock'}>
           <Link
             href={href}
+            aria-describedby={why ? id : undefined}
             className={cn(
               'group/btn inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-[13px] font-medium transition-[background-color,border-color,transform] duration-150 active:scale-[0.97] pointer-fine:hover:bg-muted motion-reduce:active:scale-100 max-md:w-full',
               EASE,
@@ -214,6 +216,11 @@ function RestockButton({href, order, why}: {href: string; order: number; why: st
           </Link>
         </Hint>
       </Tooltip.Provider>
+      {why && (
+        // A phone can't hover: the reasons stay under the button there.
+        <p id={id} className="text-[12.5px] leading-snug whitespace-pre-line text-muted-foreground md:sr-only">{why}</p>
+      )}
+      </div>
     );
   const button = (
     <Link
