@@ -20,6 +20,8 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-09
+- **Inventory value strip read flat** (owner: "users won't get much of value by looking at this on first glance"). → A money figure gets a split bar of what it is made of (selling / low / not moving), placed above the job tiles. *Pattern 6.*
+- **Uploads header and Add files carried paragraph subheadings** (owner: "too wordy… I don't like this kind of UI"). → Title plus ⓘ; the drop zone shows each file kind with where it goes. *Pattern 6.*
 - **Restock line rows toggled the working on click** (owner: "clicking the whole tile… navigate the user to the behavior of clicking this icon"). → A row's click does what its main link does (the product's year of sales); secondary detail gets its own small toggle. *Pattern 3.*
 - **Restock Run filter had no colours** (owner: "color code this as well"). → Every status filter carries dots + hints and `tint`; job colours match the chips (To decide = Review blue). *Pattern 1.*
 - **Restock tabs froze on the old tab while the next loaded** (owner: "a skeleton loader when switching tabs… alongside the optimistic UI"). → Search-param tabs show the clicked tab's own skeleton at once under the same header (`TabPendingContext`). *Pattern 4.*

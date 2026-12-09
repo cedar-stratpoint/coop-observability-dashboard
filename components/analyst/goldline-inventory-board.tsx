@@ -18,6 +18,9 @@ import {tint, toneVar} from '@/components/analyst/goldline-flags';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {Card, CardContent} from '@/components/ui/card';
+import {BarKey, Fact, SplitBar, type Segment} from '@/components/analyst/glance';
+import {Hint} from '@/components/analyst/goldline-combo-chart';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {NumberDialog, priceSubmit, ShipmentDialog, SupplySettingsDialog, warehouseSubmit, type ShipTarget} from '@/components/analyst/goldline-supply-dialogs';
@@ -315,6 +318,8 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
         </div>
       ) : (
         <>
+          <StockValueCard rows={visible} summary={summary} onHealthy={() => setLp({filter: 'healthy', focus: '', page: '1'})} onReorder={() => pickFocus('reorder')} />
+
           <section aria-label="Summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <SummaryTile Icon={RefreshCw} tone="warn" value={summary.reorder} label="Reorder now" sub={`${summary.out} out, the rest under ~10 days`} {...tile('reorder')} />
             <SummaryTile Icon={Truck} tone="crit" value={summary.shipNow} label="Ship now" sub="Won't arrive in time if sent later" {...tile('shipNow')} />
@@ -331,36 +336,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
             )}
           </section>
 
-          <dl className="flex flex-wrap gap-x-10 gap-y-3 rounded-xl bg-muted/40 px-5 py-4">
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-xs text-muted-foreground">Stock on hand</dt>
-              <dd className="font-heading text-lg font-semibold tabular-nums">₱{Math.round(summary.stockValue).toLocaleString('en-US')}</dd>
-              {/* The note sits under the figure it qualifies (Dec 3 UI/UX laws audit, 06 · Proximity). */}
-              <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  At selling price
-                  {summary.unpriced ? ` · ${summary.unpriced} ${summary.unpriced === 1 ? 'item' : 'items'} without a price left out` : ''}
-                </span>
-                {summary.formPriced > 0 && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
-                    style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
-                    title="A form picked a different price for these items (“Use ₱150” on the page review). Those stores' stock is valued at the form's price."
-                  >
-                    <Tag className="size-3" aria-hidden />
-                    {summary.formPriced} {summary.formPriced === 1 ? 'item' : 'items'} at a form price
-                  </span>
-                )}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-xs text-muted-foreground">Delivered in the latest count</dt>
-              <dd className="font-heading text-lg font-semibold tabular-nums">
-                ₱{Math.round(summary.deliveredValue).toLocaleString('en-US')}{' '}
-                <span className="font-sans text-sm font-normal text-muted-foreground">{summary.deliveredUnits.toLocaleString('en-US')} units</span>
-              </dd>
-            </div>
-          </dl>
 
           {data.count && (data.count.sources.length > 0 || data.count.missingPages.length > 0) && (
             <section aria-label="Source scans" className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
@@ -1186,6 +1161,88 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
             className="px-4"
           />
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const pesoShort = (n: number) => `₱${new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: n >= 1e6 ? 2 : 0}).format(n)}`;
+
+/**
+ * What the stock is worth, and how much of it is moving (Dec 9, owner: the value strip "looks flat, and
+ * users won't get much of value by looking at this on first glance"; moved above the job tiles). One
+ * figure, then one bar of the same pesos split by how the stock is doing: selling, running low, not
+ * moving, too new to tell. Each part explains itself on hover; selling and running low filter the table.
+ */
+function StockValueCard({rows, summary, onHealthy, onReorder}: {rows: BoardRow[]; summary: BoardSummary; onHealthy: () => void; onReorder: () => void}) {
+  const live = rows.filter((r) => !r.hidden);
+  const sum = (f: (r: BoardRow) => boolean) => live.filter(f).reduce((a, r) => a + r.stockValue, 0);
+  const n = (f: (r: BoardRow) => boolean) => live.filter((r) => f(r) && r.stockValue > 0).length;
+  const isSelling = (r: BoardRow) => r.status === 'healthy' || r.status === 'watch';
+  const isLow = (r: BoardRow) => r.status === 'reorder';
+  const isStill = (r: BoardRow) => r.status === 'not_moving';
+  const isNew = (r: BoardRow) => r.status === 'no_history' || r.status === 'not_counted';
+  const parts = {selling: sum(isSelling), low: sum(isLow), still: sum(isStill), fresh: sum(isNew)};
+  const share = (v: number) => {
+    const pc = summary.stockValue ? Math.round((v / summary.stockValue) * 100) : 0;
+    return v > 0 && pc === 0 ? 'under 1' : String(pc);
+  };
+  const segments: Segment[] = [
+    {key: 'selling', value: parts.selling, display: pesoShort(parts.selling), color: 'var(--status-good)', label: 'selling', onClick: onHealthy,
+      hint: <><b>{peso(parts.selling)}</b> ({share(parts.selling)}%) on {num(n(isSelling))} products selling at a steady pace. Click to list them.</>},
+    {key: 'low', value: parts.low, display: pesoShort(parts.low), color: 'var(--status-warn)', label: 'running low', onClick: onReorder,
+      hint: <><b>{peso(parts.low)}</b> on {num(n(isLow))} products that will run out within about 10 days. Click to see what to reorder.</>},
+    {key: 'still', value: parts.still, display: pesoShort(parts.still), color: 'var(--status-crit)', label: 'not moving',
+      hint: <><b>{peso(parts.still)}</b> ({share(parts.still)}%) sitting on shelves with no sales lately, across {num(n(isStill))} products. Worth a promo or a pull out.</>},
+    {key: 'fresh', value: parts.fresh, display: pesoShort(parts.fresh), color: 'color-mix(in oklab, var(--muted-foreground) 45%, transparent)', label: 'too new to tell',
+      hint: <><b>{peso(parts.fresh)}</b> on products without enough sales history yet to judge.</>},
+  ];
+  return (
+    <Card className="py-0">
+      <CardContent className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-10">
+        <div className="flex min-w-0 flex-col gap-3">
+          <Tooltip.Provider delay={350} closeDelay={60}>
+            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <Hint
+                hint={
+                  <>
+                    <b>{peso(summary.stockValue)}</b> of stock on store shelves, at selling price.
+                    {summary.unpriced ? ` ${num(summary.unpriced)} ${summary.unpriced === 1 ? 'item has' : 'items have'} no price yet, so ${summary.unpriced === 1 ? "it isn't" : "they aren't"} counted.` : ''}
+                  </>
+                }
+              >
+                <button type="button" className="cursor-help rounded-md font-heading text-4xl font-semibold tracking-tight tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {pesoShort(summary.stockValue)}
+                </button>
+              </Hint>
+              <span className="text-sm text-muted-foreground">
+                stock on hand, at selling price
+                {summary.unpriced ? <> · {num(summary.unpriced)} without a price left out</> : null}
+              </span>
+            </p>
+          </Tooltip.Provider>
+          <SplitBar segments={segments} label="Stock value by how it is selling" />
+          <BarKey segments={segments.filter((x) => x.value > 0)} />
+        </div>
+        <Tooltip.Provider delay={350} closeDelay={60}>
+          <div className="flex gap-2 border-border/70 lg:border-l lg:pl-6">
+            <Fact
+              label="Delivered, latest count"
+              value={pesoShort(summary.deliveredValue)}
+              sub={`${num(summary.deliveredUnits)} units`}
+              hint={<><b>{peso(summary.deliveredValue)}</b>: the {num(summary.deliveredUnits)} units written in the delivery column of each store&apos;s latest form, at selling price.</>}
+            />
+            {summary.formPriced > 0 && (
+              <Fact
+                label="At a form price"
+                value={num(summary.formPriced)}
+                sub={summary.formPriced === 1 ? 'item' : 'items'}
+                tone="var(--status-warn)"
+                hint={<>A form picked a different price for {summary.formPriced === 1 ? 'this item' : 'these items'} (&ldquo;Use ₱150&rdquo; on the page review). Those stores&apos; stock is valued at the form&apos;s price.</>}
+              />
+            )}
+          </div>
+        </Tooltip.Provider>
       </CardContent>
     </Card>
   );
