@@ -98,6 +98,39 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 
 ---
 
+### Page anatomy and the stock flow (Dec 9 to 10, stock pages)
+The owner approved this pattern for the Goldline stock pages after two rounds of "it doesn't look like the PDF". New
+pages and redesigns follow it.
+- **Every page reads top to bottom the same way**: `PageHeader` (icon tile, title, one-line subtitle) → the step strip
+  (on stock pages) → one row of **figure pills** → the content card. Pills (dot, **bold number**, plain label; a warning
+  is an amber pill) replace stat-tile rows and banners. Details go in an ⓘ or a hover, not in a second line.
+- **One main button, and it is the next job** ("Start deciding · 137 lines", "Make purchase orders · 2 lines", "Approve 30
+  as suggested", "Record shipment"). Everything else (settings, preview date) sits under ⋯.
+- **The step strip: one step, one page.** Count (Uploads) › Check (Inventory) › Decide (Restock) › Ship (Restock, Ready
+  to send) › Receive (Orders). The lit step is the job done on that page; pages that gather jobs (Overview, Action feed)
+  light none. Every other step is a link that fills with its job colour and says "Go to X" on hover. A new stage of work
+  becomes a step only if it has its own page and its own number to act on.
+- **A shared control has one size everywhere.** Each step is 10.5rem × 32px with left-aligned words on every page; no
+  page-specific "compact" variant, no extra note beside a number (it goes in the hover). Measure it on every page
+  (bounding boxes) before calling it done.
+- **One number, one source.** A count shown in two places (the strip, the drawer, Overview's Needs you, a page's pills)
+  comes from one function (`stockJobs`, `stockOnHand`) and one formatter (`stockPeso`), so pages never disagree. When a
+  cached shape gains a field, version its cache key (`['overview', 'v2']`) so the old shape is never served.
+- **Optimistic navigation.** A click lights the target at once. Going to another page shows that page's own skeleton
+  immediately (`startStepNav`, read by the shell); two views of one page switch in place with `history.pushState` (Next
+  keeps `useSearchParams` in step), keeping the page's other filters. Never leave the old page frozen with no sign.
+- **Lists open on the job and group it.** One store opens on what's left to decide, grouped "Check first" (each row says
+  why) then "Ready as suggested", with the bulk action as the heading's button, not inside the table. Orders opens on
+  "arrived, to record".
+- **Actions show working, then land.** "Making 2 purchase orders…" then a card that links to the result; approving shows
+  "Approved" on the row, fades it (30ms apart when many) and lands one toast that names the product, with Undo.
+- **Plain words for jobs**: Send today, Running low, Make more soon, Has enough, Needs data, Buffer, "12 of 12 approved
+  as suggested"; never internal ones (run, hit rate, commit block) where a person reads them. Greet the person by their
+  first name, not the company.
+- **Build to the mockup, then check against it.** After building from an approved mockup, screenshot each page at the
+  mockup's width and put it beside the mockup, page by page (the Motion page too), and fix what differs before
+  reporting done. Say plainly what is still different and why.
+
 ## Reuse, don't rebuild
 
 | Need | Use | Where |
@@ -118,6 +151,10 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 | Back trips | `ReturnLink`, `NamedReturnLink`, `useDrillIn` | `components/analyst/back-nav.tsx` |
 | Scan pointer that follows the paper | `usePageLines`, `scanPointBox(…, lines, x0)`, `rowBand`, `measuredAt`, `curveThrough` | `components/analyst/page-lines.ts`, `components/analyst/scan-rotation.ts`, `src/goldline-ruled-lines.ts` |
 | Skeletons | per page, `.skel-shell` / `.skel-bone` | `components/analyst/skeletons.tsx`, `app/globals.css` |
+| Page header (icon, title, subtitle, actions, pills, strip slot) | `PageHeader` | `components/analyst/page-header.tsx` |
+| Count › Check › Decide › Ship › Receive | `StepStrip` (client, optimistic), `NextDecide`, `startStepNav` | `components/analyst/step-strip.tsx`, `components/analyst/step-pending.ts` |
+| Stock counts shown in several places | `stockJobs`, `stockOnHand`, `STEPS` | `src/goldline-stock-jobs.ts`, `src/goldline-stock-value.ts`, `src/goldline-steps.ts` |
+| Stock pesos (₱3.64M) | `stockPeso` | `src/goldline-ui.ts` |
 
 If a pattern is needed twice, make it shared (the SegmentedControl hints decision: "the hint lives in the shared control, not per page, so any filter row can explain itself the same way").
 
@@ -168,3 +205,4 @@ Reduced motion: no movement; fades stay; Undo stays. The attention loops (the As
 11. Copy: grep for `—` and `–` in strings; one line per note; plain words.
 12. Typecheck and tests green; a CHANGELOG entry with the owner's ask and the decision.
 13. Read `references/owner-corrections.md` once more: does this change repeat an old miss?
+14. Built from a mockup? Screenshot each page beside its mockup at the same width and fix every difference; shared controls (step strip, pills) measured the same on every page; numbers that show twice come from one source.
