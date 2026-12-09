@@ -8,6 +8,7 @@ import {GoldlineRestockInputs} from '@/components/analyst/goldline-restock-input
 import {GoldlineRestockRun} from '@/components/analyst/goldline-restock-run';
 import {GoldlineHitRate} from '@/components/analyst/goldline-hit-rate';
 import {UnderlineTabs} from '@/components/analyst/underline-tabs';
+import {RestockTabSwitch} from '@/components/analyst/restock-tab-switch';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,19 +43,29 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   if (hits) {
     const r: HitRange = range === 'all' ? null : range === '12' ? 12 : 6;
     const data = await getHitRate(ctx.companyId, scope, r);
-    return <GoldlineHitRate data={{...data, nav}} />;
+    return (
+      <RestockTabSwitch view="hits">
+        <GoldlineHitRate data={{...data, nav}} />
+      </RestockTabSwitch>
+    );
   }
 
   if (inputs) {
     const data = await getForecastData(ctx.companyId, runDate, store ?? null, scope);
-    return <GoldlineRestockInputs data={{...data, company: ctx.companyId, today, preview: runDate !== today, canEditSettings: companyWide, nav}} />;
+    return (
+      <RestockTabSwitch view="inputs">
+        <GoldlineRestockInputs data={{...data, company: ctx.companyId, today, preview: runDate !== today, canEditSettings: companyWide, nav}} />
+      </RestockTabSwitch>
+    );
   }
   const data = await getRestockRun(ctx.companyId, runDate, store ?? null, scope);
   return (
-    <GoldlineRestockRun
-      key={`${store ?? 'all'}|${runDate}`}
-      data={{...data, company: ctx.companyId, runDate, today, preview: runDate !== today, canDecide: canEditData(ctx.role), canMakeRun: companyWide, nav}}
-    />
+    <RestockTabSwitch view="run">
+      <GoldlineRestockRun
+        key={`${store ?? 'all'}|${runDate}`}
+        data={{...data, company: ctx.companyId, runDate, today, preview: runDate !== today, canDecide: canEditData(ctx.role), canMakeRun: companyWide, nav}}
+      />
+    </RestockTabSwitch>
   );
 }
 
