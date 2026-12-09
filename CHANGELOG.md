@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Step strip: one size everywhere, optimistic and smooth (Dec 10)
+
+Owner 2026-12-10, on the Count › Decide › Ship › Receive strip: "Can the transition or navigation be smooth and apply
+the same skeleton loaders as well? Apply optimistic UI. Also these things look inconsistent in each pages, so let's make
+their sizes, look, and measurements to be consistent."
+- **One size on every page**: each step 10.5rem × 32px, its words left-aligned, the same on Overview, Inventory, Restock,
+  Orders and the Action feed (measured). Inventory's "scans not in yet" moved into the hover; Overview's smaller copy is
+  gone (the strip sits across the foot of the Needs you card instead). Skeleton bones drawn at the same size.
+- **Optimistic**: a click lights the clicked step at once. Going to another page swaps the content for that page's own
+  skeleton immediately (`step-pending.ts`, shown by the shell; measured at 30ms) until the page lands. On Restock,
+  Decide and Ship switch in place (`history.pushState`, the list changes in ~150ms, no server round trip), keeping the
+  store and other filters.
+- **Smooth**: the lit state glides (250ms on colour, border and shadow, the house ease); the hover swap is unchanged.
+- House rules: the corrections are logged in `coop-design/references/owner-corrections.md` (both copies).
+
 ## Unreleased — Stock pages checked against the approved mockups, second pass (Dec 9)
 
 Owner 2026-12-09: "recheck the pdf's proposed UIs and check if it aligns with it (of course only the ones I approved)",
