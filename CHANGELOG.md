@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Simplify pass: Restock, Orders, purchase order (Dec 10)
+
+Owner 2026-12-10: "Looking back, it seemed like we've added complexity… What I only wanted was better UI/UX." Removals
+only, nothing new:
+- **Restock filters** back to To decide · Decided · All (Ready to send shows only through the Ship step; Has enough and
+  Needs data were dropped: All and the Data check tab cover them).
+- **No Check first / Ready as suggested groups.** Every row has the same quiet Approve; a line that needs a look says why
+  in a short note under its number ("capped from 5", "shelf not counted", "no sales last year", how Coop got it on
+  hover). The store's "Approve N as suggested" says what it leaves out ("Leaves out 3 with a note by the number").
+- **Orders:** a status pill only when it has orders; no "N more products sent without a PO" note; no Sent column; no
+  repeated arrival labels; a received order's To do is empty (the Received column says it).
+- **Purchase order page** (owner: "the buttons aren't really positioned clearly"): Received on, Mark all and Save
+  received sit in one strip under the form header (Save is the one main button, pinned while the lines scroll, Mark all
+  hides once every line is filled); the explainer moved to an ⓘ; the footer is just the approved total, as on paper; the
+  "Decisions on Restock" link became the form's "From the first December half on Restock" line, with who made it on hover.
+
 ## Unreleased — BAs: Add BA instead of "Set BAs" (Dec 10)
 
 Owner 2026-12-10: "Why is Set BA having a dedicated button? It kind of feels random when there are filter pills. What I
