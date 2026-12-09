@@ -6,12 +6,12 @@
 // Row → product page; ⋯ → ship / warehouse stock / price / hide.
 
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useMemo, useRef, useState, useTransition} from 'react';
+import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronsUpDown, Eye, EyeOff, Factory, FileText, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, Factory, FileText, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -24,8 +24,8 @@ import {NumberDialog, priceSubmit, ShipmentDialog, SupplySettingsDialog, warehou
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
 import {cn} from '@/lib/utils';
 import {InfoTip} from '@/components/analyst/info-tip';
-import {GL_PAGE, GL_SCROLL_ROW_MOBILE} from '@/src/goldline-ui';
-import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
+import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
+import {CODE, Exception, Figure, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 export type BoardViewData = {
   company: string | null;
@@ -78,12 +78,22 @@ const monthName = (key: string, d = 0) => {
 const needsAction = (r: BoardRow, warehouse: boolean) =>
   r.status === 'out' || r.status === 'reorder' || (r.shipBy?.kind === 'now' && r.need > 0) || (warehouse && (r.warehouseShort || r.produceBy?.kind === 'now'));
 const shipRank = (r: BoardRow) => (r.shipBy == null ? '9999' : r.shipBy.kind === 'now' ? '0000' : r.shipBy.date);
+// The row's job, as its To do cell shows it (same rule as TodoCell). The To do sort groups rows by it
+// (stock tables audit, Dec 9): Ship now first, then a ship-by date, then nothing to ship.
+type Job = 'now' | 'by' | 'none';
+const jobOf = (r: BoardRow): Job => (r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out')) ? 'none' : r.shipBy.kind === 'now' ? 'now' : 'by');
+const JOB_RANK: Record<Job, number> = {now: 0, by: 1, none: 2};
+const JOB_GROUP: Record<Job, {label: string; why: string; tone: string}> = {
+  now: {label: 'Ship now', why: "won't arrive in time if sent later", tone: 'var(--status-crit)'},
+  by: {label: 'Ship by a date', why: 'earliest first', tone: 'var(--status-warn)'},
+  none: {label: 'Nothing to ship', why: 'enough stock, or not enough data yet', tone: 'var(--muted-foreground)'},
+};
 
 function sortRows(rows: BoardRow[], key: SortKey, dir: 1 | -1): BoardRow[] {
   const val = (r: BoardRow): number | string => {
     switch (key) {
       case 'urgency':
-        return `${sortRank(r.status)}|${shipRank(r)}`;
+        return `${JOB_RANK[jobOf(r)]}|${sortRank(r.status)}|${shipRank(r)}`;
       case 'product':
         return `${r.productLine ?? ''} ${r.name}`.toLowerCase();
       case 'price':
@@ -173,6 +183,20 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
   const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  // Under the To do sort, a header row opens each job's run of rows, and again at the top of a page
+  // that continues one, so the reason is said once instead of a red button on every row.
+  const grouped = sort.key === 'urgency' && sort.dir === 1;
+  const jobCounts = useMemo(() => {
+    const c: Record<Job, number> = {now: 0, by: 0, none: 0};
+    for (const r of filtered) c[jobOf(r)]++;
+    return c;
+  }, [filtered]);
+  const groupAt = (i: number): Job | null => {
+    if (!grouped) return null;
+    const j = jobOf(pageRows[i]);
+    return i === 0 || jobOf(pageRows[i - 1]) !== j ? j : null;
+  };
+  const continued = (i: number) => i === 0 && safePage > 1 && jobOf(filtered[(safePage - 1) * pageSize - 1]) === jobOf(pageRows[0]);
 
   function pickFocus(f: BoardFocus) {
     const next = focus === f ? null : f;
@@ -461,8 +485,8 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <Th k="product" sort={sort} onSort={setSortKey} className="pl-4">Product</Th>
                           <Th k="price" sort={sort} onSort={setSortKey} right>Price</Th>
                           <Th k="onHand" sort={sort} onSort={setSortKey} right title="Back room (stockroom + drawer) · on display">On hand</Th>
-                          <Th k="threeMonths" sort={sort} onSort={setSortKey} right title={`Sold in ${monthName(data.currentMonth)}, in ${monthName(data.currentMonth, -1)}, and over the last 3 months`}>
-                            Sold {monthName(data.currentMonth)} · {monthName(data.currentMonth, -1)} · 3 mo
+                          <Th k="threeMonths" sort={sort} onSort={setSortKey} right title={`Sold over the last 3 months; under it, ${monthName(data.currentMonth)} and ${monthName(data.currentMonth, -1)}`}>
+                            Sold, 3 months
                           </Th>
                           {showWarehouse && (
                             <Th k="warehouse" sort={sort} onSort={setSortKey} right title="Units in the warehouse · when to start producing">
@@ -474,9 +498,10 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                         </tr>
                       </thead>
                       <tbody>
-                        {pageRows.map((r) => (
+                        {pageRows.map((r, i) => (
+                          <Fragment key={r.itemCode}>
+                          {groupAt(i) && <GroupRow job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} colSpan={showWarehouse ? 7 : 6} />}
                           <tr
-                            key={r.itemCode}
                             data-kept-id={r.itemCode}
                             className={cn(
                               'relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40',
@@ -504,7 +529,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                   </span>
                                 )}
                               </span>
-                              <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                              <span className={cn(CODE, 'block truncate')}>
                                 {r.itemCode}
                                 {r.productLine ? ` · ${r.productLine}` : ''}
                                 {r.hidden ? ' · hidden' : ''}
@@ -516,21 +541,19 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               <PriceCell r={r} single={Boolean(store)} />
                             </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                              <span className="block font-mono text-xs font-semibold tabular-nums">{num(r.onHand)}</span>
-                              {r.onHand != null && (
-                                <span className="block font-mono text-[10.5px] text-muted-foreground tabular-nums" title="back room · on display">
-                                  {num(r.backRoom)} · {num(r.display)}
-                                </span>
-                              )}
+                              {/* The split was an unlabelled "80 · —" explained only in the footnote (Dec 9). */}
+                              <Figure className="font-mono text-xs" sub={r.onHand != null ? <span title="Back room (stockroom + drawer) · on display">back {num(r.backRoom)} · shelf {num(r.display)}</span> : null}>
+                                {num(r.onHand)}
+                              </Figure>
                             </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                              <span className="inline-flex items-center gap-2">
-                                <span className="font-mono text-xs tabular-nums">
-                                  {num(r.thisMonth)} <span className="text-muted-foreground">·</span> <span className="text-muted-foreground">{num(r.lastMonth)}</span>{' '}
-                                  <span className="text-muted-foreground">·</span> <span className="font-semibold">{num(r.threeMonths)}</span>
+                              {/* The 3-month figure leads (it's what the bars show); the two months sit under it (Dec 9). */}
+                              <Figure className="font-mono text-xs" sub={`${monthName(data.currentMonth)} ${num(r.thisMonth)} · ${monthName(data.currentMonth, -1)} ${num(r.lastMonth)}`}>
+                                <span className="inline-flex items-center gap-2">
+                                  {num(r.threeMonths)}
+                                  <Trend values={r.trend} />
                                 </span>
-                                <Trend values={r.trend} />
-                              </span>
+                              </Figure>
                             </td>
                             {showWarehouse && (
                               <td className="py-2 pr-3 text-right whitespace-nowrap">
@@ -554,6 +577,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               />
                             </td>
                           </tr>
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
@@ -561,14 +585,20 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
 
                   {/* Mobile cards */}
                   <ul className="flex flex-col divide-y divide-border border-y border-border md:hidden">
-                    {pageRows.map((r) => (
-                      <li key={r.itemCode} data-kept-id={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3', r.hidden && 'opacity-55')}>
+                    {pageRows.map((r, i) => (
+                      <Fragment key={r.itemCode}>
+                      {groupAt(i) && (
+                        <li className="bg-muted/30 px-4 py-2 text-xs">
+                          <GroupLabel job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} />
+                        </li>
+                      )}
+                      <li data-kept-id={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3', r.hidden && 'opacity-55')}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <Link data-row href={productHref(r)} onClick={() => leave(r.itemCode, productHref(r))} className="font-medium outline-none after:absolute after:inset-0 after:content-['']">
                               {r.name}
                             </Link>
-                            <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                            <span className={cn(CODE, 'block truncate')}>
                               {r.itemCode}
                               {r.productLine ? ` · ${r.productLine}` : ''}
                             </span>
@@ -589,21 +619,15 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             />
                           </div>
                         </div>
-                        <dl className="grid grid-cols-4 gap-x-3 gap-y-1.5 text-xs">
+                        {/* Three numbers a card (Dec 9): Need read "—" on every card and Price rarely drives the job;
+                            both, and the month split, stay on the product page. */}
+                        <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs">
                           <Stat k="On hand" v={num(r.onHand)} />
-                          <Stat k={monthName(data.currentMonth)} v={num(r.thisMonth)} />
-                          <Stat k="3 mo" v={num(r.threeMonths)} />
-                          <Stat k="Need" v={r.need ? String(r.need) : '—'} />
-                          {showWarehouse ? <Stat k="Warehouse" v={num(r.warehouse)} warn={r.warehouseShort} /> : <Stat k="Last mo" v={num(r.lastMonth)} />}
-                          <Stat k="Last mo" v={num(r.lastMonth)} />
-                          <div className="flex flex-col">
-                            <dt className="text-[10.5px] text-muted-foreground">Price</dt>
-                            <dd className="font-mono tabular-nums">
-                              <PriceCell r={r} single={Boolean(store)} align="start" />
-                            </dd>
-                          </div>
+                          <Stat k="Sold, 3 mo" v={num(r.threeMonths)} />
+                          {showWarehouse ? <Stat k="Warehouse" v={num(r.warehouse)} warn={r.warehouseShort} /> : <Stat k={monthName(data.currentMonth)} v={num(r.thisMonth)} />}
                         </dl>
                       </li>
+                      </Fragment>
                     ))}
                   </ul>
                 </>
@@ -766,9 +790,35 @@ function SummaryTile({Icon, tone, value, label, sub, active = false, onClick}: {
  * out, reorder or within a cycle in status ink, "Needs 2 counts" / "Not counted" quietly.
  * Healthy rows get no line. Replaces the Status and Lasts columns, which said "Out" twice.
  */
+/** A job's header in the To do sort: what the rows below have in common, said once. */
+function GroupLabel({job, count, continued}: {job: Job; count: number; continued: boolean}) {
+  const g = JOB_GROUP[job];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <span aria-hidden className="size-1.5 rounded-full" style={{background: g.tone}} />
+      <span className="font-medium">
+        {g.label} · {num(count)}
+      </span>
+      <span className="text-muted-foreground">
+        · {g.why}
+        {continued && ', continued'}
+      </span>
+    </span>
+  );
+}
+function GroupRow({job, count, continued, colSpan}: {job: Job; count: number; continued: boolean; colSpan: number}) {
+  return (
+    <tr className="border-b border-border/60 bg-muted/30">
+      <th scope="colgroup" colSpan={colSpan} className="py-2 pr-3 pl-4 text-left text-xs font-normal">
+        <GroupLabel job={job} count={count} continued={continued} />
+      </th>
+    </tr>
+  );
+}
+
 function StockLine({r, all}: {r: BoardRow; all: boolean}) {
   const lasts = lastsLabel(r.coverDays);
-  const stores = all && r.storesNeeding > 0 ? ` · ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store' : 'stores'}` : '';
+  const stores = all && r.storesNeeding > 0 ? ` · ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store needs' : 'stores need'} stock` : '';
   const transit = r.inTransit ? <span className="font-normal text-muted-foreground" title={`${r.inTransit.qty} on the way, arriving ${fmtDay(r.inTransit.arrivesOn)}`}> · +{r.inTransit.qty} by {fmtDay(r.inTransit.arrivesOn)}</span> : null;
   switch (r.status) {
     case 'out':
@@ -800,7 +850,8 @@ function TodoCell({r, canEdit, onShip}: {r: BoardRow; canEdit: boolean; onShip: 
     const hint = r.need
       ? `Record a shipment of ${r.need}. It has to leave now to arrive before the shelf runs out.`
       : 'Out of stock. Record a shipment; it has to leave now to reach the shelf soon.';
-    return <TodoChip label="Ship now" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
+    // Quiet (Dec 9): Ship now sat filled on every row of page 1; the group header carries the colour.
+    return <TodoChip quiet label="Ship now" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
   }
   return <span className="font-mono text-xs text-muted-foreground tabular-nums">Ship by {fmtDay(r.shipBy.date)}</span>;
 }
@@ -953,83 +1004,183 @@ function RowMenu({
   );
 }
 
+// One row per shipment (stock tables audit, Dec 9): the list had a row per product, so a store and its
+// two dates repeated 82 times for what were 3 shipments, each saying "due · awaiting count". A shipment
+// is a store and the day it was sent; it opens to its lines. Normal waits read quietly; one that
+// arrived more than half a month ago with no count since is the thing to see, in amber.
+const STALE_DAYS = 15;
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+type ShipmentGroup = {key: string; storeCode: string; shippedOn: string; firstArrives: string; lastArrives: string; units: number; lines: Shipment[]};
+
 function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipments: Shipment[]; rows: BoardRow[]; storeName: (c: string) => string | null; company: string | null; canEdit: boolean; today: string}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const nameOf = new Map(rows.map((r) => [r.itemCode, `${r.productLine ? `${r.productLine} · ` : ''}${r.name}`]));
+  const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('on-the-way');
+  const nameOf = new Map(rows.map((r) => [r.itemCode, {line: r.productLine, name: r.name}]));
+  const groups = useMemo(() => {
+    const m = new Map<string, ShipmentGroup>();
+    for (const s of shipments) {
+      const key = `${s.storeCode}|${s.shippedOn}`;
+      const g = m.get(key) ?? {key, storeCode: s.storeCode, shippedOn: s.shippedOn, firstArrives: s.arrivesOn, lastArrives: s.arrivesOn, units: 0, lines: []};
+      g.units += s.qty;
+      g.lines.push(s);
+      if (s.arrivesOn < g.firstArrives) g.firstArrives = s.arrivesOn;
+      if (s.arrivesOn > g.lastArrives) g.lastArrives = s.arrivesOn;
+      m.set(key, g);
+    }
+    // Oldest first: the ones most likely to be stuck lead.
+    return [...m.values()].sort((x, y) => x.lastArrives.localeCompare(y.lastArrives) || x.storeCode.localeCompare(y.storeCode, undefined, {numeric: true}));
+  }, [shipments]);
+  const units = groups.reduce((a, g) => a + g.units, 0);
+  const pageCount = Math.max(1, Math.ceil(groups.length / pageSize));
+  const at = Math.min(page, pageCount);
+  const pageGroups = groups.slice((at - 1) * pageSize, at * pageSize);
+  const toggle = (k: string) =>
+    setOpenKeys((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const store = (code: string) => {
+    const n = storeName(code);
+    return n ? titleName(n) : `Store ${code}`;
+  };
+  const dates = (a: string, b: string) => (a === b ? fmtDay(a) : `${fmtDay(a)} to ${fmtDay(b)}`);
+
   return (
     <Card id="on-the-way" className="scroll-mt-20 py-0">
       <CardContent className="flex flex-col gap-1 px-0 pt-4 pb-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-4">
-          <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
+          <h2 id="on-the-way-title" className="flex items-center gap-2 font-heading text-base font-semibold">
             <Truck className="size-4 text-muted-foreground" aria-hidden /> On the way
           </h2>
-          <span className="text-xs text-muted-foreground">until the store&apos;s next count records the delivery</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {num(groups.length)} {groups.length === 1 ? 'shipment' : 'shipments'} · {num(shipments.length)} {shipments.length === 1 ? 'line' : 'lines'} · {num(units)} units, until each store&apos;s next count records them
+          </span>
         </div>
         {error && (
           <p role="alert" className="px-4 text-sm text-destructive">
             {error}
           </p>
         )}
-        <div className="mt-2 overflow-x-auto">
+        <TableScroll labelledBy="on-the-way-title" className="mt-2">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase">
-                <th className="py-2 pr-3 pl-4 font-medium">Product</th>
-                <th className="py-2 pr-3 font-medium">To</th>
-                <th className="py-2 pr-3 text-right font-medium">Units</th>
-                <th className="py-2 pr-3 font-medium">Sent</th>
-                <th className="py-2 pr-3 font-medium">Arrives</th>
-                <th className="py-2 pr-4" aria-label="Actions" />
+              <tr className="border-y border-border bg-muted/40 text-left text-xs whitespace-nowrap text-muted-foreground">
+                <th scope="col" className="py-2 pr-3 pl-4 font-medium">Shipment</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Products</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Units</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Sent</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Arrives</th>
               </tr>
             </thead>
             <tbody>
-              {shipments.map((s) => (
-                <tr key={s.id} className="border-b border-border/60 last:border-b-0">
-                  <td className="max-w-[18rem] truncate py-2 pr-3 pl-4">{nameOf.get(s.itemCode) ?? s.itemCode}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{storeName(s.storeCode) ? `${s.storeCode} · ${storeName(s.storeCode)}` : `Store ${s.storeCode}`}</td>
-                  <td className="py-2 pr-3 text-right font-mono text-xs font-semibold tabular-nums">{s.qty}</td>
-                  <td className="py-2 pr-3 font-mono text-xs whitespace-nowrap">{fmtDay(s.shippedOn)}</td>
-                  <td className="py-2 pr-3 font-mono text-xs whitespace-nowrap">{fmtDay(s.arrivesOn)}</td>
-                  <td className="py-2 pr-4 text-right whitespace-nowrap">
-                    {s.arrivesOn <= today ? (
-                      <span className="text-xs text-muted-foreground">due · awaiting count</span>
-                    ) : canEdit &&
-                      (confirm === s.id ? (
-                        <span className="inline-flex items-center gap-1">
-                          <Button
-                            size="xs"
-                            variant="destructive"
-                            disabled={pending}
-                            onClick={() =>
-                              start(async () => {
-                                const res = await cancelShipmentAction({company, id: s.id});
-                                setConfirm(null);
-                                if (!res.ok) return setError(res.error);
-                                setError(null);
-                                router.refresh();
-                              })
-                            }
-                          >
-                            Cancel shipment
-                          </Button>
-                          <Button size="xs" variant="ghost" onClick={() => setConfirm(null)}>
-                            Keep
-                          </Button>
-                        </span>
-                      ) : (
-                        <Button size="xs" variant="ghost" onClick={() => setConfirm(s.id)}>
-                          Cancel…
-                        </Button>
-                      ))}
-                  </td>
-                </tr>
-              ))}
+              {pageGroups.map((g) => {
+                const isOpen = openKeys.has(g.key);
+                const arrived = g.lastArrives <= today;
+                const since = arrived ? daysBetween(g.lastArrives, today) : 0;
+                const stale = arrived && since > STALE_DAYS;
+                return (
+                  <Fragment key={g.key}>
+                    <tr className="border-b border-border/60 transition-colors duration-150 hover:bg-muted/35">
+                      <th scope="row" className="py-2.5 pr-3 pl-4 text-left font-normal">
+                        <button type="button" onClick={() => toggle(g.key)} aria-expanded={isOpen} className="group/ship inline-flex items-start gap-1.5 text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
+                          <ChevronRight aria-hidden className={cn('mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none', isOpen && 'rotate-90')} />
+                          <span>
+                            <span className="font-medium underline-offset-4 group-hover/ship:underline">{store(g.storeCode)}</span> <span className="text-xs text-muted-foreground tabular-nums">{g.storeCode}</span>
+                            {stale ? (
+                              <Exception tone="var(--status-warn)">
+                                Arrived {num(since)} days ago, no count since
+                              </Exception>
+                            ) : (
+                              <Exception>{arrived ? `Arrived ${fmtDay(g.lastArrives)}, waiting for the next count` : 'In transit'}</Exception>
+                            )}
+                          </span>
+                        </button>
+                      </th>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{num(g.lines.length)}</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{num(g.units)}</td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{fmtDay(g.shippedOn)}</td>
+                      <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">{dates(g.firstArrives, g.lastArrives)}</td>
+                    </tr>
+                    {isOpen &&
+                      g.lines.map((s) => {
+                        const n = nameOf.get(s.itemCode);
+                        return (
+                          <tr key={s.id} className="border-b border-border/40 bg-muted/20 text-xs">
+                            <th scope="row" className="py-2 pr-3 pl-10 text-left font-normal">
+                              {n ? (
+                                <>
+                                  {n.line && <span className="text-muted-foreground">{n.line} · </span>}
+                                  {n.name}
+                                </>
+                              ) : (
+                                s.itemCode
+                              )}
+                            </th>
+                            <td />
+                            <td className="py-2 pr-3 text-right tabular-nums">{num(s.qty)}</td>
+                            <td colSpan={2} className="py-2 pr-4 text-right whitespace-nowrap">
+                              {s.arrivesOn > today &&
+                                canEdit &&
+                                (confirm === s.id ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Button
+                                      size="xs"
+                                      variant="destructive"
+                                      disabled={pending}
+                                      onClick={() =>
+                                        start(async () => {
+                                          const res = await cancelShipmentAction({company, id: s.id});
+                                          setConfirm(null);
+                                          if (!res.ok) return setError(res.error);
+                                          setError(null);
+                                          router.refresh();
+                                        })
+                                      }
+                                    >
+                                      Cancel this line
+                                    </Button>
+                                    <Button size="xs" variant="ghost" onClick={() => setConfirm(null)}>
+                                      Keep
+                                    </Button>
+                                  </span>
+                                ) : (
+                                  <Button size="xs" variant="ghost" onClick={() => setConfirm(s.id)} aria-label={`Cancel the shipment of ${n?.name ?? s.itemCode} to ${store(s.storeCode)}`}>
+                                    Cancel…
+                                  </Button>
+                                ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
+        {groups.length > pageSize && (
+          <PagerBar
+            page={at}
+            pageCount={pageCount}
+            total={groups.length}
+            size={pageSize}
+            onPage={setPage}
+            onSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            noun={groups.length === 1 ? 'shipment' : 'shipments'}
+            label="Shipment pages"
+            className="px-4"
+          />
+        )}
       </CardContent>
     </Card>
   );

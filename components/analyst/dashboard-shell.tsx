@@ -615,7 +615,9 @@ export function DashboardShell({
             // flyout (which overflows into the content area) is clickable, not
             // just visible. Width is NOT transitioned: animating it relayouts the
             // adjacent charts every frame and feels laggy — the toggle is instant.
-            'sticky top-14 z-20 flex h-[calc(100vh-3.5rem)] shrink-0 flex-col gap-1 self-start border-r border-sidebar-border bg-sidebar py-4 max-md:hidden',
+            // The floating Ask coop button (coop-chat CoopFab) is pinned 16px from the bottom-left and is 40px
+            // tall: the rail keeps that room clear so Settings, pinned to the bottom, sits above it (Dec 9).
+            'sticky top-14 z-20 flex h-[calc(100vh-3.5rem)] shrink-0 flex-col gap-1 self-start border-r border-sidebar-border bg-sidebar pt-4 pb-[4.5rem] max-md:hidden',
             navExpanded ? 'w-56 items-stretch px-3' : 'w-16 items-center',
           )}
         >

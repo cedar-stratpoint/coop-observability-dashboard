@@ -11,7 +11,7 @@ import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {AlertTriangle, CalendarClock, ChartColumn, Check, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
@@ -26,7 +26,7 @@ import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {Modal} from '@/components/analyst/goldline-supply-dialogs';
 import {HOLD_LABEL, monthLabel, num, span} from '@/components/analyst/goldline-restock-inputs';
 import {decideRecommendationsAction, makePurchaseOrdersAction, makeRestockRunAction} from '@/app/stock/actions';
-import {Exception, RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
+import {CODE, Exception, Figure, RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 
@@ -58,6 +58,13 @@ export function lookReason(l: RunLine): string | null {
   if (l.lyUnits.length > 0 && l.lyUnits.every((u) => !u)) return 'No sales last year';
   return null;
 }
+// A line's name is "Product line · Shade": the shade tells lines apart, so it keeps the ink and the
+// repeated product line goes quiet (stock tables audit, Dec 9). Display only.
+export function splitName(name: string): {line: string | null; shade: string} {
+  const i = name.lastIndexOf(' · ');
+  return i > 0 ? {line: name.slice(0, i), shade: name.slice(i + 3)} : {line: null, shade: name};
+}
+const lastYearParts = (l: RunLine) => l.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ');
 const pct = (x: number | null) => (x == null ? 'None yet' : `${Math.round(x * 100)}%`);
 const half = (cycle: string) => `${cycle.endsWith('a') ? 'first' : 'second'} half of ${monthLabel(cycle.slice(0, 7), {month: 'long'})}`;
 const stamp = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
@@ -300,6 +307,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
             </dl>
           </Card>
 
+          {/* Which store first (stock tables audit, Dec 9): above the lines, not under 20 of them and a pager. */}
+          {!store && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={(code) => go({store: code})} />}
+
           <Card className="py-0">
             <CardContent className="flex flex-col gap-0 px-0 pt-0 pb-0">
               <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-4">
@@ -321,11 +331,15 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     ]}
                   />
                 </div>
-                {data.canDecide && (
-                  <Button onClick={() => decide([...selected], 'approved')} disabled={pending || !selected.size}>
-                    <Check className="size-4" /> Approve {selected.size ? `${num(selected.size)} selected` : 'selected'}
-                  </Button>
-                )}
+                {data.canDecide &&
+                  (selected.size ? (
+                    <Button onClick={() => decide([...selected], 'approved')} disabled={pending} className="animate-in fade-in-0 duration-150">
+                      <Check className="size-4" /> Approve {num(selected.size)} selected
+                    </Button>
+                  ) : (
+                    // The row boxes show on hover (always on touch); this says they're there (Dec 9).
+                    <span className="text-xs text-muted-foreground max-md:hidden">Tick lines to approve several at once</span>
+                  ))}
               </div>
 
               {rows.length === 0 && filter === 'to_decide' && counts.decided > 0 ? (
@@ -354,11 +368,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   {data.lines.length ? 'Nothing matches this filter.' : 'Every store in this run is covered.'}
                 </p>
               ) : (
-                <TableScroll label="Restock lines">
+                <>
+                <TableScroll label="Restock lines" className="max-md:hidden">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className={THEAD}>
-                        <th scope="col" className={cn(TH, 'w-10 pl-6')}>
+                        <th scope="col" className={cn(TH, 'group/head w-10 pl-6')}>
                           {data.canDecide && selectable.length > 0 && (
                             <input
                               type="checkbox"
@@ -374,12 +389,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   return next;
                                 })
                               }
-                              className="size-3.5 accent-[var(--primary)]"
+                              className={cn(BOX, selected.size > 0 && 'pointer-fine:opacity-100')}
                             />
                           )}
                         </th>
                         <th scope="col" className={cn(TH, 'min-w-[16rem]')}>Product</th>
-                        <th scope="col" className={cn(TH, NUM)}>Last year {run.lastYear.map((m) => monthLabel(m, {month: 'short'})).join(' · ')}</th>
+                        <th scope="col" className={cn(TH, NUM)}>Last year, {monthLabel(run.lastYear[0], {month: 'short'})} to {monthLabel(run.lastYear[run.lastYear.length - 1], {month: 'short'})}</th>
                         <th scope="col" className={cn(TH, NUM)}>On hand</th>
                         <th scope="col" className={cn(TH, NUM)}>Safety</th>
                         <th scope="col" className={cn(TH, NUM)}>Send</th>
@@ -444,23 +459,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                     aria-label={`Select ${l.name} at ${l.storeName ?? l.storeCode}`}
                                     checked={selected.has(l.id)}
                                     onChange={() => setSelected((s) => toggle(s, l.id))}
-                                    className="size-3.5 accent-[var(--primary)]"
+                                    className={cn(BOX, (selected.size > 0 || selected.has(l.id)) && 'pointer-fine:opacity-100')}
                                   />
                                 )}
                               </td>
                               <th scope="row" className={cn(TD, 'text-left font-normal')}>
-                                <button
-                                  type="button"
-                                  onClick={() => setOpen((s) => toggle(s, l.id))}
-                                  aria-expanded={isOpen}
-                                  className="inline-flex items-start gap-1 text-left underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
-                                >
-                                  {isOpen ? <ChevronDown className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <ChevronRight className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
-                                  <span>
-                                    <span className="font-medium">{l.name}</span> <span className="ml-1 font-mono text-[11px] tracking-wide text-muted-foreground">{l.itemCode}</span>
-                                    {reason && l.decision === 'pending' && <Exception tone="var(--status-warn)">{reason}</Exception>}
-                                  </span>
-                                </button>
+                                <LineName line={l} open={isOpen} reason={l.decision === 'pending' ? reason : null} onToggle={() => setOpen((s) => toggle(s, l.id))} />
                                 <Link
                                   data-row
                                   href={restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null)}
@@ -472,43 +476,15 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
                               </th>
-                              <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
-                                <span className="text-muted-foreground">{l.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ')} =</span> {l.need == null ? '·' : num(l.need)}
+                              <td className={cn(TD, NUM)}>
+                                <LastYear line={l} />
                               </td>
-                              <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
-                                {l.onHand == null ? <span className="text-muted-foreground">Blank</span> : num(l.onHand)}
-                                {l.onTheWay > 0 && <span className="text-muted-foreground"> + {num(l.onTheWay)}</span>}
+                              <td className={cn(TD, NUM)}>
+                                <OnHand line={l} />
                               </td>
-                              <td className={cn(TD, NUM, 'tabular-nums')}>{l.safety == null ? '·' : num(l.safety)}</td>
+                              <td className={cn(TD, NUM, 'tabular-nums')}>{l.safety == null ? <span className="text-muted-foreground">—</span> : num(l.safety)}</td>
                               <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
-                                {/* The cap explains the number, so it sits with it, before the digits so they stay
-                                    right-aligned (a covered line's chip already says it). */}
-                                {l.warehouseShort && l.state === 'send' && (
-                                  <span title={`Warehouse short. Coop's number before the cap was ${num(l.rawSend ?? 0)}.`} className="mr-1.5 inline-flex align-[-2px] text-[var(--status-warn)]">
-                                    <AlertTriangle className="size-3.5" aria-hidden />
-                                    <span className="sr-only">Warehouse short, capped from {num(l.rawSend ?? 0)}.</span>
-                                  </span>
-                                )}
-                                {l.state === 'held' ? (
-                                  <span className="text-muted-foreground">·</span>
-                                ) : l.decision === 'edited' || l.decision === 'rejected' ? (
-                                  <>
-                                    <span className="font-semibold">{num(l.finalQty ?? 0)}</span> <span className="text-xs text-muted-foreground line-through">{num(l.suggested ?? 0)}</span>
-                                  </>
-                                ) : canPick ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDialog({line: l, kind: 'edited'})}
-                                    disabled={pending}
-                                    aria-label={`Change the ${num(l.suggested ?? 0)} to send for ${l.name}`}
-                                    title="Change the number"
-                                    className="rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                  >
-                                    {num(l.suggested ?? 0)}
-                                  </button>
-                                ) : (
-                                  <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
-                                )}
+                                <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
                               </td>
                               <td className={cn(TD, DECIDE)}>
                                 <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
@@ -528,6 +504,75 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     </tbody>
                   </table>
                 </TableScroll>
+                {/* Phone (stock tables audit, Dec 9): the table was 871px in a 358px box, with Send and
+                    Approve off screen. People decide one line at a time, so each line is a card. */}
+                <ul aria-label="Restock lines" className="flex flex-col border-t border-border/60 md:hidden">
+                  {pageRows.map((l, idx) => {
+                    const newStore = idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode;
+                    const sq = newStore ? byStore.get(l.storeCode) : undefined;
+                    const storeName = l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`;
+                    const reason = lookReason(l);
+                    const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
+                    const isOpen = open.has(l.id);
+                    return (
+                      <Fragment key={l.id}>
+                        {newStore && !store && (
+                          <li className="flex items-center justify-between gap-3 bg-muted/30 px-4 py-2.5 text-xs">
+                            <span className="min-w-0">
+                              <span className="font-medium">{storeName}</span> <span className="text-muted-foreground">{l.storeCode}</span>
+                              {sq && sq.check > 0 && <span className="text-muted-foreground"> · {num(sq.check)} to check</span>}
+                            </span>
+                            {data.canDecide && sq && sq.quiet.length > 0 && (
+                              <TodoChip
+                                label={`Approve ${num(sq.quiet.length)}`}
+                                tone="var(--status-good)"
+                                hint={`Sends ${num(sq.quiet.length)} ${sq.quiet.length === 1 ? 'line' : 'lines'} for ${storeName} as Coop suggests.`}
+                                onClick={() => decide(sq.quiet, 'approved')}
+                                disabled={pending}
+                                srSuffix={`for ${storeName}`}
+                              />
+                            )}
+                          </li>
+                        )}
+                        <li data-kept-id={l.id} className={cn('flex flex-col gap-2.5 border-b border-border/50 px-4 py-3.5', selected.has(l.id) && 'bg-primary/[0.06]')}>
+                          <div className="flex items-start gap-3">
+                            {canPick && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${l.name} at ${l.storeName ?? l.storeCode}`}
+                                checked={selected.has(l.id)}
+                                onChange={() => setSelected((s) => toggle(s, l.id))}
+                                className="mt-1 size-4 accent-[var(--primary)]"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1 text-sm">
+                              <LineName line={l} open={isOpen} reason={l.decision === 'pending' ? reason : null} onToggle={() => setOpen((s) => toggle(s, l.id))} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="inline-flex items-baseline gap-2 text-sm">
+                              <span className="text-xs text-muted-foreground">Send</span>
+                              <span className="text-lg tabular-nums">
+                                <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
+                              </span>
+                            </span>
+                            <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            Last year {l.need == null ? '—' : num(l.need)} · On hand {l.onHand == null ? 'blank' : num(l.onHand)}
+                            {l.onTheWay > 0 && ` (+${num(l.onTheWay)} on the way)`} · Safety {l.safety == null ? '—' : num(l.safety)}
+                          </p>
+                          {isOpen && (
+                            <p className="rounded-lg bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                              <Working line={l} months={run.months} lastYear={run.lastYear} />
+                            </p>
+                          )}
+                        </li>
+                      </Fragment>
+                    );
+                  })}
+                </ul>
+                </>
               )}
               <PagerBar
                 page={at}
@@ -546,7 +591,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
             </CardContent>
           </Card>
 
-          {!store && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={(code) => go({store: code})} />}
         </>
       )}
 
@@ -578,6 +622,10 @@ const TD = 'py-3.5 pr-4 align-middle';
 // the data instead of after the buttons.
 const NUM = 'pl-4 text-right';
 const DECIDE = 'w-px pl-8 pr-6 text-right';
+// Row boxes stay out of the way until wanted (stock tables audit, Dec 9): shown on the row's hover or
+// focus, always on touch, and for every row once anything is ticked. They keep their space.
+const BOX =
+  'size-3.5 accent-[var(--primary)] transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-hover/head:opacity-100 pointer-fine:group-focus-within/row:opacity-100 focus-visible:opacity-100';
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** One cell of the summary strip. Hairlines between cells, not a card per number. */
@@ -728,6 +776,77 @@ function DecisionCell({
   );
 }
 
+/** The units to send: Coop's number (a button to change it while the line waits), or the decided one. */
+function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick: boolean; pending: boolean; onEdit: () => void}) {
+  return (
+    <>
+      {/* The cap explains the number, so it sits with it, before the digits so they stay
+                                    right-aligned (a covered line's chip already says it). */}
+                                {l.warehouseShort && l.state === 'send' && (
+                                  <span title={`Warehouse short. Coop's number before the cap was ${num(l.rawSend ?? 0)}.`} className="mr-1.5 inline-flex align-[-2px] text-[var(--status-warn)]">
+                                    <AlertTriangle className="size-3.5" aria-hidden />
+                                    <span className="sr-only">Warehouse short, capped from {num(l.rawSend ?? 0)}.</span>
+                                  </span>
+                                )}
+                                {l.state === 'held' ? (
+                                  <span className="text-muted-foreground">—</span>
+                                ) : l.decision === 'edited' || l.decision === 'rejected' ? (
+                                  <>
+                                    <span className="font-semibold">{num(l.finalQty ?? 0)}</span> <span className="text-xs text-muted-foreground line-through">{num(l.suggested ?? 0)}</span>
+                                  </>
+                                ) : canPick ? (
+                                  <button
+                                    type="button"
+                                    onClick={onEdit}
+                                    disabled={pending}
+                                    aria-label={`Change the ${num(l.suggested ?? 0)} to send for ${l.name}`}
+                                    title="Change the number"
+                                    className="rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                  >
+                                    {num(l.suggested ?? 0)}
+                                  </button>
+                                ) : (
+                                  <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
+                                )}
+    </>
+  );
+}
+
+/** The line's name: the repeated product line quiet, the shade in ink, the code a step quieter below. Opens the working. */
+function LineName({line: l, open, reason, onToggle}: {line: RunLine; open: boolean; reason: string | null; onToggle: () => void}) {
+  const {line, shade} = splitName(l.name);
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      title={open ? 'Hide the working' : "Show how Coop got this number"}
+      className="group/name block text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="underline-offset-4 decoration-muted-foreground/50 group-hover/name:underline group-focus-visible/name:underline">
+        {line && <span className="text-muted-foreground">{line} · </span>}
+        <span className="font-medium">{shade}</span>
+      </span>
+      <span className={cn(CODE, 'block')}>{l.itemCode}</span>
+      {reason && <Exception tone="var(--status-warn)">{reason}</Exception>}
+    </button>
+  );
+}
+
+/** Last year's window: the total leads, the months that make it sit under it. */
+function LastYear({line: l}: {line: RunLine}) {
+  return <Figure sub={l.lyUnits.length ? lastYearParts(l) : null}>{l.need == null ? <span className="font-normal text-muted-foreground">—</span> : num(l.need)}</Figure>;
+}
+
+/** On hand leads; stock already on the way says so under it (it was an unlabelled "+ 5"). */
+function OnHand({line: l}: {line: RunLine}) {
+  return (
+    <Figure sub={l.onTheWay > 0 ? `+${num(l.onTheWay)} on the way` : null}>
+      {l.onHand == null ? <span className="font-normal text-muted-foreground">Blank</span> : num(l.onHand)}
+    </Figure>
+  );
+}
+
 /** "Why 53": the line's working, in the meeting's words. */
 function Working({line: l, months, lastYear}: {line: RunLine; months: string[]; lastYear: string[]}) {
   if (l.state === 'held') return <>Coop gives no number until this is cleared: {l.holds.map((h) => HOLD_LABEL[h].hint.toLowerCase()).join('; ')}.</>;
@@ -749,45 +868,72 @@ function Working({line: l, months, lastYear}: {line: RunLine; months: string[]; 
 }
 
 function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (code: string) => void}) {
+  // Most lines still to decide first; done stores last (stock tables audit, Dec 9).
+  const sorted = [...rows].sort((a, b) => b.pending - a.pending || a.storeCode.localeCompare(b.storeCode, undefined, {numeric: true}));
   return (
-    <section aria-label="Score by store" className="flex flex-col gap-4 pt-2">
-      <h2 className="font-heading text-lg font-semibold">By store</h2>
+    <section aria-labelledby="restock-by-store" className="flex flex-col gap-3">
+      <h2 id="restock-by-store" className="font-heading text-lg font-semibold">
+        By store
+      </h2>
       <Card className="py-0">
         <CardContent className="px-0 py-0">
-          <div className="overflow-x-auto">
+          <TableScroll labelledBy="restock-by-store">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className={THEAD}>
-                  <th className={cn(TH, 'pl-6')}>Store</th>
-                  <th className={cn(TH, 'text-right')}>To send</th>
-                  <th className={cn(TH, 'text-right')}>Covered</th>
-                  <th className={cn(TH, 'text-right')}>Check data first</th>
-                  <th className={cn(TH, 'text-right')}>To decide</th>
-                  <th className={cn(TH, 'text-right')}>Units</th>
-                  <th className={cn(TH, 'pr-6 text-right')} title="Approved as is ÷ decided">
+                  <th scope="col" className={cn(TH, 'pl-6')}>Store</th>
+                  <th scope="col" className={cn(TH, 'text-right')} title="Lines with something to send, and how many still wait for a decision">
+                    Lines to send
+                  </th>
+                  <th scope="col" className={cn(TH, 'text-right')}>Units</th>
+                  <th scope="col" className={cn(TH, 'text-right')} title="Lines the store already has enough for">
+                    Covered
+                  </th>
+                  <th scope="col" className={cn(TH, 'text-right')} title="Lines held out of the run until their data is fixed (see Inputs)">
+                    Check data first
+                  </th>
+                  <th scope="col" className={cn(TH, 'text-right')} title="Approved as is ÷ decided">
                     Approved as is
+                  </th>
+                  <th scope="col" className={cn(TH, 'pr-6')}>
+                    To do
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.storeCode} className="border-b border-border/50 transition-colors duration-150 last:border-b-0 hover:bg-muted/35">
-                    <td className={cn(TD, 'pl-6')}>
-                      <button type="button" onClick={() => onPick(r.storeCode)} className="text-left underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
-                        <span className="font-medium">{r.name ? titleName(r.name) : `Store ${r.storeCode}`}</span> <span className="ml-1 font-mono text-[11px] text-muted-foreground">{r.storeCode}</span>
-                      </button>
-                    </td>
-                    <td className={cn(TD, 'text-right tabular-nums')}>{num(r.send)}</td>
-                    <td className={cn(TD, 'text-right tabular-nums')}>{num(r.covered)}</td>
-                    <td className={cn(TD, 'text-right tabular-nums', r.held && 'text-[var(--status-warn)]')}>{num(r.held)}</td>
-                    <td className={cn(TD, 'text-right tabular-nums')}>{num(r.pending)}</td>
-                    <td className={cn(TD, 'text-right tabular-nums')}>{num(r.sendUnits)}</td>
-                    <td className={cn(TD, 'pr-6 text-right tabular-nums')}>{r.score == null ? <span className="text-muted-foreground">·</span> : `${Math.round(r.score * 100)}%`}</td>
-                  </tr>
-                ))}
+                {sorted.map((r) => {
+                  const name = r.name ? titleName(r.name) : `Store ${r.storeCode}`;
+                  return (
+                    <tr key={r.storeCode} className="border-b border-border/50 transition-colors duration-150 last:border-b-0 hover:bg-muted/35">
+                      <th scope="row" className={cn(TD, 'pl-6 text-left font-normal')}>
+                        <span className="font-medium">{name}</span> <span className="ml-1 text-xs text-muted-foreground tabular-nums">{r.storeCode}</span>
+                      </th>
+                      <td className={cn(TD, 'text-right')}>
+                        <Figure sub={r.send === 0 ? null : r.pending ? `${num(r.pending)} to decide` : 'all decided'}>{num(r.send)}</Figure>
+                      </td>
+                      <td className={cn(TD, 'text-right tabular-nums')}>{num(r.sendUnits)}</td>
+                      <td className={cn(TD, 'text-right tabular-nums')}>{num(r.covered)}</td>
+                      <td className={cn(TD, 'text-right tabular-nums')}>{num(r.held)}</td>
+                      <td className={cn(TD, 'text-right tabular-nums')}>{r.score == null ? <span className="text-muted-foreground">—</span> : `${Math.round(r.score * 100)}%`}</td>
+                      <td className={cn(TD, 'pr-6 whitespace-nowrap')}>
+                        {r.pending > 0 ? (
+                          <TodoChip
+                            label={`Review ${num(r.pending)}`}
+                            tone="var(--sheet-2)"
+                            hint={`Opens ${name}'s lines, to approve, change or reject the ${num(r.pending)} still waiting.`}
+                            onClick={() => onPick(r.storeCode)}
+                            srSuffix={name}
+                          />
+                        ) : r.send > 0 ? (
+                          <ToneChip tone="var(--status-good)">Decided</ToneChip>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         </CardContent>
       </Card>
     </section>

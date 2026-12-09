@@ -6,7 +6,7 @@
 // one row per product. Window and safety months live in Restock settings.
 
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useMemo, useState, useTransition} from 'react';
+import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import {RESTOCK_PAGE} from '@/components/analyst/goldline-restock-run';
 import Link from 'next/link';
@@ -23,8 +23,9 @@ import {Button} from '@/components/ui/button';
 import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {Modal} from '@/components/analyst/goldline-supply-dialogs';
 import {saveForecastSettingsAction} from '@/app/stock/actions';
+import {TableScroll} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
-import {GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
+import {GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
 
 export type RestockViewData = ForecastData & {company: string | null; today: string; preview: boolean; canEditSettings: boolean; nav?: React.ReactNode};
 
@@ -68,7 +69,15 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
     router.push(`${pathname}?${q}`);
   };
 
-  const storeRows = useMemo(() => data.stores.filter((r) => (filter === 'ready' ? r.ready > 0 : filter === 'held' ? r.held > 0 : true)), [data.stores, filter]);
+  // Stores holding the run back first, most lines to check on top; stores out of scope last, in their
+  // own group (stock tables audit, Dec 9). Sorting by code buried the next worst store pages down.
+  const storeRows = useMemo(
+    () =>
+      data.stores
+        .filter((r) => (filter === 'ready' ? r.ready > 0 : filter === 'held' ? r.held > 0 : true))
+        .sort((a, b) => Number(b.inScope) - Number(a.inScope) || b.held - a.held || a.storeCode.localeCompare(b.storeCode, undefined, {numeric: true})),
+    [data.stores, filter],
+  );
   const lineRows = useMemo(() => data.lines.filter((l) => (filter === 'ready' ? !l.holds.length : filter === 'held' ? l.holds.length > 0 : true)), [data.lines, filter]);
   const total = store ? lineRows.length : storeRows.length;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -109,7 +118,7 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
                 <option value="">All stores ({data.stores.length})</option>
                 {data.stores.map((s) => (
                   <option key={s.storeCode} value={s.storeCode}>
-                    {s.name ? `${s.storeCode} · ${s.name}` : `Store ${s.storeCode}`}
+                    {s.name ? `${s.storeCode} · ${titleName(s.name)}` : `Store ${s.storeCode}`}
                   </option>
                 ))}
               </NativeSelect>
@@ -157,7 +166,7 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
             lastYear={w.lastYear}
             inWindow={inWindow}
             safety={safety}
-            storeLabel={picked ? (picked.name ? `${picked.storeCode} · ${picked.name}` : `Store ${picked.storeCode}`) : null}
+            storeLabel={picked ? (picked.name ? `${picked.storeCode} · ${titleName(picked.name)}` : `Store ${picked.storeCode}`) : null}
           />
 
           <section aria-label="Summary" className={cn('grid grid-cols-2 gap-4 lg:grid-cols-4', GL_TILES_MOBILE)}>
@@ -340,41 +349,60 @@ const TD = 'py-2.5 pr-3';
 
 function StoreTable({rows, onPick}: {rows: RestockViewData['stores']; onPick: (code: string) => void}) {
   return (
-    <div className="overflow-x-auto">
+    <TableScroll label="Stores">
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-y border-border bg-muted/40 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
-            <th className={cn(TH, 'pl-4')}>Store</th>
-            <th className={cn(TH, 'text-right')}>Lines</th>
-            <th className={cn(TH, 'text-right')}>Ready</th>
-            <th className={cn(TH, 'text-right')}>Check data first</th>
-            <th className={cn(TH, 'pr-4 text-right')} title="Units sold last year in the window, on ready lines">
-              Last year
+          <tr className="border-y border-border bg-muted/40 text-left text-xs whitespace-nowrap text-muted-foreground">
+            <th scope="col" className={cn(TH, 'pl-4')}>Store</th>
+            <th scope="col" className={TH} title="Lines ready for the run, of every line the store has">
+              Ready
+            </th>
+            <th scope="col" className={cn(TH, 'text-right')} title="Lines held out of the run until their data is fixed">
+              Check data first
+            </th>
+            <th scope="col" className={cn(TH, 'pr-4 text-right')} title="Units sold last year in the window, on ready lines">
+              Sold last year
             </th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.storeCode} className="border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40">
-              <td className={cn(TD, 'pl-4')}>
-                <button type="button" onClick={() => onPick(r.storeCode)} className="text-left underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
-                  <span className="font-medium">{r.name ?? `Store ${r.storeCode}`}</span> <span className="font-mono text-xs text-muted-foreground">{r.storeCode}</span>
-                </button>
-                {!r.inScope && (
-                  <span className="ml-2">
-                    <ToneChip tone={null}>Out of scope</ToneChip>
-                  </span>
+          {rows.map((r, i) => {
+            const name = r.name ? titleName(r.name) : `Store ${r.storeCode}`;
+            const share = r.lines ? r.ready / r.lines : 0;
+            return (
+              <Fragment key={r.storeCode}>
+                {!r.inScope && (i === 0 || rows[i - 1].inScope) && (
+                  <tr className="border-b border-border/60 bg-muted/30">
+                    <th scope="colgroup" colSpan={4} className="py-2 pr-4 pl-4 text-left text-xs font-medium">
+                      Out of scope <span className="font-normal text-muted-foreground">· not in this run</span>
+                    </th>
+                  </tr>
                 )}
-              </td>
-              <td className={cn(TD, 'text-right tabular-nums')}>{num(r.lines)}</td>
-              <td className={cn(TD, 'text-right tabular-nums')}>{num(r.ready)}</td>
-              <td className={cn(TD, 'text-right tabular-nums', r.held && 'text-[var(--status-warn)]')}>{num(r.held)}</td>
-              <td className={cn(TD, 'pr-4 text-right tabular-nums')}>{num(r.needUnits)}</td>
-            </tr>
-          ))}
+                <tr className="border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40">
+                  <th scope="row" className={cn(TD, 'pl-4 text-left font-normal')}>
+                    <button type="button" onClick={() => onPick(r.storeCode)} title={r.name ?? undefined} className="text-left underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none">
+                      <span className="font-medium">{name}</span> <span className="text-xs text-muted-foreground tabular-nums">{r.storeCode}</span>
+                    </button>
+                  </th>
+                  <td className={cn(TD, 'whitespace-nowrap tabular-nums')}>
+                    <span className="inline-flex items-center gap-2">
+                      <span aria-hidden className="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
+                        <span className="block h-full rounded-full bg-[var(--status-good)]" style={{width: `${Math.round(share * 100)}%`}} />
+                      </span>
+                      <span>
+                        <span className="font-semibold">{num(r.ready)}</span> <span className="text-muted-foreground">of {num(r.lines)}</span>
+                      </span>
+                    </span>
+                  </td>
+                  <td className={cn(TD, 'text-right tabular-nums')}>{num(r.held)}</td>
+                  <td className={cn(TD, 'pr-4 text-right tabular-nums')}>{num(r.needUnits)}</td>
+                </tr>
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -383,7 +411,7 @@ function LineTable({rows, months, safety, store, asOf}: {rows: RestockViewData['
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-y border-border bg-muted/40 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+          <tr className="border-y border-border bg-muted/40 text-left text-xs whitespace-nowrap text-muted-foreground">
             <th className={cn(TH, 'pl-4')}>Product</th>
             {months.map((m) => (
               <th key={m} className={cn(TH, 'text-right')} title={safety.has(m) ? 'Also the safety month' : undefined}>
