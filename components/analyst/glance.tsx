@@ -21,6 +21,8 @@ export type Segment = {
   color: string;
   label: string;
   hint: React.ReactNode;
+  /** The key's figure, when it isn't the raw value (₱2.4M for a peso amount). */
+  display?: string;
   /** Hatched, for a second shade of the same meaning (rejected next to edited). */
   hatch?: boolean;
   onClick?: () => void;
@@ -72,7 +74,7 @@ export function BarKey({segments, className}: {segments: Segment[]; className?: 
         const body = (
           <>
             <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: fill(s)}} />
-            <span className="font-medium text-foreground tabular-nums">{s.value.toLocaleString('en-US')}</span> {s.label}
+            <span className="font-medium text-foreground tabular-nums">{s.display ?? s.value.toLocaleString('en-US')}</span> {s.label}
           </>
         );
         return (

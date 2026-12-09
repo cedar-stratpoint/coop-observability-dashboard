@@ -8,6 +8,18 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Inventory stock value card; Uploads header and Add files shortened (Dec 9)
+
+Owner 2026-12-09:
+- **Inventory** ("move this at the top… it looks flat, and users won't get much of value by looking at this
+  on first glance"): the stock value strip moved above the four job tiles and became a card: ₱3.64M large
+  (exact figure on hover), one bar of the same pesos split by how the stock is doing (selling, running low,
+  not moving, too new to tell; selling and running low filter the table), and "Delivered, latest count" and
+  "At a form price" as small facts that explain themselves on hover. Same figures as before, no data change.
+- **Uploads** ("too wordy subheadings… understand on first glance"): the header paragraph and the "Add files"
+  line moved into ⓘ popovers; the drop zone's three file kinds became small tiles that say where each goes
+  ("Read, then you review" amber, "Saved right away" green).
+
 ## Unreleased — Restock Inputs and Hit or miss redesign; lines open the product; tab skeletons (Dec 9)
 
 Owner 2026-12-09: Inputs is "too wordy… the user won't read this", Hit or miss needs "hover animations that
