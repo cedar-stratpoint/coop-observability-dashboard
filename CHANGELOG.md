@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.41.2 (2026-12-09): Lazada bar shows how its revenue is worked out (prod release)
+
+Ships the "Lazada bar shows how its revenue is worked out" entry below (!295 develop, !296 staging).
+
+## Unreleased — Lazada bar shows how its revenue is worked out (Dec 9)
+
+Owner 2026-12-09, pointing at the Lazada bar in Compare channels: "dito dapat may tooltip". An ⓘ beside Lazada's value (Revenue, both
+the date-range and weekly views, Gross or Net) now opens the working: Gross (order price before vouchers) − Zoomy's vouchers & LazCoins =
+Net (Lazada Seller Center's Revenue), the row on screen in bold. Same pattern as Offline's event-cost breakdown (`OfflineNetTip`). Older
+weekly digests with no voucher split say Gross and Net are the same. Code: `components/analyst/lazada-revenue-breakdown.tsx`.
+
 ## v1.41.1 (2026-12-09): Weekly view reads Lazada Gross from the digest's per-day gross (prod release)
 
 Ships the "Weekly view: Lazada Gross from the digest's per-day gross" entry below (!292 develop, !293 staging), released with the backend
