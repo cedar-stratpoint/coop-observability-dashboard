@@ -49,9 +49,10 @@ export interface ChannelPeriod {
   aov: number | null;
   /**
    * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
-   * Shopee and Lazada: their revenue as stored (Shopee "Sales (Confirmed Order)", Lazada Σ `order.price` before vouchers; owner
-   * 2026-12-04 / 2026-12-07: the marketplaces' own sales totals are gross; Lazada read live from its API, 2026-12-09, is Σ price − voucher_seller,
-   * Seller Center's Revenue). Null when it cannot be worked out for these dates. `revenue` stays net.
+   * Shopee: its revenue as stored ("Sales (Confirmed Order)"; owner 2026-12-04 / 2026-12-07: its own sales total is gross), so Net = Gross.
+   * Lazada (owner 2026-12-09): Σ `order.price` before any voucher; per day the live rows' `gross`, else the stored revenue (the digests count
+   * Σ price). Its `revenue` (Net) is Σ price − voucher_seller where read live (Seller Center's Revenue). Null when it cannot be worked out
+   * for these dates. `revenue` stays net.
    */
   gross?: number | null;
   /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
@@ -170,6 +171,12 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
 
   const daily = covered.length ? dailyRangeMetrics(covered.map((d) => merged.get(d) as DaySales), {fromDay, toDay}) : undefined;
   let revenueC = Math.round((daily?.revenue ?? 0) * 100);
+  // Gross: a day's `gross` when its source tells it apart (Lazada live: Σ price), else its revenue (Shopee's sales, and the digests' Lazada
+  // Σ price, are already gross). Summed in cents like revenue.
+  let grossC = covered.reduce((s, day) => {
+    const d = merged.get(day) as DaySales;
+    return s + Math.round((d.gross ?? d.revenue) * 100);
+  }, 0);
   let orders = daily?.orders ?? 0;
   let units: number | null = daily?.units ?? 0;
   const notes: string[] = [];
@@ -186,6 +193,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
     for (const d of tiled) {
       const c = d.digest.comparison?.[channel];
       revenueC += Math.round((c?.revenue ?? 0) * 100);
+      grossC += Math.round((c?.revenue ?? 0) * 100); // a published window's revenue is Σ price, i.e. gross
       orders += c?.orders ?? 0;
       units = units === null || typeof c?.units !== 'number' ? null : units + c.units;
     }
@@ -198,7 +206,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
     if (blocked.length) notes.push(notCombinable(name, blocked, touching));
   }
   const revenue = revenueC / 100;
-  return {channel, revenue, orders, units, aov: aovOf(revenue, orders), gross: revenue, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
+  return {channel, revenue, orders, units, aov: aovOf(revenue, orders), gross: grossC / 100, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
 }
 
 function website(fromDay: string, toDay: string, w: RollupInput['website']): ChannelPeriod {
