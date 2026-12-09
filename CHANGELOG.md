@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: By store first, a store's lines when you open it (Dec 9)
+
+Owner 2026-12-09: on the first load of Restock, show only the summary and By store; clicking a store shows its
+lines, with proper back navigation and a skeleton so it doesn't feel slow.
+
+- **All stores** shows the header, the warning, the summary strip and By store. The 139-line table is gone from
+  this view (it was every store's lines at once).
+- **Opening a store** (the whole row, or its Review N chip) is a real step (`router.push`), so the browser's Back
+  returns to By store. The store view has an "All stores" link above the summary (ReturnLink: it steps back when
+  the list is the previous entry, so one press is one step). Coming back restores the list's scroll and marks the
+  store you opened (`leaveList` / `useReturnTrip`, list key `restock-stores`; the run remounts per store).
+- **Skeletons**: while a store (or All stores) loads, the view under the header shows its skeleton at once
+  (`RestockViewSkeleton`), so the tabs and picker never move; the first-load skeleton now draws By store instead
+  of a lines table. The store picker and run date stay filters (replace), now with the same skeleton.
+- By store rows: hover fill, chevron that slides, press feedback; the chip keeps its hint.
+
 ## Unreleased — Product page: Inventory says vs Watsons says, with the math (Dec 9)
 
 Owner 2026-12-09, from the Flags/Reconcile evaluation: 19 pairs showed 0 sold on Reconcile but 1 to 11 on the
