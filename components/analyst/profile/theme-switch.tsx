@@ -161,7 +161,7 @@ export function ThemeCards({onError}: {onError?: (msg: string) => void}) {
               </span>
               <span className="truncate text-[13px] font-medium">{o.label}</span>
             </span>
-            <span className="truncate px-0.5 text-[11px] text-muted-foreground">
+            <span className="px-0.5 text-[11px] leading-snug text-pretty text-muted-foreground">
               {o.value === 'system' ? (now ? `Follows your computer · now ${now}` : 'Follows your computer') : o.hint}
             </span>
           </button>
