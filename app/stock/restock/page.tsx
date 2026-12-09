@@ -44,7 +44,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   // Loads alongside each tab's data (cached a minute), never before it.
   const jobsP = stockJobs(ctx.companyId, scope).catch(() => NO_JOBS);
   const navFor = (jobs: Awaited<typeof jobsP>) => (
-    <div className="flex flex-col gap-5">
+    <div key="restock-nav" className="flex flex-col gap-5">
       <StepStrip page="restock" jobs={jobs} />
       <RestockTabs tab={hits ? 'hits' : inputs ? 'inputs' : 'run'} store={store ?? null} asOf={runDate !== today ? runDate : null} />
     </div>
@@ -93,9 +93,9 @@ function RestockTabs({tab: active, store, asOf}: {tab: 'run' | 'inputs' | 'hits'
       label="Restock"
       active={active}
       tabs={[
-        {key: 'run', label: 'Run', href: href('run')},
-        {key: 'inputs', label: 'Inputs', href: href('inputs')},
-        {key: 'hits', label: 'Hit or miss', href: href('hits')},
+        {key: 'run', label: 'Suggestions', href: href('run')},
+        {key: 'inputs', label: 'Data check', href: href('inputs')},
+        {key: 'hits', label: 'Accuracy', href: href('hits')},
       ]}
     />
   );

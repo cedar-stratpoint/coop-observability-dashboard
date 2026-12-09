@@ -58,7 +58,7 @@ const runLabel = (cycle: string) =>
 const DECISION_CHIP = {edited: {label: 'Edited', tone: 'var(--status-warn)'}, rejected: {label: 'Rejected', tone: 'var(--status-crit)'}} as const;
 
 const chartConfig = {
-  rate: {label: 'Hit rate', color: 'var(--hit)'},
+  rate: {label: 'As suggested', color: 'var(--hit)'},
   hits: {label: 'Hits', color: 'var(--hit)'},
   edited: {label: 'Edited', color: 'var(--miss)'},
   rejected: {label: 'Rejected', color: 'var(--miss)'},
@@ -184,7 +184,7 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
                   value={chart}
                   onChange={setChart}
                   options={[
-                    {value: 'rate', label: 'Hit rate', dot: 'var(--hit)', hint: 'The share of lines approved as is, per run'},
+                    {value: 'rate', label: 'As suggested', dot: 'var(--hit)', hint: 'The share of lines approved with Coop’s number, each half month'},
                     {value: 'mix', label: 'Decisions', dot: 'var(--miss)', hint: 'Hits, edits and rejections per run'},
                   ]}
                 />
@@ -278,7 +278,7 @@ function RunTooltip({active, payload}: {active?: boolean; payload?: Array<{paylo
   return (
     <div className="grid gap-0.5 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md tabular-nums">
       <span className="font-medium">{r.label} run</span>
-      <span>Hit rate {pct(r.rate)}</span>
+      <span>{pct(r.rate)} as suggested</span>
       <span className="text-muted-foreground">
         {num(r.hits)} hits · {num(r.edited)} edited · {num(r.rejected)} rejected
       </span>
@@ -292,8 +292,8 @@ function RunTable({runs}: {runs: RunTally[]}) {
       <table className="w-full border-collapse text-sm tabular-nums">
         <thead>
           <tr className="border-b border-border bg-muted/40 text-left text-[11px] tracking-wide text-muted-foreground uppercase">
-            <th className="py-2 pr-3 pl-4 font-medium">Run</th>
-            <th className="py-2 pr-3 text-right font-medium">Hit rate</th>
+            <th className="py-2 pr-3 pl-4 font-medium">Half month</th>
+            <th className="py-2 pr-3 text-right font-medium">As suggested</th>
             <th className="py-2 pr-3 text-right font-medium">Hits</th>
             <th className="py-2 pr-3 text-right font-medium">Edited</th>
             <th className="py-2 pr-3 text-right font-medium">Rejected</th>
@@ -354,7 +354,7 @@ function LineTable({lines}: {lines: DecidedLine[]}) {
         <thead>
           <tr className="border-b border-border text-left">
             <th scope="col" className={TH}>Product line</th>
-            <th scope="col" className={TH}>Hit rate</th>
+            <th scope="col" className={TH}>As suggested</th>
             <th scope="col" className={cn(TH, 'text-right')}>Misses</th>
             <th scope="col" className={cn(TH, 'text-center')}>Units off: too high · too low</th>
           </tr>
@@ -421,7 +421,7 @@ function StoreTable({lines, storeName}: {lines: DecidedLine[]; storeName: (c: st
         <thead>
           <tr className="border-b border-border text-left">
             <th className={TH}>Store</th>
-            <th className={TH}>Hit rate</th>
+            <th className={TH}>As suggested</th>
             <th className={cn(TH, 'text-right')}>Decided</th>
             <th className={cn(TH, 'text-right')}>Misses</th>
           </tr>
@@ -471,7 +471,7 @@ function Hero({lines, runs, delta}: {lines: DecidedLine[]; runs: RunTally[]; del
       <CardContent className="grid gap-6 p-5 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center lg:gap-12">
         <Tooltip.Provider delay={350} closeDelay={60}>
           <div className="flex flex-col items-start gap-1.5">
-            <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Hit rate</span>
+            <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Approved as suggested</span>
             <Hint hint={<>Of the <b>{num(t.decided)}</b> lines decided in view, <b>{num(t.hits)}</b> kept Coop&apos;s number. Higher means Coop is learning what each store needs.</>}>
               <button type="button" className="cursor-help rounded-md font-heading text-6xl leading-none font-semibold tracking-tight tabular-nums text-[var(--hit)] outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {pct(t.rate)}
