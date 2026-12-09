@@ -8,6 +8,31 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock Inputs and Hit or miss redesign; lines open the product; tab skeletons (Dec 9)
+
+Owner 2026-12-09: Inputs is "too wordy… the user won't read this", Hit or miss needs "hover animations that
+provide tooltips and guides… modern and aesthetic"; then "build it, review on staging".
+
+- **Inputs:** the run sentence is gone (a bracket over the month strip names last year's window and this
+  run). The four stat cards and the "Held because" chips became one card: 95% ready, one bar split ready /
+  to check first (each part filters the table), the reasons behind a "Why they wait" guide with to-scale
+  bars, and two small facts (sold last year, not linked) that explain themselves on hover. Each month in the
+  strip has a styled tooltip; the colour key moved into "How to read this". The filter gained dots and hints.
+- **Hit or miss:** the intro paragraph became "How hits are counted". A hero card leads with the hit rate,
+  its change since the last run, one bar of what happened to Coop's numbers, and a diverging bar of too high
+  vs too low; every figure has a hover guide. The two charts are one "Run by run" panel with a Hit rate /
+  Decisions switch. "Most missed items" and "Owner's remarks" repeated the same lines; now one "Misses to
+  learn from" list with the latest miss, its store and the remark. Bars grow in once (450ms, house ease),
+  dim their neighbours on hover; reduced motion keeps only fades.
+- **Restock lines open the product** (owner correction: the whole tile should do what the chart icon does,
+  not open the working). The chart link is the row's cover; the working opens from a small "How Coop got
+  this" toggle or Check. Phone cards open the product too.
+- **Run filter colour-coded:** To decide blue (Review), Decided green, Covered grey, Check data first amber,
+  with hints; the chosen pill wears its colour.
+- **Tab skeletons:** clicking Run / Inputs / Hit or miss moves the indicator at once and shows that tab's
+  skeleton under the same title and tabs until it arrives (the tabs are a search param, so loading.tsx never
+  ran). `TabPendingContext` in UnderlineTabs; `RestockTabSwitch` / `RestockBody`.
+
 ## Unreleased — Restock polish: clickable lines, Make run feedback, sliding filters; All stores reasons (Dec 9)
 
 Owner 2026-12-09, four asks:

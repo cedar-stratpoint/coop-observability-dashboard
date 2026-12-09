@@ -20,6 +20,10 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-09
+- **Restock line rows toggled the working on click** (owner: "clicking the whole tile… navigate the user to the behavior of clicking this icon"). → A row's click does what its main link does (the product's year of sales); secondary detail gets its own small toggle. *Pattern 3.*
+- **Restock Run filter had no colours** (owner: "color code this as well"). → Every status filter carries dots + hints and `tint`; job colours match the chips (To decide = Review blue). *Pattern 1.*
+- **Restock tabs froze on the old tab while the next loaded** (owner: "a skeleton loader when switching tabs… alongside the optimistic UI"). → Search-param tabs show the clicked tab's own skeleton at once under the same header (`TabPendingContext`). *Pattern 4.*
+- **Inputs and Hit or miss were paragraphs and card rows** (owner: "too wordy… understand by just looking at it"). → Lead with one big figure and one proportion bar; reasons and definitions go behind a worded guide (`GuidePop`) and hovers. *Pattern 6.*
 - **"Make run again" just spun** (owner: "the user won't know what's happening"). → A consequential action asks first with real numbers, shows a working strip with what it is doing, and lands in a toast with the result; failures say nothing was saved. *Pattern 5.*
 - **Filters snapped** (owner: "a smooth animation, optimistic UI instead of just snapping"). → SegmentedControl's pill slides on click (house switcher motion) before the page updates. *Pattern 5.*
 - **A redesign replaced tables people already read every day** (product page plan, Dec 9: "they are already used to this and I don't want them to learn again"). → Keep a familiar table's layout, columns and position; improve it in place: the date on its own line under the label, a subtitle that explains moves into the title's ⓘ, a button's reason ("Brings the shelf to 10…") into its hover, staying visible under it on a phone where nothing hovers. *Pattern 7.*

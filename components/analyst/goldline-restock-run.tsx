@@ -6,19 +6,20 @@
 // Score per store = approved as is ÷ decided. All stores = every line with something to
 // send; one store = all of its lines, covered and held included.
 
+import {RestockBody} from '@/components/analyst/restock-tab-switch';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, ArrowLeft, CalendarClock, ChartColumn, Check, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
 import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {keptId, leaveList, ReturnLink, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
-import {RestockViewSkeleton} from '@/components/analyst/skeletons';
+import {RestockActionBone, RestockViewSkeleton} from '@/components/analyst/skeletons';
 import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
 import {RowProgress} from '@/components/analyst/row-progress';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
@@ -253,6 +254,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 </span>
               </Button>
             )}
+            <RestockBody tab="run" fallback={<RestockActionBone />}>
             <Tooltip.Provider delay={350} closeDelay={60}>
               <Hint
                 side="bottom"
@@ -276,9 +278,13 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 </Button>
               </Hint>
             </Tooltip.Provider>
+            </RestockBody>
           </div>
         </div>
         {data.nav}
+      </header>
+      <RestockBody tab="run">
+        <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex min-w-0 flex-col gap-1.5 text-sm">
             {run ? (
@@ -328,7 +334,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
             )}
           </div>
         </div>
-      </header>
+        </div>
 
       {making && (
         <div role="status" className="relative -mt-2 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-[var(--elev-1)]">
@@ -403,18 +409,19 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 <div className={GL_SCROLL_ROW_MOBILE}>
                   <SegmentedControl<Filter>
                     ariaLabel="Filter lines"
+                    tint
                     value={filter}
                     onChange={(v) => setLp({show: v === (store ? 'all' : 'to_decide') ? '' : v, page: '1'})}
                     options={[
-                      {value: 'to_decide', label: `To decide ${num(counts.to_decide)}`},
-                      {value: 'decided', label: `Decided ${num(counts.decided)}`},
+                      {value: 'to_decide', label: 'To decide', count: counts.to_decide, dot: 'var(--sheet-2)', hint: 'Lines waiting for your approve, edit or reject'},
+                      {value: 'decided', label: 'Decided', count: counts.decided, dot: 'var(--status-good)', hint: 'Lines you approved, edited or rejected on this run'},
                       ...(store
                         ? ([
-                            {value: 'covered', label: `Covered ${num(counts.covered)}`},
-                            {value: 'held', label: `Check data first ${num(counts.held)}`},
+                            {value: 'covered', label: 'Covered', count: counts.covered, dot: 'var(--muted-foreground)', hint: 'The store already has enough stock, so nothing is sent'},
+                            {value: 'held', label: 'Check data first', count: counts.held, dot: 'var(--status-warn)', hint: 'Coop gives no number until the data is fixed'},
                           ] as const)
                         : []),
-                      {value: 'all', label: `All ${num(counts.all)}`},
+                      {value: 'all', label: 'All', count: counts.all, hint: 'Every line on this run'},
                     ]}
                   />
                 </div>
@@ -558,7 +565,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                   onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
                                   aria-label={`${l.name}: a year of sales`}
                                   title="A year of sales"
-                                  className="relative z-10 ml-1.5 inline-flex rounded p-0.5 align-[-3px] text-muted-foreground transition-[color,background-color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100"
+                                  className="ml-1.5 inline-flex after:absolute after:inset-0 after:content-[''] rounded p-0.5 align-[-3px] text-muted-foreground transition-[color,background-color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100"
                                 >
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
@@ -635,6 +642,13 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             <div className="min-w-0 flex-1 text-sm">
                               <LineName line={l} open={isOpen} reason={l.decision === 'pending' ? reason : null} onToggle={() => setOpen((s) => toggle(s, l.id))} />
                             </div>
+                            {/* The card opens the product's year of sales, like the row's chart icon on desktop. */}
+                            <Link
+                              href={restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null)}
+                              onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
+                              aria-label={`${l.name}: a year of sales`}
+                              className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                            />
                           </div>
                           <div className="relative z-10 flex items-center justify-between gap-3">
                             <span className="inline-flex items-baseline gap-2 text-sm">
@@ -706,6 +720,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           error={error}
         />
       )}
+      </RestockBody>
     </div>
   );
 }
@@ -920,22 +935,28 @@ function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick:
 function LineName({line: l, open, reason, onToggle}: {line: RunLine; open: boolean; reason: string | null; onToggle: () => void}) {
   const {line, shade} = splitName(l.name);
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      title={open ? 'Hide the working' : "Show how Coop got this number"}
-      // The whole line opens the working (Dec 9, owner ask): a cover stretched over the row or card.
-      // The row's own controls (box, chart link, Send, decision, menu) sit above it.
-      className="group/name block text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
-    >
-      <span className="underline-offset-4 decoration-muted-foreground/50 group-hover/name:underline group-focus-visible/name:underline pointer-fine:group-hover/row:underline">
+    // The whole line opens the product's year of sales, like the chart icon (Dec 9, owner: "clicking
+    // the whole tile… navigate the user to the behavior of clicking this icon"); the chart link is
+    // the row's cover. The working opens from this small toggle (or Check on the decision).
+    <span className="block text-left">
+      <span className="underline-offset-4 decoration-muted-foreground/50 pointer-fine:group-hover/row:underline">
         {line && <span className="text-muted-foreground">{line} · </span>}
         <span className="font-medium">{shade}</span>
       </span>
-      <span className={cn(CODE, 'block')}>{l.itemCode}</span>
+      <span className="flex items-center gap-2">
+        <span className={CODE}>{l.itemCode}</span>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="relative z-10 inline-flex items-center gap-0.5 rounded px-1 text-[11px] text-muted-foreground outline-none transition-[color,background-color,opacity] duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 aria-expanded:opacity-100"
+        >
+          {open ? 'Hide working' : 'How Coop got this'}
+          <ChevronDown aria-hidden className={cn('size-3 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]', open && 'rotate-180')} />
+        </button>
+      </span>
       {reason && <Exception tone="var(--status-warn)">{reason}</Exception>}
-    </button>
+    </span>
   );
 }
 
