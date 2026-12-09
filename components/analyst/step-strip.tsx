@@ -54,3 +54,32 @@ export function StepStrip({page, jobs, note, className}: {page: StepPage; jobs: 
     </nav>
   );
 }
+
+/**
+ * The next step after a count is committed (Dec 9 first-glance plan, D8): "② Next: Decide for 854 →",
+ * filled in Decide green, opening that store on Restock (or Restock for every store). Same shape and
+ * colour as the strip's Decide step, so it reads as the same thing.
+ */
+export function NextDecide({store}: {store: string | null}) {
+  const s = STEPS[1];
+  const href = store ? `/stock/restock?store=${encodeURIComponent(store)}` : '/stock/restock';
+  const label = store ? `Next: Decide for ${store}` : 'Next: Decide on Restock';
+  return (
+    <span className="gl-steps">
+      <Link
+        href={href}
+        className="gl-step"
+        data-filled
+        style={{'--step-c': s.colour, '--step-t': s.tint} as React.CSSProperties}
+        aria-label={`${label}. Opens Restock${store ? ` for store ${store}` : ''}, where its new count turns into suggestions to approve.`}
+      >
+        <span className="gl-step-k" aria-hidden>
+          {s.n}
+        </span>
+        <span className="inline-flex items-center gap-1 font-semibold" aria-hidden>
+          {label} <ArrowRight className="size-[13px] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:translate-x-0.5" strokeWidth={2.2} />
+        </span>
+      </Link>
+    </span>
+  );
+}

@@ -113,7 +113,7 @@ export function singleVerdict(data: ProductViewData): Verdict | null {
     };
   const last: Run[] = [{text: 'Last counted '}, ...when, {text: `, with ${shelf}.`}, ...paceLine];
   if (s.status === 'reorder')
-    return {tone: 'warn', pill: 'Reorder', heading: order > 0 ? `Order ${order} for ${store}` : `Running low at ${store}`, body: last, order, why};
+    return {tone: 'warn', pill: 'Running low', heading: order > 0 ? `Order ${order} for ${store}` : `Running low at ${store}`, body: last, order, why};
   if (s.status === 'watch')
     return {
       tone: 'warn',

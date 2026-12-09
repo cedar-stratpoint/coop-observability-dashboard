@@ -311,7 +311,7 @@ export function SupplySettingsDialog({
             These start as <span className="font-medium text-foreground">sample values</span> until the real lead times are gathered. Anything you edit is saved as real.
           </span>
         ) : (
-          'Lead times used for "ship by" and "produce by".'
+          'Lead times used for "send by" and "make more by".'
         )
       }
     >

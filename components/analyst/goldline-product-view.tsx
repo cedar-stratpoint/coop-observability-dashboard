@@ -434,7 +434,7 @@ export const storeNeedsJob = (r: ProductViewData['storeRows'][number]) => r.stat
 
 function StoreJob({r, store, href}: {r: ProductViewData['storeRows'][number]; store: string; href: string}) {
   if (r.status === 'out')
-    return <TodoChip label="Ship now" tone="var(--status-crit)" href={href} hint={`${store} has none on the shelf. Opens it in Restock, to send stock first.`} srSuffix={`for ${store}`} />;
+    return <TodoChip label="Send today" tone="var(--status-crit)" href={href} hint={`${store} has none on the shelf. Opens it in Restock, to send stock first.`} srSuffix={`for ${store}`} />;
   if (storeNeedsJob(r))
     return (
       <TodoChip
@@ -448,7 +448,7 @@ function StoreJob({r, store, href}: {r: ProductViewData['storeRows'][number]; st
   const quiet = r.deadStock
     ? {label: 'Not moving', dot: 'var(--muted-foreground)'}
     : r.status === 'healthy' || r.status === 'watch'
-      ? {label: 'Covered', dot: 'var(--status-good)'}
+      ? {label: 'Has enough', dot: 'var(--status-good)'}
       : {label: MOVEMENT_STATUS[r.status].label, dot: 'var(--muted-foreground)'};
   return (
     <span className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-muted-foreground">
