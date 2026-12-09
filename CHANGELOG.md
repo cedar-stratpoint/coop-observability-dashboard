@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.41.0 (2026-12-09): Lazada Gross vs Net, Net tooltip, compare uses live for both spans (prod release)
+
+Ships the "Lazada Gross vs Net; compare uses live for both spans" entry below (!289 develop, !290 staging). Lazada Gross = order price
+before vouchers, Net = after Zoomy's own vouchers and LazCoins (Seller Center Revenue). Backend companion: coop-pipeline #55. Staging has
+no Lazada token (owner skipped staging checks for this feature 2026-12-09); verified on PROD.
+
 ## Unreleased — Lazada Gross vs Net; compare uses live for both spans (Dec 9)
 
 After Lazada went live (entry below), its Gross and Net were the same number (Σ price − voucher_seller). **Owner decision (2026-12-09,
