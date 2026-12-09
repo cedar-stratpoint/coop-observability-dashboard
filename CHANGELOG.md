@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (Dec 9)
+
+**Decision (owner 2026-12-09): the P&L is on Gross.** The Health Report's Marketplace GMV summed each channel's `revenue`; the backend's
+digests from Dec 14 keep Lazada `revenue` = Net (price − Zoomy's seller voucher), so Marketplace GMV would have quietly dropped to Net.
+`marketplaceCells` now sums each channel's `gross ?? revenue` (the rollup's gross = Σ day.gross ?? day.revenue), so past months, whose
+gross equals their revenue, do not move. Partial / gap rules are unchanged.
+
+Owner ask: "pwede din ba sa breakdown na ito mapakita ung lazada and shopee na initial values lang?" The Marketplace CM panel (a
+Marketplace month box or a See all months row) now shows two muted, indented rows under GMV, **Shopee** and **Lazada** (₱'000, % of
+GMV): the GMV split only, not the cost lines. **The split shows only when Shopee + Lazada equals the GMV on screen within ₱1**: a closed
+month's frozen snapshot or an owner override can differ from the live split, and then no split is better than one that doesn't add up.
+Same month buckets as the GMV (`marketplaceSplit`, no extra read), returned beside the GMV by `getGmvActualsSynced` / `getPlanReport`
+as `mpSplit` and passed page → `HealthReportView` → `ChannelCmPanel` like `webNet`. Code: `src/plan-gmv.ts`, `src/plan-data.ts`,
+`src/plan-cm3.ts` (`splitThatAddsUp`), `components/analyst/channel-cm-panel.tsx`, `components/analyst/health-report-view.tsx`,
+`app/health-report/page.tsx`; tests in `test/plan-gmv.test.ts`, `test/channel-cm-panel-render.test.tsx`.
+
 ## v1.41.2 (2026-12-09): Lazada bar shows how its revenue is worked out (prod release)
 
 Ships the "Lazada bar shows how its revenue is worked out" entry below (!295 develop, !296 staging).
