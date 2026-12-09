@@ -7,12 +7,14 @@
 // send; one store = all of its lines, covered and held included.
 
 import {RestockBody} from '@/components/analyst/restock-tab-switch';
+import {PageHeader} from '@/components/analyst/page-header';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, ArrowLeft, CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, CalendarClock, CalendarRange, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
@@ -51,6 +53,8 @@ export type RestockRunViewData = RestockRunData & {
 type Filter = 'to_decide' | 'decided' | 'ready' | 'send' | 'covered' | 'held' | 'all';
 const FILTER_KEYS: Record<Filter, true> = {to_decide: true, decided: true, ready: true, send: true, covered: true, held: true, all: true};
 /** Approved or edited with units to send and no purchase order yet: the Ship step's lines (Dec 9). */
+/** One store's To decide list: lines to check first, then the ones ready as suggested (Dec 9 mockup). */
+const sortForGroups = (lines: RunLine[], on: boolean) => (on ? [...lines].sort((a, b) => Number(Boolean(lookReason(b))) - Number(Boolean(lookReason(a)))) : lines);
 const isReady = (l: RunLine) => (l.decision === 'approved' || l.decision === 'edited') && (l.finalQty ?? 0) > 0 && !l.po;
 
 const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: string | null}> = {
@@ -97,6 +101,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const setPage = (n: number) => setLp({page: String(n)});
   const [pageSize, setPageSize] = usePageSize('restock-run');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [leavingIds, setLeavingIds] = useState<Set<string>>(new Set());
+  const [linesSeen, setLinesSeen] = useState(data.lines);
+  if (linesSeen !== data.lines) {
+    setLinesSeen(data.lines);
+    setLeavingIds(new Set());
+  }
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{line: RunLine; kind: 'edited' | 'rejected'} | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +116,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   // confirm what it does first, show it working in place, then land it with the result.
   const [making, startMaking] = useTransition();
   const [confirmRun, setConfirmRun] = useState(false);
+  // The preview date sits under ⋯ (Dec 9 mockup); it opens here when asked for, or when already previewing.
+  const [showDate, setShowDate] = useState(data.preview);
+  // Make purchase orders (Dec 9 Motion page): "Making 2 purchase orders…" while it works, then a card that lands.
+  const [ordering, startOrdering] = useTransition();
+  const [made, setMade] = useState<{pos: number; lines: number} | null>(null);
   const {toasts, push: toast, dismiss} = useToasts();
   // Moving between All stores and one store's lines (Dec 9, owner ask): the header stays put and
   // the view below shows its skeleton at once, until the store's lines arrive.
@@ -152,10 +167,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   }, [data.lines]);
   const rows = useMemo(
     () =>
-      data.lines.filter((l) =>
+      sortForGroups(data.lines.filter((l) =>
         filter === 'all' ? true : filter === 'ready' ? isReady(l) : filter === 'to_decide' ? l.state === 'send' && l.decision === 'pending' : filter === 'decided' ? l.state === 'send' && l.decision !== 'pending' : l.state === filter,
-      ),
-    [data.lines, filter],
+      ), Boolean(store) && filter === 'to_decide'),
+    [data.lines, filter, store],
   );
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const at = Math.min(page, pageCount);
@@ -177,6 +192,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
     }
     return m;
   }, [data.lines]);
+  // The store to open first from Start deciding: the one with the most lines waiting.
+  const firstToDecide = [...data.stores].sort((a, b) => b.pending - a.pending)[0]?.pending ? [...data.stores].sort((a, b) => b.pending - a.pending)[0].storeCode : null;
+  // One store: the lines Approve N as suggested would send, and how many need a look first.
+  const quietIds = store ? (byStore.get(store)?.quiet ?? []) : [];
+  const checkCount = store ? (byStore.get(store)?.check ?? 0) : 0;
   const readyUnits = data.lines.reduce((a, l) => (!l.po && (l.decision === 'approved' || l.decision === 'edited') ? a + (l.finalQty ?? l.suggested ?? 0) : a), 0);
   const skipped = run?.skipped;
 
@@ -188,10 +208,17 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       if (!res.ok) return setError(res.error);
       setSelected(new Set());
       done?.();
+      if (decision === 'approved') {
+        // Approve (Dec 9 Motion page): the rows show "Approved" and fade, one after another (~30ms apart)
+        // when there are many, then leave as the list refreshes; one toast with Undo.
+        setLeavingIds(new Set(ids));
+        const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        await new Promise((r) => setTimeout(r, reduce ? 0 : 450 + Math.min(ids.length, 20) * 30));
+        const one = ids.length === 1 ? data.lines.find((l) => l.id === ids[0]) : null;
+        const units = one ? (one.finalQty ?? one.suggested ?? 0) : 0;
+        toast({kind: 'ok', text: one ? `Approved ${splitName(one.name).shade} · ${num(units)} ${units === 1 ? 'unit' : 'units'}` : `Approved ${num(res.changed)} ${res.changed === 1 ? 'line' : 'lines'}`, action: {label: 'Undo', onClick: () => decide(ids, 'pending')}});
+      } else setNotice(decision === 'pending' ? 'Back to decide.' : 'Saved.');
       router.refresh();
-      // Approvals land as a toast with Undo (Dec 9 Motion page); undoing puts them back to decide.
-      if (decision === 'approved') toast({kind: 'ok', text: `Approved ${num(res.changed)} ${res.changed === 1 ? 'line' : 'lines'}.`, action: {label: 'Undo', onClick: () => decide(ids, 'pending')}});
-      else setNotice(decision === 'pending' ? 'Back to decide.' : 'Saved.');
     });
   };
   const makeRun = () => {
@@ -223,14 +250,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
     if (!run) return;
     setError(null);
     setNotice(null);
-    start(async () => {
+    setMade(null);
+    startOrdering(async () => {
       const res = await makePurchaseOrdersAction({company: data.company, runId: run.id});
       if (!res.ok) return setError(res.error);
-      setNotice(
-        res.lines
-          ? `Shipped ${num(res.lines)} ${res.lines === 1 ? 'line' : 'lines'} on purchase orders${res.pos ? ` (${num(res.pos)} new ${res.pos === 1 ? 'PO' : 'POs'})` : ''}. Fill in the received section on Orders when stock arrives.`
-          : 'Every approved line is already on a purchase order.',
-      );
+      if (res.lines) setMade({pos: res.pos, lines: res.lines});
+      else setNotice('Every approved line is already on a purchase order.');
       router.refresh();
     });
   };
@@ -255,77 +280,94 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
 
   return (
     <div className={PAGE}>
-      <header className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {run && data.canDecide && data.toOrder.lines > 0 && (
-              <Button onClick={makeOrders} disabled={pending} title="Puts approved lines on each store's purchase order and ships them from the warehouse.">
-                <ClipboardList className="size-4" /> Make purchase orders
-                <span className="text-primary-foreground/75 tabular-nums">
-                  {num(data.toOrder.lines)} {data.toOrder.lines === 1 ? 'line' : 'lines'} · {num(data.toOrder.stores)} {data.toOrder.stores === 1 ? 'store' : 'stores'}
-                </span>
-              </Button>
-            )}
-          </div>
-        </div>
+      {/* The shared page header (Dec 9 mockup): icon, title, one line; the next job as the main button
+          (Start deciding, or Make purchase orders once lines are approved), the rest under ⋯. */}
+      <header className="flex flex-col gap-5">
+        <PageHeader
+          icon={CalendarRange}
+          title="Restock"
+          subtitle="What to send each store this half month"
+          actions={
+            <>
+              <RowMenu
+                name="Restock"
+                items={[
+                  {label: showDate ? 'Hide the preview date' : 'Preview another date', icon: CalendarClock, onClick: () => setShowDate((v) => !v)},
+                  ...(data.preview ? [{label: 'Back to today', icon: RotateCcw, onClick: () => go({asOf: null})}] : []),
+                ]}
+              />
+              {run && data.canDecide && data.toOrder.lines > 0 && (
+                <Button onClick={makeOrders} disabled={pending || ordering} aria-busy={ordering || undefined} variant={!store && data.toDecide > 0 && filter !== 'ready' ? 'outline' : 'default'}>
+                  {ordering ? <Loader2 className="size-4 animate-spin" /> : <ClipboardList className="size-4" />}
+                  {ordering ? `Making ${num(data.toOrder.stores)} purchase ${data.toOrder.stores === 1 ? 'order' : 'orders'}…` : 'Make purchase orders'}
+                  {!ordering && <span className="tabular-nums opacity-75">· {num(data.toOrder.lines)} {data.toOrder.lines === 1 ? 'line' : 'lines'}</span>}
+                </Button>
+              )}
+              {run && data.canDecide && !store && filter !== 'ready' && data.toDecide > 0 && firstToDecide && (
+                <Button onClick={() => openStore(firstToDecide)} className="bg-[var(--sheet-2)] text-white hover:bg-[color-mix(in_oklab,var(--sheet-2)_88%,black)] dark:text-[var(--background)]">
+                  Start deciding <span className="tabular-nums opacity-80">· {num(data.toDecide)} {data.toDecide === 1 ? 'line' : 'lines'}</span>
+                </Button>
+              )}
+            </>
+          }
+        />
         {data.nav}
       </header>
       <RestockBody tab="run">
-        <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-          <div className="flex min-w-0 flex-col gap-1.5 text-sm">
-            {run ? (
-              <>
-                <p className="text-pretty">
-                  <span className="font-medium">{coverLine(run.months, run.lastYear)}</span>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Suggestions for the {half(run.cycle)}, made {stamp(run.updatedAt)}
-                  {madeBy && (
-                    <>
-                      {' '}
-                      by <span title={run.updatedBy ?? undefined}>{madeBy}</span>
-                    </>
-                  )}
-                  , for {fmtDay(run.runDate)}
-                </p>
-                <Fresh
-                  newer={data.newerCounts}
-                  canUpdate={data.canMakeRun && !data.preview}
-                  busy={making || pending}
-                  making={making}
-                  onUpdate={() => setConfirmRun(true)}
-                />
-              </>
-            ) : (
-              <p className="max-w-[60ch] text-muted-foreground text-pretty">No suggestions for the {half(data.cycle)} yet.</p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {run && (
-              <NativeSelect aria-label="Store" value={store ?? ''} onChange={(e) => go({store: e.target.value || null})}>
-                <option value="">All stores ({data.stores.length})</option>
-                {data.stores.map((s) => (
-                  <option key={s.storeCode} value={s.storeCode}>
-                    {s.name ? `${s.storeCode} · ${titleName(s.name)}` : `Store ${s.storeCode}`}
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-            <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-              <CalendarClock className="size-3.5" aria-hidden />
-              <span id="restock-run-date">Run date</span>
-              <DateField labelId="restock-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
+        {run && !store && filter !== 'ready' && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+              <Fresh newer={data.newerCounts} canUpdate={data.canMakeRun && !data.preview} busy={making || pending} making={making} onUpdate={() => setConfirmRun(true)} at={stamp(run.updatedAt)} />
+              <span className="inline-flex items-center gap-1.5 text-pretty">
+                <CoverLine text={coverLine(run.months, run.lastYear)} />
+                <InfoTip text={`Suggestions for the ${half(run.cycle)}, made ${stamp(run.updatedAt)}${madeBy ? ` by ${madeBy}` : ''}, for ${fmtDay(run.runDate)}. Coop makes them on the 1st and 16th, and again when a store sends a newer count.`} />
+              </span>
             </div>
+            <Pills
+              items={[
+                {key: 'decide', dot: 'var(--sheet-2)', value: num(data.toDecide), label: 'to decide'},
+                {key: 'units', dot: 'var(--muted-foreground)', value: num(sendUnits), label: 'units to send'},
+                ...(asSuggested.decided ? [{key: 'as', dot: 'var(--status-good)', value: `${num(asSuggested.approved)} of ${num(asSuggested.decided)}`, label: 'approved as suggested', href: '/stock/restock?tab=hits'}] : []),
+                {key: 'stores', dot: 'var(--muted-foreground)', value: num(data.stores.length), label: `stores ready${skipped && skipped.no_count.stores ? ` · ${num(skipped.no_count.stores)} waiting on a count` : ''}`, title: notInRunTitle},
+                ...(data.warehouseSample ? [{key: 'sample', dot: 'var(--status-warn)', value: '', label: 'Warehouse counts are sample data', tone: 'warn' as const, title: "Warehouse stock is still sample data, so the cap on suggestions isn't real yet. Enter real counts on the Inventory board."}] : []),
+              ]}
+            />
+          </div>
+        )}
+        {showDate && (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <CalendarClock className="size-3.5" aria-hidden />
+            <span id="restock-run-date">Preview the suggestions for</span>
+            <DateField labelId="restock-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
             {data.preview && (
-              <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
+              <button type="button" onClick={() => go({asOf: null})} className="font-medium underline-offset-4 hover:underline">
                 Back to today
               </button>
             )}
           </div>
+        )}
+
+      {made && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm shadow-[var(--elev-1)] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none" style={{borderColor: 'color-mix(in oklab, var(--status-good) 35%, var(--border))', background: 'color-mix(in oklab, var(--status-good) 8%, var(--card))'}}>
+          <span className="inline-flex items-center gap-2">
+            <Check className="size-4 text-[var(--status-good)]" aria-hidden />
+            <span>
+              <b className="font-semibold">
+                {num(made.lines)} {made.lines === 1 ? 'line' : 'lines'} shipped
+              </b>{' '}
+              on {made.pos ? `${num(made.pos)} new purchase ${made.pos === 1 ? 'order' : 'orders'}` : 'their purchase orders'}. Record what arrives on Orders.
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-3">
+            <Link href="/stock/orders" className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline">
+              Open Orders <ChevronRight className="size-3.5" aria-hidden />
+            </Link>
+            <button type="button" aria-label="Dismiss" onClick={() => setMade(null)} className="text-muted-foreground hover:text-foreground">
+              <X className="size-3.5" />
+            </button>
+          </span>
         </div>
-        </div>
+      )}
 
       {making && (
         <div role="status" className="relative -mt-2 overflow-hidden rounded-xl border border-border bg-card px-4 py-3 text-sm shadow-[var(--elev-1)]">
@@ -360,7 +402,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
         </EmptyCard>
       ) : (
         <>
-          {data.warehouseSample && <Banner>Warehouse stock is still sample data, so the cap on suggestions isn&apos;t real yet. Enter real counts on the Inventory board.</Banner>}
 
           {navPending && navTo ? (
             <RestockViewSkeleton store={navTo.store} />
@@ -375,33 +416,42 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
               <ArrowLeft className="size-3.5" aria-hidden /> All stores
             </ReturnLink>
           )}
-          <Card className="py-0">
-            <dl className="grid grid-cols-2 lg:grid-cols-4">
-              <Stat i={0} label="To decide" value={num(store ? counts.to_decide : data.toDecide)} sub={store ? 'lines at this store' : 'lines to review'} valueClassName={(store ? counts.to_decide : data.toDecide) ? 'text-[var(--status-warn)]' : undefined} />
-              <Stat i={1} label="Units to send" value={num(scoped ? scoped.sendUnits : sendUnits)} sub={store ? 'to this store' : 'across every store'} />
-              <Stat
-                i={2}
-                label="As suggested"
-                value={asSuggested.decided ? `${num(asSuggested.approved)} of ${num(asSuggested.decided)}` : 'None yet'}
-                sub={
-                  <>
-                    approved as suggested ·{' '}
-                    <Link href="/stock/restock?tab=hits" className="underline underline-offset-4 hover:text-foreground">
-                      Accuracy
-                    </Link>
-                  </>
-                }
-              />
-              {store ? (
-                <Stat i={3} label="Lines" value={num(counts.all)} sub={`${num(counts.covered)} with enough · ${num(counts.held)} need data`} />
-              ) : (
-                <Stat i={3} label="Stores" value={num(data.stores.length)} sub={notInRun ? <span title={notInRunTitle}>{notInRun}</span> : 'with a counted form'} />
+          {store && (
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-3">
+                <h2 className="font-heading text-2xl font-semibold tracking-tight">
+                  {scoped?.name ? titleName(scoped.name) : `Store ${store}`} <span className="font-sans text-sm font-normal text-muted-foreground">{store}</span>
+                </h2>
+                <Pills
+                  items={[
+                    {key: 'decide', dot: 'var(--sheet-2)', value: num(counts.to_decide), label: `to decide${data.toDecide > counts.to_decide ? ` of ${num(data.toDecide)}` : ''}`},
+                    {key: 'units', dot: 'var(--muted-foreground)', value: num(scoped ? scoped.sendUnits : 0), label: 'units to send'},
+                    {key: 'ready', dot: 'var(--status-good)', value: num(quietIds.length), label: 'ready as suggested'},
+                    ...(checkCount ? [{key: 'check', dot: 'var(--status-warn)', value: num(checkCount), label: 'to check first'}] : []),
+                    ...(data.newerCounts.includes(store) ? [{key: 'newer', dot: 'var(--status-warn)', value: '', label: 'Sent a newer count', tone: 'warn' as const}] : []),
+                  ]}
+                />
+              </div>
+              {data.canDecide && quietIds.length > 0 && (
+                <Button onClick={() => decide(quietIds, 'approved')} disabled={pending} className="bg-[var(--status-good)] text-white hover:bg-[color-mix(in_oklab,var(--status-good)_88%,black)] dark:text-[var(--background)]">
+                  <Check className="size-4" /> Approve {num(quietIds.length)} as suggested
+                </Button>
               )}
-            </dl>
-          </Card>
+            </div>
+          )}
 
           {/* Which store first (stock tables audit, Dec 9): above the lines, not under 20 of them and a pager. */}
-          {!store && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={openStore} />}
+          {!store && filter !== 'ready' && data.stores.length > 0 && <ScoreTable rows={data.stores} onPick={openStore} />}
+          {/* The Ship step on Restock (owner, Dec 9: "clicking Ship should show the appropriate view"): the
+              approved lines with no purchase order yet, ready for Make purchase orders. */}
+          {!store && filter === 'ready' && (
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <h2 className="font-heading text-xl font-semibold tracking-tight">
+                Ready to send <span className="font-sans text-sm font-normal text-muted-foreground">· {num(counts.ready)} {counts.ready === 1 ? 'line' : 'lines'}{data.toOrder.stores ? ` at ${num(data.toOrder.stores)} ${data.toOrder.stores === 1 ? 'store' : 'stores'}` : ''}</span>
+              </h2>
+              <p className="text-sm text-muted-foreground">{counts.ready ? 'Approved, with no purchase order yet. Make purchase orders sends them from the warehouse.' : 'Nothing approved is waiting. Approve lines first.'}</p>
+            </div>
+          )}
 
           {/* All stores shows By store only (Dec 9, owner ask); a store's lines open when you pick it. The Ship
               step's "ready to send" list (?show=ready) is the one all-stores line list. */}
@@ -436,10 +486,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     <Button onClick={() => decide([...selected], 'approved')} disabled={pending} className="animate-in fade-in-0 duration-150">
                       <Check className="size-4" /> Approve {num(selected.size)} selected
                     </Button>
-                  ) : (
-                    // The row boxes show on hover (always on touch); this says they're there (Dec 9).
-                    <span className="text-xs text-muted-foreground max-md:hidden">Tick lines to approve several at once</span>
-                  ))}
+                  ) : null)}
               </div>
 
               {rows.length === 0 && filter === 'to_decide' && counts.decided > 0 ? (
@@ -494,7 +541,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                           )}
                         </th>
                         <th scope="col" className={cn(TH, 'min-w-[16rem]')}>Product</th>
-                        <th scope="col" className={cn(TH, NUM)}>Last year, {monthLabel(run.lastYear[0], {month: 'short'})} to {monthLabel(run.lastYear[run.lastYear.length - 1], {month: 'short'})}</th>
+                        <th scope="col" className={cn(TH, NUM)}>Sold last {monthLabel(run.lastYear[0], {month: 'short'})} to {monthLabel(run.lastYear[run.lastYear.length - 1], {month: 'short'})}</th>
                         <th scope="col" className={cn(TH, NUM)}>On hand</th>
                         <th scope="col" className={cn(TH, NUM)}>Buffer</th>
                         <th scope="col" className={cn(TH, NUM)}>Send</th>
@@ -507,13 +554,33 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
                         // All stores: a store header row opens each store's lines (the Store column repeated
                         // the name on every row). Lines come ordered by store.
-                        const newStore = idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode;
+                        const newStore = !store && (idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode);
                         const storeLines = newStore ? rows.filter((x) => x.storeCode === l.storeCode).length : 0;
-                        const sq = newStore ? byStore.get(l.storeCode) : undefined;
+                        // One store, To decide (Dec 9 mockup): "Check first" lines, then "Ready as suggested".
+                        const grouped = Boolean(store) && filter === 'to_decide';
+                        const look = Boolean(lookReason(l));
+                        const newGroup = grouped && (idx === 0 || Boolean(lookReason(pageRows[idx - 1])) !== look);
+                        const groupCount = newGroup ? rows.filter((x) => Boolean(lookReason(x)) === look).length : 0;
+                        const leaving = leavingIds.has(l.id);
+                        // The Ready to send list names each store and its lines, nothing to decide there.
+                        const sq = newStore && filter !== 'ready' ? byStore.get(l.storeCode) : undefined;
                         const storeName = l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`;
                         const reason = lookReason(l);
                         return (
                           <Fragment key={l.id}>
+                            {newGroup && (
+                              <tr className="border-b border-border/50 bg-muted/30">
+                                <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-normal">
+                                  <span className="inline-flex items-center gap-2">
+                                    <span aria-hidden className="size-1.5 rounded-full" style={{background: look ? 'var(--status-warn)' : 'var(--status-good)'}} />
+                                    <span className="font-medium text-foreground">
+                                      {look ? 'Check first' : 'Ready as suggested'} · {num(groupCount)}
+                                    </span>
+                                    <span className="text-muted-foreground">{look ? 'each says why under its name' : 'approve one, or all with the button above'}</span>
+                                  </span>
+                                </th>
+                              </tr>
+                            )}
                             {newStore && (
                               <tr className="border-b border-border/50 bg-muted/30">
                                 <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-medium">
@@ -551,7 +618,11 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 </th>
                               </tr>
                             )}
-                            <tr data-kept-id={l.id} className={cn('group/row relative cursor-pointer border-b border-border/50 transition-colors duration-150 hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35', isOpen && 'bg-muted/25', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]')}>
+                            <tr
+                              data-kept-id={l.id}
+                              style={leaving ? {transitionDelay: `${Math.min([...leavingIds].indexOf(l.id), 20) * 30}ms`} : undefined}
+                              className={cn('group/row relative cursor-pointer border-b border-border/50 transition-[background-color,opacity] duration-300 ease-out hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35 motion-reduce:transition-none', isOpen && 'bg-muted/25', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]', leaving && 'pointer-events-none opacity-40')}
+                            >
                               <td className={cn(TD, 'relative z-10 pl-6')}>
                                 {canPick && (
                                   <input
@@ -587,7 +658,13 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
                               </td>
                               <td className={cn(TD, DECIDE, 'relative z-10')}>
+                                {leaving ? (
+                                  <span className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
+                                    <Check className="size-3.5" aria-hidden /> Approved
+                                  </span>
+                                ) : (
                                 <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                                )}
                               </td>
                             </tr>
                             {isOpen && (
@@ -755,19 +832,20 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** Whether the suggestions are current (Dec 9 plan, D1): Coop makes them on the 1st and 16th, so there is no
  *  button for that. A store that sent a newer count since turns the chip amber and offers Update suggestions. */
-function Fresh({newer, canUpdate, busy, making, onUpdate}: {newer: string[]; canUpdate: boolean; busy: boolean; making: boolean; onUpdate: () => void}) {
+function Fresh({newer, canUpdate, busy, making, onUpdate, at}: {newer: string[]; canUpdate: boolean; busy: boolean; making: boolean; onUpdate: () => void; at: string}) {
   if (!newer.length)
     return (
-      <p className="mt-1 inline-flex w-fit items-center gap-2 text-xs">
-        <span className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-          <Check className="size-3.5" aria-hidden /> Up to date
-        </span>
-        <span className="text-muted-foreground">Coop updates them on the 1st and 16th, and when a store sends a newer count.</span>
-      </p>
+      <span
+        className="inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-300"
+        style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}
+        title="Coop updates the suggestions on the 1st and 16th, and offers to again when a store sends a newer count."
+      >
+        <Check className="size-3.5" aria-hidden /> Up to date · {at}
+      </span>
     );
   const n = newer.length;
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+    <span className="inline-flex flex-wrap items-center gap-2 text-xs">
       <span
         className="inline-flex h-7 items-center gap-1.5 rounded-full px-3 font-medium transition-colors duration-300"
         style={{color: 'color-mix(in oklab, var(--status-warn) 80%, var(--foreground))', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
@@ -780,7 +858,53 @@ function Fresh({newer, canUpdate, busy, making, onUpdate}: {newer: string[]; can
           {making ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />} {making ? 'Updating…' : 'Update suggestions'}
         </Button>
       )}
-    </div>
+    </span>
+  );
+}
+
+/** "Enough stock to last until **March**, based on …": the month that matters in bold (Dec 9 mockup). */
+function CoverLine({text}: {text: string}) {
+  const m = /^(.*until )(\w+)(.*)$/.exec(text);
+  return m ? (
+    <span>
+      {m[1]}
+      <b className="font-semibold">{m[2]}</b>
+      {m[3]}
+    </span>
+  ) : (
+    <span>{text}</span>
+  );
+}
+
+/** A row of figure pills (Dec 9 mockup): a dot, the number in bold, what it counts. A pill with a link opens it. */
+function Pills({items}: {items: Array<{key: string; dot: string; value: string; label: string; href?: string; title?: string; tone?: 'warn'}>}) {
+  return (
+    <ul aria-label="At a glance" className="flex flex-wrap items-center gap-2">
+      {items.map((p) => {
+        const body = (
+          <>
+            <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: p.dot}} />
+            {p.value && <b className="font-semibold tabular-nums">{p.value}</b>}
+            <span className={p.tone ? undefined : 'text-muted-foreground'}>{p.label}</span>
+          </>
+        );
+        const cls = cn(
+          'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs',
+          p.tone === 'warn' ? 'border-transparent font-medium text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))] bg-[color-mix(in_oklab,var(--status-warn)_14%,transparent)]' : 'bg-card',
+        );
+        return (
+          <li key={p.key} title={p.title}>
+            {p.href ? (
+              <Link href={p.href} className={cn(cls, 'transition-[border-color,transform] duration-150 hover:border-foreground/25 active:scale-[0.97]')}>
+                {body}
+              </Link>
+            ) : (
+              <span className={cls}>{body}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -901,7 +1025,7 @@ function DecisionCell({
           {reason ? (
             <TodoChip
               label="Check"
-              tone="var(--status-warn)"
+              tone="var(--status-good)"
               hint={`${reason}. Opens Coop's working for ${l.name}; then approve, change the number or reject it from the ⋯ menu.`}
               onClick={onCheck}
               srSuffix={l.name}
@@ -919,6 +1043,7 @@ function DecisionCell({
           )}
           <RowMenu
             name={l.name}
+            className="pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100"
             items={[
               ...(reason ? [{label: 'Approve as suggested', icon: Check, onClick: onApprove, disabled: pending}] : []),
               {label: 'Change the number…', icon: Pencil, onClick: () => onDialog('edited'), disabled: pending},
@@ -939,13 +1064,7 @@ function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick:
     <>
       {/* The cap explains the number, so it sits with it, before the digits so they stay
                                     right-aligned (a covered line's chip already says it). */}
-                                {l.warehouseShort && l.state === 'send' && (
-                                  <span title={`Warehouse short. Coop's number before the cap was ${num(l.rawSend ?? 0)}.`} className="mr-1.5 inline-flex align-[-2px] text-[var(--status-warn)]">
-                                    <AlertTriangle className="size-3.5" aria-hidden />
-                                    <span className="sr-only">Warehouse short, capped from {num(l.rawSend ?? 0)}.</span>
-                                  </span>
-                                )}
-                                {l.state === 'held' ? (
+                                                                {l.state === 'held' ? (
                                   <span className="text-muted-foreground">—</span>
                                 ) : l.decision === 'edited' || l.decision === 'rejected' ? (
                                   <>
@@ -977,12 +1096,11 @@ function LineName({line: l, open, reason, onToggle}: {line: RunLine; open: boole
     // the whole tile… navigate the user to the behavior of clicking this icon"); the chart link is
     // the row's cover. The working opens from this small toggle (or Check on the decision).
     <span className="block text-left">
-      <span className="underline-offset-4 decoration-muted-foreground/50 pointer-fine:group-hover/row:underline">
+      <span className="underline-offset-4 decoration-muted-foreground/50 pointer-fine:group-hover/row:underline" title={l.itemCode}>
         {line && <span className="text-muted-foreground">{line} · </span>}
         <span className="font-medium">{shade}</span>
       </span>
-      <span className="flex items-center gap-2">
-        <span className={CODE}>{l.itemCode}</span>
+      <span className="ml-2 inline-flex align-middle">
         <button
           type="button"
           onClick={onToggle}
@@ -1036,31 +1154,27 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
   // Most lines still to decide first; done stores last (stock tables audit, Dec 9).
   const sorted = [...rows].sort((a, b) => b.pending - a.pending || a.storeCode.localeCompare(b.storeCode, undefined, {numeric: true}));
   return (
-    <section aria-labelledby="restock-by-store" className="flex flex-col gap-3">
-      <h2 id="restock-by-store" className="font-heading text-lg font-semibold">
-        By store
-      </h2>
+    <section aria-label="Stores" className="flex flex-col gap-3">
       <Card className="py-0">
         <CardContent className="px-0 py-0">
-          <TableScroll labelledBy="restock-by-store">
+          <TableScroll label="Stores">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className={THEAD}>
                   <th scope="col" className={cn(TH, 'pl-6')}>Store</th>
-                  <th scope="col" className={cn(TH, 'text-right')} title="Lines with something to send, and how many still wait for a decision">
-                    Lines to send
+                  <th scope="col" className={cn(TH, 'text-right')} title="Suggested lines still waiting for your approve, change or reject">
+                    To decide
                   </th>
-                  <th scope="col" className={cn(TH, 'text-right')}>Units</th>
+                  <th scope="col" className={cn(TH, 'text-right')}>Units to send</th>
                   <th scope="col" className={cn(TH, 'text-right')} title="Lines the store already has enough for">
                     Has enough
                   </th>
-                  <th scope="col" className={cn(TH, 'text-right')} title="Lines held out until their data is fixed (see Data check)">
-                    Needs data
+                  <th scope="col" className={cn(TH, 'text-right')}>
+                    <span className="inline-flex items-center gap-1">
+                      Needs data <InfoTip text="Lines Coop gives no number for until their data is fixed. The Data check tab lists them and why." />
+                    </span>
                   </th>
-                  <th scope="col" className={cn(TH, 'text-right')} title="Lines approved with Coop's number, out of the lines decided">
-                    As suggested
-                  </th>
-                  <th scope="col" className={cn(TH, 'pr-2')}>
+                  <th scope="col" className={cn(TH, 'pl-6 pr-2')}>
                     To do
                   </th>
                   <th scope="col" className="w-8 pr-5" aria-hidden />
@@ -1087,14 +1201,13 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
                         </button>
                       </th>
                       <td className={cn(TD, 'text-right')}>
-                        <Figure sub={r.send === 0 ? null : r.pending ? `${num(r.pending)} to decide` : 'all decided'}>{num(r.send)}</Figure>
+                        {r.pending ? <span className="text-base font-semibold tabular-nums">{num(r.pending)}</span> : <span className="text-muted-foreground">{r.send ? 'All decided' : '—'}</span>}
                       </td>
                       <td className={cn(TD, 'text-right tabular-nums')}>{num(r.sendUnits)}</td>
                       <td className={cn(TD, 'text-right tabular-nums')}>{num(r.covered)}</td>
                       <td className={cn(TD, 'text-right tabular-nums')}>{num(r.held)}</td>
-                      <td className={cn(TD, 'text-right tabular-nums')}>{r.score == null ? <span className="text-muted-foreground">—</span> : `${Math.round(r.score * 100)}%`}</td>
                       {/* The chip sits above the row's cover button, so its hint opens on hover. */}
-                      <td className={cn(TD, 'relative z-10 pr-2 whitespace-nowrap')}>
+                      <td className={cn(TD, 'relative z-10 pl-6 pr-2 whitespace-nowrap')}>
                         {r.pending > 0 ? (
                           <TodoChip
                             label={`Review ${num(r.pending)}`}
@@ -1104,7 +1217,9 @@ function ScoreTable({rows, onPick}: {rows: RestockRunData['stores']; onPick: (co
                             srSuffix={name}
                           />
                         ) : r.send > 0 ? (
-                          <ToneChip tone="var(--status-good)">Decided</ToneChip>
+                          <span className="inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
+                            <Check className="size-3.5" aria-hidden /> Decided{r.decided ? ` · ${num(r.approved)} of ${num(r.decided)} as suggested` : ''}
+                          </span>
                         ) : null}
                       </td>
                       <td className={cn(TD, 'w-8 pr-5 text-muted-foreground')}>

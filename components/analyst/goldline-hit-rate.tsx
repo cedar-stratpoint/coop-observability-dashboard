@@ -1,4 +1,6 @@
 'use client';
+import {PageHeader} from '@/components/analyst/page-header';
+import {CalendarRange} from 'lucide-react';
 
 // Goldline Restock · Hit or miss. Every line the owner decides on the Restock run is a hit
 // (approved as is) or a miss (edited or rejected) for Coop's number. The board answers:
@@ -100,8 +102,8 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
 
   return (
     <div className={RESTOCK_PAGE}>
-      <header className="flex flex-col gap-6">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
+      <header className="flex flex-col gap-5">
+        <PageHeader icon={CalendarRange} title="Restock" subtitle="What to send each store this half month" />
         {data.nav}
       </header>
       <RestockBody tab="hits">

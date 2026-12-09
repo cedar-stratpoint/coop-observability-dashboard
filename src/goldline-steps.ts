@@ -58,7 +58,7 @@ export const STEPS: Step[] = [
     label: 'Decide',
     colour: 'var(--status-good)',
     tint: 'color-mix(in oklab, var(--status-good) 14%, var(--card))',
-    href: '/stock/restock',
+    href: '/stock/restock?show=to_decide',
     dest: 'Restock',
     hint: (v) => (v ? `${plural(v, 'suggested line')} waiting for your OK on Restock. Opens Restock.` : 'Nothing waiting for a decision. Opens Restock.'),
     value: (j) => j.toDecide,
@@ -92,12 +92,14 @@ export const STEP_OF: Record<StepPage, StepKey | null> = {overview: null, invent
 /** The page each step's link lands on (a step whose page is the current one isn't a link, except Ship, which filters Restock). */
 const PAGE_OF: Record<StepKey, StepPage | 'uploads'> = {count: 'uploads', decide: 'restock', ship: 'restock', receive: 'orders'};
 
-/** How the strip shows one step on one page: lit, a link (and its hover words), or both. */
-export function stepView(step: Step, page: StepPage): {on: boolean; link: boolean; go: string} {
-  const on = STEP_OF[page] === step.key;
-  const samePage = PAGE_OF[step.key] === page;
-  if (step.key === 'ship' && page === 'restock') return {on, link: true, go: 'Show ready to send'};
-  return {on, link: !samePage, go: `Go to ${step.dest}`};
+/** How the strip shows one step on one page: lit, a link (and its hover words), or both. Restock holds two
+ *  steps: Decide (its suggestions) and Ship (?show=ready, the approved lines with no order yet); `current`
+ *  says which one is showing, and the other one switches to it in place. */
+export function stepView(step: Step, page: StepPage, current?: StepKey | null): {on: boolean; link: boolean; go: string} {
+  const lit = current ?? STEP_OF[page];
+  const on = lit === step.key;
+  if (page === 'restock' && (step.key === 'ship' || step.key === 'decide')) return {on, link: !on, go: step.key === 'ship' ? 'Show them' : 'Show them'};
+  return {on, link: PAGE_OF[step.key] !== page, go: `Go to ${step.dest}`};
 }
 
 type Rec = {id: string; storeCode: string; state: 'send' | 'covered' | 'held'; decision: string; finalQty: number | null};
