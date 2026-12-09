@@ -8,6 +8,18 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stores and Store health: the same page anatomy (Dec 10)
+
+Owner 2026-12-10: "Proceed with the UI/UX fix on Stores and Health too", after the BAs page.
+- **Stores**: `PageHeader` with the month picker as its action; one row of figure pills (stores, gross sales, units, net
+  of VAT; per-store figures in their hovers) instead of four tiles; the restock rule moved from a grey box into an ⓘ by
+  "Leaderboard". Get restock / Paused stay where they filter, on the leaderboard (not repeated as pills). The table
+  starts at 278px at 1440×900.
+- **Store health**: `PageHeader` with **Upload forms** as the one button when stores sent no form; one row of pills
+  ("2 of 6 stores sent no form" in red with their names in the hover, health score, in stock, typical cover, dead
+  stock) instead of the big card and four score cards. Table numbers in the normal font (code font only for codes).
+- Skeletons for both use a shared `PageHead` bone set.
+
 ## Unreleased — BAs page: the table on the first screen (Dec 10)
 
 Owner 2026-12-10: "quite a lot before reaching the actual contents of it… it's right at the very bottom". Nine layers
