@@ -4,6 +4,7 @@ import {getBoardData} from '@/src/goldline-board-data';
 import {getCountSources} from '@/src/goldline-inventory-data';
 import {boardSummary, buildBoard} from '@/src/goldline-supply';
 import {GoldlineInventoryBoard} from '@/components/analyst/goldline-inventory-board';
+import {NO_JOBS, stockJobs} from '@/src/goldline-stock-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,11 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const {store: requested} = await props.searchParams;
   const scope = ctx.storeScope ?? null;
   // The board and the requested store's count details load in parallel.
-  const [board, requestedCounts] = await Promise.all([getBoardData(ctx.companyId, scope), getCountSources(ctx.companyId, requested ?? null, scope)]);
+  const [board, requestedCounts, jobs] = await Promise.all([
+    getBoardData(ctx.companyId, scope),
+    getCountSources(ctx.companyId, requested ?? null, scope),
+    stockJobs(ctx.companyId, scope).catch(() => NO_JOBS),
+  ]);
   // One store when asked for (and visible) or when it's the only one; else all stores.
   const store = board.storeList.some((s) => s.code === requested) ? (requested as string) : board.storeList.length === 1 ? board.storeList[0].code : null;
   const counts = store === (requested ?? null) ? requestedCounts : await getCountSources(ctx.companyId, store, scope);
@@ -70,6 +75,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
               }
             : null,
         pendingReview: counts.pendingReview,
+        jobs,
       }}
     />
   );

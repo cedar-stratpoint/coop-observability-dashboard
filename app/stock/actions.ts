@@ -54,6 +54,7 @@ const intIn = (v: unknown, min: number, max: number) => (Number.isInteger(v) && 
 /** Expire the cached reference data this write changed (next load is fresh), then the pages. */
 function refresh(companyId: string, changed: Array<'catalog' | 'supply' | 'forecast'>) {
   for (const c of changed) revalidateTag(glTags[c](companyId), {expire: 0});
+  revalidateTag(glTags.stock(companyId), {expire: 0}); // the step strip, drawer and Needs you counts
   revalidatePath('/stock', 'layout');
   revalidatePath('/action-feed');
 }
@@ -235,6 +236,7 @@ export async function makeRestockRunAction(input: {company: string | null; runDa
   const runDate = ISO_DAY.test(input.runDate ?? '') && !Number.isNaN(Date.parse(input.runDate)) ? input.runDate : manilaDate();
   try {
     const {saved} = await makeRestockRun(e.companyId, runDate, e.by);
+    revalidateTag(glTags.stock(e.companyId), {expire: 0});
     revalidatePath('/stock/restock');
     return {ok: true, saved};
   } catch (err) {

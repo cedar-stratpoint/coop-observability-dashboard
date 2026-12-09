@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P0: one set of stock counts and the step strip (Dec 9)
+
+Owner 2026-12-09 approved the stock-page mockups ("Stock pages mockups.pdf", plan
+`docs/plans/2026-12-09-stock-pages-first-glance.md`). P0 is the shared base the other phases build on:
+- **One source for the stock to-dos** (`src/goldline-stock-jobs.ts`, pure counts in `src/goldline-steps.ts`):
+  scan pages waiting, this half month's lines to decide, approved lines with no PO, PO lines on the way,
+  and POs that arrived but aren't recorded. Cached a minute; any stock write drops it (new `glTags.stock`).
+- **Count › Decide › Ship › Receive strip** on Inventory, Restock (every tab) and Orders. Each step is a link
+  in its job colour (Count red, Decide green, Ship amber, Receive blue); on hover or focus it fills with that
+  colour and its words change to where it goes ("Go to Restock →", owner: "with contrasting colours of course
+  so it's memorable"). The page's own step is lit and not a link. Same width before and after the swap, so
+  nothing shifts; reduced motion keeps only the fade. Inventory's "N scans not in yet" moved into its lit
+  Count step, and its Restock button went (the strip goes there).
+- **Drawer counts for Restock and Orders**: lines to decide (blue) and deliveries to record (amber), from the
+  same counts.
+
 ## Unreleased — Ask Coop fully hidden in the Nichido (non-Zoomy) view (Dec 9)
 
 Owner ask: hide Ask Coop for now when a user switches to the Nichido view. The rail pill and `/api/chat` (403) were already
