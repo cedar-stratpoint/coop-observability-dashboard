@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P2: Inventory reads at a glance (Dec 9)
+
+Approved Inventory mockup ("Same numbers, plain names, and the table on the first screen"):
+- **Shared page header**: icon, "What every store holds, from its latest count · 326 stores", the store picker,
+  Supply settings as a quiet icon, and **Record shipment** as the one main button.
+- **Pills, not tiles**: Send today · Running low · Warehouse short · Make more soon in one row (about 150px less),
+  each with a hover that says what it means with a real product; a click filters the table. The stock value card
+  is one quiet line beside them ("₱3.64M on hand at selling price · ₱136K of it running low", details on hover).
+- **Names that say the job**: Ship now → Send today (rows: **Send**), Reorder now → Running low, Produce soon →
+  Make more soon, "produce by" → "make more by", "Ship by" → "Send by".
+- **Rows read as words**: "11 back · 10 shelf"; the months under the 3-month figure moved into its hover; code font
+  only for item codes. Loading skeleton redrawn to match.
+- Not done from the mockup: **Send all 34** on the group. It would record dozens of shipments across stores in one
+  click; left for a separate decision.
+
 ## Unreleased — Stock pages first glance, P1: Restock without Make run (Dec 9)
 
 Owner 2026-12-09 ("what does Make run do, is it necessary?") chose option A: automatic.

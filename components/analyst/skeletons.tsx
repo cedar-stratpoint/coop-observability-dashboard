@@ -397,40 +397,34 @@ function BaScorecardBody() {
   );
 }
 
-/** Inventory board: store picker and actions, the scans banner, the action cards, the product table. */
+/** Inventory board (Dec 9 first-glance P2): icon header with picker and actions, the step strip, the job pills and value line, the product table. */
 export function InventorySkeleton() {
   return (
     <Shell label="inventory" className={GL_PAGE}>
-      <Head title="w-40" sub={['w-56']} />
-      <div className="flex flex-wrap items-center gap-2">
-        <Bone className="h-9 w-64 rounded-lg" />
-        <div className="ml-auto flex gap-2">
-          {button('w-24')}
-          {button('w-32')}
-          {button('w-36')}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <Bone className="size-11 rounded-xl" />
+          <div className="flex flex-col gap-2">
+            <Bone className="h-6 w-36" />
+            <Bone className="h-3 w-72" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Bone className="h-9 w-64 rounded-lg" />
+          <Bone className="size-9 rounded-lg" />
+          {button('w-40')}
         </div>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({length: 4}, (_, i) => (
-          <div key={i} className={cn(CARD, 'flex h-[4.75rem] items-center gap-3 px-4')}>
-            <Bone className="size-9 rounded-full" />
-            <div className="flex flex-col gap-2">
-              <Bone className="h-4 w-32" />
-              <Bone className="h-2.5 w-40" />
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[220, 150, 130, 140].map((w) => (
+          <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
         ))}
       </div>
-      <div className={cn(CARD, 'flex h-[5.25rem] items-center gap-10 px-5')}>
-        <div className="flex flex-col gap-2">
-          <Bone className="h-2.5 w-20" />
-          <Bone className="h-5 w-28" />
-          <Bone className="h-2.5 w-48" />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Bone className="h-2.5 w-36" />
-          <Bone className="h-5 w-40" />
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[140, 140, 170, 170].map((w, i) => (
+          <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
+        ))}
+        <Bone className="ml-1 h-3 w-72" />
       </div>
       <TableCard rows={10} cols={['w-48', 'w-12', 'w-12', 'w-14', 'w-16', 'w-10', 'w-12']} />
     </Shell>
