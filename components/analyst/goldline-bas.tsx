@@ -5,7 +5,10 @@ import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
-import {ArrowUpRight, Search, Store, UserRound, UsersRound} from 'lucide-react';
+import {ArrowUpRight, Search, Store, UserPlus, UserRound, UsersRound} from 'lucide-react';
+import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
+import {SearchableSelect} from '@/components/analyst/searchable-select';
+import {DateField} from '@/components/analyst/date-field';
 import type {BaDirectory, BaScorecard, BaScoreRow, BaStoreRow} from '@/src/goldline-ba-data';
 import {FLAG_CAUSES, type BaTag} from '@/src/goldline-checks';
 import {CAUSE, TAG, tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -53,6 +56,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = usePageSize('bas-stores');
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   function act(fn: () => Promise<BaActionResult>, after?: () => void) {
     setNotice(null);
@@ -89,7 +93,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
     <div className={GL_PAGE}>
       {/* Page anatomy (Dec 10, owner: "quite a lot before reaching the actual contents"): the header, one row of
           pills, the tabs, then the table. "Stores with no BA" was said three times (a number, two banners); now once,
-          as one amber pill, with Set BAs as the page's one button. The rules live in the ⓘ. */}
+          as one amber pill that opens them. Add BA is the page's one button. The rules live in the ⓘ. */}
       <PageHeader
         icon={UsersRound}
         title={
@@ -100,9 +104,11 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
         }
         subtitle="Each BA's month, and who covers each store"
         actions={
-          missing > 0 && (
-            <Button onClick={showMissing}>
-              <UserRound className="size-4" /> Set BAs
+          // Add BA (Dec 10, owner's usability test: "What I expected… is that it will add a new BA"). The old
+          // "Set BAs" only repeated the amber pill below, which still lists the stores with no BA.
+          canEdit && (
+            <Button onClick={() => setAdding(true)}>
+              <UserPlus className="size-4" /> Add BA
             </Button>
           )
         }
@@ -238,6 +244,16 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
         </>
       )}
       </TabPanel>
+
+      {adding && (
+        <AddBaDialog
+          stores={data.stores}
+          bas={data.bas}
+          pending={pending}
+          onClose={() => setAdding(false)}
+          onSave={(v) => act(() => assignBaAction({company, store: v.store, name: v.name, from: v.from}), () => setAdding(false))}
+        />
+      )}
 
       <datalist id="ba-directory-names">
         {data.bas.map((n) => (
@@ -571,5 +587,83 @@ function Scorecard({data}: {data: BaScorecard}) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Add BA (Dec 10): a person, the store they cover and the day they started. Saves the same way a store's
+ *  "Set BA" does, so a new name becomes a BA and that store's saved forms from that day count against them. */
+function AddBaDialog({stores, bas, pending, onClose, onSave}: {stores: BaStoreRow[]; bas: string[]; pending: boolean; onClose: () => void; onSave: (v: {name: string; store: string; from: string}) => void}) {
+  const {closing, close} = useModalExit(onClose);
+  // Start on a store that needs a BA, if any: the likely reason to add one.
+  const firstMissing = stores.find((s) => !s.ba && s.formsNoBa > 0)?.code ?? '';
+  // Started on: the first of the month of the store's latest form, so its saved forms with no BA name
+  // count against the new BA (today's month would leave them counting against nobody).
+  const startFor = (code: string) => {
+    const last = stores.find((s) => s.code === code)?.lastForm;
+    return last ? `${last.slice(0, 7)}-01` : monthStart();
+  };
+  const [name, setName] = useState('');
+  const [store, setStoreRaw] = useState(firstMissing);
+  const [from, setFrom] = useState(() => startFor(firstMissing));
+  const setStore = (code: string) => {
+    setStoreRaw(code);
+    setFrom(startFor(code));
+  };
+  const known = bas.some((b) => b.toLowerCase() === name.trim().toLowerCase());
+  const ok = name.trim().length >= 2 && store && from;
+  const label = 'mb-1.5 block text-xs font-medium text-muted-foreground';
+  return (
+    <ModalShell closing={closing} onBackdropClick={close} backdropLabel="Cancel" labelledBy="add-ba-title" panelClassName="w-full max-w-md rounded-2xl border bg-popover p-6 shadow-lg">
+      <h2 id="add-ba-title" className="font-heading text-lg font-semibold">
+        Add a BA
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">Who covers which store, from when. Forms from that day with no BA name count against them.</p>
+      <div className="mt-5 flex flex-col gap-4">
+        <div>
+          <span id="add-ba-name" className={label}>
+            Full name
+          </span>
+          <SearchableSelect
+            ariaLabel="BA's full name"
+            value={name}
+            onChange={setName}
+            allowCustom
+            placeholder="Type their full name"
+            searchPlaceholder="Full name, as on the form"
+            options={bas.map((b) => ({value: b, label: titleName(b)}))}
+            className="w-full"
+          />
+          {name.trim().length >= 2 && (
+            <p className="mt-1.5 text-xs text-muted-foreground">{known ? 'Already a BA: this moves them to the store below.' : 'New BA.'}</p>
+          )}
+        </div>
+        <div>
+          <span className={label}>Store</span>
+          <SearchableSelect
+            ariaLabel="Store"
+            value={store}
+            onChange={setStore}
+            placeholder="Pick a store"
+            searchPlaceholder="Store or code"
+            options={stores.map((s) => ({value: s.code, label: `${titleName(s.name)} · ${s.code}${s.ba ? ` (now ${titleName(s.ba)})` : s.formsNoBa ? ' (needs a BA)' : ''}`}))}
+            className="w-full"
+          />
+        </div>
+        <div>
+          <span id="add-ba-from" className={label}>
+            Started on
+          </span>
+          <DateField labelId="add-ba-from" value={from} onChange={setFrom} allowFuture={false} />
+        </div>
+      </div>
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="outline" onClick={close}>
+          Cancel
+        </Button>
+        <Button onClick={() => ok && onSave({name: name.trim(), store, from})} disabled={!ok || pending} aria-busy={pending || undefined}>
+          <UserPlus className="size-4" /> {pending ? 'Adding…' : 'Add BA'}
+        </Button>
+      </div>
+    </ModalShell>
   );
 }
