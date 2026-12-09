@@ -1,7 +1,8 @@
 'use client';
 
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {Camera, Check, Loader2, Trash2, Upload} from 'lucide-react';
+import {GoogleMark} from './google-mark';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent} from '@/components/ui/card';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
@@ -26,8 +27,8 @@ function audience(companies: string[], coopAdmin: boolean): string {
   return `Your teammates at ${list} see your photo and name. Other companies never do.`;
 }
 
-export function ProfileSettings({companies, coopAdmin}: {companies: string[]; coopAdmin: boolean}) {
-  const {me, name, setDisplayName, setPhoto, removePhoto, photoBusy} = useProfile();
+export function ProfileSettings({companies, coopAdmin, aside}: {companies: string[]; coopAdmin: boolean; /** Sections for the right column under Appearance (Starting view). */ aside?: ReactNode}) {
+  const {me, name, setDisplayName, setPhoto, removePhoto, chooseGooglePhoto, photoBusy} = useProfile();
   const {toasts, push, dismiss} = useToasts();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -75,13 +76,20 @@ export function ProfileSettings({companies, coopAdmin}: {companies: string[]; co
     push(r.ok ? {kind: 'ok', text: 'Photo saved. Your teammates will see it on their next page.'} : {kind: 'error', text: r.error});
   }
 
+  async function onGoogle() {
+    const r = await chooseGooglePhoto();
+    push(r.ok ? {kind: 'ok', text: 'Using your Google photo.'} : {kind: 'error', text: r.error});
+  }
+
   async function onRemove() {
     const r = await removePhoto();
     push(r.ok ? {kind: 'ok', text: 'Photo removed. Your initials show instead.'} : {kind: 'error', text: r.error});
   }
 
+  // The whole page width (owner, Dec 10): Profile on the left; Appearance and Starting view on the
+  // right from xl, stacked below that.
   return (
-    <div className="flex flex-col gap-10">
+    <div className="grid items-start gap-x-6 gap-y-8 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <section id="profile" className="scroll-mt-24">
         <SectionHead title="Profile" note={audience(companies, coopAdmin)} />
         <Card>
@@ -135,12 +143,22 @@ export function ProfileSettings({companies, coopAdmin}: {companies: string[]; co
                     {photoBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
                     {photoBusy ? 'Saving photo…' : me.avatar ? 'Change photo' : 'Upload photo'}
                   </Button>
+                  {me.hasGooglePhoto && me.avatarSource !== 'google' && !photoBusy && (
+                    <Button variant="ghost" size="sm" onClick={onGoogle} title="Uses the photo on your Google account. It updates when you change it there.">
+                      <GoogleMark className="size-3.5" /> Use Google photo
+                    </Button>
+                  )}
                   {me.avatar && !photoBusy && (
-                    <Button variant="ghost" size="sm" onClick={onRemove} title="Removes your photo. Your initials show instead." className="text-muted-foreground">
+                    <Button variant="ghost" size="sm" onClick={onRemove} title="Removes your photo. Your initials show instead, and Coop won't put your Google photo back." className="text-muted-foreground">
                       <Trash2 className="size-3.5" /> Remove
                     </Button>
                   )}
                 </div>
+                {me.avatarSource === 'google' && me.avatar && (
+                  <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                    <GoogleMark className="size-3" /> From your Google account. Upload one to use a different photo.
+                  </span>
+                )}
               </div>
             </div>
 
@@ -206,6 +224,7 @@ export function ProfileSettings({companies, coopAdmin}: {companies: string[]; co
         </Card>
       </section>
 
+      <div className="flex min-w-0 flex-col gap-8">
       <section id="appearance" className="scroll-mt-24">
         <SectionHead title="Appearance" note="Your choice follows you to any computer you sign in on." />
         <Card>
@@ -214,6 +233,8 @@ export function ProfileSettings({companies, coopAdmin}: {companies: string[]; co
           </CardContent>
         </Card>
       </section>
+      {aside}
+      </div>
 
       {file && <PhotoCropDialog file={file} onCancel={() => setFile(null)} onSave={onCropped} />}
       <ToastStack toasts={toasts} dismiss={dismiss} />

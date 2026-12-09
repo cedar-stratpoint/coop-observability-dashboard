@@ -10,9 +10,10 @@ export function devAuthEnabled(): boolean {
   return process.env.NODE_ENV === 'development' && process.env.DEV_AUTH_BYPASS === 'true';
 }
 
-// The stand-in session used while the bypass is on.
+// The stand-in session used while the bypass is on. DEV_AUTH_IMAGE stands in for the Google
+// picture, to try the Google-photo copy locally (inert on deployments: the bypass is).
 export const DEV_SESSION: Session = {
-  user: {name: 'Local Dev', email: 'dev@localhost', image: null},
+  user: {name: 'Local Dev', email: 'dev@localhost', image: process.env.DEV_AUTH_IMAGE || null},
   expires: '2999-12-31T23:59:59.000Z',
 };
 

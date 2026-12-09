@@ -2,7 +2,7 @@
 
 import {revalidatePath} from 'next/cache';
 import {getSession} from '@/src/active-context';
-import {removeAvatar, replaceAvatar, saveProfile} from '@/src/profile';
+import {importGooglePhoto, removeAvatar, replaceAvatar, saveProfile} from '@/src/profile';
 import {AVATAR_MAX_BYTES, avatarUrl, cleanDisplayName, isThemePref, sniffAvatar, type ThemePref} from '@/src/profile-rules';
 
 // Settings → Profile and the avatar menu's theme switch. Every action works on the
@@ -62,4 +62,30 @@ export async function removeAvatarAction(): Promise<Result> {
   if (!(await removeAvatar(email))) return {ok: false, error: 'Couldn’t remove your photo. Try again.'};
   revalidatePath('/', 'layout');
   return {ok: true};
+}
+
+/**
+ * After a page loads: copy the Google photo if the profile should have it (no photo yet, or the
+ * Google photo changed and the current one came from Google). Never touches an upload or a
+ * removal (src/profile.ts importGooglePhoto). The picture URL comes from the session.
+ */
+export async function syncGooglePhotoAction(): Promise<{ok: true; url: string} | {ok: false}> {
+  const s = await getSession();
+  const email = s?.user?.email;
+  if (!email) return {ok: false};
+  const r = await importGooglePhoto(email, s.user?.image);
+  if (!r.ok) return {ok: false};
+  revalidatePath('/', 'layout');
+  return {ok: true, url: avatarUrl(r.key) as string};
+}
+
+/** Settings → "Use my Google photo": the person's explicit choice, so it replaces an upload. */
+export async function chooseGooglePhotoAction(): Promise<Result<{url: string}>> {
+  const s = await getSession();
+  const email = s?.user?.email;
+  if (!email) return NOT_SIGNED_IN;
+  const r = await importGooglePhoto(email, s.user?.image, {force: true});
+  if (!r.ok) return {ok: false, error: 'Couldn’t get your Google photo right now. Try again, or upload one.'};
+  revalidatePath('/', 'layout');
+  return {ok: true, url: avatarUrl(r.key) as string};
 }

@@ -8,6 +8,27 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Settings uses the whole page; Google photo by default (Dec 10)
+
+Owner 2026-12-10, on the new Settings page: "Make this page utilize the whole page, there's unnecessary whitespace.
+Also whenever a user signs in with Google, use their image automatically. But if they have uploaded an image already,
+don't overwrite that of course."
+- **Whole page.** Settings now sits in `GL_PAGE` with the shared `PageHeader` (icon tile, title, one line), like every
+  other page: Profile on the left; Appearance and Starting view on the right from xl; the Zoomy digest across the full
+  width in two columns. Skeleton redrawn to match. Rule added to `coop-design` (both copies) + corrections log.
+- **Google photo by default.** New `avatar_source` ('google' | 'upload' | 'none') and `google_picture` on
+  `company_user_profiles` (both Staging DBs; existing photos marked 'upload'). Right after a page loads, the shell copies
+  the Google picture (from the session, never the client; only `*.googleusercontent.com`, fetched as a 512px JPEG with
+  `=s512-c-rj` because Google otherwise sends PNG) when the profile has no photo yet, or when its photo came from Google
+  and the Google picture changed. **An upload is never replaced, and a photo removed on purpose stays removed**; the
+  database write itself re-checks this (`or(avatar_source.is.null, avatar_source.eq.google)`), so a race with an upload
+  can't break it. Each Google picture is tried once (a failure is remembered). Settings shows "From your Google account"
+  under a Google photo and offers **Use Google photo** when the current one isn't. Done after the page shows (not in the
+  sign-in callback), so sign-in isn't slowed, and existing sessions pick it up without signing in again.
+- Verified end to end on Staging (dev sign-in with `DEV_AUTH_IMAGE`, a new dev-only stand-in for the Google picture):
+  first load copies it; an upload survives a changed Google picture; Use Google photo; a changed Google picture
+  refreshes a Google-sourced photo; a removed photo stays removed. Rules pinned in `test/profile-google.test.ts`.
+
 ## Unreleased — Step strip: Check (Inventory) is its own step; Uploads shows Count (Dec 10)
 
 Owner 2026-12-10: Inventory lit Count while counting happens on Uploads ("that may bring a confusion to our users,
