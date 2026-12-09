@@ -34,6 +34,7 @@ describe('stepCounts', () => {
     const j = stepCounts({scans: 0, recs: [], poLines, today: '2026-12-09'});
     expect(j.onTheWay).toBe(3);
     expect(j.toRecord).toBe(1);
+    expect(j.toRecordLines).toBe(2);
   });
 });
 
