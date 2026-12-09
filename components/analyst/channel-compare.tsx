@@ -21,7 +21,7 @@ import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} from './playbook';
 import {InfoTip} from './info-tip';
-import {GROSS_HINT, RevenueBasisSwitch} from './revenue-basis-switch';
+import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
 import type {OfflineEventCosts} from '../../src/offline-event-costs';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
@@ -172,7 +172,7 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
       <CardContent className="p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-            Compare channels <InfoTip text={isGross ? GROSS_HINT : METRIC_HINTS[metric]} />
+            Compare channels <InfoTip text={isGross ? GROSS_HINT : metric === 'revenue' ? NET_HINT_WEEK : METRIC_HINTS[metric]} />
           </div>
           <div className="max-md:-mx-1 max-md:overflow-x-auto max-md:px-1">
           <div

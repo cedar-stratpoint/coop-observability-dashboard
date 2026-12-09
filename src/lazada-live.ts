@@ -1,8 +1,10 @@
 // Lazada sales for any dates, read live from the Lazada Open Platform (`/orders/get`) instead of waiting for the weekly digest.
 // Pure: request signing, per-day bucketing and the shape the Sales rollup reads. The I/O lives in lazada-live-data.ts.
 // Signing mirrors the backend's zoomy-observability/src/observability/lazada.js (signRequest / buildParams).
-// Revenue formula = Lazada Seller Center's "Revenue": Σ (price − voucher_seller) over orders not canceled, returned or failed,
-// bucketed by the PH day of created_at (checked against the Nov 2026 Seller Center figure).
+// Over orders not canceled, returned or failed, bucketed by the PH day of created_at (owner 2026-12-09, checked against Nov 2026):
+// - gross   = Σ price (item price before any voucher; what the weekly digest has always counted),
+// - revenue = Σ (price − voucher_seller), the Net: after Zoomy-funded vouchers incl. LazCoins = Lazada Seller Center's "Revenue".
+//   Platform vouchers are not taken off: Lazada funds them (the finance API credits the full item price and never charges them back).
 import {createHmac} from 'node:crypto';
 import {phDay, phDayStart, type DaySales} from './custom-range';
 import {addDaysKey, dayKeysBetween} from './chat/range';
@@ -68,19 +70,20 @@ function countedDay(o: LazadaOrder): string | null {
   return ms === null ? null : phDay(ms);
 }
 
-/** Per-PH-day revenue (price − voucher_seller), orders and units, oldest day first. Only days with counted orders appear. */
+/** Per-PH-day gross (Σ price), revenue (Σ price − voucher_seller), orders and units, oldest day first. Only days with counted orders appear. */
 export function bucketOrders(orders: readonly LazadaOrder[]): DaySales[] {
-  const byDay = new Map<string, {cents: number; orders: number; units: number}>();
+  const byDay = new Map<string, {grossCents: number; cents: number; orders: number; units: number}>();
   for (const o of orders) {
     const day = countedDay(o);
     if (!day) continue;
-    const d = byDay.get(day) ?? {cents: 0, orders: 0, units: 0};
+    const d = byDay.get(day) ?? {grossCents: 0, cents: 0, orders: 0, units: 0};
+    d.grossCents += Math.round(num(o.price) * 100);
     d.cents += Math.round((num(o.price) - num(o.voucher_seller)) * 100);
     d.orders += 1;
     d.units += num(o.items_count);
     byDay.set(day, d);
   }
-  return [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, d]) => ({day, revenue: round2(d.cents / 100), orders: d.orders, units: d.units}));
+  return [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, d]) => ({day, revenue: round2(d.cents / 100), gross: round2(d.grossCents / 100), orders: d.orders, units: d.units}));
 }
 
 /** The `/orders/get` window for PH days fromDay..toDay: created_after = fromDay 00:00 +08:00, created_before = the day after toDay. */
@@ -99,6 +102,6 @@ export function toLiveDigest(days: readonly DaySales[], fromDay: string, toDay: 
     window_from: new Date(phDayStart(fromDay)).toISOString(),
     window_to: new Date(phDayStart(addDaysKey(toDay, 1))).toISOString(),
     created_at: nowIso,
-    digest: {daily: {lazada: dayKeysBetween(fromDay, toDay).map((day) => byDay.get(day) ?? {day, revenue: 0, orders: 0, units: 0})}},
+    digest: {daily: {lazada: dayKeysBetween(fromDay, toDay).map((day) => byDay.get(day) ?? {day, revenue: 0, gross: 0, orders: 0, units: 0})}},
   };
 }

@@ -8,6 +8,24 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Lazada Gross vs Net; compare uses live for both spans (Dec 9)
+
+After Lazada went live (entry below), its Gross and Net were the same number (Σ price − voucher_seller). **Owner decision (2026-12-09,
+option A): Lazada Gross = Σ `price` (item price before any voucher, the old formula); Net = Σ (`price` − `voucher_seller`)**, i.e. after
+Zoomy-funded vouchers including LazCoins, equal to Lazada Seller Center's "Revenue". Platform vouchers are NOT taken off. Evidence from
+the Lazada finance API (Nov 2026, read-only): Lazada credits the full item price (Item Price Credit ₱41,949) and does not charge platform
+vouchers back; Zoomy's own vouchers are charged (LazCoins Discount ₱1,469 + Promotional Charges Vouchers ₱1,400). Nov 1-30 2026:
+Gross ₱41,902.77, Net ₱39,187.78. Payout after all fees (≈ ₱18,698) is a separate Health Report / P&L item, parked.
+- Live day rows carry an optional `gross` (`DaySales`, the `DigestDocument.daily` mirror; additive). The rollup sums `day.gross ?? day.revenue`
+  over covered days (digest days have no gross, and their revenue is already Σ price), so By channel and every Over time bar get their own
+  days' gross. Orders, units and AOV stay on Net. The live cache key moved to `lazada-live-orders-v2` so no v1 entry without gross is read.
+- Compare fix: the live fetch now covers the span before as well (`readWindow` in `src/sales-range.ts`: the dates shown plus `previousSpan`),
+  so "Compare with the span before" no longer compares live Lazada with the older digest basis. Still one fetch; All time has no span before,
+  so it fetches nothing extra.
+- Net ⓘ (owner: "lagyan mo ng tooltip ung net"): Compare channels' ⓘ shows `NET_HINT` on Revenue · Net, per channel in plain words
+  (Offline after discounts minus event costs; Website what customers paid; Lazada after Zoomy's own vouchers and LazCoins; Shopee has no
+  voucher split, so Net equals Gross). The weekly view says Shopee and Lazada Net equal Gross there (the digest has no voucher split).
+
 ## v1.40.0 (2026-12-09): Lazada live on the Sales page, matching Seller Center (prod release)
 
 Ships the "Lazada live on the Sales range view, matching Seller Center" entry below (!286 develop, !287 staging). Needs
