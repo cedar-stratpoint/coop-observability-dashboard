@@ -12,6 +12,7 @@ import {Fragment, useMemo, useState, useTransition} from 'react';
 import Link from 'next/link';
 import {ReturnLink} from '@/components/analyst/back-nav';
 import {useRouter} from 'next/navigation';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {CalendarDays, CheckCheck, Loader2, Printer, Save} from 'lucide-react';
 import type {PoLine, PurchaseOrder, RejectedLine} from '@/src/goldline-po-data';
 import {groupByProductLine, receiveError} from '@/src/goldline-po';
@@ -193,9 +194,6 @@ export function GoldlinePurchaseOrder({data}: {data: PoViewData}) {
           <span className="font-mono text-foreground">{data.number}</span>
         </nav>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/stock/restock?store=${encodeURIComponent(data.storeCode)}`} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-            Decisions on Restock
-          </Link>
           <Button size="sm" variant="outline" onClick={() => window.print()}>
             <Printer className="size-4" /> Print
           </Button>
@@ -208,22 +206,33 @@ export function GoldlinePurchaseOrder({data}: {data: PoViewData}) {
         </p>
       )}
 
-      <Card className="py-0 print:hidden">
+      <Card className="overflow-visible py-0 print:hidden">
         <CardContent className="flex flex-col gap-5 p-5 sm:p-6">
           <FormHeader data={data} date={date} pending={pending} onModule={(module) => run(() => setPoModuleAction({company: data.company, id: data.id, module}), 'Module saved.')} />
 
           {/* The printed header stays as it is; the order's arrival sits in its own strip under it (owner, Dec 9). */}
+          {/* Receive strip (Dec 10, owner: "the buttons aren't really positioned clearly"). Date, Mark all and Save
+              were split between the top and the foot of the form; now they sit in one strip, pinned under the app
+              header while the lines scroll, with Save as the one main button. The explainer lives in the ⓘ. */}
           {data.canEdit && data.lines.length > 0 && (
-            <div className="-mx-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-border/70 bg-muted/40 px-5 py-2.5 sm:-mx-6 sm:px-6">
+            <div className="sticky top-14 z-10 -mx-5 flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-border/70 bg-[color-mix(in_oklab,var(--muted)_55%,var(--card))] px-5 py-2.5 sm:-mx-6 sm:px-6">
               <span id="po-received-on" className="inline-flex items-center gap-1.5 text-sm font-medium">
                 <CalendarDays className="size-4 text-muted-foreground" aria-hidden /> Received on
+                <InfoTip text="What you record here counts as delivered on that day: in that month's form vs. sales check and on the Inventory board, in place of the form's Delivery column." />
               </span>
               <DateField labelId="po-received-on" value={orderDate} onChange={changeOrderDate} allowFuture={false} min={sentOn ?? undefined} />
-              <Button size="sm" variant="outline" onClick={markAllArrived} disabled={pending} title="Fills each line's Received with what was ordered, on this date. You can still change any line before saving.">
-                <CheckCheck className="size-4" /> Mark all {data.lines.length} arrived
-              </Button>
-              <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                {num(filled)} of {num(data.lines.length)} lines filled
+              {filled < data.lines.length && (
+                <Button size="sm" variant="outline" onClick={markAllArrived} disabled={pending} title="Fills each line's Received with what was ordered, on this date. You can still change any line before saving.">
+                  <CheckCheck className="size-4" /> Mark all {data.lines.length} arrived
+                </Button>
+              )}
+              <span className="ml-auto flex items-center gap-3">
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {num(filled)} of {num(data.lines.length)} filled
+                </span>
+                <Button size="sm" onClick={saveReceived} disabled={pending || !changes.length} title={changes.length ? `Saves ${changes.length} changed line${changes.length === 1 ? '' : 's'}.` : 'Nothing changed yet.'}>
+                  {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save received{changes.length ? ` (${changes.length})` : ''}
+                </Button>
               </span>
             </div>
           )}
@@ -285,17 +294,7 @@ export function GoldlinePurchaseOrder({data}: {data: PoViewData}) {
             ))}
           </ul>
 
-          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-foreground/70 pt-4">
-            <div className="flex flex-wrap items-center gap-3">
-              {data.canEdit && data.lines.length > 0 && (
-                <Button size="sm" onClick={saveReceived} disabled={pending || !changes.length}>
-                  {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save received{changes.length ? ` (${changes.length})` : ''}
-                </Button>
-              )}
-              <p className="max-w-[60ch] text-xs text-muted-foreground text-pretty">
-                Received qty counts as delivered in that month&apos;s form vs. sales check and on the Inventory board, in place of the form&apos;s Delivery column.
-              </p>
-            </div>
+          <div className="flex justify-end border-t border-foreground/70 pt-4">
             <p className="text-sm">
               Approved total <span className="ml-2 font-heading text-lg font-semibold tabular-nums">{peso(data.approvedTotal)}</span>
             </p>
@@ -365,8 +364,13 @@ function FormHeader({data, date, pending, onModule}: {data: PoViewData; date: st
           <PoStatusChip status={data.status} />
         </span>
         <ReceivedBar received={data.lines.filter((l) => l.receivedQty != null).length} lines={data.lines.length} />
-        <span>From the {data.cycle.endsWith('a') ? 'first' : 'second'} {new Date(`${data.cycle.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})} half on Restock</span>
-        {data.createdBy && <span>Made by {data.createdBy}</span>}
+        <Link
+          href={`/stock/restock?store=${encodeURIComponent(data.storeCode)}`}
+          title={data.createdBy ? `Made by ${data.createdBy}` : undefined}
+          className="underline-offset-4 hover:text-foreground hover:underline"
+        >
+          From the {data.cycle.endsWith('a') ? 'first' : 'second'} {new Date(`${data.cycle.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})} half on Restock
+        </Link>
       </div>
     </div>
   );
@@ -384,7 +388,7 @@ function ReceivedBar({received, lines}: {received: number; lines: number}) {
           style={{width: `${(received / lines) * 100}%`, background: done ? 'var(--status-good)' : 'var(--primary)'}}
         />
       </span>
-      <span className="tabular-nums">{done ? 'All received' : `${received} of ${lines} received`}</span>
+      {!done && <span className="tabular-nums">{`${received} of ${lines} received`}</span>}
     </span>
   );
 }

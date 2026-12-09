@@ -847,7 +847,7 @@ export function OrdersSkeleton() {
         ))}
       </div>
       <Bone className="h-9 w-[34rem] max-w-full rounded-full" />
-      <TableCard rows={4} toolbar={false} cols={['w-40', 'w-14', 'w-20', 'w-10', 'w-16', 'w-24', 'w-28']} tall />
+      <TableCard rows={4} toolbar={false} cols={['w-40', 'w-20', 'w-10', 'w-16', 'w-24', 'w-28']} tall />
     </Shell>
   );
 }
