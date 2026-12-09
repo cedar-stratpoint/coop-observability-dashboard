@@ -5,6 +5,7 @@
 // nothing is invented. The three channels add up to the sheet's CM1 (56), CM2 (62) and CM3 (72); any residual goes to Events.
 import {GAP, type ActualCell} from './plan-compute';
 import {TYPED_ROW, feedNames, rowName, sheetRow, targetId} from './plan-sheet';
+import type {MarketplaceSplit} from './plan-gmv';
 
 export type ChannelId = 'mp' | 'ev' | 'web';
 export interface Cm3Cell {value: number | null; partial?: boolean}
@@ -103,4 +104,13 @@ export function waitingFor(missing: readonly number[]): string {
   const typed = missing.filter((r) => TYPED_ROW[r]);
   const synced = missing.filter((r) => !TYPED_ROW[r]);
   return [typed.length ? `fill ${feedNames(typed)}` : '', synced.length ? `${synced.map(rowName).join(', ')} not in yet, or type it` : ''].filter(Boolean).join('; ') || 'waiting';
+}
+
+/**
+ * v1.42.0 (owner 2026-12-09): the Shopee / Lazada split shown under the Marketplace panel's GMV, only when it adds up to that GMV within ₱1.
+ * A closed month's frozen snapshot or an owner override can differ from the live split: then no split, never one that does not add up.
+ */
+export function splitThatAddsUp(gmv: number | null, split: MarketplaceSplit | null | undefined): MarketplaceSplit | null {
+  if (gmv === null || !split) return null;
+  return Math.abs((split.shopee ?? 0) + (split.lazada ?? 0) - gmv) <= 1 ? split : null;
 }

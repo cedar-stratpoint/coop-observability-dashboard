@@ -2,8 +2,8 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {createClient} from '@supabase/supabase-js';
-import {assemblePlan, overlayClosedTargets, PLAN_MONTHS, GAP, ALL_LINE_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
-import {eventsCells, marketplaceCells, totalCells, websiteCells, websiteNetCells} from './plan-gmv';
+import {assemblePlan, overlayClosedTargets, PLAN_MONTHS, GAP, ALL_LINE_IDS, EVENT_COST_PART_IDS, OVERRIDE_IDS, mapPlanLog, type ActualCell, type PlanLogEntry, type ClosedMonth, type ClosedTargetRow, type LineSeries, type PlanData, type PlanTargetRow} from './plan-compute';
+import {eventsCells, marketplaceCells, marketplaceSplit, totalCells, websiteCells, websiteNetCells, type MarketplaceSplit} from './plan-gmv';
 import {readPins} from './plan-model';
 import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
@@ -14,6 +14,7 @@ import {rollupChannels} from './period-rollup';
 import {phDay} from './custom-range';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {mapTargetChanges, type PlanTargetChange} from './plan-history';
+import type {EventCostRow} from './offline-event-costs';
 
 // SERVER-ONLY read seam for the Business Health Report's PLAN (targets only; actuals arrive in BHR-02/03). Service-role, archive project,
 // no dependence on the caller's company context: the page guard (requireHealthReportAccess) decides who may see it, so a Coop Admin works.
@@ -84,10 +85,11 @@ export async function getGmvActuals(months: readonly string[], nowKey: string, o
 
 /**
  * getGmvActuals plus when the Website orders were last read from the CRM Worker (BHR-09: they sync on Refresh; null = not read) and the Website
- * NET revenue by month (BHR-12: Σ totalPrice from the SAME CRM read, no extra fetch; never snapshotted at close, so a closed month reads it live).
+ * NET revenue by month (BHR-12: Σ totalPrice from the SAME CRM read, no extra fetch; never snapshotted at close, so a closed month reads it live),
+ * and the Shopee / Lazada split of Marketplace GMV by month (v1.42.0: the SAME month buckets as gmv_marketplace, no extra read).
  */
-export async function getGmvActualsSynced(months: readonly string[], nowKey: string, opts?: {fresh?: boolean}): Promise<{gmv: GmvActuals; webSyncedAt: string | null; webNet: ActualCell[]}> {
-  if (usingPlanMock() || months.length === 0) return {gmv: noGmvActuals(months), webSyncedAt: null, webNet: months.map(() => GAP)};
+export async function getGmvActualsSynced(months: readonly string[], nowKey: string, opts?: {fresh?: boolean}): Promise<{gmv: GmvActuals; webSyncedAt: string | null; webNet: ActualCell[]; mpSplit: (MarketplaceSplit | null)[]}> {
+  if (usingPlanMock() || months.length === 0) return {gmv: noGmvActuals(months), webSyncedAt: null, webNet: months.map(() => GAP), mpSplit: months.map(() => null)};
   const today = phDay(Date.now());
   const fromDay = `${months[0].slice(0, 7)}-01`;
   const [orders, events, digests, daily, crm] = await Promise.all([
@@ -107,7 +109,7 @@ export async function getGmvActualsSynced(months: readonly string[], nowKey: str
   const gmv_events = eventsCells(months, nowKey, pos);
   const gmv_website = websiteCells(months, nowKey, crm);
   const gmv_marketplace = marketplaceCells(months, nowKey, buckets);
-  return {gmv: {gmv_events, gmv_website, gmv_marketplace, gmv_total: totalCells([gmv_events, gmv_website, gmv_marketplace])}, webSyncedAt: crm?.syncedAt ?? null, webNet: websiteNetCells(months, nowKey, crm)};
+  return {gmv: {gmv_events, gmv_website, gmv_marketplace, gmv_total: totalCells([gmv_events, gmv_website, gmv_marketplace])}, webSyncedAt: crm?.syncedAt ?? null, webNet: websiteNetCells(months, nowKey, crm), mpSplit: marketplaceSplit(months, nowKey, buckets)};
 }
 
 // ---- BHR-03: typed monthly lines ------------------------------------------------------------------------------------------------
@@ -138,6 +140,31 @@ export async function getTypedLines(months: readonly string[]): Promise<{lines: 
   }
 }
 
+
+// ---- BHR-15: Event costs for the Sales page's Offline net ------------------------------------------------------------------------
+const EVENT_COST_METRICS = ['event_costs', ...EVENT_COST_PART_IDS];
+const readEventCostRows = unstable_cache(
+  async (): Promise<EventCostRow[]> => {
+    const sb = createClient(url as string, serviceKey as string, {auth: {persistSession: false}});
+    const rows = await fetchAllRows('plan_actuals', (from, to) => sb.from('plan_actuals').select('month,metric,amount_php').in('metric', EVENT_COST_METRICS).order('month', {ascending: true}).order('metric', {ascending: true}).range(from, to));
+    return (rows as unknown as Array<{month: string; metric: string; amount_php: number | string}>).map((r) => ({month: r.month, metric: r.metric, amount: Number(r.amount_php)}));
+  },
+  ['plan-event-costs'],
+  {revalidate: 60, tags: [PLAN_TAG]}, // a P&L line save expires PLAN_TAG (src/plan-actions.ts), so a typed Event costs shows on Sales at once
+);
+/**
+ * Event costs and its 4 lines by month (plan_actuals, pesos), for Sales → Compare channels → Net → Offline (src/offline-event-costs.ts). Null in mock
+ * mode or when the read fails: Offline net then stays the POS net with no note, never a crash.
+ */
+export async function getEventCostRows(): Promise<EventCostRow[] | null> {
+  if (usingPlanMock()) return null;
+  try {
+    return await readEventCostRows();
+  } catch (error) {
+    console.warn(`plan actuals: event costs read failed: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
 
 // ---- BHR-10: the change log ---------------------------------------------------------------------------------------------------------
 /**
@@ -197,11 +224,11 @@ export async function getClosedTargets(closes: Readonly<Record<string, ClosedMon
  * typed / closes null = unreadable. If the closed months' versions cannot be read, a closed month would silently show the newest one, so closesOk is
  * false and the page treats it like unreadable closes (notice, no edits).
  */
-export async function getPlanReport(livePlan: PlanData, nowKey: string): Promise<{plan: PlanData; gmv: GmvActuals; webSyncedAt: string | null; webNet: ActualCell[]; typed: {lines: LineSeries} | null; closes: Record<string, ClosedMonth> | null; closesOk: boolean}> {
-  const [{gmv, webSyncedAt, webNet}, typed, closes] = await Promise.all([getGmvActualsSynced(livePlan.months, nowKey), getTypedLines(livePlan.months), getMonthCloses()]);
+export async function getPlanReport(livePlan: PlanData, nowKey: string): Promise<{plan: PlanData; gmv: GmvActuals; webSyncedAt: string | null; webNet: ActualCell[]; mpSplit: (MarketplaceSplit | null)[]; typed: {lines: LineSeries} | null; closes: Record<string, ClosedMonth> | null; closesOk: boolean}> {
+  const [{gmv, webSyncedAt, webNet, mpSplit}, typed, closes] = await Promise.all([getGmvActualsSynced(livePlan.months, nowKey), getTypedLines(livePlan.months), getMonthCloses()]);
   const closedTargets = closes ? await getClosedTargets(closes) : null;
   const plan = closes && closedTargets ? overlayClosedTargets(livePlan, closes, closedTargets) : livePlan;
-  return {plan, gmv, webSyncedAt, webNet, typed, closes, closesOk: closes !== null && closedTargets !== null};
+  return {plan, gmv, webSyncedAt, webNet, mpSplit, typed, closes, closesOk: closes !== null && closedTargets !== null};
 }
 
 /**

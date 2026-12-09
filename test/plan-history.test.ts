@@ -102,3 +102,19 @@ describe('changedExisting', () => {
     expect(changedExisting(undefined)).toBe(false);
   });
 });
+
+describe('BHR-15 review 1, Minor 2: Event costs entries and Revert', async () => {
+  const {markFollowsParts} = await import('../src/plan-history');
+  const months = ['2026-09-01', '2026-10-01', '2026-11-01'];
+  const items = historyItems([e({metric: 'event_costs', month: '2026-09-01', oldValue: 48_000, newValue: null}), e({metric: 'event_costs', month: '2026-10-01', at: '2026-12-02T06:00:00Z'}), e({metric: 'event_costs', month: '2026-11-01', at: '2026-12-01T06:00:00Z'}), e({metric: 'rent', month: '2026-10-01', at: '2026-11-30T06:00:00Z'})], {});
+  it('no Revert while the month has any of its 4 lines (split or waiting); kept with none (a total typed as one number, or emptied)', () => {
+    const lines = {event_rent: [1, 1, null], event_manpower: [null, 1, null], event_drivers: [null, 1, null], event_samples: [null, 1, null], event_costs: [null, 4, 1_000], rent: [null, 5, null]};
+    const out = markFollowsParts(items, lines, months);
+    expect(out.map((i) => [i.cell?.metric, i.cell?.month, i.revertible, !!i.follows])).toEqual([
+      ['event_costs', '2026-09-01', false, true], // waiting (1 of 4)
+      ['event_costs', '2026-10-01', false, true], // split
+      ['event_costs', '2026-11-01', true, false], // one total, no lines: Revert works
+      ['rent', '2026-10-01', true, false],
+    ]);
+  });
+});

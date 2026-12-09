@@ -2,8 +2,8 @@
 // The SAME steps as the page (components/analyst/health-report-view.tsx and plan-sheet-rows.tsx): resolveActuals → sheetActuals → sheetStatus per
 // sheet row and month, and cmMonths for each channel's GMV → CM1 → CM2 → CM3. The page's loaders feed it through getPlanReport (src/plan-data.ts),
 // so the chat and the page read the same inputs and run the same compute. A cell with no actual is null and 'waiting', never 0.
-import {GAP, monthPhase, resolveActuals, type ActualCell, type ClosedMonth, type LineSeries, type MonthPhase, type PlanData, type Status} from './plan-compute';
-import {SHEET_ROWS, TYPED_ROW, actualKind, isSingle, rowName, sheetActuals, sheetCtx, sheetStatus, targetId, type SheetRow, type SheetUnit} from './plan-sheet';
+import {GAP, eventCostsMode, monthPhase, resolveActuals, type ActualCell, type ClosedMonth, type LineSeries, type MonthPhase, type PlanData, type Status} from './plan-compute';
+import {EVENT_COSTS_ROW, SHEET_ROWS, TYPED_ROW, actualKind, isSingle, rowName, sheetActuals, sheetCtx, sheetStatus, targetId, type SheetRow, type SheetUnit} from './plan-sheet';
 import {cmMonths, pctOfGmv, waitingFor, type ChannelId, type CmValue} from './plan-cm3';
 
 /** What the page reads, as getPlanReport returns it (lines = the typed lines, `{}` when unreadable; closes `{}` when unreadable). */
@@ -64,6 +64,7 @@ const NAMES: ReadonlyMap<number, string> = (() => {
   }));
 })();
 const ONCE = new Set(['opening_inventory', 'opening_customers']); // typed once, in the first month only
+const ONE_TOTAL = 'typed as one total, not split into booth / venue rent, Ditas & manpower, transport and samples';
 
 export const CHANNEL_LABEL: Readonly<Record<ChannelId, string>> = {mp: 'Marketplace', web: 'Website', ev: 'Events'};
 const CM_IDS: readonly ChannelId[] = ['mp', 'web', 'ev'];
@@ -92,8 +93,11 @@ export function planPnl(src: Pick<PlanPnlSource, 'plan' | 'nowKey' | 'gmv' | 'li
   return plan.months.map((mo, i) => {
     const phase = monthPhase(mo, nowKey);
     const rows: PnlRow[] = [];
+    // BHR-15: a month whose Event costs was typed as one total has none of its 4 lines: they are left out, and Event costs says so.
+    const oneTotal = eventCostsMode(resolved.lines, i) === 'legacy';
     for (const r of PNL_ROWS) {
       if (i > 0 && ONCE.has(TYPED_ROW[r.row])) continue;
+      if (oneTotal && r.actualOnly) continue;
       const id = targetId(r);
       const cell: ActualCell = sheet[r.row]?.[i] ?? GAP;
       const target = plan.targets[id]?.[i] ?? null;
@@ -104,7 +108,8 @@ export function planPnl(src: Pick<PlanPnlSource, 'plan' | 'nowKey' | 'gmv' | 'li
       if (actual === null && t === null && s !== 'waiting') continue;
       // The page greys a value whose judgement waits (no target, or the GMV it is measured against is incomplete): a real value, not judged yet.
       const judgeWaits = s === 'waiting' && actual !== null;
-      const why = judgeWaits ? (t === null ? 'no target to judge against' : 'not judged until the GMV it is measured against is complete') : phase !== 'future' ? cell.note : undefined;
+      const judged = judgeWaits ? (t === null ? 'no target to judge against' : 'not judged until the GMV it is measured against is complete') : phase !== 'future' ? cell.note : undefined;
+      const why = oneTotal && r.row === EVENT_COSTS_ROW ? [ONE_TOTAL, judged].filter(Boolean).join('; ') : judged;
       rows.push({line: NAMES.get(r.row) as string, sheetRow: r.row, unit: UNIT[r.unit as SheetUnit], actual, target: t, status: judgeWaits ? 'not judged' : STATUS[s], ...(why ? {why} : {})});
     }
     for (const c of CM_IDS) {

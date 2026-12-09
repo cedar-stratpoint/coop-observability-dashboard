@@ -11,7 +11,10 @@ import {getDailyTarget} from '@/src/pos-target';
 import {progress as computeProgress, todaysRevenue} from '@/src/pos-target-compute';
 import type {SalesKpis} from '@/src/pos-sales-types';
 import type {DailyProgress} from '@/src/pos-target-types';
-import {inRange} from '@/src/custom-range';
+import {inRange, periodDays, websiteRangeMetrics} from '@/src/custom-range';
+import {crmConfigured, getCrmOrders} from '@/src/crm-data';
+import {getEventCostRows} from '@/src/plan-data';
+import {offlineEventCosts, type OfflineEventCosts} from '@/src/offline-event-costs';
 import {isRangeRequest} from '@/src/sales-range';
 import {loadSalesRange} from '@/src/sales-range-load';
 import {SalesRangeView} from '@/components/analyst/sales-range-view';
@@ -42,10 +45,25 @@ async function offlineKpis(): Promise<SalesKpis | null> {
 
 // Offline metrics for the period's window, for the Compare
 // Channels chart. Same fail-soft contract: null on any error so the chart just omits offline.
-async function offlineCompare(range: {from: string; to: string}): Promise<ReturnType<typeof offlineCompareMetrics>> {
+// BHR-15: its Net takes out the event costs of those days (Event costs from the Health Report; a part month by its share of days).
+async function offlineCompare(range: {from: string; to: string}): Promise<(NonNullable<ReturnType<typeof offlineCompareMetrics>> & {eventCosts: OfflineEventCosts | null}) | null> {
   try {
-    const orders = await getPosOrders();
-    return offlineCompareMetrics(orders.filter((o) => inRange(o.created_at, range)));
+    const [orders, costRows] = await Promise.all([getPosOrders(), getEventCostRows()]);
+    const m = offlineCompareMetrics(orders.filter((o) => inRange(o.created_at, range)));
+    if (!m) return null;
+    const days = periodDays(range.from, range.to);
+    return {...m, eventCosts: offlineEventCosts(costRows, days.min, days.max)};
+  } catch {
+    return null;
+  }
+}
+
+// Website gross (before discounts) for the week, from the same CRM orders the date-range view uses: the stamped digest carries no
+// gross. Fail-soft: null just leaves Website's Gross bar as "—".
+async function websiteWeekGross(range: {from: string; to: string}): Promise<number | null> {
+  try {
+    const orders = crmConfigured() ? await getCrmOrders() : null;
+    return orders ? (websiteRangeMetrics(orders, range).metrics?.gross ?? null) : null;
   } catch {
     return null;
   }
@@ -110,7 +128,8 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
     const [view, syncStatus] = await Promise.all([loadSalesRange(span, digests), shopeeSyncStatus()]);
     return <SalesRangeView view={view} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />;
   }
-  const [offline, daily, syncStatus] = await Promise.all([offlineCompare({from: row.window_from, to: row.window_to}), getMarketplaceDaily(), shopeeSyncStatus()]);
+  const week = {from: row.window_from, to: row.window_to};
+  const [offline, websiteGross, daily, syncStatus] = await Promise.all([offlineCompare(week), websiteWeekGross(week), getMarketplaceDaily(), shopeeSyncStatus()]);
   // Shopee figures come from the imported daily facts when every day of the week has one, so this view agrees with the date-range view.
   const shopee = overlayShopeeFacts(row, daily);
   const moved = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published;
@@ -121,7 +140,7 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
           Shopee sales use the imported daily report (₱{shopee.facts!.toLocaleString()}). The digest published ₱{shopee.published!.toLocaleString()}.
         </p>
       )}
-      <ChannelOverview brief={getBrief()} row={shopee.row} priorRow={priorRow} initialChannels={initial} offline={offline} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
+      <ChannelOverview brief={getBrief()} row={shopee.row} priorRow={priorRow} initialChannels={initial} offline={offline} websiteGross={websiteGross} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
     </>
   );
 }

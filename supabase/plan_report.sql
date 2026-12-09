@@ -97,6 +97,13 @@ revoke all on public.plan_versions, public.plan_targets, public.plan_actuals, pu
 -- BHR-11: p_meta (optional, a json object) is what the person typed when Coop worked this input out for them (they typed a computed actual, e.g. CM1,
 -- and picked this line to absorb it): {line, side, month, value}. Stored on the log row only, never read by a rule. Postgres cannot add a parameter in
 -- place, so the five-argument version is dropped first; the default keeps a five-argument call (the app before BHR-11) working.
+-- BHR-15 (Syl, Dec 4 ask 5: Offline net after rent, Ditas, drivers, samples): Event costs (row 61) is broken into 4 typed lines, event_rent (booth / venue
+-- rent), event_manpower (Ditas & manpower), event_drivers and event_samples (₱). They are NOT among the 21 lines that close a month: event_costs stays the
+-- stored, required line, and this function keeps it equal to the 4 lines. After a save of one of them, in the same transaction and under the same lock:
+-- all 4 stored -> event_costs = their sum (upserted, logged 'edit'); some but not all -> event_costs is deleted (logged 'clear': the month waits for the
+-- rest); none -> event_costs is left alone (a month typed as one total keeps it). Roll-up log rows carry a reason, so History says why the total moved.
+-- A month that has any of the 4 lines no longer takes event_costs typed directly ('event_costs_split'); a month with none still does (Undo / Revert of a
+-- total typed before the split). Months typed before BHR-15 have no part rows, so their stored total stands and nothing changes for them.
 drop function if exists public.plan_set_actual(date, text, numeric, numeric, text);
 create or replace function public.plan_set_actual(p_month date, p_metric text, p_amount numeric, p_expected numeric, p_by text, p_meta jsonb default null)
 returns jsonb
@@ -109,7 +116,13 @@ declare
   had boolean;
   ts  timestamptz := now();
   -- Every typed input of the sheet's actual side (src/plan-sheet.ts TYPED_ROW, OVERRIDE_ROW and opening cash; test/plan-save.test.ts keeps them equal).
-  line_ids constant text[] := array['salaries','rent','accounting','tech','growth_consultant','rnd','marketplace_cogs','website_cogs','events_cogs','content_socials','other_spend','platform_fees','fulfilment','event_costs','ad_marketplace','ad_website','event_marketing','roas','bridge_funding','liability_settlement','freight_onetime','inv_purchases_paid','opening_cash','opening_inventory','opening_customers','gmv_marketplace','gmv_website','gmv_events'];
+  line_ids constant text[] := array['salaries','rent','accounting','tech','growth_consultant','rnd','marketplace_cogs','website_cogs','events_cogs','content_socials','other_spend','platform_fees','fulfilment','event_costs','ad_marketplace','ad_website','event_marketing','roas','bridge_funding','liability_settlement','freight_onetime','inv_purchases_paid','opening_cash','opening_inventory','opening_customers','gmv_marketplace','gmv_website','gmv_events','event_rent','event_manpower','event_drivers','event_samples'];
+  -- BHR-15: the 4 lines Event costs is the sum of (src/plan-compute.ts EVENT_COST_PARTS).
+  event_parts constant text[] := array['event_rent','event_manpower','event_drivers','event_samples'];
+  n_parts int;
+  parts_sum numeric;
+  ec numeric;
+  ec_had boolean;
 begin
   if p_metric is null or not (p_metric = any (line_ids)) then raise exception 'invalid_line'; end if;
   if p_meta is not null and jsonb_typeof(p_meta) <> 'object' then raise exception 'invalid_meta'; end if;
@@ -121,6 +134,8 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('plan_month:' || p_month::text));
   if exists (select 1 from plan_month_closes where month = p_month) then raise exception 'month_closed'; end if;
+  -- BHR-15: once a month has any of the 4 event cost lines, its Event costs follows them and is not typed directly.
+  if p_metric = 'event_costs' and exists (select 1 from plan_actuals where month = p_month and metric = any (event_parts)) then raise exception 'event_costs_split'; end if;
 
   select amount_php into cur from plan_actuals where month = p_month and metric = p_metric;
   had := found;
@@ -136,6 +151,23 @@ begin
     on conflict (month, metric) do update set amount_php = excluded.amount_php, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
   end if;
   insert into plan_actuals_log (at, actor, month, metric, action, old_value, new_value, meta) values (ts, p_by, p_month, p_metric, case when p_amount is null then 'clear' else 'edit' end, cur, p_amount, p_meta);
+
+  -- BHR-15: Event costs follows its 4 lines (src/plan-compute.ts rollUpEventCosts mirrors this for the page).
+  if p_metric = any (event_parts) then
+    select count(*), sum(amount_php) into n_parts, parts_sum from plan_actuals where month = p_month and metric = any (event_parts);
+    select amount_php into ec from plan_actuals where month = p_month and metric = 'event_costs';
+    ec_had := found;
+    if n_parts = 4 then
+      if not ec_had or ec <> parts_sum then
+        insert into plan_actuals (month, metric, amount_php, updated_by, updated_at) values (p_month, 'event_costs', parts_sum, p_by, ts)
+        on conflict (month, metric) do update set amount_php = excluded.amount_php, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
+        insert into plan_actuals_log (at, actor, month, metric, action, old_value, new_value, reason) values (ts, p_by, p_month, 'event_costs', 'edit', ec, parts_sum, 'Sum of the 4 event cost lines');
+      end if;
+    elsif n_parts > 0 and ec_had then
+      delete from plan_actuals where month = p_month and metric = 'event_costs';
+      insert into plan_actuals_log (at, actor, month, metric, action, old_value, new_value, reason) values (ts, p_by, p_month, 'event_costs', 'clear', ec, null, 'Waiting for all 4 event cost lines');
+    end if;
+  end if;
   return jsonb_build_object('changed', true, 'amount', p_amount, 'updated_at', ts);
 end;
 $$;
