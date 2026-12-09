@@ -30,8 +30,9 @@ Display only: nothing changes in what is saved or how the run is computed.
 - **Restock · Inputs.** Sentence case headers and the same store names as Run (they were capitals); Ready reads
   "180 of 267" with a bar (Lines column folded in); opens sorted by Check data first, most first; out-of-scope stores
   in their own group at the end.
-- **Inventory · Products.** The To do sort now groups by job (Ship now, then Ship by a date, then nothing to ship,
-  then status as before), each under one header with its count and reason; the row Ship now chips go quiet (page 1
+- **Inventory · Products.** The To do sort now groups by job (Ship now with an amount to send, the same 34 as its
+  tile; then out of stock with no amount worked out yet, whose To do also reads Ship now; then Ship by a date; then
+  nothing to ship; status as before within each), each under one header with its count and reason; the row Ship now chips go quiet (page 1
   was 20 filled red buttons under 20 red lines). On hand reads "back 80 · shelf —" (the split was unlabelled and
   explained only in the footnote); Sold leads with the 3-month figure and its bars, the two months under it. The
   store count says what it counts ("1 of 2 stores need stock", which includes stores to reorder). Phone cards keep

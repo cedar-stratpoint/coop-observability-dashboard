@@ -80,11 +80,16 @@ const needsAction = (r: BoardRow, warehouse: boolean) =>
 const shipRank = (r: BoardRow) => (r.shipBy == null ? '9999' : r.shipBy.kind === 'now' ? '0000' : r.shipBy.date);
 // The row's job, as its To do cell shows it (same rule as TodoCell). The To do sort groups rows by it
 // (stock tables audit, Dec 9): Ship now first, then a ship-by date, then nothing to ship.
-type Job = 'now' | 'by' | 'none';
-const jobOf = (r: BoardRow): Job => (r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out')) ? 'none' : r.shipBy.kind === 'now' ? 'now' : 'by');
-const JOB_RANK: Record<Job, number> = {now: 0, by: 1, none: 2};
+// "Ship now" with an amount to send is the Ship now tile (inFocus 'shipNow'), so the first group's
+// count matches the tile; an out-of-stock product with no amount worked out also reads Ship now in its
+// To do cell, and gets its own group so the two counts never disagree on screen.
+type Job = 'now' | 'out' | 'by' | 'none';
+const jobOf = (r: BoardRow): Job =>
+  r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out')) ? 'none' : r.shipBy.kind !== 'now' ? 'by' : r.need > 0 ? 'now' : 'out';
+const JOB_RANK: Record<Job, number> = {now: 0, out: 1, by: 2, none: 3};
 const JOB_GROUP: Record<Job, {label: string; why: string; tone: string}> = {
   now: {label: 'Ship now', why: "won't arrive in time if sent later", tone: 'var(--status-crit)'},
+  out: {label: 'Out of stock, ship now', why: 'no amount to send worked out yet', tone: 'var(--status-crit)'},
   by: {label: 'Ship by a date', why: 'earliest first', tone: 'var(--status-warn)'},
   none: {label: 'Nothing to ship', why: 'enough stock, or not enough data yet', tone: 'var(--muted-foreground)'},
 };
@@ -187,7 +192,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   // that continues one, so the reason is said once instead of a red button on every row.
   const grouped = sort.key === 'urgency' && sort.dir === 1;
   const jobCounts = useMemo(() => {
-    const c: Record<Job, number> = {now: 0, by: 0, none: 0};
+    const c: Record<Job, number> = {now: 0, out: 0, by: 0, none: 0};
     for (const r of filtered) c[jobOf(r)]++;
     return c;
   }, [filtered]);
