@@ -18,7 +18,7 @@ export const GROSS_HINT =
 const NET_LEAD =
   'Net revenue: after discounts; voided sales left out. Offline is POS sales after discounts, minus event costs; Website is what customers paid (after discounts, shipping and tax in); ';
 export const NET_HINT = `${NET_LEAD}Lazada is order price after Zoomy’s own vouchers and LazCoins, the same as Lazada Seller Center’s Revenue (Lazada-paid vouchers stay in, fees not taken out); Shopee has no voucher split, so its Net equals Gross.`;
-export const NET_HINT_WEEK = `${NET_LEAD}Shopee and Lazada are the digest’s sales totals, the same as Gross (the weekly digest has no voucher split).`;
+export const NET_HINT_WEEK = `${NET_LEAD}Lazada is order price after Zoomy’s own vouchers and LazCoins (weeks built from Dec 2026; older weeks have no voucher split, so Net equals Gross); Shopee has no voucher split, so its Net equals Gross.`;
 
 export function RevenueBasisSwitch({value, onChange, notes}: {value: RevenueBasis; onChange: (v: RevenueBasis) => void; notes: readonly string[]}) {
   return (
