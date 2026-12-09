@@ -123,7 +123,8 @@ export function websiteRangeMetrics(orders: RangeOrder[], range: {from: string; 
   };
 }
 
-export type DaySales = {day: string; revenue: number; orders: number; units: number};
+/** One PH day of marketplace sales. `revenue` is the Net; `gross` (optional, before vouchers) only where the source tells them apart (Lazada live). */
+export type DaySales = {day: string; revenue: number; orders: number; units: number; gross?: number};
 
 /**
  * Shopee/Lazada figures for a range, summed from the digest's per-PH-day series

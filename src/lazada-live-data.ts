@@ -60,7 +60,7 @@ const readCached = unstable_cache(
     if (!token) throw new Error('no usable Lazada access token in marketplace_tokens (missing or expired)');
     return toLiveDigest(bucketOrders(await fetchOrders(token, fromDay, toDay)), fromDay, toDay);
   },
-  ['lazada-live-orders'],
+  ['lazada-live-orders-v2'], // v2: day rows carry gross (v1.41.0)
   {revalidate: 600, tags: ['lazada-live']},
 );
 
