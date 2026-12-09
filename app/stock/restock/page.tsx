@@ -22,7 +22,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 // Coop's number as is, run after run. ?store= picks a store (company and store scope
 // fenced in the loaders); ?asOf=YYYY-MM-DD previews a run on another date;
 // ?tab=inputs|hits; ?range=12|all widens Hit or miss past the last 6 runs.
-export default async function Page(props: {searchParams: Promise<{store?: string; asOf?: string; tab?: string; range?: string}>}) {
+export default async function Page(props: {searchParams: Promise<{store?: string; asOf?: string; tab?: string; range?: string; show?: string}>}) {
   const ctx = await getDataContext();
   if (!ctx || !ctx.companyId) {
     return (
@@ -32,7 +32,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
       </div>
     );
   }
-  const {store, asOf, tab, range} = await props.searchParams;
+  const {store, asOf, tab, range, show} = await props.searchParams;
   const today = manilaDate();
   const runDate = asOf && ISO_DAY.test(asOf) && !Number.isNaN(Date.parse(asOf)) ? asOf : today;
   const scope = ctx.storeScope ?? null;
@@ -45,7 +45,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const jobsP = stockJobs(ctx.companyId, scope).catch(() => NO_JOBS);
   const navFor = (jobs: Awaited<typeof jobsP>) => (
     <div key="restock-nav" className="flex flex-col gap-5">
-      <StepStrip page="restock" jobs={jobs} />
+      <StepStrip page="restock" jobs={jobs} current={!hits && !inputs && show === 'ready' ? 'ship' : 'decide'} />
       <RestockTabs tab={hits ? 'hits' : inputs ? 'inputs' : 'run'} store={store ?? null} asOf={runDate !== today ? runDate : null} />
     </div>
   );

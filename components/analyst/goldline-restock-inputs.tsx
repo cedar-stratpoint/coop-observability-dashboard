@@ -7,6 +7,8 @@
 
 import {RestockBody} from '@/components/analyst/restock-tab-switch';
 import {RestockActionBone} from '@/components/analyst/skeletons';
+import {PageHeader} from '@/components/analyst/page-header';
+import {CalendarRange} from 'lucide-react';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
@@ -97,15 +99,19 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
 
   return (
     <div className={RESTOCK_PAGE}>
-      <header className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
-          <RestockBody tab="inputs" fallback={<RestockActionBone />}>
-          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
-            <Settings2 className="size-4" /> Restock settings
-          </Button>
-          </RestockBody>
-        </div>
+      <header className="flex flex-col gap-5">
+        <PageHeader
+          icon={CalendarRange}
+          title="Restock"
+          subtitle="What to send each store this half month"
+          actions={
+            <RestockBody tab="inputs" fallback={<RestockActionBone />}>
+              <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)} disabled={!data.canEditSettings} title={data.canEditSettings ? undefined : 'Company-wide admins set the window'}>
+                <Settings2 className="size-4" /> Restock settings
+              </Button>
+            </RestockBody>
+          }
+        />
         {data.nav}
       </header>
       <RestockBody tab="inputs">
