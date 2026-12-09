@@ -580,23 +580,45 @@ export function RestockSkeleton() {
   );
 }
 
-/** A product's page: back, title, store picker line, four status cards, the month chart. */
+/** A product's page (Dec 9 redesign): back, name and its line, the store picker on the right,
+ *  the answer card (pill, sentence, button, three facts), then the chart card. */
 export function ProductSkeleton() {
   return (
     <Shell label="product" className={GL_PAGE}>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
         <Bone className="h-3 w-20" />
-        <Bone className="h-8 w-[26rem] max-w-full" />
-        <div className="flex flex-wrap items-center gap-3">
-          <Bone className="h-9 w-64 rounded-lg" />
-          <Bone className="h-3.5 w-56" />
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="flex flex-col gap-2.5">
+            <Bone className="h-8 w-72 max-w-full" />
+            <Bone className="h-3.5 w-48" />
+          </div>
+          <Bone className="h-8 w-64 rounded-lg max-md:w-full" />
         </div>
       </div>
-      <Stats n={4} h="h-[8.5rem]" />
-      <div className={cn(CARD, 'flex h-[28rem] flex-col gap-4 p-6')}>
+      <div className={cn(CARD, 'flex flex-col gap-5 rounded-2xl px-5 py-5 md:h-[19.5rem] md:px-9 md:pt-8')}>
+        <div className="flex flex-col gap-5 md:flex-row md:justify-between">
+          <div className="flex flex-col gap-3">
+            <Bone className="h-3 w-20" />
+            <Bone className="h-8 w-80 max-w-full" />
+            <Bone className="h-3.5 w-[34rem] max-w-full" />
+            <Bone className="h-3.5 w-40" />
+          </div>
+          <Bone className="h-12 w-60 rounded-xl max-md:w-full" />
+        </div>
+        <div className="mt-auto grid grid-cols-3 border-t border-border pt-5">
+          {Array.from({length: 3}, (_, i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <Bone className="h-3 w-20" />
+              <Bone className="h-6 w-14" />
+              <Bone className="h-3 w-32 max-md:hidden" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className={cn(CARD, 'flex h-[26rem] flex-col gap-4 p-6 max-md:h-[19rem]')}>
         <div className="flex justify-between">
-          <Bone className="h-5 w-56" />
-          <Bone className="h-4 w-20" />
+          <Bone className="h-5 w-[30rem] max-w-[60%]" />
+          <Bone className="h-7 w-44 rounded-full max-md:hidden" />
         </div>
         <Bone className="mt-2 w-full flex-1 rounded-lg" />
       </div>
