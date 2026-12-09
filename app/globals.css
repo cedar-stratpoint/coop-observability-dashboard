@@ -617,3 +617,40 @@ table { font-variant-numeric: tabular-nums; }
   [data-working] .signin-ring { animation: signin-ring-breathe 0.9s ease-in-out infinite alternate; }
   [data-working] .signin-label { animation: none; }
 }
+
+/* Count › Decide › Ship › Receive (Dec 9 first-glance plan, D4). Each step is a link in its job
+   colour (--step-c, tint --step-t): on hover or focus it fills with that colour and its words swap
+   to where it goes. Both labels share one grid cell, so the step is always as wide as the longer
+   one and nothing beside it shifts. Pointer devices only get the hover; a tap just opens the page. */
+.gl-steps { --step-ink: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.gl-step { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); white-space: nowrap; }
+.gl-step-k { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--step-t); color: var(--step-c); flex: none; }
+.gl-step b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gl-step[data-on] { border-color: color-mix(in oklab, var(--step-c) 55%, transparent); background: color-mix(in oklab, var(--step-c) 7%, var(--card)); color: var(--foreground); }
+.gl-step[data-on] .gl-step-k { background: var(--step-c); color: var(--step-ink); }
+.gl-step-sw { display: grid; justify-items: center; overflow: hidden; height: 20px; line-height: 20px; }
+.gl-step-sw > span { grid-area: 1 / 1; white-space: nowrap; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 220ms cubic-bezier(0.23, 1, 0.32, 1); }
+.gl-step-go { transform: translateY(100%); opacity: 0; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.gl-step-go svg { width: 13px; height: 13px; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1); }
+a.gl-step { text-decoration: none; transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1); outline: none; }
+a.gl-step .gl-step-k { transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+a.gl-step:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--step-c) 35%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  a.gl-step:hover { background: var(--step-c); border-color: var(--step-c); color: var(--step-ink); }
+  a.gl-step:hover .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+  a.gl-step:hover .gl-step-rest { transform: translateY(-100%); opacity: 0; }
+  a.gl-step:hover .gl-step-go { transform: none; opacity: 1; }
+  a.gl-step:hover .gl-step-go svg { transform: translateX(2px); }
+}
+a.gl-step:focus-visible { background: var(--step-c); border-color: var(--step-c); color: var(--step-ink); }
+a.gl-step:focus-visible .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+a.gl-step:focus-visible .gl-step-rest { transform: translateY(-100%); opacity: 0; }
+a.gl-step:focus-visible .gl-step-go { transform: none; opacity: 1; }
+a.gl-step:active { transform: scale(0.97); }
+.dark .gl-steps { --step-ink: var(--background); }
+.gl-step-chev { color: var(--muted-foreground); opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) {
+  .gl-step-sw > span { transition: opacity 150ms; }
+  .gl-step-go, a.gl-step:hover .gl-step-rest, a.gl-step:focus-visible .gl-step-rest { transform: none; }
+  a.gl-step:active { transform: none; }
+}

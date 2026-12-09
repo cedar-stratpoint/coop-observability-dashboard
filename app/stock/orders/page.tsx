@@ -2,6 +2,7 @@ import {redirect} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
 import {getPoDates} from '@/src/goldline-po-data';
 import {GoldlineOrderDates} from '@/components/analyst/goldline-orders';
+import {NO_JOBS, stockJobs} from '@/src/goldline-stock-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ export default async function Page(props: {searchParams: Promise<{date?: string;
   }
   const sp = await props.searchParams;
   if (sp.date && ISO_DAY.test(sp.date)) redirect(`/stock/orders/date/${sp.date}`);
-  const {configured, dates} = await getPoDates(ctx.companyId, ctx.storeScope ?? null);
+  const [{configured, dates}, jobs] = await Promise.all([getPoDates(ctx.companyId, ctx.storeScope ?? null), stockJobs(ctx.companyId, ctx.storeScope ?? null).catch(() => NO_JOBS)]);
   const month = sp.month && MONTH.test(sp.month) ? sp.month : dates[0]?.date.slice(0, 7) || null;
-  return <GoldlineOrderDates data={{configured, dates, month}} />;
+  return <GoldlineOrderDates data={{configured, dates, month, jobs}} />;
 }
