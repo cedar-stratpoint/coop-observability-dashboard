@@ -14,9 +14,9 @@ export default async function HealthReportPage() {
   // fails or has no data for a month leaves that cell empty ("waiting"). Cost lines, stock bought, funding and one-time payments are the workbook's input rows, typed by admins (BHR-03) and read here fresh; cash, margins, coverage, customers and CAC are derived from them.
   // getPlanReport is the one read of what the page shows (BHR-14: Ask Coop's get_plan_pnl reads it too): Website orders are cached until an admin presses
   // Refresh (BHR-09; webSyncedAt is when the CRM Worker was read, null when it failed), and a closed month is judged against the plan version it closed under (BHR-05).
-  const [{plan, gmv, webSyncedAt, webNet, typed, closes, closesOk}, editor, versions, log, targetChanges] = await Promise.all([getPlanReport(livePlan, nowKey), planEditor(), getPlanVersions(), getPlanLog(livePlan.months), getPlanTargetChanges()]);
+  const [{plan, gmv, webSyncedAt, webNet, mpSplit, typed, closes, closesOk}, editor, versions, log, targetChanges] = await Promise.all([getPlanReport(livePlan, nowKey), planEditor(), getPlanVersions(), getPlanLog(livePlan.months), getPlanTargetChanges()]);
   // No inputs unless the saved lines could be read: nobody types blind over numbers the page failed to load.
-  return <HealthReportView plan={plan} nowKey={nowKey} gmv={gmv} webNet={webNet} closes={closes ?? {}} today={phDay(Date.now())}
+  return <HealthReportView plan={plan} nowKey={nowKey} gmv={gmv} webNet={webNet} mpSplit={mpSplit} closes={closes ?? {}} today={phDay(Date.now())}
     lines={typed?.lines ?? {}}
     canEdit={editor !== null && typed !== null && closesOk}
     versions={versions} log={log} targetChanges={targetChanges}
