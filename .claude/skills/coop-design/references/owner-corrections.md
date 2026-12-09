@@ -19,6 +19,12 @@ Read these first. Most individual corrections below are one of these:
 
 ## Log
 
+### 2026-12-09
+- **A cell with a figure and a quiet line under it: the figure didn't stand out** ("add highlight to 19 and 22", Restock run and Inventory mockups). → The figure a cell exists for (last year's total, on hand, sold over 3 months) is semibold in full ink; its parts or context sit underneath, smaller and muted (`Figure` in `table-parts.tsx`). Two lines of the same weight read as one block. *Pattern 2.*
+- **The item code under a product name was as loud as the name's first part** ("reduce the tint or the opacity of 24/7SEPUM"). → A code under a name goes a step quieter than other muted text (`CODE` in `table-parts.tsx`: 88% of `--muted-foreground` over the card, measured 4.7:1 light and 5.4:1 dark), so the eye goes name, then figures. *Pattern 7.*
+- **The PO mockup dropped the printed form's header** (TO / FROM, BA, store, code, date, module, the Shipped pill and run) to make room for the order's Received on date. → A document keeps its printed layout; a new control goes in its own strip under the header, never in place of it. *Pattern 2.*
+- **The floating Ask coop button sat on top of Settings** at the foot of the drawer. → Anything pinned over the nav (a floating button, a badge) gets its room reserved in the layout it covers (the rail keeps 72px clear at the bottom), so pinned items never stack. *Pattern 9.*
+
 ### 2026-12-03
 - **SKU linking read as only the written-in list** ("may be mistaken for something only this"). The Dec 1 "Written on forms" list sat above the tiles and filled a 1440x900 screen with a closed card, so nobody saw the Watsons SKU jobs below (a false floor), and the drawer count included rows the tiles didn't. → A second job on a page is one more tile or tab beside the others, with its list in the shared list area; never a full list stacked above the page's main job. *Pattern 7.*
 - **The Needs you cards only reacted on their small chip** ("apply hover animations"). → A card that names one job opens it from anywhere: it lifts 2px, its border and fill take the job's colour, and its chip lights as if hovered (`group/job` in `TodoChip`); the chip stays the one focusable link. *Pattern 3.*

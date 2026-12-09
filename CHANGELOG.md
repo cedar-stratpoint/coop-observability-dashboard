@@ -8,6 +8,47 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock tables: Restock, PO form, Inventory (Dec 9)
+
+Owner asked for a table-fixes audit of the Nichido stock pages (Inventory, Restock, Orders) with today's screen beside
+a mockup of each fix ("Nichido stock tables audit" artifact, Dec 9). Six of seven tables approved; Orders · Dates and
+stores was not and is unchanged. The owner's notes on the mockups are built in: the lead figure in a cell is semibold
+with its parts quieter under it, codes under a name are a step quieter, and the PO keeps its printed header. The three
+open calls went the recommended way (checkbox on hover, Inventory grouped by job, By store above the lines).
+Display only: nothing changes in what is saved or how the run is computed.
+
+- **Restock · Run lines.** Two visible controls a line (Approve and ⋯): the checkbox shows on hover or focus (always
+  on touch, and on every line once one is ticked) and Approve selected appears only with a selection. The name opens
+  Coop's working (chevron dropped); the repeated product line goes quiet, the shade keeps the ink, the code drops to
+  its own line. Last year leads with its total ("19", "6 · 2 · 11" under it); On hand says "+5 on the way" instead of
+  an unlabelled "+ 5". A lone "·" for no value is now "—". On a phone each line is a card with Send next to its button
+  (the table was 871px in a 358px box with Send and Approve off screen).
+- **Restock · By store** moved above the lines (it answers "which store first?" but sat under 20 lines and a pager).
+  Lines to send carries "43 to decide" or "all decided" under it (To decide repeated it on 4 of 5 stores); a blue
+  Review N opens that store's run, a green Decided marks a done store; most to decide first; Check data first in plain
+  ink (it was amber on every row).
+- **Restock · Inputs.** Sentence case headers and the same store names as Run (they were capitals); Ready reads
+  "180 of 267" with a bar (Lines column folded in); opens sorted by Check data first, most first; out-of-scope stores
+  in their own group at the end.
+- **Inventory · Products.** The To do sort now groups by job (Ship now, then Ship by a date, then nothing to ship,
+  then status as before), each under one header with its count and reason; the row Ship now chips go quiet (page 1
+  was 20 filled red buttons under 20 red lines). On hand reads "back 80 · shelf —" (the split was unlabelled and
+  explained only in the footnote); Sold leads with the 3-month figure and its bars, the two months under it. The
+  store count says what it counts ("1 of 2 stores need stock", which includes stores to reorder). Phone cards keep
+  three numbers: On hand, Sold over 3 months, Warehouse.
+- **Inventory · On the way** is one row per shipment (a store and its send date) that opens to its lines: on staging
+  82 rows became 3. A shipment that arrived over half a month ago with no count since says so in amber ("Arrived 34
+  days ago, no count since"); a normal wait is a quiet line. Paged at 20 shipments; Cancel stays on lines not yet
+  arrived.
+- **Orders · PO form.** The printed header is unchanged. A strip under it holds one **Received on** date for the order
+  (Coop's calendar, not 12 browser date boxes) and **Mark all N arrived** (fills each Received with what was ordered;
+  nothing saves until Save received). A line that came another day sets its own date from ⋯. The Line column shows
+  only when a line was edited or rejected (it said "Approved" on all 12) and Remarks only when there is one. On a
+  phone each line is a card with Ordered beside Received. Each line still saves its own date, as before.
+- **Shared:** `Figure` and `CODE` in `table-parts.tsx`; `DateField` takes a `min` date.
+- **Drawer:** the floating Ask coop button no longer covers Settings at the bottom of the rail (the rail keeps the
+  button's room clear).
+
 ## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
 
 Owner 2026-12-07: "bakit naging net ung data ng shopee, gross ung naeexport natin" and "gawin mo din default ang gross". Shopee's stored
