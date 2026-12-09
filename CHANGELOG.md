@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock decides in one click; Inventory sends through the flow (Dec 10)
+
+Owner 2026-12-10: "What does Send differ from Restock's Check?", "this Check contains a lot of clicks and could be
+confusing", "the UI/UX may also not agree with our principles/rules earlier, can you audit it as well".
+- **Restock, one store**: the green **Check** (it only opened the working; approving took ⋯ or a checkbox) is gone. A
+  check-first row's button is **Approve 12**, one click; its reason reads "Capped: the warehouse is short · why?" and
+  hovering it shows how Coop got the number. The checkboxes and "Approve N selected" are gone: the heading's "Approve N
+  as suggested" is the one bulk action. The send figure shows a pencil on hover, so it reads as editable. "Check" now
+  means only step 2 (Inventory).
+- **Inventory**: a row whose product Restock has a suggestion for says **Decide** (opens it on Restock, so it ships on a
+  purchase order and reaches Orders). Rows with no suggestion keep **Send**, and its hover says it records a shipment
+  straight from the warehouse with no purchase order. The row ⋯ shows on hover only.
+- House rules: logged in `coop-design/references/owner-corrections.md` (both copies).
+- Seen, not changed: "Length & Curl Mascara · and Curl Mascara" repeats because of how that item is named in the catalog.
+
 ## Unreleased — Stores and Store health: the same page anatomy (Dec 10)
 
 Owner 2026-12-10: "Proceed with the UI/UX fix on Stores and Health too", after the BAs page.

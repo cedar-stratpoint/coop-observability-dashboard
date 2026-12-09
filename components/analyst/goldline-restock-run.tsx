@@ -14,12 +14,11 @@ import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, ArrowLeft, CalendarClock, CalendarRange, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, CalendarClock, CalendarRange, ChartColumn, Check, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
 import {coverLine} from '@/src/goldline-cover-line';
-import {metricValueClass} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {keptId, leaveList, ReturnLink, useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import {RestockViewSkeleton} from '@/components/analyst/skeletons';
@@ -28,7 +27,7 @@ import {RowProgress} from '@/components/analyst/row-progress';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {Hint} from '@/components/analyst/goldline-combo-chart';
 import {Tooltip} from '@base-ui/react/tooltip';
-import {NativeSelect} from '@/components/ui/native-select';
+
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {ClearedState} from '@/components/analyst/cleared-state';
@@ -36,7 +35,7 @@ import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {Modal} from '@/components/analyst/goldline-supply-dialogs';
 import {HOLD_LABEL, monthLabel, num, span} from '@/components/analyst/goldline-restock-inputs';
 import {decideRecommendationsAction, makePurchaseOrdersAction, makeRestockRunAction} from '@/app/stock/actions';
-import {CODE, Exception, Figure, RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
+import {Exception, Figure, RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
 
@@ -79,7 +78,6 @@ export function splitName(name: string): {line: string | null; shade: string} {
   return i > 0 ? {line: name.slice(0, i), shade: name.slice(i + 3)} : {line: null, shade: name};
 }
 const lastYearParts = (l: RunLine) => l.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ');
-const pct = (x: number | null) => (x == null ? 'None yet' : `${Math.round(x * 100)}%`);
 const half = (cycle: string) => `${cycle.endsWith('a') ? 'first' : 'second'} half of ${monthLabel(cycle.slice(0, 7), {month: 'long'})}`;
 const stamp = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
 
@@ -107,7 +105,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
     setLinesSeen(data.lines);
     setLeavingIds(new Set());
   }
-  const [open, setOpen] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{line: RunLine; kind: 'edited' | 'rejected'} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -175,8 +172,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const at = Math.min(page, pageCount);
   const pageRows = rows.slice((at - 1) * pageSize, at * pageSize);
-  const selectable = pageRows.filter((l) => l.state === 'send' && l.decision === 'pending');
-  const allOnPage = selectable.length > 0 && selectable.every((l) => selected.has(l.id));
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
   // A store's own numbers when one is open (Dec 9 plan, P1: no company figures in a store's view).
   const scoped = store ? (data.stores.find((s) => s.storeCode === store) ?? null) : null;
@@ -259,21 +254,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       router.refresh();
     });
   };
-  const toggle = (set: Set<string>, id: string) => {
-    const next = new Set(set);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  };
 
   // 'schedule' = made by the 1st/16th job (p17), not a person.
   const madeBy = run?.updatedBy === 'schedule' ? 'Coop, on schedule' : run?.updatedBy ? run.updatedBy.split('@')[0] : null;
-  const notInRun = skipped
-    ? [
-        skipped.no_count.stores > 0 && `${num(skipped.no_count.stores)} waiting on a form`,
-        skipped.out_of_scope.stores > 0 && `${num(skipped.out_of_scope.stores)} paused`,
-      ].filter(Boolean).join(' · ')
-    : '';
   const notInRunTitle = skipped
     ? `Not in this run: ${num(skipped.no_count.stores)} ${skipped.no_count.stores === 1 ? 'store' : 'stores'} with no counted form yet (${num(skipped.no_count.lines)} lines), ${num(skipped.out_of_scope.stores)} paused (${num(skipped.out_of_scope.lines)} lines).`
     : undefined;
@@ -482,11 +465,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   />
                 </div>
                 {data.canDecide &&
-                  (selected.size ? (
-                    <Button onClick={() => decide([...selected], 'approved')} disabled={pending} className="animate-in fade-in-0 duration-150">
-                      <Check className="size-4" /> Approve {num(selected.size)} selected
-                    </Button>
-                  ) : null)}
+                  null}
               </div>
 
               {rows.length === 0 && filter === 'to_decide' && counts.decided > 0 ? (
@@ -516,30 +495,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 </p>
               ) : (
                 <>
+                <Tooltip.Provider delay={300} closeDelay={60}>
                 <TableScroll label="Restock lines" className="max-md:hidden">
                   <table className="w-full border-collapse text-sm">
                     <thead>
                       <tr className={THEAD}>
-                        <th scope="col" className={cn(TH, 'group/head w-10 pl-6')}>
-                          {data.canDecide && selectable.length > 0 && (
-                            <input
-                              type="checkbox"
-                              aria-label="Select every line on this page"
-                              checked={allOnPage}
-                              onChange={() =>
-                                setSelected((s) => {
-                                  const next = new Set(s);
-                                  for (const l of selectable) {
-                                    if (allOnPage) next.delete(l.id);
-                                    else next.add(l.id);
-                                  }
-                                  return next;
-                                })
-                              }
-                              className={cn(BOX, selected.size > 0 && 'pointer-fine:opacity-100')}
-                            />
-                          )}
-                        </th>
+                        <th scope="col" className={cn(TH, 'w-6 pl-6')} aria-hidden />
                         <th scope="col" className={cn(TH, 'min-w-[16rem]')}>Product</th>
                         <th scope="col" className={cn(TH, NUM)}>Sold last {monthLabel(run.lastYear[0], {month: 'short'})} to {monthLabel(run.lastYear[run.lastYear.length - 1], {month: 'short'})}</th>
                         <th scope="col" className={cn(TH, NUM)}>On hand</th>
@@ -550,7 +511,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     </thead>
                     <tbody>
                       {pageRows.map((l, idx) => {
-                        const isOpen = open.has(l.id);
                         const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
                         // All stores: a store header row opens each store's lines (the Store column repeated
                         // the name on every row). Lines come ordered by store.
@@ -621,22 +581,17 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             <tr
                               data-kept-id={l.id}
                               style={leaving ? {transitionDelay: `${Math.min([...leavingIds].indexOf(l.id), 20) * 30}ms`} : undefined}
-                              className={cn('group/row relative cursor-pointer border-b border-border/50 transition-[background-color,opacity] duration-300 ease-out hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35 motion-reduce:transition-none', isOpen && 'bg-muted/25', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]', leaving && 'pointer-events-none opacity-40')}
+                              className={cn('group/row relative cursor-pointer border-b border-border/50 transition-[background-color,opacity] duration-300 ease-out hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35 motion-reduce:transition-none', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]', leaving && 'pointer-events-none opacity-40')}
                             >
                               <td className={cn(TD, 'relative z-10 pl-6')}>
-                                {canPick && (
-                                  <input
-                                    type="checkbox"
-                                    aria-label={`Select ${l.name} at ${l.storeName ?? l.storeCode}`}
-                                    checked={selected.has(l.id)}
-                                    onChange={() => setSelected((s) => toggle(s, l.id))}
-                                    className={cn(BOX, (selected.size > 0 || selected.has(l.id)) && 'pointer-fine:opacity-100')}
-                                  />
-                                )}
                               </td>
                               <th scope="row" className={cn(TD, 'text-left font-normal')}>
-                                <LineName line={l} open={isOpen} reason={l.decision === 'pending' ? reason : null} onToggle={() => setOpen((s) => toggle(s, l.id))} />
-                                <Link
+                                <LineName
+                                  line={l}
+                                  reason={l.decision === 'pending' ? reason : null}
+                                  working={<Working line={l} months={run.months} lastYear={run.lastYear} />}
+                                  chart={
+                                    <Link
                                   data-row
                                   href={restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null)}
                                   onClick={() => leave(l.id, restockItemHref(l.itemCode, l.storeCode, data.preview ? data.runDate : null))}
@@ -646,6 +601,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 >
                                   <ChartColumn className="size-3.5" aria-hidden />
                                 </Link>
+                                  }
+                                />
                               </th>
                               <td className={cn(TD, NUM)}>
                                 <LastYear line={l} />
@@ -663,24 +620,17 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                     <Check className="size-3.5" aria-hidden /> Approved
                                   </span>
                                 ) : (
-                                <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                                <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                                 )}
                               </td>
                             </tr>
-                            {isOpen && (
-                              <tr className="border-b border-border/50 bg-muted/25">
-                                <td />
-                                <td colSpan={6} className="py-3.5 pr-6 text-xs leading-relaxed text-muted-foreground">
-                                  <Working line={l} months={run.months} lastYear={run.lastYear} />
-                                </td>
-                              </tr>
-                            )}
                           </Fragment>
                         );
                       })}
                     </tbody>
                   </table>
                 </TableScroll>
+                </Tooltip.Provider>
                 {/* Phone (stock tables audit, Dec 9): the table was 871px in a 358px box, with Send and
                     Approve off screen. People decide one line at a time, so each line is a card. */}
                 <ul aria-label="Restock lines" className="flex flex-col border-t border-border/60 md:hidden">
@@ -690,7 +640,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                     const storeName = l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`;
                     const reason = lookReason(l);
                     const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
-                    const isOpen = open.has(l.id);
                     return (
                       <Fragment key={l.id}>
                         {newStore && !store && (
@@ -713,17 +662,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         )}
                         <li data-kept-id={l.id} className={cn('relative flex cursor-pointer flex-col gap-2.5 border-b border-border/50 px-4 py-3.5 transition-colors duration-150 active:bg-muted/40', selected.has(l.id) && 'bg-primary/[0.06]')}>
                           <div className="flex items-start gap-3">
-                            {canPick && (
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${l.name} at ${l.storeName ?? l.storeCode}`}
-                                checked={selected.has(l.id)}
-                                onChange={() => setSelected((s) => toggle(s, l.id))}
-                                className="relative z-10 mt-1 size-4 accent-[var(--primary)]"
-                              />
-                            )}
                             <div className="min-w-0 flex-1 text-sm">
-                              <LineName line={l} open={isOpen} reason={l.decision === 'pending' ? reason : null} onToggle={() => setOpen((s) => toggle(s, l.id))} />
+                              <LineName line={l} reason={l.decision === 'pending' ? reason : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                             </div>
                             {/* The card opens the product's year of sales, like the row's chart icon on desktop. */}
                             <Link
@@ -740,17 +680,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} />
                               </span>
                             </span>
-                            <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onCheck={() => setOpen((s) => new Set(s).add(l.id))} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                            <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                           </div>
                           <p className="text-xs text-muted-foreground tabular-nums">
                             Last year {l.need == null ? '—' : num(l.need)} · On hand {l.onHand == null ? 'blank' : num(l.onHand)}
                             {l.onTheWay > 0 && ` (+${num(l.onTheWay)} on the way)`} · Buffer {l.safety == null ? '—' : num(l.safety)}
                           </p>
-                          {isOpen && (
-                            <p className="rounded-lg bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                              <Working line={l} months={run.months} lastYear={run.lastYear} />
-                            </p>
-                          )}
                         </li>
                       </Fragment>
                     );
@@ -826,9 +761,6 @@ const NUM = 'pl-4 text-right';
 const DECIDE = 'w-px pl-8 pr-6 text-right';
 // Row boxes stay out of the way until wanted (stock tables audit, Dec 9): shown on the row's hover or
 // focus, always on touch, and for every row once anything is ticked. They keep their space.
-const BOX =
-  'size-3.5 accent-[var(--primary)] transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-hover/head:opacity-100 pointer-fine:group-focus-within/row:opacity-100 focus-visible:opacity-100';
-const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** Whether the suggestions are current (Dec 9 plan, D1): Coop makes them on the 1st and 16th, so there is no
  *  button for that. A store that sent a newer count since turns the chip amber and offers Update suggestions. */
@@ -909,24 +841,6 @@ function Pills({items}: {items: Array<{key: string; dot: string; value: string; 
 }
 
 
-/** One cell of the summary strip. Hairlines between cells, not a card per number. */
-function Stat({i, label, value, sub, valueClassName}: {i: number; label: string; value: string; sub: React.ReactNode; valueClassName?: string}) {
-  return (
-    <div
-      className={cn(
-        'flex flex-col gap-2 border-border/60 px-6 py-5',
-        i % 2 === 0 && 'border-r',
-        i < 2 && 'border-b lg:border-b-0',
-        i === 1 && 'lg:border-r',
-        i === 3 && 'lg:border-r-0',
-      )}
-    >
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className={cn(metricValueClass, 'text-3xl', valueClassName)}>{value}</dd>
-      <dd className="text-xs text-muted-foreground">{sub}</dd>
-    </div>
-  );
-}
 
 function EmptyCard({icon: Icon, title, children}: {icon: React.ComponentType<{className?: string}>; title: string; children: React.ReactNode}) {
   return (
@@ -942,21 +856,12 @@ function EmptyCard({icon: Icon, title, children}: {icon: React.ComponentType<{cl
   );
 }
 
-function Banner({children}: {children: React.ReactNode}) {
-  return (
-    <div role="status" className="flex items-start gap-3 rounded-xl border border-[color-mix(in_oklab,var(--status-warn)_28%,transparent)] bg-[color-mix(in_oklab,var(--status-warn)_7%,transparent)] px-4 py-3 text-sm text-[color-mix(in_oklab,var(--status-warn)_30%,var(--foreground))]">
-      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--status-warn)]" aria-hidden />
-      <p>{children}</p>
-    </div>
-  );
-}
 
 function DecisionCell({
   line: l,
   reason,
   canDecide,
   pending,
-  onCheck,
   onApprove,
   onUndo,
   onDialog,
@@ -965,7 +870,6 @@ function DecisionCell({
   reason: string | null;
   canDecide: boolean;
   pending: boolean;
-  onCheck: () => void;
   onApprove: () => void;
   onUndo: () => void;
   onDialog: (kind: 'edited' | 'rejected') => void;
@@ -1024,10 +928,11 @@ function DecisionCell({
         <>
           {reason ? (
             <TodoChip
-              label="Check"
+              label={`Approve ${num(l.suggested ?? 0)}`}
               tone="var(--status-good)"
-              hint={`${reason}. Opens Coop's working for ${l.name}; then approve, change the number or reject it from the ⋯ menu.`}
-              onClick={onCheck}
+              hint={`${reason}. Sends ${num(l.suggested ?? 0)} to ${l.storeName ? titleName(l.storeName) : `store ${l.storeCode}`}. Hover the reason to see how Coop got it; change or reject it from the ⋯ menu.`}
+              onClick={onApprove}
+              disabled={pending}
               srSuffix={l.name}
             />
           ) : (
@@ -1045,7 +950,6 @@ function DecisionCell({
             name={l.name}
             className="pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100"
             items={[
-              ...(reason ? [{label: 'Approve as suggested', icon: Check, onClick: onApprove, disabled: pending}] : []),
               {label: 'Change the number…', icon: Pencil, onClick: () => onDialog('edited'), disabled: pending},
               {label: 'Reject this line…', icon: X, onClick: () => onDialog('rejected'), disabled: pending, danger: true},
             ]}
@@ -1077,8 +981,9 @@ function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick:
                                     disabled={pending}
                                     aria-label={`Change the ${num(l.suggested ?? 0)} to send for ${l.name}`}
                                     title="Change the number"
-                                    className="rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    className="inline-flex items-center gap-1 rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                   >
+                                    <Pencil aria-hidden className="size-3 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/row:opacity-100" />
                                     {num(l.suggested ?? 0)}
                                   </button>
                                 ) : (
@@ -1089,29 +994,24 @@ function SendValue({line: l, canPick, pending, onEdit}: {line: RunLine; canPick:
 }
 
 /** The line's name: the repeated product line quiet, the shade in ink, the code a step quieter below. Opens the working. */
-function LineName({line: l, open, reason, onToggle}: {line: RunLine; open: boolean; reason: string | null; onToggle: () => void}) {
+function LineName({line: l, reason, working, chart}: {line: RunLine; reason: string | null; working: React.ReactNode; chart?: React.ReactNode}) {
   const {line, shade} = splitName(l.name);
   return (
-    // The whole line opens the product's year of sales, like the chart icon (Dec 9, owner: "clicking
-    // the whole tile… navigate the user to the behavior of clicking this icon"); the chart link is
-    // the row's cover. The working opens from this small toggle (or Check on the decision).
+    // The whole line opens the product's year of sales (the chart link is the row's cover). How Coop got the
+    // number is a hover on the reason and on the Send figure (Dec 10, owner: "Check contains a lot of clicks").
     <span className="block text-left">
       <span className="underline-offset-4 decoration-muted-foreground/50 pointer-fine:group-hover/row:underline" title={l.itemCode}>
         {line && <span className="text-muted-foreground">{line} · </span>}
         <span className="font-medium">{shade}</span>
       </span>
-      <span className="ml-2 inline-flex align-middle">
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={open}
-          className="relative z-10 inline-flex items-center gap-0.5 rounded px-1 text-[11px] text-muted-foreground outline-none transition-[color,background-color,opacity] duration-150 hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 aria-expanded:opacity-100"
-        >
-          {open ? 'Hide working' : 'How Coop got this'}
-          <ChevronDown aria-hidden className={cn('size-3 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]', open && 'rotate-180')} />
-        </button>
-      </span>
-      {reason && <Exception tone="var(--status-warn)">{reason}</Exception>}
+      {chart}
+      {reason && (
+        <Hint hint={<span className="block max-w-sm text-left leading-relaxed">{working}</span>}>
+          <span className="relative z-10 block w-fit cursor-help">
+            <Exception tone="var(--status-warn)">{reason} · why?</Exception>
+          </span>
+        </Hint>
+      )}
     </span>
   );
 }
