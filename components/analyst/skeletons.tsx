@@ -114,14 +114,12 @@ export function OverviewSkeleton() {
                   <Bone className="h-6 w-20 rounded-full" />
                 </div>
               ))}
-              {g === 1 && (
-                <div className="flex flex-wrap gap-2">
-                  {[120, 120, 110, 120].map((w, i) => (
-                    <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
-                  ))}
-                </div>
-              )}
             </div>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2 border-t pt-4">
+          {[168, 168, 168, 168].map((w, i) => (
+            <Bone key={i} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
       </div>
@@ -430,8 +428,8 @@ export function InventorySkeleton() {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {[220, 150, 130, 140].map((w) => (
-          <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+        {[168, 168, 168, 168].map((w, i) => (
+          <Bone key={`${w}-${i}`} className="h-8 rounded-full" style={{width: w}} />
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -557,8 +555,8 @@ export function RestockSkeleton() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {[150, 130, 110, 140].map((w) => (
-            <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+          {[168, 168, 168, 168].map((w, i) => (
+            <Bone key={`${w}-${i}`} className="h-8 rounded-full" style={{width: w}} />
           ))}
         </div>
         <div className="flex gap-8 border-b border-border pb-3">
@@ -799,8 +797,8 @@ export function OrdersSkeleton() {
         <Bone className="h-9 w-60 rounded-lg" />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {[150, 130, 110, 140].map((w) => (
-          <Bone key={w} className="h-8 rounded-full" style={{width: w}} />
+        {[168, 168, 168, 168].map((w, i) => (
+          <Bone key={`${w}-${i}`} className="h-8 rounded-full" style={{width: w}} />
         ))}
       </div>
       <Bone className="h-9 w-[34rem] max-w-full rounded-full" />
