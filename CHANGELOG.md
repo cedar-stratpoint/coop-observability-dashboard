@@ -8,6 +8,38 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Product page: Inventory says vs Watsons says, with the math (Dec 9)
+
+Owner 2026-12-09, from the Flags/Reconcile evaluation: 19 pairs showed 0 sold on Reconcile but 1 to 11 on the
+product page. Audit: not SKU linking (all linked correctly). Reconcile showed Watsons faithfully (no Sep row = 0);
+the product page filled months with no Watsons row from count arithmetic (last on hand + delivered − this on hand)
+but labelled the whole card "sales report". Owner kept the computation and asked that the source be shown:
+
+- **How many sold** is now three columns: Month · **Inventory says** · **Watsons says**. Hover or tap a number:
+  the counts number opens its worked sum per stretch ("Sep 15 count 48 · delivered nothing · Sep 30 count 37 ·
+  48 + 0 − 37 = 11 pieces gone"); the Watsons number says what that month's file holds ("The file is in. It has no
+  sale of … (SKU …) at …"). An amber dot marks **any** difference (owner pick).
+- **Pills per month:** From counts · Watsons · Watsons: none recorded · Watsons not in yet · Not linked ·
+  **Delivery may not be counted yet** (a stretch counted pieces gone right after a delivery, then the next count rose
+  with nothing delivered: Malibu at 473, Sep 5 "sold", back to 10 on Oct 15).
+- A missing Watsons row reads **0 only when that month's whole file is in** (forecast_months), else "not in yet";
+  a product with no SKU says "not linked", never 0. Watsons units are whole-month rows only, the same rule as
+  Reconcile, so the two pages now match.
+- **Chart and Sold last month keep the mix** (Watsons where it has a row, counts otherwise; owner pick) but are
+  labelled per month: bar tooltips name the source, the tile says "Sep 2026 · from counts", and **Sold from** reads
+  "Watsons · Aug · counts · Sep".
+- **All stores:** the counts hover lists the 5 stores with the biggest gap, each with its sum, then "and N more".
+- **Reconcile:** hovering "0 sold" on a counted product reads that store's counts (server action, read-only,
+  store-scope fenced) and shows "Inventory says 11 pieces left the shelf" with the same math.
+- **Chart ⓘ** is now a themed legend card (one line per mark, swatches drawn like the chart) instead of a cream
+  paragraph bubble. Only this ⓘ; the shared InfoTip is unchanged (owner pick). InfoPop gained a `delay` prop.
+
+Code: `countCycles` / `monthCycleMath` / `deliveryLagAfter` in `src/goldline-product.ts` (countedSoldByMonth now
+adds up the cycles, unchanged result), `SoldRow` rows from `buildProductPage(…, loaded)`, `getCountMath` +
+`loadedSalesMonths` in `src/goldline-product-data.ts`, `components/analyst/sold-math.tsx`,
+`app/stock/(reconcile)/audit/count-math-action.ts`. Tests: the real cases (Chill Pill 854, BB Cream 2166,
+Malibu 473) as fixtures. No SQL.
+
 ## Unreleased — Stock tables: Restock, PO form, Inventory (Dec 9)
 
 Owner asked for a table-fixes audit of the Nichido stock pages (Inventory, Restock, Orders) with today's screen beside

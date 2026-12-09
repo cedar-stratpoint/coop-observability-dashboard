@@ -133,7 +133,8 @@ export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo, directLa
             const y = sy(v);
             const h = SOLD_BOTTOM - y;
             const title = d.isForecast ? `${d.label} forecast` : d.label;
-            const lines = d.isForecast ? [`~${v} pcs`, 'recent pace, adjusted by last year'] : [`${v} pcs sold`];
+            const from = d.soldSource === 'sales' ? 'from the Watsons sales file' : d.soldSource === 'counts' ? 'worked out from inventory counts' : d.soldSource === 'mixed' ? 'Watsons + inventory counts' : null;
+            const lines = d.isForecast ? [`~${v} pcs`, 'recent pace, adjusted by last year'] : [`${v} pcs sold`, ...(from ? [from] : [])];
             return (
               <rect key={d.key} x={cx(i) - barW / 2} y={y} width={barW} height={Math.max(0, h)} rx={2.5}
                 fill="currentColor" fillOpacity={d.isForecast ? 0.12 : 0.9}
