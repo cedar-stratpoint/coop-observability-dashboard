@@ -1,5 +1,6 @@
 'use client';
 
+import {Person} from '@/components/analyst/profile/person';
 import {PageHeader, type HeaderStat} from '@/components/analyst/page-header';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
@@ -760,7 +761,11 @@ export function UploadsView({
                         </th>
                         <td className="py-2.5 pr-3 text-xs whitespace-nowrap tabular-nums">
                           {fmtWhen(u.created_at)}
-                          {u.uploaded_by && <span className="block max-w-[14rem] truncate text-[11.5px] text-muted-foreground">{u.uploaded_by}</span>}
+                          {u.uploaded_by && (
+                            <span className="mt-0.5 flex max-w-[14rem] text-[11.5px] text-muted-foreground">
+                              {u.uploaded_by.includes('@') ? <Person email={u.uploaded_by} size={16} /> : <span className="truncate">{u.uploaded_by}</span>}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 pr-3" title={u.reject_reason ?? undefined}>
                           <UploadTodo u={u} />

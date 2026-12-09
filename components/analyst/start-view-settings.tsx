@@ -113,12 +113,8 @@ export function StartViewSettings({
     <Card>
       <CardContent>
         <fieldset className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <legend className="font-heading text-base font-semibold">Starting view</legend>
-            <p className="text-sm text-muted-foreground">
-              Where you land each time you sign in. You can still switch any time from the menu at the top.
-            </p>
-          </div>
+          {/* The section heading and note sit above the card (Settings page, Dec 10). */}
+          <legend className="sr-only">Starting view</legend>
 
           <div className="flex flex-col gap-2">
             <Option
@@ -127,7 +123,7 @@ export function StartViewSettings({
               disabled={saving}
               onChoose={choose}
               label="Where I left off"
-              caption={lastName ? `The last view you used — right now that’s ${lastName}` : 'The last view you used'}
+              caption={lastName ? `The last view you used, right now that’s ${lastName}` : 'The last view you used'}
               badge={
                 <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                   <History className="size-3.5" />
