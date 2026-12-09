@@ -188,7 +188,7 @@ export function GoldlineRestockInputs({data}: {data: RestockViewData}) {
                     options={[
                       {value: 'all', label: 'All', count: counts.all, hint: 'Every store and product line the run looks at'},
                       {value: 'ready', label: 'Ready', count: counts.ready, dot: 'var(--status-good)', hint: 'Has a count, last year\'s sales and nothing blocking it'},
-                      {value: 'held', label: 'Check data first', count: counts.held, dot: 'var(--status-warn)', hint: 'Waits out of the run until its data is fixed'},
+                      {value: 'held', label: 'Needs data', count: counts.held, dot: 'var(--status-warn)', hint: 'Waits out of the run until its data is fixed'},
                     ]}
                   />
                 </div>
@@ -367,7 +367,7 @@ function MonthStrip({year, storeYear, months, lastYear, inWindow, safety, storeL
               <i className="mt-1 inline-block size-2.5 shrink-0 rounded-[2px] bg-[var(--status-warn)]" aria-hidden /> Missing: that month&apos;s POS Sales Data isn&apos;t loaded yet.
             </li>
             <li className="flex items-start gap-2">
-              <span className="mt-0.5 shrink-0 font-semibold text-foreground">Safety</span> An extra month of stock on top, set in Restock settings.
+              <span className="mt-0.5 shrink-0 font-semibold text-foreground">Buffer</span> An extra month of stock on top, set in Restock settings.
             </li>
           </ul>
         </GuidePop>
@@ -426,7 +426,7 @@ function MonthStrip({year, storeYear, months, lastYear, inWindow, safety, storeL
                           {m.loaded ? compact(m.units) : 'Missing'}
                         </span>
                         <span className={cn('text-[11px] font-semibold', safety.has(m.month) ? 'text-foreground' : 'invisible')} aria-hidden={!safety.has(m.month)}>
-                          Safety
+                          Buffer
                         </span>
                       </span>
                     </button>
@@ -493,8 +493,8 @@ function StoreTable({rows, onPick}: {rows: RestockViewData['stores']; onPick: (c
             <th scope="col" className={TH} title="Lines ready for the run, of every line the store has">
               Ready
             </th>
-            <th scope="col" className={cn(TH, 'text-right')} title="Lines held out of the run until their data is fixed">
-              Check data first
+            <th scope="col" className={cn(TH, 'text-right')} title="Lines held out of the suggestions until their data is fixed">
+              Needs data
             </th>
             <th scope="col" className={cn(TH, 'pr-4 text-right')} title="Units sold last year in the window, on ready lines">
               Sold last year
@@ -555,7 +555,7 @@ function LineTable({rows, months, safety, store, asOf}: {rows: RestockViewData['
               </th>
             ))}
             <th className={cn(TH, 'text-right')}>Need</th>
-            <th className={cn(TH, 'text-right')}>Safety</th>
+            <th className={cn(TH, 'text-right')}>Buffer</th>
             <th className={cn(TH, 'pr-4')}>Status</th>
           </tr>
         </thead>
@@ -634,7 +634,7 @@ function RestockSettingsDialog({company, initial, onClose}: {company: string | n
             <span className="text-xs text-muted-foreground">Starting the month after the run.</span>
           </label>
           <label className="flex flex-col gap-1.5 text-sm">
-            <span className="font-medium">Safety months</span>
+            <span className="font-medium">Buffer months</span>
             <input id="forecast-safety" type="number" inputMode="numeric" min={0} max={wn || MAX_WINDOW_MONTHS} value={safetyMonths} onChange={(e) => setSafety(e.target.value)} className={FIELD} disabled={pending} />
             <span className="text-xs text-muted-foreground">Last year&apos;s final months of the window.</span>
           </label>

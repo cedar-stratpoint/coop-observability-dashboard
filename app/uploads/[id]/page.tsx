@@ -288,6 +288,7 @@ export default async function Page(props: {params: Promise<{id: string}>; search
       productNames={productNames}
       rowNames={rowNames(extraction?.data?.rows ?? [], upload.form_version, extraction?.page)}
       inventoryHref={inventoryHref}
+      decideStore={snap?.store_code ?? null}
       committedHead={snap}
       catalog={catalog}
       pageStrip={pageStrip}

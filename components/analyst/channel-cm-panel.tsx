@@ -5,7 +5,8 @@ import {cn} from '@/lib/utils';
 import {DialogShell} from './breakdown-modal';
 import {fmtPlan} from '@/src/plan-compute';
 import {CHANNEL_NAME, fmtMarginPct, monthText, type ChannelId} from '@/src/plan-channel-margin';
-import {pctOfGmv, shown, waitingFor, type ChannelWaterfall, type CmLine, type CmValue} from '@/src/plan-cm3';
+import {pctOfGmv, shown, splitThatAddsUp, waitingFor, type ChannelWaterfall, type CmLine, type CmValue} from '@/src/plan-cm3';
+import type {MarketplaceSplit} from '@/src/plan-gmv';
 
 // BHR-13: one channel's month from GMV down to CM3 (Syl, 2026-12-04: "click a month" to see which line makes CM3 negative). Opened from a channel
 // card's month box or a row of its "See all months" table; read-only for everyone (viewers too). The lines are src/plan-cm3.ts's waterfall, the
@@ -32,8 +33,10 @@ export const fmtK = (raw: number) => { const v = shown(raw) as number; return `$
 const neg = (v: number | null) => (shown(v) ?? 0) < 0;
 
 /** The waterfall lines as a table (also used by tests): label, ₱'000, % of GMV; a waiting line says what to fill in one cell. */
-export function CmWaterfallTable({channel, w}: {channel: ChannelId; w: ChannelWaterfall}) {
+export function CmWaterfallTable({channel, w, split = null}: {channel: ChannelId; w: ChannelWaterfall; /** Marketplace only: GMV by Shopee / Lazada. */ split?: MarketplaceSplit | null}) {
   const gmv = w.gmv.value;
+  // v1.42.0: Shopee and Lazada under Marketplace GMV (the GMV only, not the cost lines), only when they add up to the GMV shown.
+  const parts = channel === 'gmv_marketplace' ? splitThatAddsUp(gmv, split) : null;
   // GMV and each cost line name what they wait for; a subtotal (CM1, CM2, CM3) waits for the lines above it, so it just says waiting.
   const waitText = (v: CmValue, total?: boolean) => (total || !v.missing.length ? 'waiting' : `waiting, ${waitingFor(v.missing)}`);
   return (
@@ -49,7 +52,7 @@ export function CmWaterfallTable({channel, w}: {channel: ChannelId; w: ChannelWa
         {rows(channel, w).map((r) => {
           const v = w[r.line];
           const pct = r.line === 'gmv' ? (v.value !== null && v.value > 0 ? 100 : null) : pctOfGmv(shown(v.value), gmv);
-          return (
+          const row = (
             <tr key={r.line} data-cm-line={r.line} className={cn('border-t border-border', r.total && 'font-semibold')}>
               <th scope="row" className={cn('py-1.5 pr-2 text-left', r.total ? 'font-semibold' : 'pl-2.5 font-normal')}>{r.label}</th>
               {v.value === null
@@ -60,6 +63,21 @@ export function CmWaterfallTable({channel, w}: {channel: ChannelId; w: ChannelWa
                   </>}
             </tr>
           );
+          if (r.line !== 'gmv' || !parts) return row;
+          return [row, ...(['shopee', 'lazada'] as const).map((ch) => {
+            const v = parts[ch];
+            return (
+              <tr key={ch} data-cm-split={ch} className="text-[12.5px] text-muted-foreground">
+                <th scope="row" className="py-1 pl-5 pr-2 text-left font-normal">{ch === 'shopee' ? 'Shopee' : 'Lazada'}</th>
+                {v === null
+                  ? <td colSpan={2} className="py-1 pl-2 text-right">—</td>
+                  : <>
+                      <td className="whitespace-nowrap py-1 pl-2 text-right">{fmtK(v)}</td>
+                      <td className="whitespace-nowrap py-1 pl-2 text-right">{(() => { const p = pctOfGmv(v, gmv); return p === null ? '—' : fmtMarginPct(p); })()}</td>
+                    </>}
+              </tr>
+            );
+          })];
         })}
       </tbody>
     </table>
@@ -67,7 +85,7 @@ export function CmWaterfallTable({channel, w}: {channel: ChannelId; w: ChannelWa
 }
 
 /** The panel: title, what the month is (so far / partial), the waterfall, the CM3 target, and the way into the worksheet's CM3 row. */
-export function ChannelCmPanel({channel, month, current, actual, target, onClose, onOpenPnl}: {channel: ChannelId; month: string; current: boolean; actual: ChannelWaterfall; target: ChannelWaterfall; onClose: (refocus: boolean) => void; onOpenPnl: () => void}) {
+export function ChannelCmPanel({channel, month, current, actual, target, split = null, onClose, onOpenPnl}: {channel: ChannelId; month: string; current: boolean; actual: ChannelWaterfall; target: ChannelWaterfall; /** Marketplace only: this month's GMV by Shopee / Lazada (shown when it adds up). */ split?: MarketplaceSplit | null; onClose: (refocus: boolean) => void; onOpenPnl: () => void}) {
   const partial = actual.gmv.partial || actual.cm3.partial;
   const tag = monthText(month);
   const sub = [CHANNEL_SUB[channel], current ? `${tag.split(' ')[0]} so far` : '', partial ? `partial: some ${tag.split(' ')[0]} figures are not complete yet` : ''].filter(Boolean).join(' · ');
@@ -81,7 +99,7 @@ export function ChannelCmPanel({channel, month, current, actual, target, onClose
         </div>
         <button type="button" aria-label="Close" onClick={() => onClose(true)} className="-mr-1 -mt-1 inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary max-md:size-11"><X className="size-4" aria-hidden /></button>
       </div>
-      <CmWaterfallTable channel={channel} w={actual} />
+      <CmWaterfallTable channel={channel} w={actual} split={split} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-2.5 text-[13px]">
         <span className="tabular-nums text-muted-foreground" data-testid="cm-target">CM3 target <b className={cn('font-semibold text-foreground', neg(t) && 'text-[var(--status-crit)]')}>{t === null ? 'not set' : fmtPlan('php', t)}</b></span>
         <button type="button" onClick={onOpenPnl} data-testid="cm-open-pnl" className="inline-flex min-h-11 items-center rounded-md px-1 font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary">Open in the P&amp;L ›</button>

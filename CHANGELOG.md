@@ -8,6 +8,103 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P5: the pages these connect to (Dec 9)
+
+Owner approved pages 10 and 12 of the mockups and left Flags (page 11) as it is.
+- **Action feed** (page 10): works from the newest half month two stores counted (`pickCurrentPeriod`), and a count
+  inside it or newer counts (`isCurrentCount`). Fixes "473 has no form for Sep 16 to 30" when 473 had 223 counted
+  rows; the real gaps for Oct 1 to 15 are 854 and 2166. Send today and Running low are Inventory's own lists (same
+  board), so the numbers match; Running low says **Decide on Restock** when Restock has a suggestion waiting, else
+  **Send** (open call Q3, default applied). One table with group rows (Counts missing, Send today, Running low,
+  Numbers to check, Not selling) instead of tiles; buttons in the step colours; filter, search and page in the URL.
+- **After a count is committed** (page 12): "② Next: Decide for 854 →" in Decide green on the committed banner and
+  the batch review banner (opens that store on Restock), and "Next: Decide on Restock" on the Scan filed card.
+- **Words on connected pages**: product page Send today, Has enough, Running low; Restock for one product says
+  Buffer; Supply settings "send by" and "make more by"; Ask Coop's page notes for Inventory and Overview.
+
+## Unreleased — Stock pages first glance, P4: Overview says what's waiting in stock too (Dec 9)
+
+Approved Overview mockup ("One list of everything that needs you, scans and stock together"):
+- **Needs you in two groups**: Scans (flags that block a commit, pages to review, products to link) and Stock
+  (restock lines to decide, approved lines not sent, deliveries to record), each a card with its job in the job colour,
+  then the Count › Decide › Ship › Receive strip. Same counts as the drawer and the strip.
+- **Stock on hand** (₱3.64M, "₱136K of it running low", opens Inventory) replaces Gross sales, which moved almost
+  exactly with Net (owner ticked it). Streams in on its own and is cached, so Overview doesn't wait for it; one shared
+  formatter (`stockPeso`) so it reads the same as Inventory's value line.
+- **Plain words**: "vs ₱21.7M in August" instead of "the period before" (whole months only). Open call Q2, default
+  applied: "158 flags block a commit" stays, matching the Flags page the owner left as is.
+- **Freshness said once**: a chip "Watsons sales to September" and "October and November aren't in yet".
+- Skeleton redrawn (two job groups and the strip).
+
+## Unreleased — Stock pages first glance, P3: Orders as one list (Dec 9)
+
+Approved Orders mockup ("One list of orders that says what arrived and what to do about it"):
+- **One list of every purchase order**, newest first (`listOrders`), instead of month → date → order. Each row: store
+  and PO, from which Restock half month, Sent, Arrival with "Arrived, not recorded yet", products, value, a received
+  bar, and its job: **Record received** (amber) once the arrival date has passed, "Due Dec 12" while on the way, a
+  green Received when done. Opens on "Arrived, to record" when there are any; status filter, search and page in the URL.
+- **Open call Q1, default applied**: a PO lists its own lines and says "60 more products sent without a PO" when the
+  same store got other shipments that day (the Dec 1 delivery to 854: 12 on PO-0003, 60 from Inventory).
+- Shared page header and the step strip with Receive lit. The old `/stock/orders/date/…` and `?date=` links land on the
+  list. The order page goes back to the list ("Orders", as you left it) and says "Decisions on Restock" and "From the
+  first December half on Restock". The empty state tells the Decide · Ship · Receive trip. Skeleton redrawn.
+
+## Unreleased — Stock pages first glance, P2: Inventory reads at a glance (Dec 9)
+
+Approved Inventory mockup ("Same numbers, plain names, and the table on the first screen"):
+- **Shared page header**: icon, "What every store holds, from its latest count · 326 stores", the store picker,
+  Supply settings as a quiet icon, and **Record shipment** as the one main button.
+- **Pills, not tiles**: Send today · Running low · Warehouse short · Make more soon in one row (about 150px less),
+  each with a hover that says what it means with a real product; a click filters the table. The stock value card
+  is one quiet line beside them ("₱3.64M on hand at selling price · ₱136K of it running low", details on hover).
+- **Names that say the job**: Ship now → Send today (rows: **Send**), Reorder now → Running low, Produce soon →
+  Make more soon, "produce by" → "make more by", "Ship by" → "Send by".
+- **Rows read as words**: "11 back · 10 shelf"; the months under the 3-month figure moved into its hover; code font
+  only for item codes. Loading skeleton redrawn to match.
+- Not done from the mockup: **Send all 34** on the group. It would record dozens of shipments across stores in one
+  click; left for a separate decision.
+
+## Unreleased — Stock pages first glance, P1: Restock without Make run (Dec 9)
+
+Owner 2026-12-09 ("what does Make run do, is it necessary?") chose option A: automatic.
+- **No Make run button.** pg_cron (`supabase/nichido/p17_restock_schedule.sql`) asks the new protected
+  `/api/goldline/restock-run` to make each company's suggestions on the 1st and 16th at 09:30 Manila, reusing
+  the scan pump's vault URL and secret. Same `makeRestockRun`, so decided lines keep their numbers.
+- **Freshness chip** under the suggestions line: green "Up to date", or amber "N stores sent newer counts" with
+  **Update suggestions** (the old confirm dialog, reworded). With no suggestions yet, admins get "Make them now".
+- **Words** (approved Words page): tabs Suggestions · Data check · Accuracy (URLs unchanged); "Enough stock to
+  last until March, based on last year's January to March sales"; "12 of 12 approved as suggested" instead of
+  Hit rate 100%; Has enough, Needs data, Buffer.
+- **One store** opens on what's left to decide and shows only that store's numbers; the group button reads
+  "Approve 32 as suggested"; approving lands as a toast with Undo.
+- **Ready to send** filter (`?show=ready`), the Ship step's target, lists approved lines with no PO yet.
+
+## Unreleased — Stock pages first glance, P0: one set of stock counts and the step strip (Dec 9)
+
+Owner 2026-12-09 approved the stock-page mockups ("Stock pages mockups.pdf", plan
+`docs/plans/2026-12-09-stock-pages-first-glance.md`). P0 is the shared base the other phases build on:
+- **One source for the stock to-dos** (`src/goldline-stock-jobs.ts`, pure counts in `src/goldline-steps.ts`):
+  scan pages waiting, this half month's lines to decide, approved lines with no PO, PO lines on the way,
+  and POs that arrived but aren't recorded. Cached a minute; any stock write drops it (new `glTags.stock`).
+- **Count › Decide › Ship › Receive strip** on Inventory, Restock (every tab) and Orders. Each step is a link
+  in its job colour (Count red, Decide green, Ship amber, Receive blue); on hover or focus it fills with that
+  colour and its words change to where it goes ("Go to Restock →", owner: "with contrasting colours of course
+  so it's memorable"). The page's own step is lit and not a link. Same width before and after the swap, so
+  nothing shifts; reduced motion keeps only the fade. Inventory's "N scans not in yet" moved into its lit
+  Count step, and its Restock button went (the strip goes there).
+- **Drawer counts for Restock and Orders**: lines to decide (blue) and deliveries to record (amber), from the
+  same counts.
+
+## Unreleased — Ask Coop fully hidden in the Nichido (non-Zoomy) view (Dec 9)
+
+Owner ask: hide Ask Coop for now when a user switches to the Nichido view. The rail pill and `/api/chat` (403) were already
+fenced to Zoomy, but two entry points leaked into non-Zoomy views: the floating ✨ "Ask coop" FAB (bottom-left, desktop) and the
+⌘K / Ctrl+K shortcut, which opened a drawer whose every question then failed with the 403. **Decision:** gate at the one place all
+entry points route through — `CoopChatProvider` takes `enabled` (shell passes `isZoomy`); when false it renders no FAB, no drawer
+and binds no ⌘K. Covers the Goldline/Nichido view and the data-blind Coop Admin view alike. Turning it back on for Nichido later =
+pass `enabled` for that view, but the chat reads only Zoomy digests, so it needs a Nichido data source first. Checked locally
+as `DEV_AUTH_AS=goldline:company_admin` (no FAB, ⌘K does nothing) and as Zoomy (FAB + ⌘K open the chat). Code:
+`components/analyst/coop-chat.tsx`, `components/analyst/dashboard-shell.tsx`.
 ## Unreleased — PageHeader: modern page titles, first on Uploads (Dec 9)
 
 Owner 2026-12-09, on the title + ⓘ from #996: "I don't like it… it just turned into a (i) tooltip. For titles
@@ -152,6 +249,70 @@ adds up the cycles, unchanged result), `SoldRow` rows from `buildProductPage(…
 `app/stock/(reconcile)/audit/count-math-action.ts`. Tests: the real cases (Chill Pill 854, BB Cream 2166,
 Malibu 473) as fixtures. No SQL.
 
+## Unreleased — P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (Dec 9)
+
+**Decision (owner 2026-12-09): the P&L is on Gross.** The Health Report's Marketplace GMV summed each channel's `revenue`; the backend's
+digests from Dec 14 keep Lazada `revenue` = Net (price − Zoomy's seller voucher), so Marketplace GMV would have quietly dropped to Net.
+`marketplaceCells` now sums each channel's `gross ?? revenue` (the rollup's gross = Σ day.gross ?? day.revenue), so past months, whose
+gross equals their revenue, do not move. Partial / gap rules are unchanged.
+
+Owner ask: "pwede din ba sa breakdown na ito mapakita ung lazada and shopee na initial values lang?" The Marketplace CM panel (a
+Marketplace month box or a See all months row) now shows two muted, indented rows under GMV, **Shopee** and **Lazada** (₱'000, % of
+GMV): the GMV split only, not the cost lines. **The split shows only when Shopee + Lazada equals the GMV on screen within ₱1**: a closed
+month's frozen snapshot or an owner override can differ from the live split, and then no split is better than one that doesn't add up.
+Same month buckets as the GMV (`marketplaceSplit`, no extra read), returned beside the GMV by `getGmvActualsSynced` / `getPlanReport`
+as `mpSplit` and passed page → `HealthReportView` → `ChannelCmPanel` like `webNet`. Code: `src/plan-gmv.ts`, `src/plan-data.ts`,
+`src/plan-cm3.ts` (`splitThatAddsUp`), `components/analyst/channel-cm-panel.tsx`, `components/analyst/health-report-view.tsx`,
+`app/health-report/page.tsx`; tests in `test/plan-gmv.test.ts`, `test/channel-cm-panel-render.test.tsx`.
+
+## Unreleased — Lazada bar shows how its revenue is worked out (Dec 9)
+
+Owner 2026-12-09, pointing at the Lazada bar in Compare channels: "dito dapat may tooltip". An ⓘ beside Lazada's value (Revenue, both
+the date-range and weekly views, Gross or Net) now opens the working: Gross (order price before vouchers) − Zoomy's vouchers & LazCoins =
+Net (Lazada Seller Center's Revenue), the row on screen in bold. Same pattern as Offline's event-cost breakdown (`OfflineNetTip`). Older
+weekly digests with no voucher split say Gross and Net are the same. Code: `components/analyst/lazada-revenue-breakdown.tsx`.
+
+## Unreleased — Weekly view: Lazada Gross from the digest's per-day gross (Dec 9)
+
+Companion to the backend release of coop-pipeline #54/#55 (owner "go backend", 2026-12-09): weekly digests built from now on keep Lazada
+revenue as **Net** (price − Zoomy's own vouchers and LazCoins, Seller Center's Revenue) and add a per-day `gross` (price before vouchers).
+Without this, the WEEKLY view's Lazada "Gross" would have shown the Net figure, because it took the digest's revenue as gross. Now
+`channelMetrics` sums `digest.daily.lazada[].gross` (`dailyGross`, falling back to revenue for older digests, whose revenue is already
+price), and `NET_HINT_WEEK` says Lazada Net is after Zoomy's vouchers for weeks built from Dec 2026. Code: `src/custom-range.ts`
+(`dailyGross`, tested), `components/analyst/channel-compare.tsx`, `components/analyst/revenue-basis-switch.tsx`.
+
+## Unreleased — Lazada Gross vs Net; compare uses live for both spans (Dec 9)
+
+After Lazada went live (entry below), its Gross and Net were the same number (Σ price − voucher_seller). **Owner decision (2026-12-09,
+option A): Lazada Gross = Σ `price` (item price before any voucher, the old formula); Net = Σ (`price` − `voucher_seller`)**, i.e. after
+Zoomy-funded vouchers including LazCoins, equal to Lazada Seller Center's "Revenue". Platform vouchers are NOT taken off. Evidence from
+the Lazada finance API (Nov 2026, read-only): Lazada credits the full item price (Item Price Credit ₱41,949) and does not charge platform
+vouchers back; Zoomy's own vouchers are charged (LazCoins Discount ₱1,469 + Promotional Charges Vouchers ₱1,400). Nov 1-30 2026:
+Gross ₱41,902.77, Net ₱39,187.78. Payout after all fees (≈ ₱18,698) is a separate Health Report / P&L item, parked.
+- Live day rows carry an optional `gross` (`DaySales`, the `DigestDocument.daily` mirror; additive). The rollup sums `day.gross ?? day.revenue`
+  over covered days (digest days have no gross, and their revenue is already Σ price), so By channel and every Over time bar get their own
+  days' gross. Orders, units and AOV stay on Net. The live cache key moved to `lazada-live-orders-v2` so no v1 entry without gross is read.
+- Compare fix: the live fetch now covers the span before as well (`readWindow` in `src/sales-range.ts`: the dates shown plus `previousSpan`),
+  so "Compare with the span before" no longer compares live Lazada with the older digest basis. Still one fetch; All time has no span before,
+  so it fetches nothing extra.
+- Net ⓘ (owner: "lagyan mo ng tooltip ung net"): Compare channels' ⓘ shows `NET_HINT` on Revenue · Net, per channel in plain words
+  (Offline after discounts minus event costs; Website what customers paid; Lazada after Zoomy's own vouchers and LazCoins; Shopee has no
+  voucher split, so Net equals Gross). The weekly view says Shopee and Lazada Net equal Gross there (the digest has no voucher split).
+
+## Unreleased — Lazada live on the Sales range view, matching Seller Center (Dec 9)
+
+Two gaps: Lazada only arrived with the weekly digest (the open week, Dec 7-13, was empty), and Coop's Lazada revenue was Σ `order.price`
+including Zoomy's own seller vouchers (Nov 2026: Coop ₱41,903 vs Seller Center ₱39,343). **Decision: read Lazada on demand, not a stored
+table.** The dashboard server now calls Lazada `/orders/get` for the dates shown (up to today), with `LAZADA_APP_KEY` / `LAZADA_APP_SECRET`
+(server-only) and the access token READ from `marketplace_tokens` (the backend keeps rotating it; the dashboard never refreshes or writes
+it). No new table, no worker change: the result is one synthetic per-day run created now, so the existing rollup lets it win over the
+digests day by day. **Formula = Seller Center's "Revenue":** per PH day of `created_at`, over orders not canceled/returned/failed,
+revenue = Σ (`price` − `voucher_seller`), orders = count, units = Σ `items_count` (fixture of the Nov audit: ₱39,187.78; the ₱155 left vs
+Seller Center is one canceled order Lazada still counts, accepted). On the range view Lazada's Gross and Net both show this figure (the
+rollup's marketplace gross = revenue). Only numeric/status/date fields are read; buyer fields are dropped at the fetch. Cached 10 min per
+date range; env unset, token missing/expired, 429 or any API error falls back to the stored digests (a failure is not cached). Not in
+scope: the weekly picker's digest cards, Ask Coop's Lazada numbers. Plan: `knowledge/tasks/2026-12-09-lazada-live-sales-plan.md`.
+Code: `src/lazada-live.ts` (pure, `test/lazada-live.test.ts`), `src/lazada-live-data.ts`, `src/sales-range-load.ts`.
 ## Unreleased — Stock tables: Restock, PO form, Inventory (Dec 9)
 
 Owner asked for a table-fixes audit of the Nichido stock pages (Inventory, Restock, Orders) with today's screen beside
@@ -193,6 +354,68 @@ Display only: nothing changes in what is saved or how the run is computed.
 - **Shared:** `Figure` and `CODE` in `table-parts.tsx`; `DateField` takes a `min` date.
 - **Drawer:** the floating Ask coop button no longer covers Settings at the bottom of the rail (the rail keeps the
   button's room clear).
+
+## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
+
+Owner 2026-12-07: "bakit naging net ung data ng shopee, gross ung naeexport natin" and "gawin mo din default ang gross". Shopee's stored
+revenue is the Product Overview export's "Sales (Confirmed Order)", Shopee's own sales total before its fees, so like Lazada it is its own
+gross; no channel reads "—" in Gross for a lack of source any more. The Gross | Net switch now opens on **Gross** (weekly view and range
+view). Net is unchanged and one click away; Offline's net-after-event-costs note still shows only on Net. Open point: whether Shopee's
+"Sales" is before or after vouchers is not stated in the export.
+
+## Unreleased — Lazada shows its Gross on Compare channels (Dec 7)
+
+Owner 2026-12-07: "it's coming from the Lazada API, I don't see why we can't get Lazada gross". Right: every Lazada figure Coop stores
+(digest `netRevenue`, the per-day series, `marketplace_daily_sales`) is Σ Lazada `order.price` of live orders, which is the item price
+**before vouchers** (C1 finding, `knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`). Owner option A (2026-12-04): Lazada gross = that
+figure. So Gross now shows it (weekly view, By channel and Over time on the range view); only Shopee reads "—". Lazada's Net still shows the
+same figure until the true net (after seller vouchers) lands with the backend's per-day stamping (backend PR #42). No SQL, no new read.
+
+## Unreleased — Website shows its Gross on the weekly Sales view (Dec 7)
+
+Owner 2026-12-07: Sales → Compare channels → Revenue → Gross showed "—" for Website on a week ("not in the weekly digest; pick dates to see it").
+The stamped digest has no gross, so the week view now reads the week's CRM orders (the same source and rule as the date-range view:
+`websiteRangeMetrics`, Σ line price × quantity before discounts) and passes it in as `websiteGross`. Fail-soft: a CRM read error keeps "—"
+with "could not read the week's website orders". Net, totals and the other channels are unchanged.
+
+## Unreleased — "Drivers" is now "Transport" (BHR-15 follow-up, Dec 7)
+
+Owner 2026-12-07: Syl's "drivers" means getting stock and the booth to events, so the 4th Event costs line reads **Transport** (driver fees, gas, toll) on the worksheet, the breakdown modal, the Events card tip, the Sales Offline breakdown and Ask Coop. Label only: the saved line keeps its id `event_drivers`, so no SQL and no data change.
+
+## Unreleased — Event costs broken into 4 lines, Offline net after event costs (BHR-15)
+
+Syl 2026-12-04 (ask 5 of `knowledge/tasks/2026-12-04-syl-5-asks-plan.md`): "Offline net after rent, Ditas, drivers, samples" ("Makita natin yung
+net"), said on the Sales Gross / Net screen. Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-15-event-costs-breakdown-offline-net.md`,
+plan `knowledge/tasks/2026-12-07-bhr-15-plan.md`, approved mockup (owner "ok").
+
+- **Decision: Event costs stays a stored, typed line; the SQL rolls the 4 new lines up into it.** New typed lines `event_rent` (booth / venue
+  rent), `event_manpower` (Ditas & manpower), `event_drivers`, `event_samples` (₱). `plan_set_actual` (supabase/plan_report.sql), after a save
+  of one of them, in the same transaction: all 4 stored = `event_costs` is their sum; some = `event_costs` is cleared (waiting); none =
+  `event_costs` is left as typed. Both roll-up writes are logged (reason "Sum of the 4 event cost lines" / "Waiting for all 4 event cost lines").
+  Why not a computed total (withTotals): it overwrites a stored parent, so every month typed as one total before would have gone blank. This way
+  CM2 / CM3 / EBITDA / cash, Close month (still the 21 lines), the channel cards and `get_plan_pnl` read `event_costs` unchanged, and a month
+  nobody splits changes nowhere. A month with any of the 4 lines refuses `event_costs` typed directly (`event_costs_split`).
+  `rollUpEventCosts` / `setLine` (src/plan-compute.ts) are the same rule for the page, so the grid and the breakdown modal move at once.
+- **Worksheet:** the 4 lines sit under row 61 as sheet rows 61.1 to 61.4 (`actualOnly`: no target, never a workbook row number; the loader and
+  every target path skip them via `holdsTarget`). Row 61's ACTUAL is worked out ("= 4 lines below"); a month typed as one total shows
+  "one total · Split" (the cell opens the breakdown modal on the 4 lines; typing one is the Split), a part-typed month shows "waiting". The
+  breakdown modal on Event costs lists the 4 lines, each editable, and says why the total waits; its Result can't be typed until all 4 are in
+  (one line alone never lands a total). Undo of a split puts the one total back. History offers no Revert on an Event costs entry while its
+  month has any of the 4 lines ("Follows its 4 lines: change those.") and keeps it when there are none (the way back to a one-number total).
+  A line value Coop works out for a typed result is saved in whole centavos.
+  Fill in walks the 4 lines in Event costs' place. Row 61's target (# events × cost per event) is unchanged.
+- **Health Report Events card:** net = Events GMV − Event costs, labelled "net after event costs" ("net waiting, fill Event costs" when the
+  month has none); margin = (net − Events COGS) ÷ net; its tip lists the 4 lines (src/plan-channel-margin.ts). CM numbers unchanged.
+- **Sales → Compare channels → Net → Offline** (weekly view, and By channel and every Over time bar on the range view, each bar its own days,
+  so one card never shows two Offline nets): POS net − the event costs of the dates shown
+  (src/offline-event-costs.ts): a whole month takes its Event costs (its 4 lines when it is the only month), part of a month takes its share
+  by Manila days, a month with no Event costs yet is named in a note ("… event costs are not in yet, so this net is high for those days"),
+  days before the plan are not taken out; 3 or more such months read as one span ("Aug 1 – Nov 30 … (4 months)"). An Over time bar with a
+  month not in yet is partial and says why. An ⓘ beside the Offline value lists the breakdown and says the totals at the top use POS net.
+  Gross, totals, orders and AOV unchanged. Read by
+  `getEventCostRows` (src/plan-data.ts, cached under PLAN_TAG; a line save now expires PLAN_TAG); mock mode or a failed read = POS net, no note.
+- **SQL to apply by hand:** only `plan_set_actual` changes (create or replace, same signature): `knowledge/tasks/2026-12-07-staging-bhr15.sql`,
+  then `2026-12-07-prod-bhr15.sql` with the co-worker's OK. Data catalog updated (tables.md `plan_actuals`, pages.md `/` and `/health-report`).
 
 ## Unreleased — Every event has its own stock (Dec 6)
 

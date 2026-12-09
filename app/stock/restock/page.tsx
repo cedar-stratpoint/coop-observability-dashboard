@@ -9,6 +9,8 @@ import {GoldlineRestockRun} from '@/components/analyst/goldline-restock-run';
 import {GoldlineHitRate} from '@/components/analyst/goldline-hit-rate';
 import {UnderlineTabs} from '@/components/analyst/underline-tabs';
 import {RestockTabSwitch} from '@/components/analyst/restock-tab-switch';
+import {StepStrip} from '@/components/analyst/step-strip';
+import {NO_JOBS, stockJobs} from '@/src/goldline-stock-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,32 +40,40 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const hits = tab === 'hits';
   // Window, safety and the run itself are company-wide: only roles without a store scope change them.
   const companyWide = canEditData(ctx.role) && !scope;
-  const nav = <RestockTabs tab={hits ? 'hits' : inputs ? 'inputs' : 'run'} store={store ?? null} asOf={runDate !== today ? runDate : null} />;
+  // The Count › Decide › Ship › Receive strip sits above the tabs on every tab (Dec 9 plan, D4).
+  // Loads alongside each tab's data (cached a minute), never before it.
+  const jobsP = stockJobs(ctx.companyId, scope).catch(() => NO_JOBS);
+  const navFor = (jobs: Awaited<typeof jobsP>) => (
+    <div key="restock-nav" className="flex flex-col gap-5">
+      <StepStrip page="restock" jobs={jobs} />
+      <RestockTabs tab={hits ? 'hits' : inputs ? 'inputs' : 'run'} store={store ?? null} asOf={runDate !== today ? runDate : null} />
+    </div>
+  );
 
   if (hits) {
     const r: HitRange = range === 'all' ? null : range === '12' ? 12 : 6;
-    const data = await getHitRate(ctx.companyId, scope, r);
+    const [data, jobs] = await Promise.all([getHitRate(ctx.companyId, scope, r), jobsP]);
     return (
       <RestockTabSwitch view="hits">
-        <GoldlineHitRate data={{...data, nav}} />
+        <GoldlineHitRate data={{...data, nav: navFor(jobs)}} />
       </RestockTabSwitch>
     );
   }
 
   if (inputs) {
-    const data = await getForecastData(ctx.companyId, runDate, store ?? null, scope);
+    const [data, jobs] = await Promise.all([getForecastData(ctx.companyId, runDate, store ?? null, scope), jobsP]);
     return (
       <RestockTabSwitch view="inputs">
-        <GoldlineRestockInputs data={{...data, company: ctx.companyId, today, preview: runDate !== today, canEditSettings: companyWide, nav}} />
+        <GoldlineRestockInputs data={{...data, company: ctx.companyId, today, preview: runDate !== today, canEditSettings: companyWide, nav: navFor(jobs)}} />
       </RestockTabSwitch>
     );
   }
-  const data = await getRestockRun(ctx.companyId, runDate, store ?? null, scope);
+  const [data, jobs] = await Promise.all([getRestockRun(ctx.companyId, runDate, store ?? null, scope), jobsP]);
   return (
     <RestockTabSwitch view="run">
       <GoldlineRestockRun
         key={`${store ?? 'all'}|${runDate}`}
-        data={{...data, company: ctx.companyId, runDate, today, preview: runDate !== today, canDecide: canEditData(ctx.role), canMakeRun: companyWide, nav}}
+        data={{...data, company: ctx.companyId, runDate, today, preview: runDate !== today, canDecide: canEditData(ctx.role), canMakeRun: companyWide, nav: navFor(jobs)}}
       />
     </RestockTabSwitch>
   );
@@ -83,9 +93,9 @@ function RestockTabs({tab: active, store, asOf}: {tab: 'run' | 'inputs' | 'hits'
       label="Restock"
       active={active}
       tabs={[
-        {key: 'run', label: 'Run', href: href('run')},
-        {key: 'inputs', label: 'Inputs', href: href('inputs')},
-        {key: 'hits', label: 'Hit or miss', href: href('hits')},
+        {key: 'run', label: 'Suggestions', href: href('run')},
+        {key: 'inputs', label: 'Data check', href: href('inputs')},
+        {key: 'hits', label: 'Accuracy', href: href('hits')},
       ]}
     />
   );

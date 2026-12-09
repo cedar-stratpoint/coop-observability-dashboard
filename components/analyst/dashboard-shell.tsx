@@ -308,7 +308,7 @@ export function DashboardShell({
 
   // Live counts beside Uploads and Flags (company view): fetched after the page shows, refreshed
   // on navigation, so they never hold a page up.
-  const [badges, setBadges] = useState<{uploads: number; flagsOpen: number; flagsNeeds: number; skus?: number; writtenIn?: number; unlinkedUnits?: number} | null>(null);
+  const [badges, setBadges] = useState<{uploads: number; flagsOpen: number; flagsNeeds: number; skus?: number; writtenIn?: number; unlinkedUnits?: number; stock?: {toDecide: number; decideStores: number; toRecord: number}} | null>(null);
   useEffect(() => {
     if (!isCompanyView) return;
     let live = true;
@@ -325,7 +325,7 @@ export function DashboardShell({
       window.clearTimeout(t);
     };
   }, [isCompanyView, pathname, nav?.companyId]);
-  type BadgeTone = 'crit' | 'warn' | 'neutral';
+  type BadgeTone = 'crit' | 'warn' | 'blue' | 'neutral';
   const badgeFor = (href: string): {n: number; tone: BadgeTone; title: string} | null => {
     if (!badges) return null;
     if (href === '/uploads' && badges.uploads > 0) return {n: badges.uploads, tone: 'neutral', title: `${badges.uploads} ${badges.uploads === 1 ? 'page' : 'pages'} to review`};
@@ -340,16 +340,24 @@ export function DashboardShell({
       const units = badges.unlinkedUnits ? `. ${badges.unlinkedUnits.toLocaleString('en-US')} units they sold aren’t counted yet` : '';
       return {n: skus + written, tone: 'warn', title: `${parts} to link${units}`};
     }
+    // Stock (Dec 9 first-glance plan): Restock's suggested lines waiting for a decision (blue, a
+    // queue to work through) and Orders' deliveries that arrived and aren't recorded (amber).
+    const st = badges.stock;
+    if (href === '/stock/restock' && st && st.toDecide > 0)
+      return {n: st.toDecide, tone: 'blue', title: `${st.toDecide.toLocaleString('en-US')} suggested ${st.toDecide === 1 ? 'line' : 'lines'} to decide${st.decideStores > 1 ? ` across ${st.decideStores} stores` : ''}`};
+    if (href === '/stock/orders' && st && st.toRecord > 0)
+      return {n: st.toRecord, tone: 'warn', title: `${st.toRecord} ${st.toRecord === 1 ? 'delivery has' : 'deliveries have'} arrived and ${st.toRecord === 1 ? 'isn’t' : 'aren’t'} recorded yet`};
     return null;
   };
   /** A filled count on an icon (collapsed rail, phone): solid status colour, or quiet ink. */
   const solidStyle = (tone: BadgeTone) =>
-    tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : tone === 'warn' ? {color: 'var(--background)', background: 'var(--status-warn)'} : undefined;
+    tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : tone === 'warn' ? {color: 'var(--background)', background: 'var(--status-warn)'} : tone === 'blue' ? {color: 'var(--background)', background: 'var(--sheet-2)'} : undefined;
   const badgeText = (n: number) => (n > 99 ? '99+' : String(n));
   // The collapsed rail and the phone bar have room for one or two characters on the icon.
   const badgeShort = (n: number) => (n > 9 ? '9+' : String(n));
+  const toneVar = (tone: Exclude<BadgeTone, 'neutral'>) => (tone === 'blue' ? 'var(--sheet-2)' : `var(--status-${tone})`);
   const badgeStyle = (tone: BadgeTone) =>
-    tone === 'neutral' ? undefined : {color: `var(--status-${tone})`, background: `color-mix(in oklab, var(--status-${tone}) 14%, transparent)`};
+    tone === 'neutral' ? undefined : {color: toneVar(tone), background: `color-mix(in oklab, ${toneVar(tone)} 14%, transparent)`};
   /** One rail link: icon, label when expanded, the accent rail when active, and its live count. */
   const renderTab = (t: NavItem) => {
     const active = leafActive(t.href, pathname, channel);
@@ -401,7 +409,7 @@ export function DashboardShell({
     <ScanReadingProvider company={nav?.companyId ?? null} serverUpload={serverUpload} endMoments={endMoments}>
     <UploadQueueIndicator />
     <ScanReadingDock />
-    <CoopChatProvider scopeLabel={scopeLabel || undefined}>
+    <CoopChatProvider scopeLabel={scopeLabel || undefined} enabled={isZoomy}>
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       {/* ── Top bar ─────────────────────────────────────────────────────────── */}
       {/* Sticky (not relative) so it stays pinned on scroll, flush above the
