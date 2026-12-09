@@ -15,6 +15,7 @@ import {PagerBar} from '@/components/analyst/pager-bar';
 import {ink, Mark, monthLabel, NeedsStepStat, NeedsStepTip, NoSalesNotice, NotebookGrid, ReconContext, RecoPills, StateChip, tint, toneOf, UnknownReasons} from '@/components/analyst/audit-shared';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
 import {NotOnReconcile, UNLINKED_ID, UnlinkedStrip, useMissingOpen} from '@/components/analyst/recon-unlinked';
+import {ReconSoldHover} from '@/components/analyst/sold-math';
 import type {SearchableOption} from '@/components/analyst/searchable-select';
 import type {RecoUnlinked} from '@/src/goldline-reco-unlinked';
 
@@ -292,7 +293,7 @@ export function AuditMatrix({data, company, unlinked = null, canLink = false, pr
                     </thead>
                     <tbody>
                       {shown.map((r) => (
-                        <ProductRow key={`${r.store}|${r.item_code}`} r={r} showStore={all} onLeave={(href) => leave(keptId(`${r.store}|${r.item_code}`), href, 'Reconcile')} />
+                        <ProductRow key={`${r.store}|${r.item_code}`} r={r} showStore={all} company={company ?? null} month={data.selected?.month ?? null} onLeave={(href) => leave(keptId(`${r.store}|${r.item_code}`), href, 'Reconcile')} />
                       ))}
                     </tbody>
                   </table>
@@ -341,7 +342,7 @@ function SortHead({sort, label, query, onSort, center, className}: {sort: AuditS
 }
 
 /** One line. The row opens the product's page for its store; the name is the real link. */
-function ProductRow({r, showStore, onLeave}: {r: AuditRow; showStore: boolean; onLeave: (href: string) => void}) {
+function ProductRow({r, showStore, company, month, onLeave}: {r: AuditRow; showStore: boolean; company: string | null; month: string | null; onLeave: (href: string) => void}) {
   const router = useRouter();
   const href = `/stock/${encodeURIComponent(r.item_code)}?store=${encodeURIComponent(r.store)}`;
   return (
@@ -389,7 +390,20 @@ function ProductRow({r, showStore, onLeave}: {r: AuditRow; showStore: boolean; o
         </span>
       </td>
       <td className="px-2 py-2.5">
-        <LegCell leg={r.watsons} detail={r.units == null ? null : `${r.units} sold`} label="Watsons" />
+        <LegCell
+          leg={r.watsons}
+          label="Watsons"
+          detail={
+            r.units == null ? null : r.units === 0 && r.onForm && month ? (
+              // 0 sold on a counted product (Dec 9): hover for what the inventory counts say.
+              <ReconSoldHover company={company} month={month} store={r.store} item={r.item_code}>
+                0 sold
+              </ReconSoldHover>
+            ) : (
+              `${r.units} sold`
+            )
+          }
+        />
       </td>
       <td className="px-2 py-2.5">
         <LegCell leg={r.inventory} detail={r.onHand != null ? `${r.onHand} on hand` : r.inventory === 'no' ? 'not on form' : r.why.includes('blank') ? 'blank' : null} label="Inventory" />
@@ -407,7 +421,7 @@ function ProductRow({r, showStore, onLeave}: {r: AuditRow; showStore: boolean; o
   );
 }
 
-function LegCell({leg, detail, label}: {leg: Leg; detail?: string | null; label: string}) {
+function LegCell({leg, detail, label}: {leg: Leg; detail?: React.ReactNode; label: string}) {
   return (
     <span className="flex flex-col items-center gap-0.5">
       <Mark leg={leg} label={label} />
