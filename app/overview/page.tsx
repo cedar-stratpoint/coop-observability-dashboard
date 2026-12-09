@@ -1,5 +1,8 @@
 import Link from 'next/link';
-import {ArrowDownRight, ArrowUpRight, ChevronRight, FileSpreadsheet, Package, Receipt, Store, Wallet} from 'lucide-react';
+import {Suspense} from 'react';
+import {StepStrip} from '@/components/analyst/step-strip';
+import {stockOnHand} from '@/src/goldline-stock-value';
+import {ArrowDownRight, ArrowUpRight, Boxes, ChevronRight, FileSpreadsheet, Package, Store, Wallet} from 'lucide-react';
 import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
 import {getGoldlineOverviewData, type TrendMonth} from '@/src/goldline-analytics';
@@ -7,7 +10,7 @@ import {greetingFor, type OverviewKpi} from '@/src/goldline-overview';
 import {GoldlineCategories} from '@/components/analyst/goldline-categories';
 import {buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
-import {GL_CARD_CUE, GL_CARD_LINK, GL_PAGE} from '@/src/goldline-ui';
+import {GL_CARD_CUE, GL_CARD_LINK, GL_PAGE, stockPeso} from '@/src/goldline-ui';
 import {NO_BADGES, navBadges, type NavBadges} from '@/src/goldline-nav-badges';
 import {TodoChip} from '@/components/analyst/table-parts';
 
@@ -35,6 +38,34 @@ function windowLabel(start: string | null, end: string | null): string | null {
   if (start && start.slice(0, 7) === end.slice(0, 7) && start.endsWith('-01') && Number(end.slice(8, 10)) === lastDay)
     return `${FULL[Number(end.slice(5, 7)) - 1]} ${end.slice(0, 4)}`;
   return fmtWindow(start, end);
+}
+
+/** What the change compares with, in words (Dec 9 Words page): "in August" for a whole month, else "the period before". */
+function priorLabel(w: {start: string | null; end: string | null} | null): string {
+  if (!w?.start || !w.end) return 'the period before';
+  const whole = windowLabel(w.start, w.end);
+  return whole && /^[A-Z][a-z]+ \d{4}$/.test(whole) ? `in ${whole.split(' ')[0]}` : 'the period before';
+}
+
+/** Months with no Watsons sales yet between the window's month and this one ("October and November"). */
+function monthsNotIn(end: string | null, today: string): string[] {
+  if (!end) return [];
+  const out: string[] = [];
+  let y = Number(end.slice(0, 4));
+  let m = Number(end.slice(5, 7));
+  const stopY = Number(today.slice(0, 4));
+  const stopM = Number(today.slice(5, 7));
+  for (;;) {
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+    if (y > stopY || (y === stopY && m >= stopM)) break;
+    out.push(FULL[m - 1]);
+    if (out.length > 12) break;
+  }
+  return out;
 }
 
 /** Hour 0–23 in Manila, where Goldline's stores are. */
@@ -66,13 +97,14 @@ export default async function Page() {
   const firstName = companyName.split(/\s+/)[0] || companyName;
   const window = windowLabel(o.window.start, o.window.end);
   const canEdit = canEditData(ctx.role);
+  const notIn = monthsNotIn(o.window.end, new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Manila'}).format(new Date()));
 
   const sub = (k: OverviewKpi, fmt: (n: number) => string) => {
     if (!o.hasSales) return 'No sales yet';
     if (!o.hasPrior) return 'First period on record';
     if (!o.priorComparable) return 'No like-for-like previous period';
     if (k.deltaPct == null || k.prior == null) return 'No prior figure to compare';
-    return `vs ${fmt(k.prior)} the period before`;
+    return `vs ${fmt(k.prior)} ${priorLabel(o.priorWindow)}`;
   };
 
   return (
@@ -82,7 +114,18 @@ export default async function Page() {
           <h1 className="font-heading text-3xl font-semibold tracking-tight text-balance">
             {greetingFor(manilaHour())}, {firstName}
           </h1>
-          <p className="text-sm text-muted-foreground">{window ? `Watsons sales for ${window}` : 'Waiting for your first sales upload'}</p>
+          {/* Freshness said once (Dec 9 plan, P4): which Watsons sales the figures use, and which months aren't in. */}
+          {o.window.end ? (
+            <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span className="inline-flex h-6 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs font-medium text-foreground" title={window ? `Figures below are Watsons sales for ${window}.` : undefined}>
+                <FileSpreadsheet aria-hidden className="size-3.5 text-muted-foreground" />
+                Watsons sales to {FULL[Number(o.window.end.slice(5, 7)) - 1]}
+              </span>
+              {notIn.length > 0 && <span>{notIn.length === 1 ? `${notIn[0]} isn't in yet` : `${notIn.slice(0, -1).join(', ')} and ${notIn.at(-1)} aren't in yet`}</span>}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">Waiting for your first sales upload</p>
+          )}
         </div>
         <StoresPill count={storesLive} />
       </header>
@@ -92,7 +135,10 @@ export default async function Page() {
       <section aria-label="Sales this window" className="grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2">
         <KpiTile href="/stores?sort=net" Icon={Wallet} label="Net sales" value={o.hasSales ? peso(o.net.current) : '—'} delta={o.net.deltaPct} sub={sub(o.net, peso)} />
         <KpiTile href="/stores?sort=units" Icon={Package} label="Units sold" value={o.hasSales ? compact(o.units.current) : '—'} delta={o.units.deltaPct} sub={sub(o.units, compact)} />
-        <KpiTile href="/stores?sort=gross" Icon={Receipt} label="Gross sales" value={o.hasSales ? peso(o.gross.current) : '—'} delta={o.gross.deltaPct} sub={sub(o.gross, peso)} />
+        {/* Gross sales moved almost exactly with Net, so its place shows the stock on shelves (Dec 9 plan, D3). Streams in on its own. */}
+        <Suspense fallback={<StockTileShell />}>
+          <StockTile companyId={ctx.companyId} scope={ctx.storeScope ?? null} />
+        </Suspense>
       </section>
 
       {o.categories.length > 0 ? (
@@ -126,9 +172,11 @@ const JOB_TILE =
 function NeedsYou({jobs}: {jobs: NavBadges}) {
   const fmt = (n: number) => n.toLocaleString('en-US');
   const skus = jobs.skus + jobs.writtenIn;
-  const tiles: Array<{key: string; text: string; label: string; tone: string; href: string; hint: string; blocks?: boolean}> = [];
+  type Tile = {key: string; text: string; label: string; tone: string; href: string; hint: string; blocks?: boolean};
+  const scans: Tile[] = [];
+  const stock: Tile[] = [];
   if (jobs.flagsNeeds > 0)
-    tiles.push({
+    scans.push({
       key: 'flags',
       text: `${fmt(jobs.flagsNeeds)} ${jobs.flagsNeeds === 1 ? 'flag blocks' : 'flags block'} a commit`,
       label: 'Answer flags',
@@ -138,16 +186,16 @@ function NeedsYou({jobs}: {jobs: NavBadges}) {
       blocks: true,
     });
   if (jobs.uploads > 0)
-    tiles.push({
+    scans.push({
       key: 'uploads',
       text: `${fmt(jobs.uploads)} ${jobs.uploads === 1 ? 'page' : 'pages'} waiting for review`,
       label: 'Review',
-      tone: 'var(--status-warn)',
+      tone: 'var(--sheet-2)',
       href: '/uploads',
       hint: 'Opens Uploads. Check each page against its scan, then commit it.',
     });
   if (skus > 0)
-    tiles.push({
+    scans.push({
       key: 'skus',
       text: `${fmt(skus)} ${skus === 1 ? 'product' : 'products'} to link`,
       label: 'Link SKUs',
@@ -155,38 +203,112 @@ function NeedsYou({jobs}: {jobs: NavBadges}) {
       href: '/stock/skus',
       hint: 'Opens SKU linking. Until a Watsons SKU is linked, its sales skew Reconcile and Restock.',
     });
-  if (tiles.length === 0) return <p className="-mt-2 text-sm text-muted-foreground">Nothing is waiting for you.</p>;
-  return (
-    <section aria-label="Needs you" className="flex flex-col gap-2.5">
-      <h2 className="flex items-baseline gap-2 text-sm font-medium">
-        Needs you <span className="text-xs font-normal text-muted-foreground tabular-nums">{tiles.length} {tiles.length === 1 ? 'job' : 'jobs'}</span>
-      </h2>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {tiles.map((t) => (
-          <div
-            key={t.key}
-            className={JOB_TILE}
-            style={{'--job': t.tone, '--rest': t.blocks ? '6%' : '0%', '--edge': t.blocks ? '35%' : '0%', '--lit': t.blocks ? '11%' : '6%'} as React.CSSProperties}
-          >
-            {/* The whole card opens the job (Fitts): a pointer-only cover link under the chip, which
-                stays the one focusable, labelled link for keyboards and screen readers. */}
-            <Link href={t.href} aria-hidden tabIndex={-1} className="absolute inset-0 rounded-xl" />
-            <span className="min-w-0 text-sm font-medium text-pretty tabular-nums">{t.text}</span>
-            <TodoChip label={t.label} tone={t.tone} href={t.href} hint={t.hint} />
-          </div>
-        ))}
+  // Stock jobs (Dec 9 first-glance plan, P4): the same counts as the drawer and the step strip.
+  const st = jobs.stock;
+  if (st.toDecide > 0)
+    stock.push({
+      key: 'decide',
+      text: `${fmt(st.toDecide)} restock ${st.toDecide === 1 ? 'line' : 'lines'} to decide${st.decideStores > 1 ? ` at ${st.decideStores} stores` : ''}`,
+      label: 'Decide',
+      tone: 'var(--status-good)',
+      href: '/stock/restock',
+      hint: 'Opens Restock. Approve, change or reject what Coop suggests sending this half month.',
+    });
+  if (st.readyToSend > 0)
+    stock.push({
+      key: 'ship',
+      text: `${fmt(st.readyToSend)} approved ${st.readyToSend === 1 ? 'line' : 'lines'} not sent yet`,
+      label: 'Make orders',
+      tone: 'var(--status-warn)',
+      href: '/stock/restock?show=ready',
+      hint: 'Opens the approved lines on Restock. Make purchase orders sends them from the warehouse.',
+    });
+  if (st.toRecord > 0)
+    stock.push({
+      key: 'receive',
+      text: `${fmt(st.toRecord)} ${st.toRecord === 1 ? 'delivery' : 'deliveries'} to record`,
+      label: 'Record received',
+      tone: 'var(--status-warn)',
+      href: '/stock/orders',
+      hint: 'Opens Orders on what has arrived. Record what came so the next form check counts it.',
+    });
+  const total = scans.length + stock.length;
+  if (total === 0) return <p className="-mt-2 text-sm text-muted-foreground">Nothing is waiting for you.</p>;
+  const group = (name: string, tiles: Tile[]) =>
+    tiles.length > 0 && (
+      <div className="flex flex-col gap-2">
+        <h3 className="text-xs font-medium text-muted-foreground">{name}</h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {tiles.map((t) => (
+            <div
+              key={t.key}
+              className={JOB_TILE}
+              style={{'--job': t.tone, '--rest': t.blocks ? '6%' : '0%', '--edge': t.blocks ? '35%' : '0%', '--lit': t.blocks ? '11%' : '6%'} as React.CSSProperties}
+            >
+              {/* The whole card opens the job (Fitts): a pointer-only cover link under the chip, which
+                  stays the one focusable, labelled link for keyboards and screen readers. */}
+              <Link href={t.href} aria-hidden tabIndex={-1} className="absolute inset-0 rounded-xl" />
+              <span className="min-w-0 text-sm font-medium text-pretty tabular-nums">{t.text}</span>
+              <TodoChip label={t.label} tone={t.tone} href={t.href} hint={t.hint} />
+            </div>
+          ))}
+        </div>
       </div>
+    );
+  return (
+    <section aria-label="Needs you" className="flex flex-col gap-3">
+      <h2 className="flex items-baseline gap-2 text-sm font-medium">
+        Needs you <span className="text-xs font-normal text-muted-foreground tabular-nums">{total} {total === 1 ? 'job' : 'jobs'}</span>
+      </h2>
+      {group('Scans', scans)}
+      {group('Stock', stock)}
+      <StepStrip page="overview" jobs={st} className="pt-1" />
     </section>
+  );
+}
+
+/** Stock on hand at selling price (Dec 9 plan, D3), with how much of it is running low; opens Inventory. */
+async function StockTile({companyId, scope}: {companyId: string; scope: string[] | null}) {
+  const s = await stockOnHand(companyId, scope).catch(() => null);
+  if (!s) return <StockTileShell />;
+  return (
+    <KpiTile
+      href="/stock"
+      Icon={Boxes}
+      label="Stock on hand"
+      value={stockPeso(s.value)}
+      delta={null}
+      sub={s.runningLow > 0 ? `${stockPeso(s.runningLow)} of it running low` : 'At selling price, from the latest counts'}
+      cue="Inventory"
+      aria={`Stock on hand: ${stockPeso(s.value)} at selling price. Open Inventory`}
+    />
+  );
+}
+/** The stock tile's frame while its figure loads (same size as a KPI tile). */
+function StockTileShell() {
+  return (
+    <Link href="/stock" className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-4 rounded-xl border bg-card px-5 py-5 max-sm:gap-3 max-sm:px-4 max-sm:py-4')}>
+      <span className="flex items-center gap-2.5 text-sm font-medium">
+        <span className="grid size-8 place-items-center rounded-full bg-primary/12 text-primary">
+          <Boxes aria-hidden className="size-4" />
+        </span>
+        Stock on hand
+      </span>
+      <div className="flex flex-col gap-2">
+        <span className="skel-bone h-8 w-28 rounded-md" aria-hidden />
+        <span className="skel-bone h-3 w-40 rounded-md" aria-hidden />
+      </div>
+    </Link>
   );
 }
 
 /** A KPI: tinted icon, big value, the change as a small pill, and what it's compared with.
  *  The tile opens Stores ranked by the same figure. */
-function KpiTile({href, Icon, label, value, delta, sub}: {href: string; Icon: typeof Wallet; label: string; value: string; delta: number | null; sub: string}) {
+function KpiTile({href, Icon, label, value, delta, sub, cue = 'By store', aria}: {href: string; Icon: typeof Wallet; label: string; value: string; delta: number | null; sub: string; cue?: string; aria?: string}) {
   const up = delta != null && delta >= 0;
   const tone = up ? 'var(--status-good)' : 'var(--status-crit)';
   return (
-    <Link href={href} aria-label={`${label}: ${value}. See sales by store`} className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-4 rounded-xl border bg-card px-5 py-5 max-sm:gap-3 max-sm:px-4 max-sm:py-4')}>
+    <Link href={href} aria-label={aria ?? `${label}: ${value}. See sales by store`} className={cn(GL_CARD_LINK, 'flex min-w-0 flex-col gap-4 rounded-xl border bg-card px-5 py-5 max-sm:gap-3 max-sm:px-4 max-sm:py-4')}>
       <div className="flex items-center justify-between gap-3">
         <span className="flex items-center gap-2.5 text-sm font-medium">
           <span className="grid size-8 place-items-center rounded-full bg-primary/12 text-primary transition-colors duration-200 group-hover/card:bg-primary/20">
@@ -207,7 +329,7 @@ function KpiTile({href, Icon, label, value, delta, sub}: {href: string; Icon: ty
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p className="text-xs text-muted-foreground">{sub}</p>
           <span className={GL_CARD_CUE} aria-hidden>
-            By store <ChevronRight className="size-3.5" />
+            {cue} <ChevronRight className="size-3.5" />
           </span>
         </div>
       </div>

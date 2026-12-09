@@ -24,6 +24,8 @@ export type GoldlineOverview = {
   /** The prior period is like-for-like (no overlap, about the same length), so a
    *  change vs it means something. False hides the deltas. */
   priorComparable: boolean;
+  /** The period the deltas compare with (null when there isn't a comparable one). */
+  priorWindow: {start: string | null; end: string | null} | null;
   net: OverviewKpi;
   units: OverviewKpi;
   gross: OverviewKpi;
@@ -117,6 +119,7 @@ export function buildOverview(rows: OverviewSaleRow[], lineBySku: Map<string, st
     window: current,
     hasPrior: priorKey != null,
     priorComparable,
+    priorWindow: priorKey != null && priorComparable ? ordered[1][1] : null,
     net: kpi('net'),
     units: kpi('units'),
     gross: kpi('gross'),

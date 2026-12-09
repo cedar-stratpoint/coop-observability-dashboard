@@ -8,6 +8,20 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages first glance, P4: Overview says what's waiting in stock too (Dec 9)
+
+Approved Overview mockup ("One list of everything that needs you, scans and stock together"):
+- **Needs you in two groups**: Scans (flags that block a commit, pages to review, products to link) and Stock
+  (restock lines to decide, approved lines not sent, deliveries to record), each a card with its job in the job colour,
+  then the Count › Decide › Ship › Receive strip. Same counts as the drawer and the strip.
+- **Stock on hand** (₱3.64M, "₱136K of it running low", opens Inventory) replaces Gross sales, which moved almost
+  exactly with Net (owner ticked it). Streams in on its own and is cached, so Overview doesn't wait for it; one shared
+  formatter (`stockPeso`) so it reads the same as Inventory's value line.
+- **Plain words**: "vs ₱21.7M in August" instead of "the period before" (whole months only). Open call Q2, default
+  applied: "158 flags block a commit" stays, matching the Flags page the owner left as is.
+- **Freshness said once**: a chip "Watsons sales to September" and "October and November aren't in yet".
+- Skeleton redrawn (two job groups and the strip).
+
 ## Unreleased — Stock pages first glance, P3: Orders as one list (Dec 9)
 
 Approved Orders mockup ("One list of orders that says what arrived and what to do about it"):
