@@ -8,6 +8,30 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Stock pages checked against the approved mockups, second pass (Dec 9)
+
+Owner 2026-12-09: "recheck the pdf's proposed UIs and check if it aligns with it (of course only the ones I approved)",
+plus "when clicking Ship, it should show the appropriate view on the Restock page" and "use the name of the user".
+- **Overview**: "Good evening, Lance" from the signed-in person (Google name, else the email), not the company.
+- **Restock, all stores**: shared page header with the next job as the button (Start deciding · 137 lines, or Make
+  purchase orders); "✓ Up to date · Dec 9, 4:07 PM" with "Enough stock to last until **March** …" and its details
+  in the ⓘ; one row of pills (to decide, units, 14 of 14 approved as suggested, stores ready · waiting on a count,
+  "Warehouse counts are sample data" instead of the banner); the store table as the mockup (To decide, Units to send,
+  Has enough, Needs data ⓘ, Review N or "✓ Decided · 12 of 12 as suggested"). The preview date moved under ⋯.
+  Tabs stay right under the step strip on every view, so they never move when a store opens.
+- **Restock, one store**: back link, the store's name as a heading, its pills (to decide of 137, units, ready as
+  suggested, to check first) and **Approve 30 as suggested** as its button; lines grouped "Check first" then "Ready as
+  suggested"; green Check; "Sold last Jan to Mar"; codes in the hover; ⋯ only on hover. Approving shows "Approved",
+  fades the rows (30ms apart when many) and lands one toast naming the product, with Undo.
+- **Ship on Restock** lights the Ship step and shows the lines ready to send ("Ready to send · 2 lines at 1 store")
+  instead of the store table; Decide switches back.
+- **Make purchase orders** says "Making 1 purchase order…" while it works, then a card lands with Open Orders.
+- **Inventory**: "Out at 2 of 3 stores"; code font only on the item code; Make more soon has a blue dot; Supply
+  settings under ⋯.
+- **Orders**: the status filter as pills ("3 arrived, to record", "0 on the way"…).
+- **A purchase order**: a received bar that glides to its new width after a save, and the status chip changes in place.
+- Data check and Accuracy use the same page header.
+
 ## Unreleased — Overview drawn like the approved mockup (Dec 9)
 
 Owner 2026-12-09, comparing staging with the PDF: "Overview didn't look right compared to the pdf".

@@ -30,7 +30,7 @@ import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/sto
 import {cn} from '@/lib/utils';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {stockPeso, GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
-import {CODE, Exception, Figure, TableScroll, TodoChip} from '@/components/analyst/table-parts';
+import {CODE, Exception, Figure, RowMenu as PageMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 export type BoardViewData = {
   company: string | null;
@@ -281,13 +281,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
         actions={
           <>
             {data.stores.length > 0 && <StorePicker stores={data.stores} value={store} allLabel={data.stores.length > 1 ? `All stores (${data.stores.length})` : undefined} />}
-            <Tooltip.Provider delay={350} closeDelay={60}>
-              <Hint side="bottom" hint={data.canEdit ? 'Supply settings: warehouse stock, and how long it takes to make and to deliver.' : 'Supply settings need an editor role.'}>
-                <Button variant="ghost" size="icon" aria-label="Supply settings" onClick={() => setSettingsOpen(true)} disabled={!data.canEdit}>
-                  <Settings2 className="size-4" />
-                </Button>
-              </Hint>
-            </Tooltip.Provider>
+            <PageMenu name="Inventory" items={[{label: 'Supply settings…', icon: Settings2, onClick: () => setSettingsOpen(true), disabled: !data.canEdit}]} />
             {data.canEdit && (
               <Button onClick={() => setShip({store, item: null})} disabled={empty}>
                 <Truck className="size-4" /> Record shipment
@@ -324,7 +318,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                     {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'If they leave later, they arrive after the store runs out.'},
                     {focus: 'reorder', value: summary.reorder, tone: 'warn', why: `${num(summary.out)} out, the rest under about 10 days left.`},
                     {focus: 'warehouseShort', value: summary.warehouseShort, tone: 'crit', why: 'Stores need more than the warehouse holds.'},
-                    {focus: 'produceSoon', value: summary.produceSoon, tone: 'warn', why: 'Start within 2 weeks to keep up with what stores sell.'},
+                    {focus: 'produceSoon', value: summary.produceSoon, tone: 'warn', dot: 'var(--sheet-2)', why: 'Start within 2 weeks to keep up with what stores sell.'},
                   ]
                 : [
                     {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'If they leave later, they arrive after the store runs out.'},
@@ -514,8 +508,8 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                   </span>
                                 )}
                               </span>
-                              <span className={cn(CODE, 'block truncate')}>
-                                {r.itemCode}
+                              <span className="block truncate text-xs text-muted-foreground">
+                                <span className={CODE}>{r.itemCode}</span>
                                 {r.productLine ? ` · ${r.productLine}` : ''}
                                 {r.hidden ? ' · hidden' : ''}
                                 {r.retired ? ' · retired' : ''}
@@ -754,13 +748,14 @@ function GroupRow({job, count, continued, colSpan}: {job: Job; count: number; co
 
 function StockLine({r, all}: {r: BoardRow; all: boolean}) {
   const lasts = lastsLabel(r.coverDays);
-  const stores = all && r.storesNeeding > 0 ? ` · ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store needs' : 'stores need'} stock` : '';
+  const at = all && r.storesNeeding > 0 && r.storesCounted > 0 ? ` at ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store' : 'stores'}` : '';
+  const stores = '';
   const transit = r.inTransit ? <span className="font-normal text-muted-foreground" title={`${r.inTransit.qty} on the way, arriving ${fmtDay(r.inTransit.arrivesOn)}`}> · +{r.inTransit.qty} by {fmtDay(r.inTransit.arrivesOn)}</span> : null;
   switch (r.status) {
     case 'out':
-      return <Exception tone="var(--status-crit)">Out of stock{stores}{transit}</Exception>;
+      return <Exception tone="var(--status-crit)">{at ? `Out${at}` : 'Out of stock'}{transit}</Exception>;
     case 'reorder':
-      return <Exception tone="var(--status-warn)">Running low{lasts && lasts !== 'not selling' ? `, lasts ${lasts}` : ''}{stores}{transit}</Exception>;
+      return <Exception tone="var(--status-warn)">Running low{at}{lasts && lasts !== 'not selling' ? `, lasts ${lasts}` : ''}{transit}</Exception>;
     case 'watch':
       return <Exception tone="var(--status-warn)">Within a cycle{lasts ? `, lasts ${lasts}` : ''}{transit}</Exception>;
     case 'not_moving':
@@ -1138,7 +1133,7 @@ type PillTone = 'warn' | 'crit';
  * list; a click shows only those products (click again to clear). A pill at zero is quiet text.
  */
 function JobPills({pills, rows, today, focus, onPick, all, children}: {
-  pills: Array<{focus: BoardFocus; value: number; tone: PillTone; why: string}>;
+  pills: Array<{focus: BoardFocus; value: number; tone: PillTone; why: string; dot?: string}>;
   rows: BoardRow[];
   today: string;
   focus: BoardFocus | null;
@@ -1177,7 +1172,7 @@ function JobPills({pills, rows, today, focus, onPick, all, children}: {
                   ...(on ? {borderColor: tint(p.tone, 65), background: `color-mix(in oklab, ${toneVar(p.tone)} 10%, var(--card))`} : {}),
                 }}
               >
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: live ? toneVar(p.tone) : 'var(--muted-foreground)'}} />
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: live ? (p.dot ?? toneVar(p.tone)) : 'var(--muted-foreground)'}} />
                 <b className="font-semibold tabular-nums">{num(p.value)}</b>
                 <span className={live ? 'text-muted-foreground' : undefined}>{meta.label}</span>
               </button>
