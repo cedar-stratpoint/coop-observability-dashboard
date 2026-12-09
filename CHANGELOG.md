@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Lazada live on the Sales range view, matching Seller Center (Dec 9)
+
+Two gaps: Lazada only arrived with the weekly digest (the open week, Dec 7-13, was empty), and Coop's Lazada revenue was Σ `order.price`
+including Zoomy's own seller vouchers (Nov 2026: Coop ₱41,903 vs Seller Center ₱39,343). **Decision: read Lazada on demand, not a stored
+table.** The dashboard server now calls Lazada `/orders/get` for the dates shown (up to today), with `LAZADA_APP_KEY` / `LAZADA_APP_SECRET`
+(server-only) and the access token READ from `marketplace_tokens` (the backend keeps rotating it; the dashboard never refreshes or writes
+it). No new table, no worker change: the result is one synthetic per-day run created now, so the existing rollup lets it win over the
+digests day by day. **Formula = Seller Center's "Revenue":** per PH day of `created_at`, over orders not canceled/returned/failed,
+revenue = Σ (`price` − `voucher_seller`), orders = count, units = Σ `items_count` (fixture of the Nov audit: ₱39,187.78; the ₱155 left vs
+Seller Center is one canceled order Lazada still counts, accepted). On the range view Lazada's Gross and Net both show this figure (the
+rollup's marketplace gross = revenue). Only numeric/status/date fields are read; buyer fields are dropped at the fetch. Cached 10 min per
+date range; env unset, token missing/expired, 429 or any API error falls back to the stored digests (a failure is not cached). Not in
+scope: the weekly picker's digest cards, Ask Coop's Lazada numbers. Plan: `knowledge/tasks/2026-12-09-lazada-live-sales-plan.md`.
+Code: `src/lazada-live.ts` (pure, `test/lazada-live.test.ts`), `src/lazada-live-data.ts`, `src/sales-range-load.ts`.
+
 ## v1.39.0 (2026-12-07): Health Report P&L work (BHR-10 to BHR-15), Ask Coop P&L, Sales gross for every channel (prod release)
 
 Catch-up version: these went to main Dec 3 to 7 as `release/<topic>-main` merges without a version bump or tag (see

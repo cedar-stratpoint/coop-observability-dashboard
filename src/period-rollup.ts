@@ -50,7 +50,8 @@ export interface ChannelPeriod {
   /**
    * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
    * Shopee and Lazada: their revenue as stored (Shopee "Sales (Confirmed Order)", Lazada Σ `order.price` before vouchers; owner
-   * 2026-12-04 / 2026-12-07: the marketplaces' own sales totals are gross). Null when it cannot be worked out for these dates. `revenue` stays net.
+   * 2026-12-04 / 2026-12-07: the marketplaces' own sales totals are gross; Lazada read live from its API, 2026-12-09, is Σ price − voucher_seller,
+   * Seller Center's Revenue). Null when it cannot be worked out for these dates. `revenue` stays net.
    */
   gross?: number | null;
   /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
