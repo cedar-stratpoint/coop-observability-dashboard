@@ -42,12 +42,14 @@ describe('stepView', () => {
   const step = (k: string) => STEPS.find((s) => s.key === k)!;
   it('lights the page’s own step and keeps links to other pages', () => {
     expect(stepView(step('count'), 'inventory')).toEqual({on: true, link: true, go: 'Go to Uploads'});
-    expect(stepView(step('decide'), 'restock')).toEqual({on: true, link: false, go: 'Go to Restock'});
+    expect(stepView(step('decide'), 'restock')).toEqual({on: true, link: false, go: 'Show them'});
     expect(stepView(step('receive'), 'orders')).toEqual({on: true, link: false, go: 'Go to Orders'});
     expect(stepView(step('decide'), 'overview')).toEqual({on: false, link: true, go: 'Go to Restock'});
   });
   it('Ship on Restock filters the page instead of going anywhere', () => {
-    expect(stepView(step('ship'), 'restock')).toEqual({on: false, link: true, go: 'Show ready to send'});
+    expect(stepView(step('ship'), 'restock')).toEqual({on: false, link: true, go: 'Show them'});
+    expect(stepView(step('ship'), 'restock', 'ship')).toEqual({on: true, link: false, go: 'Show them'});
+    expect(stepView(step('decide'), 'restock', 'ship')).toEqual({on: false, link: true, go: 'Show them'});
     expect(stepView(step('ship'), 'orders').go).toBe('Go to Restock');
   });
   it('step copy has no dashes', () => {
