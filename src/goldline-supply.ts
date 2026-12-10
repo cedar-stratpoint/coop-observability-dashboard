@@ -23,7 +23,7 @@ export const DAYS_PER_MONTH = 30.4;
 /** Today's date in the Philippines (the business's day), not the server's UTC date. */
 export const manilaDate = (d: Date = new Date()) => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Manila'}).format(d);
 
-export type Shipment = {id: string; storeCode: string; itemCode: string; qty: number; shippedOn: string; arrivesOn: string; received?: boolean};
+export type Shipment = {id: string; storeCode: string; itemCode: string; qty: number; shippedOn: string; arrivesOn: string; received?: boolean; onPo?: boolean};
 
 /** Shipment columns the planners read; status in SHIPMENT_OPEN (received ones too, F12). */
 export const SHIPMENT_COLS = 'id,store_code,item_code,qty,shipped_on,arrives_on,status,received_qty,received_on';

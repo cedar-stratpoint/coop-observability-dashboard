@@ -40,6 +40,8 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   // Products Restock has a suggestion for, waiting for a decision (Dec 10): their row's job is Decide, not Send.
   const run = await runP;
   const decideItems = [...new Set((run?.lines ?? []).filter((l) => l.state === 'send' && l.decision === 'pending').map((l) => l.itemCode))];
+  // Approved there but not on a purchase order yet: the job is Ship on Restock, never a second Send here (Dec 10 QA stories).
+  const shipItems = [...new Set((run?.lines ?? []).filter((l) => l.state === 'send' && (l.decision === 'approved' || l.decision === 'edited') && (l.finalQty ?? 0) > 0 && !l.po).map((l) => l.itemCode))];
 
   const rows = buildBoard({
     stores: board.stores,
@@ -80,6 +82,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
             : null,
         pendingReview: counts.pendingReview,
         decideItems,
+        shipItems,
         jobs: {...jobs, sendToday: summary.shipNow}, // Check's number, exactly this page's Send today
       }}
     />
