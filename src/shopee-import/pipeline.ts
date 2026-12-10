@@ -7,6 +7,7 @@ import {runGates} from './gates';
 import {buildPlan, FREEZE_DAYS, type Plan} from './plan';
 import {parseSalesOverview} from './sales-overview';
 import {isSnapshotType, readSnapshot, TABLE, type SnapshotType} from './snapshot';
+import {readOrders} from './orders';
 import type {DayFigures, GateFailure, ReportType} from './types';
 
 export interface NewRun {
@@ -87,7 +88,7 @@ const figKey = (d: DayFigures | undefined): string | null =>
 const basisOf = (days: readonly string[], current: ReadonlyMap<string, DayFigures>): [string, string | null][] => days.map((d) => [d, figKey(current.get(d))]);
 
 export type PlanOutcome =
-  | {status: 'staged_report'; filename: string; importId: string; reportType: SnapshotType; periodFrom: string; periodTo: string; rows: number; summary: Record<string, number>; coveragePct: number | null; openSkipped: string[]; rawStored: boolean}
+  | {status: 'staged_report'; filename: string; importId: string; reportType: SnapshotType | 'orders'; periodFrom: string; periodTo: string; rows: number; summary: Record<string, number>; coveragePct: number | null; openSkipped: string[]; rawStored: boolean}
   | {status: 'unsupported'; filename: string; message: string}
   | {status: 'already_loaded'; filename: string; importId: string}
   | {status: 'rejected'; filename: string; importId: string; failures: GateFailure[]}
@@ -108,6 +109,7 @@ export interface PlanInput {
 export async function planFile(i: PlanInput): Promise<PlanOutcome> {
   const cls = classifyFile(i.filename);
   if (isSnapshotType(cls.type)) return planSnapshot(i, cls.type, cls.period);
+  if (cls.type === 'orders') return planOrders(i, cls.period);
   if (cls.type !== 'sales_overview') return {status: 'unsupported', filename: i.filename, message: 'This file name is not a known Shopee export.'};
   const sha = sha256Of(i.bytes);
   const already = await i.store.findAcceptedBySha('sales_overview', sha);
@@ -200,6 +202,40 @@ async function planSnapshot(i: PlanInput, type: SnapshotType, filenamePeriod: {f
   }
   const rawStored = await keepRaw(i.store, importId, type, sha, i.filename, i.bytes);
   return {status: 'staged_report', filename: i.filename, importId, reportType: type, periodFrom: snap.periodFrom, periodTo: snap.periodTo, rows: snap.records.length, summary: snap.summary, coveragePct, openSkipped: snap.openSkipped, rawStored};
+}
+
+/** The My Orders table: per PH day of the file's period, the import's Gross/Net totals (supabase/shopee_orders.sql). */
+export const ORDERS_TABLE = 'marketplace_order_day_observations';
+
+/**
+ * My Orders (plan 2026-12-10): staged whole like a snapshot (the app reads the newest accepted import per day, view marketplace_orders_daily),
+ * accepted by one status flip. `onlyNew` does not apply (a newer file restates its days: fees on in-flight orders change). The original file is
+ * NEVER kept (it is full of buyer data), and `checks` holds day totals only.
+ */
+async function planOrders(i: PlanInput, filenamePeriod: {from: string; to: string} | null): Promise<PlanOutcome> {
+  const sha = sha256Of(i.bytes);
+  const already = await i.store.findAcceptedBySha('orders', sha);
+  if (already) return {status: 'already_loaded', filename: i.filename, importId: already.importId};
+  const read = await readOrders(i.bytes, filenamePeriod, i.today);
+  if (!read.ok) {
+    const importId = await i.store.createRun({
+      reportType: 'orders', channel: 'shopee', periodFrom: filenamePeriod?.from ?? '1970-01-01', periodTo: filenamePeriod?.to ?? '1970-01-01', sourceFilename: i.filename, sha256: sha, rowCount: 0,
+      status: 'rejected', checks: {failures: read.failures}, plan: null, importedBy: i.importedBy ?? null,
+    });
+    return {status: 'rejected', filename: i.filename, importId, failures: read.failures};
+  }
+  await i.store.supersedeStagedBySha('orders', sha);
+  const importId = await i.store.createRun({
+    reportType: 'orders', channel: 'shopee', periodFrom: read.periodFrom, periodTo: read.periodTo, sourceFilename: i.filename, sha256: sha, rowCount: read.records.length, status: 'staged',
+    checks: {passed: true, summary: read.summary, openSkipped: read.openSkipped}, plan: null, importedBy: i.importedBy ?? null,
+  });
+  try {
+    await i.store.addSnapshotRows(ORDERS_TABLE, importId, read.records);
+  } catch (e) {
+    await i.store.transition(importId, 'staged', 'rejected', {note: 'saving the rows failed part way'});
+    throw e;
+  }
+  return {status: 'staged_report', filename: i.filename, importId, reportType: 'orders', periodFrom: read.periodFrom, periodTo: read.periodTo, rows: read.records.length, summary: read.summary, coveragePct: null, openSkipped: read.openSkipped, rawStored: false};
 }
 
 export interface Receipt {
