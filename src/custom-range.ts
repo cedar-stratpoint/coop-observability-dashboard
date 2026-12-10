@@ -131,25 +131,25 @@ export function websiteRangeMetrics(orders: RangeOrder[], range: {from: string; 
 export type LazadaFees = {sale: number; shipping: number; programs: number; pendingOrders: number; pendingGross: number};
 
 /**
- * One PH day of marketplace sales. `revenue` is the Net; `gross` (optional) only where the source tells them apart (Lazada live: order price −
- * Zoomy's vouchers, while `revenue` is the payout). `fees` (Lazada live only, when the finance lines were read) explains the gap. Stored digests
+ * One PH day of marketplace sales. `revenue` is the Net; `gross` (optional) only where the source tells them apart (Lazada live: order price before
+ * vouchers, while `revenue` is the payout). `fees` (Lazada live only, when the finance lines were read) explains the gap. Stored digests
  * carry neither; `fees` rides along the synthetic live digest without being part of the shared DigestDocument contract.
  */
-export type DaySales = {day: string; revenue: number; orders: number; units: number; gross?: number; fees?: LazadaFees; /** Lazada live: Σ order price before any voucher. */ price?: number};
+export type DaySales = {day: string; revenue: number; orders: number; units: number; gross?: number; fees?: LazadaFees; /** Lazada live: Σ (price − Zoomy vouchers) = Lazada Seller Center's Revenue. */ scRevenue?: number};
 
 /**
- * The order list price (before vouchers) of some days whose Σ gross is `grossTotal`: each day read live adds its Zoomy vouchers (price −
- * gross) on top. Null when no day carries `price` (stored digests: their Lazada revenue is already Σ price, there is no voucher split).
+ * Lazada Seller Center's Revenue (order price − Zoomy vouchers) of some days whose Σ gross (order price) is `grossTotal`: each day that
+ * carries `scRevenue` takes its Zoomy vouchers (gross − scRevenue) off. Null when no day carries it (stored digests with no voucher split).
  */
-export function listPriceOf(days: readonly Pick<DaySales, 'price' | 'gross' | 'revenue'>[], grossTotal: number): number | null {
+export function scRevenueOf(days: readonly Pick<DaySales, 'scRevenue' | 'gross' | 'revenue'>[], grossTotal: number): number | null {
   let any = false;
   let vouchersC = 0;
   for (const d of days) {
-    if (d.price === undefined) continue;
+    if (d.scRevenue === undefined) continue;
     any = true;
-    vouchersC += Math.round(d.price * 100) - Math.round((d.gross ?? d.revenue) * 100);
+    vouchersC += Math.round((d.gross ?? d.revenue) * 100) - Math.round(d.scRevenue * 100);
   }
-  return any ? (Math.round(grossTotal * 100) + vouchersC) / 100 : null;
+  return any ? (Math.round(grossTotal * 100) - vouchersC) / 100 : null;
 }
 
 /** Σ the `fees` of the days that carry them, in cents; null when none does (stored digests, or the finance lines could not be read). */
@@ -176,14 +176,15 @@ export function sumFees(days: readonly Pick<DaySales, 'fees'>[]): LazadaFees | n
  */
 /**
  * A STORED Lazada digest day in the live shape (owner 2026-12-10, plan T7). Stored rows hold `revenue` = price − voucher (digests since the
- * backend formula change; older ones: price) and, on newer ones, `gross` = list price. Live, Gross is price − voucher and Net the payout,
- * so a stored day becomes Gross = its revenue, its list price (when stored) the `price` behind the Gross ⓘ, and Net = Gross with no fee
- * data: stored list price is never shown as Gross. A live day (it carries `price`) is returned as is.
+ * backend formula change; older ones: price) and, on newer ones, `gross` = list price. Live, Gross is the order price (owner 2026-12-10:
+ * the business report figure) and Net the payout, so a stored day becomes Gross = its stored list price (else its revenue), its revenue the
+ * Seller Center Revenue behind the ⓘ when the two differ, and Net = its revenue with no fee data. A live day (it carries `scRevenue`) is
+ * returned as is.
  */
 export function storedLazadaDay(d: DaySales): DaySales {
-  if (d.price !== undefined) return d;
-  const {gross, ...rest} = d;
-  return {...rest, gross: d.revenue, ...(gross !== undefined ? {price: gross} : {})};
+  if (d.scRevenue !== undefined) return d;
+  const split = d.gross !== undefined && d.gross !== d.revenue;
+  return {...d, gross: d.gross ?? d.revenue, ...(split ? {scRevenue: d.revenue} : {})};
 }
 
 export function dailyRangeMetrics(days: DaySales[] | undefined, range: {fromDay: string; toDay: string}): RangeMetrics | null | undefined {
