@@ -671,3 +671,5 @@ html.theme-fading::view-transition-new(root) { animation-duration: 220ms; animat
 .zoom-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 999px; background: var(--background); border: 2px solid var(--primary); }
 .zoom-range:active::-webkit-slider-thumb { transform: scale(1.12); }
 .zoom-range:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 40%, transparent); }
+/* Sales week sync strip (SALES-WEEK-01 W2): the step in progress breathes a soft ring; off under reduced motion (the dot's colour still says "now"). */
+@keyframes sync-step-pulse { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 40%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent); } }

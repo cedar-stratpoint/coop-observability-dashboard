@@ -8,6 +8,95 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: ads payback, top products and top 3 actions (SALES-WEEK-01 W5, Dec 10)
+
+Fifth slice of the owner's v9 Sales week mock: the **lower row**, three equal columns on desktop (stacked on a phone), titles only.
+**Sales per ₱1 of ads:** Shopee's and Lazada's ROAS over the same 5 weeks as the tiles, one line each in the channel colour, the end
+labelled ("Shopee ₱3.34"; the two labels nudge apart when close), the selected week's dot and date emphasised, hover a dot for its week
+and value, a week with no ads export breaks the line instead of bridging it; the y-scale rounds to half pesos (`roasScale`). The
+channel control dims the other line; Website or Offline alone says "No ad spend on Website/Offline". **Top products** of the selected
+channel (top 5, value and units, a thin bar to scale); All shows the **biggest channel's** list (by the week's Net, first channel that
+has a list) and the title says which ("Top products on Shopee"); Offline links to Offline Sales. **Actions:** the **top 3**, the first
+action of each channel with the biggest channel first (reuses the Dec 9 `feat/overview-ux` rule), each tagged with its channel and
+opening its steps; **"Show all N"** expands the full list in place, grouped by channel (biggest first) with the text filter and Hide
+done; "Show top 3" folds it back. **Decision:** the old big actions grid (2 columns of cards, channel chips) at the top of the page is
+gone; the actions now sit after the numbers, as the mock orders the page (filter bar → sync strip → tiles → Compare channels → lower
+row). A single channel still shows its own detail sections after the lower row. Pure helpers in `src/sales-week-compare.ts`
+(`adsSeries`, `roasScale`, `channelsBySize`, `topPerChannel`, `groupByChannel`) with tests in `test/sales-week-compare.test.ts`.
+
+## Unreleased — Sales week view: Compare channels full width (SALES-WEEK-01 W4, Dec 10)
+
+Fourth slice of the owner's v9 Sales week mock. **Compare channels** moves to full width under the tiles and **stays a vertical bar
+chart, one group per channel** (Andrei's decision; never a table or another chart type). Measure tabs: **Revenue (default) · Orders ·
+AOV · Units · Ad spend · ROAS**. Revenue gets **Both | Gross | Net** with **Both the default**: per channel a light (tinted) gross bar and
+a solid net bar side by side, the value above each and "Gross" / "Net" under each, all on **one shared scale** (Gross and Net alone
+still work). Under each channel name: its **change vs the week before** on the measure (Revenue: Net, or Gross when Gross is chosen).
+Website and Offline read **"No ads"** on Ad spend and ROAS (not 0); any other missing figure is "—" with a plain-words note under the
+chart (Website gross not read, Shopee units need the whole week, "No X for … this week"). The **channel filter dims** the other groups
+(28% opacity) instead of removing them, so the comparison is always there. The ⓘ breakdowns stay beside the values: Lazada's gross to
+net (beside Net in Both), Offline's net after event costs (beside Net), plus the "event costs not in yet" note. **Decision:** the chart
+reads the same 5-week series as the tiles (`src/sales-week.ts`), so Σ chart Net = the Net tile and the per-channel change uses the
+same week the tiles compare with. Pure helpers in `src/sales-week-compare.ts` (`compareGroups`, `barHeightPct`, `missingNotes`);
+`RevenueBasisSwitch` gains an opt-in Both (the date-range view keeps Gross | Net). The old Compare chart (with its unused custom-range
+branch, never passed since the range view took custom dates) and the "metric first" reordering of actions are gone; a single channel
+now shows the chart (others dimmed) above its own detail. Phone: 2 groups per row, 160px plot, tabs 44px and scrolling inside the card.
+Tests: `test/sales-week-compare.test.ts`.
+
+## Unreleased — Sales week view: one-line Shopee sync strip (SALES-WEEK-01 W2, Dec 10)
+
+Second slice of the owner's v9 Sales week mock. The big Shopee sync card on the week view is replaced by the mock's **one-line strip
+under the filter bar**: left **"Loaded through <Mon 7 Dec>"** (the newest Shopee day with data; it lights up briefly when a sync moves
+it forward) and **"Last run <ago>"** (plus "N days missing" when behind, and an ⓘ with the Shopee login and server lines); middle a
+**4-step stepper Requested → Exporting → Importing → Done**, quiet when idle (small muted dots showing the last run), live while a
+sync runs (the step pulses, a timer "0:12 of 1–4 min", "waking worker" while the server wakes; no pulse under reduced motion);
+right **Sync now** ("Syncing…" and disabled while a sync runs, **Retry** after a failed or expired one, Cancel beside it for the
+requester or an admin). Phone: the strip stacks, the button is full width at 44px, the step's timer sits on one line under the steps.
+**Decision:** the steps are a pure mapping of the real job states (`src/shopee-sync/strip-model.ts`, built on `card-model.ts`'s
+`statusMeta` / `syncButton` / `serverLine`, so strip and card cannot disagree): queued → Requested (waking worker when the server is
+asleep), running → Exporting, awaiting_verification → Exporting "needs sign-in", importing → Importing, review → Importing "needs
+review", done → all done, failed → Exporting or Importing (whether any day came back) "failed", expired → Requested "expired" / "did
+not wake". Every message the card had stays, as one line under the strip: sign-in needed (admin gets the remote browser link, never a
+password field), waiting for an admin, failed, expired / server did not wake, review with **Confirm and apply**, another person's
+sync, sync not set up, the server's reason when Sync is off, and action errors. The status gains an additive `loadedThrough` (newest
+loaded day). The card itself stays for the date-range view. The strip shows when Shopee is in the channel selection (as the card did).
+Tests: `test/shopee-sync-strip-model.test.ts` (every job status, timer, notices), `loadedThrough` in `test/shopee-sync-status.test.ts`.
+
+## Unreleased — Sales week view: KPI tiles on one basis (SALES-WEEK-01 W3, Dec 10)
+
+Third slice of the owner's v9 Sales week mock. The old header (Total revenue · Total orders · Blended AOV with ▲▼ arrows) is replaced
+by the mock's 3 tiles: **Net revenue** (hero, "Gross ₱X" under it), **Orders**, **Avg order value**, each with its change vs the week
+before and **5 weekly bars** (the week and the 4 before it; this week primary, last week darker, the rest light; hover a bar for its
+week and value; a week not in the archive keeps a faint stub and reads "not loaded"). The channel control drives them: one channel
+shows only that channel and prefixes the labels ("Lazada net revenue"). **Why (W0 findings):** the old arrows left Offline out, compared
+last week's Shopee **Buyers** with this week's orders (the daily-facts overlay ran on the current week only), took "the next row" as
+last week, and the header Net kept Offline's event costs in while the chart took them out, so the header disagreed with its own weekly
+totals and with Σ channel Net. **Fix:** one pure builder, `src/sales-week.ts` (`weekMetrics`, `weekSeries`; client-safe totals in
+`src/sales-week-totals.ts`), builds every week the same way: Shopee from the imported daily facts on every week, Lazada gross from its
+per-day gross, Website from the digest plus CRM gross, Offline from POS orders and the week's event costs. The page reads each source
+once (digests, daily facts, POS orders, event costs, CRM orders) and builds 5 weeks matched by window (exactly 7 days apart, monthly
+periods skipped). The Compare channels chart reads the same week object, so **Net tile = Σ chart Net**. **Decisions (owner defaults
+2026-12-10):** Offline Net in the tile is after event costs (= chart); AOV is order revenue ÷ orders (event costs are not part of an
+order, so not taken out); Website keeps cancelled orders in as its digest counts them, now said in the Net ⓘ and the Revenue hint.
+Gross under Net is hidden and the missing channel named when a channel has no gross (Website without CRM). Tests:
+`test/sales-week.test.ts` (Σ channel Net = tile, this week's bar = tile, change on the same basis with a prior week whose digest had
+Buyers, Offline Net after event costs, 5-week window matching with gaps, channel filter). UI in `components/analyst/sales-week-tiles.tsx`.
+
+## Unreleased — Sales week view: sticky week + channel filter bar (SALES-WEEK-01 W1, Dec 10)
+
+First slice of the owner's v9 Sales week mock (plan `knowledge/tasks/2026-12-10-sales-week-redesign-plan.md`). The week view
+(`/?channel=…&week=…`) opens on a sticky card: ‹ previous week · a **Week** button ("Nov 30 to Dec 6, 2026", calendar icon) whose
+listbox lists the archived weekly digests newest first ("Latest" on the newest) plus **Custom range…** · next week ›, and a
+**one-select channel control** (All channels, Shopee, Lazada, Website, Offline). **Decisions:** the bar replaces the round back
+arrow, the serif date heading and the multi-select channel chips on this view, and the shell's top-bar period switcher and Custom
+dates are hidden here (they stay on the date-range view); "Custom range…" opens that range view on the week's PH days. Channel
+picks drive the same `selected` state the chips did (one channel still drills into its detail) and update `?channel=` with
+`history.replaceState`, so the arrows, a reload or a shared link keep the channel without a server round trip. Every week link
+names its week (no week in the link = All time, the Dec 9 "This week" bug). ‹ › are disabled at the ends of the archive; an
+empty week keeps the bar so you can step out of it. Phone: stepper full width, channels scroll sideways, 44px targets, no page
+sideways scroll. Built on Base UI Select + RadioGroup (keyboard, Esc, outside click). Monthly digests stay reachable from the
+range view. Pure logic in `src/sales-week-nav.ts` (tested in `test/sales-week-nav.test.ts`); UI in
+`components/analyst/sales-week-bar.tsx`, wired in `channel-compare.tsx`, `app/page.tsx`, `dashboard-shell.tsx`.
+
 ## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
 
 Owner 2026-12-10, on "capped from 16": "Where did that 89 from the warehouse come from?… I don't remember having
