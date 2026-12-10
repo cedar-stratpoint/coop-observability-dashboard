@@ -73,6 +73,21 @@ export interface StatusMeta {
 
 const sentence = (t: string): string => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 const loadedDays = (j: SyncJobView): string[] => j.days.filter((d) => j.progress[d]?.state === 'loaded').sort();
+const ORDERS_KEY = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})\/orders$/;
+/**
+ * The My Orders pieces the worker reported failed (progress "<from>..<to>/orders"), as one sentence for a Done job, or ''. A failed orders piece
+ * never fails the Sync (plan 2026-12-10): the day sales are in; only Shopee's Gross/Net for those dates waits for the next Sync.
+ */
+export function ordersFailedNote(j: Pick<SyncJobView, 'progress'>): string {
+  const failed = Object.entries(j.progress)
+    .map(([k, r]) => [ORDERS_KEY.exec(k), r] as const)
+    .filter(([m, r]) => m && r.state === 'failed')
+    .map(([m]) => [m![1], m![2]] as const)
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (!failed.length) return '';
+  const list = failed.map(([f, t]) => (f === t ? dayLabel(f) : `${dayLabel(f)} to ${dayLabel(t)}`)).join(', ');
+  return `Shopee order files failed for ${list}; Gross and Net for those dates update on the next Sync.`;
+}
 
 /** `workerOnline`: the worker was seen in the last 2 minutes (a queued job then is being picked up, not waiting for the server to wake). */
 export function statusMeta(j: SyncJobView, who: {isAdmin: boolean; workerOnline?: boolean} = {isAdmin: false}): StatusMeta {
@@ -95,7 +110,8 @@ export function statusMeta(j: SyncJobView, who: {isAdmin: boolean; workerOnline?
       return m('Importing', 'info', 'Importing orders', `${done} of ${plural(total, 'day')} received. Checking dates and totals before anything is saved.`, ['cancel']);
     case 'done': {
       const last = loadedDays(j).pop() ?? [...j.days].sort().pop() ?? '';
-      return m('Done', 'good', `Loaded through ${dayLabel(last)}`, `${plural(done || total, 'day')} loaded, provisional until each day settles. The Monday import can refresh them.`, []);
+      const orders = ordersFailedNote(j);
+      return m('Done', 'good', `Loaded through ${dayLabel(last)}`, `${plural(done || total, 'day')} loaded, provisional until each day settles. The Monday import can refresh them.${orders ? ` ${orders}` : ''}`, []);
     }
     case 'failed':
       return m('Failed', 'crit', 'Sync failed', `${sentence(j.error ?? 'The worker reported a failure')} Days already loaded are kept; Retry loads the rest.`, ['retry']);
