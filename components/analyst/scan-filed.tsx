@@ -152,6 +152,14 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
           >
             Back to uploads
           </Link>
+          {/* The next step for these stores' new counts (Dec 9 first-glance plan, D8). */}
+          <Link
+            href="/stock/restock"
+            onClick={dismiss}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[color-mix(in_oklab,var(--status-good)_40%,var(--border))] bg-background px-4 text-sm font-medium text-[var(--status-good)] transition-[background-color,transform] duration-150 ease-out hover:bg-[color-mix(in_oklab,var(--status-good)_8%,var(--background))] active:scale-[0.97] motion-reduce:active:scale-100"
+          >
+            Next: Decide on Restock
+          </Link>
           <Link
             ref={primary}
             href={reconcileHref}

@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
+import {NextDecide} from '@/components/analyst/step-strip';
 import {useRouter, useSearchParams} from 'next/navigation';
 // Type only: the enum's runtime module is internal to Next, the value is the string 'full'.
 import type {PrefetchKind} from 'next/dist/client/components/router-reducer/router-reducer-types';
@@ -144,6 +145,7 @@ export function UploadReview({
   productNames = {},
   rowNames,
   inventoryHref = null,
+  decideStore = null,
   committedHead = null,
   catalog: baseCatalog = {},
   pageStrip = null,
@@ -174,6 +176,8 @@ export function UploadReview({
   rowNames?: (string | null)[];
   /** Inventory page for the store + period this scan was committed to, once committed. */
   inventoryHref?: string | null;
+  /** The store this committed page counted, for "Next: Decide for 854" (Dec 9 plan, D8). */
+  decideStore?: string | null;
   /** What this page was committed as (its Inventory rows), so a committed page shows that, not the read. */
   committedHead?: {store_code: string; period_start: string; period_end: string; consultant: string | null} | null;
   /** item_code → printed product line + price (catalog), for the form grid and totals check. */
@@ -907,6 +911,7 @@ export function UploadReview({
                 <Undo2 className="size-3.5" aria-hidden /> Reopen for review
               </button>
             )}
+            {upload.kind === 'inventory_pdf' && inventoryHref && <NextDecide store={decideStore} />}
           </span>
         </div>
       )}

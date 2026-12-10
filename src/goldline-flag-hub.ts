@@ -92,8 +92,10 @@ export function sampleLine<T extends Pick<FlagLine, 'product'>>(lines: readonly 
   return fallback ?? null;
 }
 
-/** Mark kinds that stop a page's value from being right until someone answers. */
-const BLOCKING_KINDS = new Set(['price', 'illegible']);
+/** Mark kinds that stop a page's value from being right until someone answers. Only a band
+ *  price (Dec 1, owner): the page's Commit waits on it. "Can't read the number" never blocks
+ *  (Syl: leave the cell blank and flag it), matching the review page and Commit all. */
+const BLOCKING_KINDS = new Set(['price']);
 
 /** True when the hub replaces /flags (GOLDLINE_FLAGS_HUB=1). Off = today's pages, unchanged. */
 export const flagsHubEnabled = (env: Record<string, string | undefined> = process.env) => env.GOLDLINE_FLAGS_HUB === '1';
@@ -101,7 +103,7 @@ export const flagsHubEnabled = (env: Record<string, string | undefined> = proces
 export const viewOf = (l: FlagLine): HubView => (handledHow(l) ? 'handled' : 'todo');
 export const linesIn = (lines: readonly FlagLine[], view: HubView) => lines.filter((l) => viewOf(l) === view);
 
-/** An unanswered price or "can't read" mark on a page still in review: the value waits on it. */
+/** An unanswered price mark on a page still in review: the page's commit waits on it. */
 export const blocksCommit = (l: FlagLine) => l.source !== 'check' && l.open && l.uploadStatus === 'needs_review' && Boolean(l.kind && BLOCKING_KINDS.has(l.kind));
 
 /** The drawer's Flags count: to do, notes left out, and how many block a commit. */

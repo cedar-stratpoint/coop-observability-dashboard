@@ -114,4 +114,24 @@ describe('pickCurrentPeriod / isCurrentCount', () => {
     expect(isCurrentCount('2026-09-30', {end: '2026-10-15'})).toBe(false);
     expect(pickCurrentPeriod([])).toBeNull();
   });
+  it('moves to the newest half month two stores counted (Dec 9: it lagged on the most-counted period)', () => {
+    const p = pickCurrentPeriod([
+      snap('2166', '2026-09-16', '2026-09-30'),
+      snap('854', '2026-09-16', '2026-09-30'),
+      snap('473', '2026-09-16', '2026-09-30'),
+      snap('473', '2026-10-01', '2026-10-15'),
+      snap('5300', '2026-10-01', '2026-10-15'),
+      snap('1', '2026-10-08', '2026-10-09'),
+    ]);
+    expect(p).toEqual({start: '2026-10-01', end: '2026-10-15'});
+  });
+  it('a count inside the period, or newer, is current; an older one is missing', () => {
+    const p = {start: '2026-10-01', end: '2026-10-15'};
+    expect(isCurrentCount('2026-10-09', p)).toBe(true); // a short count inside the half month
+    expect(isCurrentCount('2026-10-31', p)).toBe(true); // newer than the period: never "missing"
+    expect(isCurrentCount('2026-09-30', p)).toBe(false); // last half month's form: missing for this one
+  });
+  it('one store alone still makes a period', () => {
+    expect(pickCurrentPeriod([snap('9', '2026-11-16', '2026-11-30')])).toEqual({start: '2026-11-16', end: '2026-11-30'});
+  });
 });

@@ -41,6 +41,13 @@ function bandFor(bands: PaperBand[], itemCode: string | null): FlagLine['band'] 
   return {group: b.group, printed: b.printed_price, offer: b.offer_price};
 }
 
+/** The band an answered "Price written" mark sat on, when its price is still picked. */
+function pickedBandFor(bands: PaperBand[], itemCode: string | null): string | null {
+  if (!itemCode) return null;
+  const b = bands.find((x) => x.kind != null && x.codes?.[0] === itemCode) ?? bands.find((x) => x.kind != null && x.codes?.includes(itemCode));
+  return b && b.use_price != null ? b.group : null;
+}
+
 export type FlagLinesData = {configured: boolean; lines: FlagLine[]; stores: Array<{code: string; name: string | null}>; months: string[]};
 
 export async function flagLines(companyId: string, scope: string[] | null): Promise<FlagLinesData> {
@@ -168,6 +175,7 @@ export async function flagLines(companyId: string, scope: string[] | null): Prom
       closedAs: m.status === 'open' ? null : 'cleared',
       rowIndex: m.row_index,
       band: m.kind === 'price' && m.status === 'open' && w.pg.status === 'needs_review' ? bandFor(w.bands, m.item_code) : null,
+      pickedGroup: m.kind === 'price' && m.status !== 'open' && w.pg.status === 'needs_review' ? pickedBandFor(w.bands, m.item_code) : null,
     });
   }
   for (const c of checks) {

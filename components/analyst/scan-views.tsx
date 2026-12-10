@@ -3,6 +3,8 @@
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
 import {useEffect, useMemo, useState} from 'react';
+import {LEAVE_MS, leaveRow, reducedMotion, useHeldData, useLeaving, vtName} from '@/components/analyst/leaving';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useRouter, useSearchParams} from 'next/navigation';
 import {useReturnTrip} from '@/components/analyst/back-nav';
 import {AlertDialog} from '@base-ui/react/alert-dialog';
@@ -59,6 +61,11 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
   const router = useRouter();
   const params = useSearchParams();
   const [deleteTarget, setDeleteTarget] = useState<UploadRow | null>(null);
+  // A deleted page folds out and the rows below glide up, then a toast says so (Dec 10 motion pass; was an instant
+  // vanish on refresh). No Undo: deleting a page is permanent, and the dialog already asked.
+  const {leaving: deleting, remove: foldOut, reset: forgetDeleted} = useLeaving();
+  const {toasts, push: toast, dismiss} = useToasts();
+  useEffect(() => forgetDeleted(), [files, forgetDeleted]);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   // Condensed bar (Nov 25, owner QA): the scan's name and the same filters, pinned once the full
   // filters scroll under the app header (components/analyst/sticky-bar.tsx).
@@ -333,7 +340,8 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
           const ptype = pageType(u);
           const what = ptype ? TYPE_LABEL[ptype] : (KIND_LABEL[u.kind] ?? 'File');
           return (
-            <li key={idx} data-kept-id={[u.id, ...others.map((o) => o.id)].join(' ')} className="flex flex-col">
+            <li key={idx} data-kept-id={[u.id, ...others.map((o) => o.id)].join(' ')} className={leaveRow(deleting.has(u.id))}>
+             <div className="flex min-h-0 flex-col overflow-hidden">
               <div className="group relative flex items-center gap-3.5 px-4 py-3 transition-colors duration-150 hover:bg-muted/40 sm:px-5">
                 {pageOf ? (
                   <span
@@ -469,6 +477,7 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
                   ))}
                 </ul>
               )}
+             </div>
             </li>
           );
         })}
@@ -482,10 +491,16 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
         upload={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onDeleted={() => {
+          const gone = deleteTarget;
           setDeleteTarget(null);
-          router.refresh();
+          // The whole row folds when its main page goes; an earlier attempt just refreshes in place.
+          const main = gone ? groups.some((g) => g.best.id === gone.id) : false;
+          if (gone && main) foldOut([gone.id]);
+          toast({kind: 'ok', text: gone ? `${scanPageLabel(gone.filename).title} deleted` : 'Deleted'});
+          window.setTimeout(() => router.refresh(), main && !reducedMotion() ? LEAVE_MS : 0);
         }}
       />
+      <ToastStack toasts={toasts} dismiss={dismiss} />
     </div>
   );
 }
@@ -544,12 +559,16 @@ export function BaCards({
   batchId?: string | null;
 }) {
   const [editCard, setEditCard] = useState<{name: string; items: TriageForm[]} | null>(null);
+  // Change BA (Dec 10 motion pass): the cards keep their old layout until the save lands, then glide to their new
+  // groups (View Transition), and a toast says what moved. It used to regroup in one jump with no word.
+  const {shown, arm} = useHeldData(data);
+  const {toasts, push: toast, dismiss} = useToasts();
   const groups = useMemo(() => {
-    const canon = reconcileBaNames(data.forms.map((f) => f.consultant), knownBas, {foldFirstName: true});
+    const canon = reconcileBaNames(shown.forms.map((f) => f.consultant), knownBas, {foldFirstName: true});
     const nameOf = (c: string | null) => (c?.trim() ? canon.get(c.trim()) ?? c.trim() : 'No BA on the form');
     const by = new Map<string, BaGroup>();
     const storesByName = new Map<string, Set<string>>();
-    for (const f of data.forms) {
+    for (const f of shown.forms) {
       const hasName = Boolean(f.consultant?.trim());
       const name = nameOf(f.consultant);
       const g = by.get(name) ?? {name, hasName, forms: 0, stores: 0, needsStore: 0, incomplete: 0, ready: 0, committed: 0, items: []};
@@ -568,7 +587,7 @@ export function BaCards({
     for (const g of by.values()) g.stores = storesByName.get(g.name)?.size ?? 0;
     // BAs who still need you first, then by form count.
     return [...by.values()].sort((a, b) => b.needsStore + b.incomplete - (a.needsStore + a.incomplete) || b.forms - a.forms);
-  }, [data.forms, knownBas]);
+  }, [shown.forms, knownBas]);
 
   if (groups.length === 0) {
     return <p className="py-10 text-center text-sm text-muted-foreground">No forms with a BA in this scan yet.</p>;
@@ -590,6 +609,7 @@ export function BaCards({
           return (
             <div
               key={g.name}
+              style={{viewTransitionName: vtName('ba', g.name)}}
               className="group relative flex h-full flex-col gap-3.5 rounded-2xl border border-border bg-card p-4 shadow-sm transition-[border-color,box-shadow,transform] duration-150 ease-out hover:border-foreground/20 hover:shadow-md has-[a:active]:scale-[0.99] motion-reduce:transition-none sm:p-5"
             >
               <div className="flex items-center gap-3">
@@ -655,8 +675,13 @@ export function BaCards({
           knownBas={knownBas}
           scanBas={groups.filter((g) => g.hasName).map((g) => g.name)}
           onClose={() => setEditCard(null)}
+          onDone={(n, ba) => {
+            arm();
+            toast({kind: 'ok', text: `${n} ${n === 1 ? 'form' : 'forms'} now under ${ba}`});
+          }}
         />
       )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
     </>
   );
 }
@@ -676,7 +701,22 @@ function baLooksDifferent(readName: string | null, baName: string): boolean {
  *  matches the card's name; the user keeps it or picks another and ticks which forms to
  *  point at it, so a form read as a different person can be left out. Mirrors the per-store
  *  "Confirm store" dialog, applied to the consultant instead of the store. */
-function BaAssignDialog({company, card, knownBas, scanBas, onClose}: {company: string; card: {name: string; items: TriageForm[]}; knownBas: string[]; scanBas: string[]; onClose: () => void}) {
+function BaAssignDialog({
+  company,
+  card,
+  knownBas,
+  scanBas,
+  onClose,
+  onDone,
+}: {
+  company: string;
+  card: {name: string; items: TriageForm[]};
+  knownBas: string[];
+  scanBas: string[];
+  onClose: () => void;
+  /** Saved: how many forms moved and to whom (the parent animates the cards and says so). */
+  onDone?: (forms: number, ba: string) => void;
+}) {
   const router = useRouter();
   const [q, setQ] = useState('');
   const cardSlug = baSlug(card.name);
@@ -712,6 +752,7 @@ function BaAssignDialog({company, card, knownBas, scanBas, onClose}: {company: s
     setPending(false);
     const bad = results.find((r) => !r.ok);
     if (bad && !bad.ok) return setErr(bad.error);
+    onDone?.(forms.length, picked);
     onClose();
     router.refresh();
   }

@@ -8,6 +8,42 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.45.0 — Nichido stock pages, Restock without Make run, motion and the design system (Dec 10)
+
+Nichido-only release (owner, Dec 10: "on Nichido Coop only"). Zoomy pages are unchanged. Built from GitLab staging,
+holding back everything that isn't Nichido: per-event stock and profiles (need the Zoomy DB, and the POS app for
+per-event), the Zoomy Inventory header/filter redesign, and teammates' unreleased Ask Coop, Shopee and Sales changes.
+The shared filter control's new sliding-pill look is turned on for Nichido pages only.
+
+**Stock pages, first glance (Dec 9 plan, approved mockups)**
+- One set of stock counts behind a Count › Check › Decide › Ship › Receive strip on every stock page; one size,
+  optimistic, filled colour blocks with the current step solid. PageHeader (icon, title, subtitle, figure pills) on
+  Uploads, Inventory, Restock, Orders, BAs and Stores. Steps, filters and plain figures look different.
+- **Restock suggestions update themselves** on the 1st and 16th (needs `p17_restock_schedule.sql` on the Nichido DB);
+  Make run is gone. Opens on By store; a store's lines when picked; decides in one click; Undo and Approve land,
+  fade, and let rows glide; three pills; the Ship view without filters; store groups read apart.
+- **Make purchase orders** asks first with the product list, can order one store, then leads to Orders.
+- Orders as one list with Record received; PO lines lock only once received.
+- Inventory pills, plain names, rows as words; stock value card; sends through the flow.
+- Overview drawn like the mockup with stock jobs in Needs you; Action feed matches Inventory.
+- Product page redesign (the answer first, Inventory says vs Watsons says with the math); an empty sales chart still
+  looks like a chart; chart hover cards sit beside the month and show only the hovered bar or point.
+- Restock Inputs and Hit or miss redesign; Restock product page layout with pagination and the Send highlighted.
+- BAs page reads top to bottom with Add BA; Stores and Store health use the same page anatomy.
+- Table fixes for Restock, PO form and Inventory; placeholder supply (warehouse, production, delivery days) removed
+  in full.
+
+**Motion (Dec 10)**: every action works, lands ("✓ Cleared"), leaves while the rows below glide up, and confirms in a
+toast with Undo where honest: Flags, Uploads, Inventory, SKU linking, Restock, BAs, Stores, PO form.
+
+**Flags (Dec 1)**: one blocking rule, To do without notes, BA links, reopening takes back a price.
+
+**Design system**: `DESIGN.md` (mandatory for UI work), shared `ChartHoverCard` and `ResultChip`, and
+`test/design-system-guard.test.ts` (a ratchet against dashes, native controls, bare tooltips, `transition-all`, side
+stripes and chart cards that cover the data).
+
+**Database**: Nichido prod gets `supabase/nichido/p17_restock_schedule.sql`. No change to the Coop (Zoomy) database.
+
 ## v1.44.1 (Dec 10): Lazada Gross = order price (business report figure); Seller Center Revenue moves into the ⓘ (prod release)
 
 Owner 2026-12-10: "mas maganda na ung order price na lang ipakita pero retain lang natin ung tooltip, kasi un ung ginagamit sa business
