@@ -624,11 +624,16 @@ table { font-variant-numeric: tabular-nums; }
    one and nothing beside it shifts. Pointer devices only get the hover; a tap just opens the page. */
 .gl-steps { --step-ink: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .gl-step { display: inline-flex; align-items: center; gap: 8px; width: 10.5rem; height: 32px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); white-space: nowrap; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), border-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 250ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
-.gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 7%, var(--card)); border-color: color-mix(in oklab, var(--step-c) 30%, var(--border)); }
+/* Dec 10 (owner: steps and filter pills still looked the same): a step is a filled block in its own colour with no
+   outline; a filter stays a white outlined pill. The step you're on is solid in its colour. */
+.gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 16%, var(--card)); border-color: transparent; color: color-mix(in oklab, var(--step-c) 45%, var(--foreground)); }
+.dark .gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 24%, var(--card)); }
+.gl-step:not([data-on]):not([data-filled]) .gl-step-k { background: color-mix(in oklab, var(--step-c) 30%, var(--card)); }
 .gl-step-k { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--step-t); color: var(--step-c); flex: none; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1); }
 .gl-step b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
-.gl-step[data-on] { border-color: color-mix(in oklab, var(--step-c) 55%, transparent); background: color-mix(in oklab, var(--step-c) 9%, var(--card)); color: var(--foreground); box-shadow: 0 1px 2px color-mix(in oklab, var(--step-c) 18%, transparent); }
-.gl-step[data-on] .gl-step-k { background: var(--step-c); color: var(--step-ink); }
+.gl-step[data-on] { border-color: var(--step-c); background: var(--step-c); color: var(--step-ink); box-shadow: 0 2px 6px -2px color-mix(in oklab, var(--step-c) 45%, transparent); }
+.gl-step[data-on] b { color: var(--step-ink); }
+.gl-step[data-on] .gl-step-k { background: var(--step-ink); color: var(--step-c); }
 .gl-step-sw { display: grid; justify-items: start; overflow: hidden; height: 20px; line-height: 20px; min-width: 0; flex: 1; }
 .gl-step-sw > span { grid-area: 1 / 1; white-space: nowrap; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 220ms cubic-bezier(0.23, 1, 0.32, 1); }
 .gl-step-go { transform: translateY(100%); opacity: 0; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }

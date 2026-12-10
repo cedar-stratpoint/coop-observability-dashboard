@@ -8,6 +8,24 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Steps are filled colour blocks (Dec 10)
+
+Owner: "It still looks quite the same even on light mode." The 7% tint was too faint. Steps (Count › Check › Decide › Ship
+› Receive) are now filled blocks in their own colour with no outline (16% light, 24% dark), and the step you're on is solid
+in its colour. Filters stay white outlined pills; plain figures stay flat grey.
+## Unreleased — Sales: Both | Gross | Net and By channel | Over time match the Revenue tabs on PROD (Dec 10)
+
+Owner 2026-12-10 on PROD: "bat ganito ung nasa prod?" The two switches used the shared SegmentedControl, which is a pill on staging (the
+Dec 9 Goldline restyle, not released yet) but the old bordered box on main, so v1.43.0 looked fine on staging and mismatched on PROD.
+All three tab groups in Compare channels now use one local `PillTabs` (the Revenue tabs' look), so Sales looks the same on both, without
+touching the shared component the Goldline release will bring.
+
+## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
+
+Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was
+a black pill; it now uses the Period button's look (accent fill, 1.5px primary ring, accent text), so the filter bar reads as one piece.
+
+
 ## Unreleased — Product page: the empty sales chart still looks like the chart (Dec 10)
 
 Owner: QA went looking for the forecast graph on a product with too little history and found only a dashed note. "Can we
