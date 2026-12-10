@@ -7,7 +7,7 @@
 
 import {useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {Check, Link2, PackageMinus, PenLine, Undo2} from 'lucide-react';
+import {Link2, PackageMinus, PenLine, Undo2} from 'lucide-react';
 import {LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
 import {RowProgress} from '@/components/analyst/row-progress';
 import {Button} from '@/components/ui/button';
@@ -17,6 +17,7 @@ import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {linkWrittenInAction, setWrittenInStatusAction} from '@/app/stock/skus/written-in-actions';
 import type {WrittenInListItem} from '@/src/goldline-written-in-data';
 import type {Counts} from '@/src/goldline-written-in';
+import {ResultChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 
 type View = 'open' | 'linked' | 'dismissed';
@@ -152,9 +153,7 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
                 </div>
 
                 {landed.has(String(e.id)) && (
-                  <span role="status" className="inline-flex h-7 items-center gap-1 self-start rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-[var(--status-good)] lg:self-center" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-                    <Check className="size-3.5" aria-hidden /> {landed.get(String(e.id))}
-                  </span>
+                  <ResultChip className="self-start lg:self-center">{landed.get(String(e.id))}</ResultChip>
                 )}
                 {canEdit && e.status === 'open' && !c && !landed.has(String(e.id)) && (
                   <div className="flex flex-wrap items-center gap-2">

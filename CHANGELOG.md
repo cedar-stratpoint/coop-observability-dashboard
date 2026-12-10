@@ -8,6 +8,27 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Design system: DESIGN.md, shared chart card and result chip, guard test (Dec 10)
+
+Owner: "can we create a design system so future implementations follow it? This is so I won't have to tell you again
+and again." Decision: a written system is not enough (the coop-design skill existed and misses still repeated), so it
+is three layers, each catching what the one before misses:
+- **`DESIGN.md`** (repo root, mandatory per CLAUDE.md): tokens from `app/globals.css`, the components to reuse, motion
+  values, the owner-approved patterns (page anatomy; steps vs filters vs figures; save → result → leave → toast with
+  Undo; hover cards beside the data), do's and don'ts, pre-ship checklist. Records the to-decide blue exception (Start
+  deciding / Review are blue on purpose, from the Dec 9 mockups) and the step job colours.
+- **Shared components for what was copied around:** `ChartHoverCard` + `ChartColumnBand` (the beside-the-month rule;
+  the Restock product chart and the stock/sales chart now use it; the sales combo chart already followed the rule with
+  its own phone fallback) and `ResultChip` / `SavingChip` (replaces 4 hand-copied landed chips: Flags, written-in,
+  store picker, Inventory).
+- **`test/design-system-guard.test.ts`**: fails `npm test` on new em/en dashes in UI text, native select/date/datalist,
+  `confirm()`/`alert()`/`prompt()`, bare `title=""` tooltips, `transition-all`, coloured side stripes, and a chart hover
+  card that isn't the shared one. A ratchet over `test/design-baseline.json` (today: 341 bare titles, 77 dashes, 20
+  transition-all, 15 native dates, 9 browser dialogs, 8 stripes, 1 native select): a file may only go down.
+- A browsable copy as a Design System artifact (tokens in light and dark, 8 component pages with live previews, real
+  screenshots): https://claude.ai/artifact/C5bbacmVcSbXtCuHtVzuBk. coop-design skill and the workspace CLAUDE.md point
+  here; owner corrections log updated.
+
 ## Unreleased — Restock product chart: hover card beside the month (Dec 10)
 
 Owner: the hover cards on the Restock product chart "covers the bar/line graph". The card now sits beside the hovered

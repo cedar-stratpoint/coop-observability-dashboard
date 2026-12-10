@@ -17,7 +17,7 @@ import {PageHeader} from '@/components/analyst/page-header';
 import type {StockJobs} from '@/src/goldline-steps';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, Check, Loader2, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -30,6 +30,7 @@ import {Button, buttonVariants} from '@/components/ui/button';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {NumberDialog, priceSubmit, ShipmentDialog, type ShipTarget} from '@/components/analyst/goldline-supply-dialogs';
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
+import {ResultChip, SavingChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {stockPeso, GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
@@ -558,7 +559,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               </span>
                             </td>
                             <td className="py-2 pr-3 whitespace-nowrap">
-                              {rowLanded.has(r.itemCode) ? <LandedChip text={rowLanded.get(r.itemCode) as string} /> : rowWorking.has(r.itemCode) ? <WorkingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
+                              {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             </td>
                             <td className="relative z-10 py-2 pr-3">
                               <RowMenu
@@ -601,7 +602,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             <StockLine r={r} all={!store} />
                           </div>
                           <div className="relative z-10 flex items-center gap-1">
-                            {rowLanded.has(r.itemCode) ? <LandedChip text={rowLanded.get(r.itemCode) as string} /> : rowWorking.has(r.itemCode) ? <WorkingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
+                            {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             <RowMenu
                               r={r}
                               href={productHref(r)}
@@ -1195,23 +1196,5 @@ function ValueLine({rows, summary}: {rows: BoardRow[]; summary: BoardSummary}) {
         <span className="font-medium text-foreground tabular-nums">{pesoShort(summary.stockValue)}</span> on hand at selling price · {pesoShort(low)} of it running low
       </button>
     </Hint>
-  );
-}
-
-/** A row's result for a beat before it moves on (Dec 10 motion pass). */
-function LandedChip({text}: {text: string}) {
-  return (
-    <span role="status" className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-[var(--status-good)] duration-200 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-      <Check className="size-3.5" aria-hidden /> {text}
-    </span>
-  );
-}
-
-/** A row's action is saving. */
-function WorkingChip() {
-  return (
-    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> Saving…
-    </span>
   );
 }
