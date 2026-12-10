@@ -11,7 +11,7 @@ import {Select} from '@base-ui/react/select';
 import {Popover} from '@base-ui/react/popover';
 import {RadioGroup} from '@base-ui/react/radio-group';
 import {Radio} from '@base-ui/react/radio';
-import {AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight} from 'lucide-react';
+import {CalendarDays, ChevronDown, ChevronLeft, ChevronRight} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {allTimeHref, customRangeHref, salesWeekHref, weekNeighbours, type ChannelChoice, type WeekOption} from '../../src/sales-week-nav';
 import {CustomRangePanel, type RangePick} from './custom-range-picker';
@@ -186,14 +186,14 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
             render={<button type="button" />}
             className={cn(
               PRESS,
-              'inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium text-muted-foreground hover:text-foreground data-checked:bg-foreground data-checked:text-background',
+              'inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium text-muted-foreground hover:text-foreground data-checked:bg-foreground data-checked:text-background data-checked:hover:text-background',
             )}
           >
             {c.label}
             {c.value === 'shopee' && shopeeBehind && (
-              <span title="Shopee is missing finished days. Sync them from the card below." className="inline-flex items-center gap-1 rounded-full bg-[var(--amber-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[color-mix(in_oklab,var(--amber-fg)_55%,var(--foreground))]">
-                <AlertTriangle className="size-2.5" aria-hidden />
-                Behind
+              <span title="Shopee is missing finished days; the sync strip below says how many." className="inline-flex items-center">
+                <span aria-hidden className="size-2 rounded-full bg-[var(--status-warn)]" />
+                <span className="sr-only">(behind: missing days)</span>
               </span>
             )}
           </Radio.Root>
