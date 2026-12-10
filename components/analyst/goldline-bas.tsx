@@ -2,7 +2,9 @@
 
 import {TabPanel, UnderlineTabs} from '@/components/analyst/underline-tabs';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useState, useTransition} from 'react';
+import {useRef, useState, useTransition} from 'react';
+import {useSlideOnChange} from '@/components/analyst/leaving';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {ArrowUpRight, Search, Store, UserPlus, UserRound, UsersRound} from 'lucide-react';
@@ -58,13 +60,19 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [adding, setAdding] = useState(false);
 
+  // Dec 10 motion pass, part 3: a saved BA says so in a toast (was a line of grey text above the tabs), and when the
+  // store leaves "Needs a BA" or moves in the list, the rows glide instead of jumping.
+  const {toasts, push: toast, dismiss} = useToasts();
+  const listRef = useRef<HTMLUListElement>(null);
+  const armList = useSlideOnChange(listRef, data.stores);
   function act(fn: () => Promise<BaActionResult>, after?: () => void) {
     setNotice(null);
     start(async () => {
       const res = await fn();
       if (res.ok) {
-        setNotice({kind: 'ok', text: res.note});
+        toast({kind: 'ok', text: res.note});
         after?.();
+        armList();
         router.refresh();
       } else setNotice({kind: 'err', text: res.error});
     });
@@ -136,6 +144,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
           {notice.text}
         </p>
       )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
 
       <div className="flex flex-col gap-4">
         <div className={GL_SCROLL_ROW_MOBILE}>
@@ -221,7 +230,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
                 <span>Last form</span>
                 <span className="sr-only">Action</span>
               </div>
-              <ul className="divide-y">
+              <ul ref={listRef} className="divide-y">
                 {rows.map((s) => (
                   <StoreLine key={s.code} s={s} company={company} canEdit={canEdit} pending={pending} act={act} />
                 ))}
@@ -306,7 +315,7 @@ function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company:
   const noBa = !s.ba && s.formsNoBa > 0;
   const storeName = titleName(s.name);
   return (
-    <li>
+    <li data-flip-key={s.code}>
       <div className={cn('grid gap-x-8 gap-y-3 px-6 py-4 transition-colors duration-150 hover:bg-muted/30 md:items-center', LIST_COLS, editing && 'bg-muted/30')}>
         <div className="flex min-w-0 items-center gap-3">
           <Avatar name={storeName} round={false} muted />

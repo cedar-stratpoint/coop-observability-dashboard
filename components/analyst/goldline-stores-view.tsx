@@ -3,7 +3,9 @@
 import {PageHeader} from '@/components/analyst/page-header';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useMemo, useState, useTransition} from 'react';
+import {useMemo, useRef, useState, useTransition} from 'react';
+import {useSlideOnChange} from '@/components/analyst/leaving';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useRouter} from 'next/navigation';
 import {ArrowDown, ArrowUp, Check, Search, Store} from 'lucide-react';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
@@ -100,11 +102,22 @@ export function GoldlineStoresView({
     });
   }, [stores, query, sort, asc, scopeFilter, scope.length, scopeOf]);
 
-  function changeScope(store: string, value: 'auto' | 'in' | 'out') {
+  // Dec 10 motion pass, part 3: a scope change confirms in a toast with Undo, and when the store leaves the current
+  // Restock filter the rows below glide up instead of jumping.
+  const {toasts, push: toast, dismiss} = useToasts();
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const armBody = useSlideOnChange(bodyRef, scope);
+  function changeScope(store: string, value: 'auto' | 'in' | 'out', undoing = false) {
+    const sc = scopeOf.get(store);
+    const was: 'auto' | 'in' | 'out' = sc?.override == null ? 'auto' : sc.override ? 'in' : 'out';
+    const name = titleName(stores.find((x) => x.store_code === store)?.name ?? `store ${store}`);
     setNotice(null);
     start(async () => {
       const res = await setStoreScopeAction({company: company ?? null, store, scope: value});
-      setNotice(res.ok ? {ok: true, text: value === 'auto' ? 'Restock follows sales again.' : value === 'in' ? 'This store always gets restock.' : 'This store never gets restock.'} : {ok: false, text: res.error});
+      if (!res.ok) return setNotice({ok: false, text: res.error});
+      const text = value === 'auto' ? `${name}: restock follows sales again.` : value === 'in' ? `${name} always gets restock.` : `${name} never gets restock.`;
+      toast({kind: 'ok', text: undoing ? `Undone. ${text}` : text, ...(undoing ? {} : {action: {label: 'Undo', onClick: () => changeScope(store, was, true)}})});
+      armBody();
       router.refresh();
     });
   }
@@ -218,6 +231,7 @@ export function GoldlineStoresView({
               </div>
             </div>
           </div>
+          <ToastStack toasts={toasts} dismiss={dismiss} />
           {notice && (
             <p role="status" className={cn('text-xs', notice.ok ? 'text-muted-foreground' : 'text-destructive')}>
               {notice.text}
@@ -249,12 +263,12 @@ export function GoldlineStoresView({
                     )}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={bodyRef}>
                   {pageRows.map((s) => {
                     const sc = scopeOf.get(s.store_code);
                     const out = scope.length > 0 && sc != null && !sc.in_scope;
                     return (
-                      <tr key={s.store_code} className={cn('border-b border-border/40 transition-colors duration-150 last:border-0 hover:bg-muted/30', out && 'text-muted-foreground')}>
+                      <tr key={s.store_code} data-flip-key={s.store_code} className={cn('border-b border-border/40 transition-colors duration-150 last:border-0 hover:bg-muted/30', out && 'text-muted-foreground')}>
                         <td className="py-2.5 pr-1 pl-(--card-spacing) text-right">
                           <Rank n={rankOf.get(s.store_code) ?? 0} />
                         </td>

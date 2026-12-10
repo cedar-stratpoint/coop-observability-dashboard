@@ -11,7 +11,7 @@ import {PageHeader} from '@/components/analyst/page-header';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
-import {reducedMotion, useSlideUp, workMinimum} from '@/components/analyst/leaving';
+import {reducedMotion, useSlideOnChange, useSlideUp, workMinimum} from '@/components/analyst/leaving';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
@@ -125,6 +125,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const cardsRef = useRef<HTMLUListElement>(null);
   const armSlide = useSlideUp(listRef, 260);
   const armCards = useSlideUp(cardsRef, 260);
+  // A decision that brings rows INTO this list (Undo back to To decide): when the fresh lines arrive, the returning
+  // row fades in and the rest make room, instead of jumping (Dec 10 motion pass, part 3).
+  const armReturnRows = useSlideOnChange(listRef, data.lines);
+  const armReturnCards = useSlideOnChange(cardsRef, data.lines);
   const [dialog, setDialog] = useState<{line: RunLine; kind: 'edited' | 'rejected'} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -244,6 +248,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
         armCards();
         add(setGoneIds);
       }
+      if (!leaves) {
+        armReturnRows();
+        armReturnCards();
+      }
       drop(setWorkingIds);
       drop(setDoneIds);
       drop(setFadingIds);
@@ -260,7 +268,10 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           text: one ? `${splitName(one.name).shade} is back in To decide` : `${num(res.changed)} lines are back in To decide`,
           ...(wasApproved ? {action: {label: 'Approve again', onClick: () => decide(ids, 'approved')}} : {}),
         });
-      } else setNotice('Saved.');
+      } else {
+        const label = decision === 'rejected' ? 'Rejected' : `Changed to ${num(extra.qty ?? 0)}`;
+        toast({kind: 'ok', text: one ? `${splitName(one.name).shade}: ${label.toLowerCase()}` : `${num(res.changed)} lines ${label.toLowerCase()}`, action: {label: 'Undo', onClick: () => decide(ids, 'pending')}});
+      }
       router.refresh();
     });
   };
@@ -752,7 +763,15 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} note={l.decision === 'pending' ? noteOf(l) : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                               </span>
                             </span>
-                            <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} busy={workingIds.has(l.id)} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                            {doneIds.has(l.id) ? (
+                              // Phone cards land too (Dec 10 motion pass, part 3).
+                              <span role="status" className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
+                                {doneAs.get(l.id) && doneAs.get(l.id) !== 'pending' ? <Check className="size-3.5" aria-hidden /> : <RotateCcw className="size-3.5" aria-hidden />}
+                                {doneAs.get(l.id) && doneAs.get(l.id) !== 'pending' ? DECISION[doneAs.get(l.id) as Exclude<Decision, 'pending'>].label : 'Back to To decide'}
+                              </span>
+                            ) : (
+                              <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} busy={workingIds.has(l.id)} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                            )}
                           </div>
                           <p className="text-xs text-muted-foreground tabular-nums">
                             Last year {l.need == null ? '—' : num(l.need)} · On hand {l.onHand == null ? 'blank' : num(l.onHand)}
