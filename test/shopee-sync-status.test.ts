@@ -12,6 +12,10 @@ const REMOTE = 'https://browser.example.com';
 const build = (o: Partial<Parameters<typeof buildSyncStatus>[0]> = {}) => buildSyncStatus({viewer: {email: 'a@x.com', isAdmin: false}, now, heartbeat: beat(), remoteUrl: REMOTE, jobs: [], loadedDays: LOADED, reportPeriods: exactReports(LOADED), ...o});
 
 describe('buildSyncStatus', () => {
+  it('loaded through = the newest loaded day, null when none', () => {
+    expect(build({loadedDays: ['2026-10-14', '2026-10-18', '2026-10-12']}).loadedThrough).toBe('2026-10-18');
+    expect(build({loadedDays: []}).loadedThrough).toBeNull();
+  });
   it('has no worker until it has sent a heartbeat', () => {
     const s = build({heartbeat: null});
     expect(s.worker).toBeNull();

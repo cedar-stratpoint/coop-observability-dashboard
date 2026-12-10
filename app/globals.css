@@ -624,6 +624,7 @@ table { font-variant-numeric: tabular-nums; }
    one and nothing beside it shifts. Pointer devices only get the hover; a tap just opens the page. */
 .gl-steps { --step-ink: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .gl-step { display: inline-flex; align-items: center; gap: 8px; width: 10.5rem; height: 32px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); white-space: nowrap; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), border-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 250ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 7%, var(--card)); border-color: color-mix(in oklab, var(--step-c) 30%, var(--border)); }
 .gl-step-k { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--step-t); color: var(--step-c); flex: none; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1); }
 .gl-step b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
 .gl-step[data-on] { border-color: color-mix(in oklab, var(--step-c) 55%, transparent); background: color-mix(in oklab, var(--step-c) 9%, var(--card)); color: var(--foreground); box-shadow: 0 1px 2px color-mix(in oklab, var(--step-c) 18%, transparent); }
@@ -671,3 +672,5 @@ html.theme-fading::view-transition-new(root) { animation-duration: 220ms; animat
 .zoom-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 999px; background: var(--background); border: 2px solid var(--primary); }
 .zoom-range:active::-webkit-slider-thumb { transform: scale(1.12); }
 .zoom-range:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 40%, transparent); }
+/* Sales week sync strip (SALES-WEEK-01 W2): the step in progress breathes a soft ring; off under reduced motion (the dot's colour still says "now"). */
+@keyframes sync-step-pulse { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 40%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent); } }

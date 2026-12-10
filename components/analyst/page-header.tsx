@@ -62,8 +62,13 @@ export function PageHeader({
               );
               const cls = cn(
                 'inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs outline-none shadow-[var(--elev-1)] transition-[transform,background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring',
-                s.active ? 'border-[color-mix(in_oklab,var(--foreground)_30%,transparent)]' : 'border-border/80',
-                s.onClick ? 'cursor-pointer pointer-fine:hover:-translate-y-px pointer-fine:hover:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)] active:scale-[0.97] motion-reduce:transform-none' : 'cursor-help',
+                s.onClick
+                  ? cn(
+                      s.active ? 'border-[color-mix(in_oklab,var(--foreground)_30%,transparent)]' : 'border-border/80 dark:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)]',
+                      'cursor-pointer pointer-fine:hover:-translate-y-px pointer-fine:hover:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)] active:scale-[0.97] motion-reduce:transform-none',
+                    )
+                  : // A figure that only explains itself: flat, so it doesn't read as a button (Dec 10).
+                    'cursor-help border-transparent bg-[color-mix(in_oklab,var(--muted)_70%,transparent)] shadow-none',
               );
               return (
                 <li key={s.key}>
