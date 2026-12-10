@@ -8,6 +8,32 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
+
+Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was
+a black pill; it now uses the Period button's look (accent fill, 1.5px primary ring, accent text), so the filter bar reads as one piece.
+
+
+## Unreleased — Product page: the empty sales chart still looks like the chart (Dec 10)
+
+Owner: QA went looking for the forecast graph on a product with too little history and found only a dashed note. "Can we
+update the empty state so that it will still look like a graph but an empty one." `EmptySoldChart` keeps the chart's own
+frame: gridlines, the months with the last count marked, the forecast divider, faint dashed bars where sales will land,
+the legend faded in the header, and the "Not enough history yet" note over the middle. Static (no motion on arrival).
+- Owner: "hovering blocks the actual line or bar." The chart's hover card now sits beside the hovered month (right when
+  there's room, else left, top-aligned with the plot), so the month's bar, value and line stay visible. On a phone too
+  narrow for either side it falls back to above the month's highest mark.
+## Unreleased — Steps, filters and figures told apart (Dec 10)
+
+Owner: "the buttons here look identically the same. Yet some are not really pressable… Keep the look right now but only
+change its color/opacity." Same shapes, three surfaces:
+- **Steps** (Count › Check › Decide › Ship › Receive, go to a page): tinted in each step's own colour at rest.
+- **Filters** (Uploads' to review / committed / failed, Inventory's Send today…, Orders' statuses, linked Restock pills):
+  a raised card with a border and shadow (a brighter border in dark mode).
+- **Figures that do nothing** (last upload, units to send, stores counted, the product page's pills, Stores and Health
+  figures, empty Inventory jobs): flat grey, no border, no shadow.
+Rule added to the coop-design skill.
+
 ## Unreleased — Sales: "Data notes" modal instead of the coverage bar; readable Shopee option (Dec 10)
 
 Owner 2026-12-10: the full-width amber "Coverage notes (11)" bar was in the way ("modal na lang ito or simpleng icon … properly displayed").
