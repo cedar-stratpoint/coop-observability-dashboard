@@ -17,6 +17,16 @@ the legend faded in the header, and the "Not enough history yet" note over the m
 - Owner: "hovering blocks the actual line or bar." The chart's hover card now sits beside the hovered month (right when
   there's room, else left, top-aligned with the plot), so the month's bar, value and line stay visible. On a phone too
   narrow for either side it falls back to above the month's highest mark.
+## Unreleased — Steps, filters and figures told apart (Dec 10)
+
+Owner: "the buttons here look identically the same. Yet some are not really pressable… Keep the look right now but only
+change its color/opacity." Same shapes, three surfaces:
+- **Steps** (Count › Check › Decide › Ship › Receive, go to a page): tinted in each step's own colour at rest.
+- **Filters** (Uploads' to review / committed / failed, Inventory's Send today…, Orders' statuses, linked Restock pills):
+  a raised card with a border and shadow (a brighter border in dark mode).
+- **Figures that do nothing** (last upload, units to send, stores counted, the product page's pills, Stores and Health
+  figures, empty Inventory jobs): flat grey, no border, no shadow.
+Rule added to the coop-design skill.
 
 ## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
 

@@ -822,7 +822,11 @@ function Pills({items}: {items: Array<{key: string; dot: string; value: string; 
         );
         const cls = cn(
           'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs',
-          p.tone === 'warn' ? 'border-transparent font-medium text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))] bg-[color-mix(in_oklab,var(--status-warn)_14%,transparent)]' : 'bg-card',
+          p.tone === 'warn'
+            ? 'border-transparent font-medium text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))] bg-[color-mix(in_oklab,var(--status-warn)_14%,transparent)]'
+            : p.href
+              ? 'bg-card shadow-[var(--elev-1)] dark:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)]'
+              : 'border-transparent bg-[color-mix(in_oklab,var(--muted)_70%,transparent)]',
         );
         return (
           <li key={p.key} title={p.title}>
