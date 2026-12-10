@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.45.1 — Send today reads as a job, apart from Out of stock (Dec 10)
+
+Owner: "Send today and Out of stock seem similar" (both red dots on Inventory's pills). Send today is the job, the
+other two are states, so Send today is now forest (the action colour) with a truck icon; Running low stays an amber
+dot and Out of stock a red one. Its "Showing only" chip and To-do group header match, and the Action feed's Send
+today group dot is forest too (it matched Counts missing). Rows' own Send chips stay red. DESIGN.md: jobs vs states
+in figure pills. Nichido only; no database change.
+
 ## v1.45.0 — Nichido stock pages, Restock without Make run, motion and the design system (Dec 10)
 
 Nichido-only release (owner, Dec 10: "on Nichido Coop only"). Zoomy pages are unchanged. Built from GitLab staging,
