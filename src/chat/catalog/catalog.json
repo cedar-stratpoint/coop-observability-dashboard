@@ -919,7 +919,7 @@
   {
    "route": "/overview",
    "title": "Goldline overview",
-   "shows": "Goldline overview for the active non-Zoomy company: Needs you (scan and stock jobs), the Count, Decide, Ship, Receive steps, sales KPIs and stock on hand",
+   "shows": "Goldline sales overview for the active non-Zoomy company",
    "data": "gl_sales, gl_stores, company_id",
    "domains": [
     "goldline",
@@ -1017,7 +1017,7 @@
   {
    "route": "/stock",
    "title": "Goldline inventory",
-   "shows": "Goldline Inventory: each store's latest count, how fast it sells and the warehouse side (send today, running low, warehouse short, make more soon; send by and make more by dates); lives at /stock because /inventory is the Zoomy page",
+   "shows": "Goldline Inventory board: counts, forecast and the warehouse side (need, ship by, produce by); lives at /stock because /inventory is the Zoomy page",
    "data": "gl_inventory, gl_sales, gl_shipments, gl_count_sources, gl_uploads, gl_products, gl_stores, gl_supply_settings, gl_line_lead_times, gl_store_transit, gl_warehouse_stock",
    "domains": [
     "goldline",
