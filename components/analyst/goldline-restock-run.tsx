@@ -35,6 +35,7 @@ import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {Modal} from '@/components/analyst/goldline-supply-dialogs';
 import {HOLD_LABEL, monthLabel, num, span} from '@/components/analyst/goldline-restock-inputs';
 import {decideRecommendationsAction, makePurchaseOrdersAction, makeRestockRunAction} from '@/app/stock/actions';
+import {MakeOrdersDialog} from '@/components/analyst/make-orders-dialog';
 import {Exception, Figure, RowMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
 import {GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
@@ -122,8 +123,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   // The preview date sits under ⋯ (Dec 9 mockup); it opens here when asked for, or when already previewing.
   const [showDate, setShowDate] = useState(data.preview);
   // Make purchase orders (Dec 9 Motion page): "Making 2 purchase orders…" while it works, then a card that lands.
-  const [ordering, startOrdering] = useTransition();
-  const [made, setMade] = useState<{pos: number; lines: number} | null>(null);
+  // Make purchase orders opens a look-first dialog (Dec 10): every store's ready lines, or one store's.
+  const [orderFor, setOrderFor] = useState<{store: string | null} | null>(null);
   const {toasts, push: toast, dismiss} = useToasts();
   // Moving between All stores and one store's lines (Dec 9, owner ask): the header stays put and
   // the view below shows its skeleton at once, until the store's lines arrive.
@@ -245,19 +246,13 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       });
     });
   };
-  const makeOrders = () => {
-    if (!run) return;
+  const makeOrders = (forStore: string | null = null) => {
     setError(null);
     setNotice(null);
-    setMade(null);
-    startOrdering(async () => {
-      const res = await makePurchaseOrdersAction({company: data.company, runId: run.id});
-      if (!res.ok) return setError(res.error);
-      if (res.lines) setMade({pos: res.pos, lines: res.lines});
-      else setNotice('Every approved line is already on a purchase order.');
-      router.refresh();
-    });
+    setOrderFor({store: forStore});
   };
+  const orderLines = orderFor ? data.toOrderLines.filter((l) => !orderFor.store || l.storeCode === orderFor.store) : [];
+  const orderStoreName = orderFor?.store ? (orderLines[0]?.storeName ? titleName(orderLines[0].storeName) : `store ${orderFor.store}`) : null;
 
   // 'schedule' = made by the 1st/16th job (p17), not a person.
   const madeBy = run?.updatedBy === 'schedule' ? 'Coop, on schedule' : run?.updatedBy ? run.updatedBy.split('@')[0] : null;
@@ -284,10 +279,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 ]}
               />
               {run && data.canDecide && data.toOrder.lines > 0 && (
-                <Button onClick={makeOrders} disabled={pending || ordering} aria-busy={ordering || undefined} variant={!store && data.toDecide > 0 && filter !== 'ready' ? 'outline' : 'default'}>
-                  {ordering ? <Loader2 className="size-4 animate-spin" /> : <ClipboardList className="size-4" />}
-                  {ordering ? `Making ${num(data.toOrder.stores)} purchase ${data.toOrder.stores === 1 ? 'order' : 'orders'}…` : 'Make purchase orders'}
-                  {!ordering && <span className="tabular-nums opacity-75">· {num(data.toOrder.lines)} {data.toOrder.lines === 1 ? 'line' : 'lines'}</span>}
+                <Button onClick={() => makeOrders(null)} disabled={pending} variant={(!store && data.toDecide > 0 && filter !== 'ready') || (store && filter === 'ready') ? 'outline' : 'default'}>
+                  <ClipboardList className="size-4" /> Make purchase orders
+                  <span className="tabular-nums opacity-75">· {num(data.toOrder.lines)} {data.toOrder.lines === 1 ? 'line' : 'lines'}</span>
                 </Button>
               )}
               {run && data.canDecide && !store && filter !== 'ready' && data.toDecide > 0 && firstToDecide && (
@@ -333,26 +327,18 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           </div>
         )}
 
-      {made && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm shadow-[var(--elev-1)] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none" style={{borderColor: 'color-mix(in oklab, var(--status-good) 35%, var(--border))', background: 'color-mix(in oklab, var(--status-good) 8%, var(--card))'}}>
-          <span className="inline-flex items-center gap-2">
-            <Check className="size-4 text-[var(--status-good)]" aria-hidden />
-            <span>
-              <b className="font-semibold">
-                {num(made.lines)} {made.lines === 1 ? 'line' : 'lines'} shipped
-              </b>{' '}
-              on {made.pos ? `${num(made.pos)} new purchase ${made.pos === 1 ? 'order' : 'orders'}` : 'their purchase orders'}. Record what arrives on Orders.
-            </span>
-          </span>
-          <span className="inline-flex items-center gap-3">
-            <Link href="/stock/orders" className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline">
-              Open Orders <ChevronRight className="size-3.5" aria-hidden />
-            </Link>
-            <button type="button" aria-label="Dismiss" onClick={() => setMade(null)} className="text-muted-foreground hover:text-foreground">
-              <X className="size-3.5" />
-            </button>
-          </span>
-        </div>
+      {orderFor && run && (
+        <MakeOrdersDialog
+          lines={orderLines}
+          title={orderStoreName ? `Make the order for ${orderStoreName}` : 'Make purchase orders'}
+          onClose={() => setOrderFor(null)}
+          onMake={async () => {
+            const res = await makePurchaseOrdersAction({company: data.company, runId: run.id, stores: orderFor.store ? [orderFor.store] : undefined});
+            if (!res.ok) return {ok: false as const, error: res.error};
+            router.refresh();
+            return {ok: true as const, lines: res.lines, orders: res.orders};
+          }}
+        />
       )}
 
       {making && (
@@ -425,10 +411,21 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   ]}
                 />
               </div>
-              {filter === 'ready' && counts.to_decide > 0 && (
-                <button type="button" onClick={() => setLp({show: '', page: '1'})} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-                  {num(counts.to_decide)} still to decide
-                </button>
+              {filter === 'ready' && (counts.ready > 0 || counts.to_decide > 0) && (
+                <span className="flex flex-col items-end gap-1.5">
+                  {/* This store's order only (Dec 10, owner): the header button orders every store's lines. */}
+                  {data.canDecide && counts.ready > 0 && (
+                    <Button onClick={() => makeOrders(store)} disabled={pending}>
+                      <ClipboardList className="size-4" /> Make {scoped?.name ? titleName(scoped.name) : `store ${store}`}&apos;s order
+                      <span className="tabular-nums opacity-75">· {num(counts.ready)} {counts.ready === 1 ? 'line' : 'lines'}</span>
+                    </Button>
+                  )}
+                  {counts.to_decide > 0 && (
+                    <button type="button" onClick={() => setLp({show: '', page: '1'})} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                      {num(counts.to_decide)} still to decide
+                    </button>
+                  )}
+                </span>
               )}
               {filter !== 'ready' && data.canDecide && quietIds.length > 0 && (
                 <span className="flex flex-col items-end gap-1">
@@ -493,7 +490,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   }
                 >
                   {data.toOrder.lines > 0 && data.canDecide ? (
-                    <Button onClick={makeOrders} disabled={pending}>
+                    <Button onClick={() => makeOrders(null)} disabled={pending}>
                       <ClipboardList className="size-4" /> Make purchase orders
                     </Button>
                   ) : (
