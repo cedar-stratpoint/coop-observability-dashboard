@@ -983,13 +983,21 @@ function SendValue({line: l, canPick, pending, onEdit, note, working}: {line: Ru
                                     disabled={pending}
                                     aria-label={`Change the ${num(l.suggested ?? 0)} to send for ${l.name}`}
                                     title="Change the number"
-                                    className="inline-flex items-center gap-1 rounded px-1 font-semibold underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 transition-colors hover:bg-muted hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    // Dec 10 (owner: "highlight the Send so the user knows what he/she is approving"): a line
+                                    // waiting for a decision shows its number in Approve's green, so the button and the
+                                    // number it sends read as one.
+                                    className={cn(
+                                      'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                      l.decision === 'pending'
+                                        ? 'bg-[color-mix(in_oklab,var(--status-good)_14%,transparent)] text-base text-[color-mix(in_oklab,var(--status-good)_80%,var(--foreground))] hover:bg-[color-mix(in_oklab,var(--status-good)_22%,transparent)]'
+                                        : 'underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 hover:bg-muted hover:decoration-foreground',
+                                    )}
                                   >
                                     <Pencil aria-hidden className="size-3 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/row:opacity-100" />
                                     {num(l.suggested ?? 0)}
                                   </button>
                                 ) : (
-                                  <span className={cn(l.state === 'send' && 'font-semibold')}>{num(l.suggested ?? 0)}</span>
+                                  <span className={cn(l.state === 'send' && 'font-semibold', l.state === 'send' && l.decision === 'pending' && 'rounded-md bg-[color-mix(in_oklab,var(--status-good)_14%,transparent)] px-2 py-0.5 text-base text-[color-mix(in_oklab,var(--status-good)_80%,var(--foreground))]')}>{num(l.suggested ?? 0)}</span>
                                 )}
     </span>
       {note && (
