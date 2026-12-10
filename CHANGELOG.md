@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Product chart: hover the bar or the line for just its value (Dec 10)
+
+Owner: "the hover isn't saying whether it's the bar or the line's. Keep this hover for both but allow individual hover on
+the line to see its value and bar to see its value as well." On "Sold and on the shelf", hovering the **bar** outlines it
+and the card shows only Sold (with its source); hovering a **point on the shelf line** rings it and the card shows only On
+the shelf (and a delivery, if any); anywhere else in the month's column still shows both.
+
 ## Unreleased — Placeholder supply removed: warehouse stock, production and delivery days (Dec 10)
 
 Owner 2026-12-10: "They don't have warehouse stock, and I really don't remember this being mentioned… we would only want
