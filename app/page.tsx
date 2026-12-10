@@ -1,3 +1,4 @@
+import {SalesNavProvider} from '@/components/analyst/sales-nav-pending';
 import {getDigests} from '@/src/data';
 import {requireZoomyData} from '@/src/active-context';
 import {getBrief} from '@/src/salesSignals';
@@ -116,7 +117,11 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
     // The same blocks as the week view (SALES-WEEK-01 W6); Actions come from the newest weekly digest.
     const weeks = salesWeeks(digests);
     const latest = weeks[0] ? (digests.find((d) => d.window_from === weeks[0].from) ?? null) : null;
-    return <SalesRangeView view={view} weeks={weeks} latest={latest} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />;
+    return (
+      <SalesNavProvider>
+        <SalesRangeView view={view} weeks={weeks} latest={latest} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
+      </SalesNavProvider>
+    );
   }
   const [sources, syncStatus] = await Promise.all([weekSources(), shopeeSyncStatus()]);
   // Shopee figures come from the imported daily facts when every day of the week has one, so this view agrees with the date-range view.
@@ -127,15 +132,17 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
   // place), never as a line above the page (owner 2026-12-10).
   const shopeeNote = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published ? `Shopee uses its imported daily report: ₱${shopee.facts.toLocaleString('en-PH')} (the weekly digest said ₱${shopee.published.toLocaleString('en-PH')}).` : null;
   return (
-    <ChannelOverview
-      brief={getBrief()}
-      row={shopee.row}
-      initialChannels={initial}
-      weeks={salesWeeks(digests)}
-      series={series}
-      shopeeSync={{status: syncStatus, at: new Date().toISOString()}}
-      shopeeNote={shopeeNote}
-      bounds={{min: firstDigestDay(digests) ?? phDay(Date.now()), max: phDay(Date.now())}}
-    />
+    <SalesNavProvider>
+      <ChannelOverview
+        brief={getBrief()}
+        row={shopee.row}
+        initialChannels={initial}
+        weeks={salesWeeks(digests)}
+        series={series}
+        shopeeSync={{status: syncStatus, at: new Date().toISOString()}}
+        shopeeNote={shopeeNote}
+        bounds={{min: firstDigestDay(digests) ?? phDay(Date.now()), max: phDay(Date.now())}}
+      />
+    </SalesNavProvider>
   );
 }
