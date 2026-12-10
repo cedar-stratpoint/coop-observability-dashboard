@@ -8,7 +8,7 @@
 // - Website: live CRM orders (websiteRangeMetrics). Offline: completed POS orders (computeKpis drops voided ones).
 // - AOV is always summed gross (else revenue) / summed orders, never an average of averages (owner 2026-12-10: Gross ÷ orders).
 // Deferred from v1 (spec F.6): ad spend, ROAS, ACOS, top products, written summaries across windows.
-import {dailyRangeMetrics, listPriceOf, phDayStart, storedLazadaDay, sumFees, websiteRangeMetrics, type DaySales, type LazadaFees, type RangeOrder} from './custom-range';
+import {dailyRangeMetrics, phDayStart, scRevenueOf, storedLazadaDay, sumFees, websiteRangeMetrics, type DaySales, type LazadaFees, type RangeOrder} from './custom-range';
 import {dedupeReruns, fullDays, isPhAligned, phStamp, windowDays, windowLabel, windowOf} from './digest-windows';
 import {addDaysKey, dayKeysBetween, mondayOf, rangeLabel} from './chat/range';
 import {computeGross, computeKpis, manilaDayKey} from './pos-sales-compute';
@@ -50,15 +50,15 @@ export interface ChannelPeriod {
   /**
    * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
    * Shopee: its revenue as stored ("Sales (Confirmed Order)"; owner 2026-12-04 / 2026-12-07: its own sales total is gross), so Net = Gross.
-   * Lazada (owner 2026-12-10): read live, Σ price − Zoomy's vouchers (Seller Center's Revenue) and its `revenue` (Net) is the payout, after
-   * Lazada's fees; on stored digest days the digest revenue (Σ price) is both. Null when it cannot be worked out for these dates. `revenue`
+   * Lazada (owner 2026-12-10): Σ order price before vouchers (the business report figure) and its `revenue` (Net) is the payout, after
+   * Zoomy's vouchers and Lazada's fees; on stored digest days the stored list price (else revenue) is Gross and the revenue is Net. Null when it cannot be worked out for these dates. `revenue`
    * stays net.
    */
   gross?: number | null;
   /** Lazada only: the fee steps from gross to Net over the days read live with their finance lines; null = no fee data for these dates. */
   fees?: LazadaFees | null;
-  /** Lazada only: the order list price before Zoomy's vouchers (gross + those vouchers); null = no voucher split for these dates. */
-  listPrice?: number | null;
+  /** Lazada only: Seller Center's Revenue, order price − Zoomy's vouchers (gross − those vouchers); null = no voucher split for these dates. */
+  scRevenue?: number | null;
   /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
   eventCosts?: OfflineEventCosts | null;
   status: ChannelStatus;
@@ -153,7 +153,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
   for (const d of digests.filter(hasDaily).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
     const span = fullDays(windowOf(d));
     if (!span) continue;
-    // Lazada: stored digest days are mapped to the live shape (stored list price never shows as Gross); live days pass through.
+    // Lazada: stored digest days are mapped to the live shape (Gross = order price on both); live days pass through.
     const byDay = new Map((d.digest.daily?.[channel] ?? []).map((x) => [x.day, channel === 'lazada' ? storedLazadaDay(x) : x] as const));
     for (const day of dayKeysBetween(span.min, span.max)) {
       merged.set(day, byDay.get(day) ?? {day, revenue: 0, orders: 0, units: 0});
@@ -177,7 +177,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
 
   const daily = covered.length ? dailyRangeMetrics(covered.map((d) => merged.get(d) as DaySales), {fromDay, toDay}) : undefined;
   let revenueC = Math.round((daily?.revenue ?? 0) * 100);
-  // Gross: a day's `gross` when its source tells it apart (Lazada live: Σ price − Zoomy vouchers), else its revenue (Shopee's sales, and the
+  // Gross: a day's `gross` when its source tells it apart (Lazada: Σ order price before vouchers), else its revenue (Shopee's sales, and the
   // digests' Lazada Σ price, are already gross). Summed in cents like revenue.
   let grossC = covered.reduce((s, day) => {
     const d = merged.get(day) as DaySales;
@@ -213,7 +213,7 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
   }
   const revenue = revenueC / 100;
   const coveredDays = covered.map((day) => merged.get(day) as DaySales);
-  const fees = channel === 'lazada' ? {fees: sumFees(coveredDays), listPrice: listPriceOf(coveredDays, grossC / 100)} : {};
+  const fees = channel === 'lazada' ? {fees: sumFees(coveredDays), scRevenue: scRevenueOf(coveredDays, grossC / 100)} : {};
   return {channel, revenue, orders, units, aov: aovOf(grossC / 100, orders), gross: grossC / 100, ...fees, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
 }
 
@@ -265,7 +265,7 @@ type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number
  */
 /**
  * What one order is worth for AOV: what the customer paid (owner 2026-12-10, option A). Only Lazada differs from its revenue, because its
- * Net is the payout after Lazada fees; there the gross (price − Zoomy vouchers) is what was paid. Every other channel keeps revenue
+ * Net is the payout after Lazada fees; there the gross (order price, the business report's figure) is used. Every other channel keeps revenue
  * (their gross is before discounts, a list-price figure).
  */
 export function orderValue(channel: string, c: {revenue: number | null; gross?: number | null}): number | null {

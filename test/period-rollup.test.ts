@@ -105,7 +105,7 @@ describe('F.6 test 6: one month against a hand-computed total (the golden "Septe
     const [b] = rollupChannels(input({}));
     expect(b.channels).toEqual([
       {channel: 'shopee', ...SEPTEMBER_EXPECTED.shopee, gross: SEPTEMBER_EXPECTED.shopee.revenue, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
-      {channel: 'lazada', ...SEPTEMBER_EXPECTED.lazada, gross: SEPTEMBER_EXPECTED.lazada.revenue, fees: null, listPrice: null, status: 'ok', notes: ['Lazada: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
+      {channel: 'lazada', ...SEPTEMBER_EXPECTED.lazada, gross: SEPTEMBER_EXPECTED.lazada.revenue, fees: null, scRevenue: null, status: 'ok', notes: ['Lazada: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
     ]);
   });
 });

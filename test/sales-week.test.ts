@@ -59,9 +59,9 @@ describe('weekMetrics', () => {
     expect(weekMetrics(prior, src).channels.shopee).toMatchObject({revenue: 7_000, orders: 49, gross: 7_000});
   });
 
-  it('a stored Lazada week (plan T7): Gross = the digest revenue, Net = Gross with no fee data, stored list price only behind the Gross ⓘ', () => {
-    // Stored per day: revenue 500 (price − voucher), gross 700 (list price) → vouchers 200 a day, 1,400 for the week.
-    expect(weekMetrics(current, src).channels.lazada).toMatchObject({gross: 4_000, revenue: 4_000, fees: null, listPrice: 5_400});
+  it('a stored Lazada week: Gross = the digest revenue + its stored vouchers (list price), Net = the revenue with no fee data, Seller Center Revenue behind the Gross ⓘ', () => {
+    // Stored per day: revenue 500 (price − voucher), gross 700 (list price) → vouchers 200 a day, 1,400 for the week. AOV = Gross ÷ orders.
+    expect(weekMetrics(current, src).channels.lazada).toMatchObject({gross: 5_400, revenue: 4_000, fees: null, scRevenue: 4_000, aov: 540});
   });
 
   it('leaves Website gross out without CRM orders and names it', () => {
@@ -114,7 +114,7 @@ describe('Lazada live on the week view (owner 2026-12-10: the week showed Gross 
     expect(revenueFor({revenue: lz!.revenue, gross: lz!.gross}, 'gross')).toBeGreaterThan(revenueFor({revenue: lz!.revenue, gross: lz!.gross}, 'net')!);
     expect(lz?.orders).toBe(14);
     expect(lz?.units).toBe(21);
-    expect(lz?.aov).toBe(350); // Gross (price − voucher) ÷ orders, not the payout
+    expect(lz?.aov).toBe(350); // Gross (order price) ÷ orders, not the payout
   });
   it('keeps the digest when live is missing or does not cover the week (API down, token expired)', () => {
     expect(weekMetrics(oldDigest, src).channels.lazada?.gross).toBe(4_000);
@@ -127,7 +127,7 @@ describe('Lazada live on the week view (owner 2026-12-10: the week showed Gross 
     const lz = weekMetrics(oldDigest, {...src, lazadaLive: {fromDay: '2026-11-02', toDay: '2026-12-06', days: feeDays}}).channels.lazada;
     expect(lz?.fees).toEqual({sale: -350, shipping: -140, programs: -70, pendingOrders: 7, pendingGross: 840});
     expect(weekMetrics(oldDigest, withLive).channels.lazada?.fees).toBeNull();
-    expect(weekMetrics(oldDigest, src).channels.lazada).toMatchObject({fees: null, listPrice: null, gross: 4_000});
+    expect(weekMetrics(oldDigest, src).channels.lazada).toMatchObject({fees: null, scRevenue: null, gross: 4_000});
   });
   it('a live week still adds up: Σ channel Net = the tile Net', () => {
     const m = weekMetrics(current, withLive);

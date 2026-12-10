@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Lazada Gross = order price (business report figure); Seller Center Revenue moves into the ⓘ (Dec 10)
+
+Owner 2026-12-10: "mas maganda na ung order price na lang ipakita pero retain lang natin ung tooltip, kasi un ung ginagamit sa business
+report". Supersedes the Gross half of the entry below. Where Lazada is read live, **Gross** = Σ `price` (order price before vouchers,
+Lazada-paid vouchers stay in), the figure Lazada's business report uses; Σ (`price` − `voucher_seller`), Seller Center's Revenue, moves
+to a new `scRevenue` field shown only in the Gross ⓘ (Gross − Zoomy's vouchers & LazCoins = Seller Center Revenue). **Net** is
+unchanged: the payout, Σ the finance lines per order; an order with no line posted yet counts at its price − voucher (pending). The fee
+identity is now Seller Center Revenue + sale + shipping + programs = Net, and the Net ⓘ reads Gross − Zoomy's vouchers − sale fees −
+shipping − programs = Net. Stored digest days and weeks: Gross = the stored list price (else the revenue), Net = the stored revenue, and
+that revenue is the Seller Center Revenue in the ⓘ when the two differ (a stored week adds its days' stored vouchers to the digest
+revenue, so it shows the same Gross a custom range of those days does). **Lazada AOV = Gross ÷ orders, so now order price ÷ orders**
+(every other channel unchanged). `listPrice` / `listPriceOf` / `DaySales.price` are renamed `scRevenue` / `scRevenueOf` /
+`DaySales.scRevenue`; cache key `lazada-live-orders-v4`. Shopee, Website and Offline unchanged.
+
+## Unreleased — Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (Dec 10)
+
 ## v1.44.0 (Dec 10): Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (prod release)
 
 Owner 2026-12-10: "ung Gross sa lazada may tooltip (Lazada Revenue Data) — eto ung current na computation natin ng net, ililipat sa
