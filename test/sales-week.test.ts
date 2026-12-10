@@ -52,7 +52,7 @@ describe('weekMetrics', () => {
     const t = weekTotals(m, ['offline']);
     expect(t.net).toBe(3_000);
     expect(t.gross).toBe(11_000);
-    expect(t.aov).toBe(11_000); // AOV = Gross ÷ orders, what the customer paid (owner 2026-12-10), never after event costs
+    expect(t.aov).toBe(10_000); // AOV = what the customer paid: Offline keeps revenue (owner 2026-12-10), never after event costs
   });
 
   it('builds Shopee from the daily facts on every week (orders, never Buyers)', () => {

@@ -119,12 +119,12 @@ export function weekMetrics(row: DigestArchiveRow, src: WeekSources): WeekMetric
       offline = {...m, eventCosts: offlineEventCosts(src.eventCostRows, days.min, days.max)};
     }
   }
-  // AOV = Gross ÷ orders, what the customer paid (owner 2026-12-10, option A); revenue where a channel has no gross this week.
-  const withAov = (c: ChannelWeek | null): ChannelWeek | null => {
-    const v = c && orderValue(c);
+  // AOV = what the customer paid ÷ orders (owner 2026-12-10, option A): Lazada's gross (its Net is the payout), every other channel's revenue.
+  const withAov = (ch: WeekChannel, c: ChannelWeek | null): ChannelWeek | null => {
+    const v = c && orderValue(ch, c);
     return c && v != null && c.orders ? {...c, aov: round2(v / c.orders)} : c;
   };
-  const channels: Record<WeekChannel, ChannelWeek | null> = {shopee: withAov(shopee), lazada: withAov(lazada), website: withAov(website), offline: withAov(offline)};
+  const channels: Record<WeekChannel, ChannelWeek | null> = {shopee: withAov('shopee', shopee), lazada: withAov('lazada', lazada), website: withAov('website', website), offline: withAov('offline', offline)};
   return {from: row.window_from, to: row.window_to, label: weekLabel(row), channels};
 }
 
