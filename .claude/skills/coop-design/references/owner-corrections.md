@@ -21,6 +21,7 @@ Read these first. Most individual corrections below are one of these:
 
 ### 2026-12-10
 - **Step strip, filter pills and plain figures looked identical; some weren't pressable** (Inventory, Orders, Uploads). Owner wanted the shapes kept. → Same shape, different surface: steps tinted in their colour, filters raised (border + shadow), figures flat grey with no border.
+- **"It still looks quite the same even on light mode"** after a 7% tint and coloured border on the steps. → A subtle tint isn't a difference the eye sees: steps became filled colour blocks with no outline, the current one solid. Check a distinction at a glance in both themes before calling it done.
 - **"It seemed like we've added complexity… What I only wanted was better UI/UX"** (Restock, Orders). Extra filters, group headers, data notes and columns crept in while redesigning. → A redesign removes before it adds: no new filters, groups, notes or columns unless asked; ask first. A per-row caveat goes next to the number it qualifies, not in a group header.
 - **PO page: "the buttons aren't really positioned clearly"** (date and Mark all at the top, Save at the foot). → Controls for one job sit together in one strip, with the main button at its end; explanations go in an ⓘ.
 - **"Set BAs" felt random; in a usability test it was expected to add a BA** (BAs page). It only repeated the amber pill. → The page's one button is a real creating action named for it ("Add BA"); a filter or shortcut that a pill already gives never also gets a header button.
