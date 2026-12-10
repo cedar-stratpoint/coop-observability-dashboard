@@ -14,6 +14,7 @@ import {SalesWeekLower} from './sales-week-lower';
 import {SalesRangeOverTime} from './sales-range-over-time';
 import {SalesRangeAsk} from './sales-range-ask';
 import {DataNotesButton} from './data-notes';
+import {SalesPendingArea} from './sales-nav-pending';
 import {ShopeeSyncStrip} from './shopee-sync-strip';
 import {useShopeeSyncStatus} from './use-shopee-sync-status';
 import {CHANNEL_META} from './sales-channel-meta';
@@ -75,6 +76,7 @@ export function SalesRangeView({view, weeks, latest, initialChannels = ['shopee'
   return (
     <div className="w-full px-6 py-8 md:px-10 lg:px-12 max-md:px-4 max-md:py-6">
       <SalesWeekBar weeks={weeks} current="" currentLabel={period.label} channel={channel} onChannel={chooseChannel} shopeeBehind={Boolean(behindTag(sync.status))} range={period} bounds={view.bounds} />
+      <SalesPendingArea>
 
       {selected.includes('shopee') && sync.status && cardVisible(sync.status, sync.now) && <ShopeeSyncStrip status={sync.status} now={sync.now} refresh={sync.refresh} />}
 
@@ -117,6 +119,7 @@ export function SalesRangeView({view, weeks, latest, initialChannels = ['shopee'
         <SalesRangeAsk label={view.all ? 'all time' : view.label} hasPrevious={view.previous !== null} />
       </div>
 
+      </SalesPendingArea>
     </div>
   );
 }

@@ -6,15 +6,15 @@
 // from src/sales-week-nav.ts, so every week link names its week. Replaces the shell's period switcher and the channel chips on Sales.
 import {useRef, useState} from 'react';
 import Link from 'next/link';
-import {useRouter} from 'next/navigation';
 import {Select} from '@base-ui/react/select';
 import {Popover} from '@base-ui/react/popover';
 import {RadioGroup} from '@base-ui/react/radio-group';
 import {Radio} from '@base-ui/react/radio';
-import {CalendarDays, ChevronDown, ChevronLeft, ChevronRight} from 'lucide-react';
+import {CalendarDays, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {allTimeHref, customRangeHref, salesWeekHref, weekNeighbours, type ChannelChoice, type WeekOption} from '../../src/sales-week-nav';
 import {CustomRangePanel, type RangePick} from './custom-range-picker';
+import {useSalesNav} from './sales-nav-pending';
 
 const CHOICES: {value: ChannelChoice; label: string}[] = [
   {value: 'all', label: 'All channels'},
@@ -60,7 +60,7 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
   /** First day with data and today: "Custom range…" opens a calendar. Without it, it opens the range view on the week's days. */
   bounds?: {min: string; max: string};
 }) {
-  const router = useRouter();
+  const {pending, go} = useSalesNav();
   const neighbours = weekNeighbours(weeks, current);
   const here = range ? undefined : weeks.find((w) => w.from === current);
   const prev: Step | null = range ? range.prev : neighbours.prev && {href: salesWeekHref(neighbours.prev.from, channel), label: neighbours.prev.label};
@@ -75,7 +75,6 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
   const trigger = useRef<HTMLButtonElement>(null);
   const [calendar, setCalendar] = useState(false);
 
-  const go = (href: string) => router.push(href, {scroll: false});
   const pick = (p: RangePick) => {
     setCalendar(false);
     go(p === 'all' ? allTimeHref(channel) : customRangeHref({fromDay: p.from, toDay: p.to}, channel));
@@ -84,7 +83,7 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
   return (
     <div className="sticky top-[calc(3.5rem+0.75rem)] z-20 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-card p-2.5 shadow-[0_8px_20px_-14px_rgb(27_26_22_/_0.25)]">
       <div className="flex min-w-0 items-center gap-1 max-md:w-full">
-        {!range?.all && <StepLink step={prev} dir="prev" unit={unit} />}
+        {!range?.all && <StepLink step={prev} dir="prev" unit={unit} go={go} />}
 
         <Select.Root
           value={value}
@@ -106,7 +105,7 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
               'flex h-13 min-w-0 items-center gap-3 rounded-[10px] border-[1.5px] border-primary bg-accent px-4 text-left text-accent-foreground hover:bg-[color-mix(in_oklab,var(--accent)_80%,var(--primary))] max-md:flex-1 max-md:gap-2 max-md:px-2.5',
             )}
           >
-            <CalendarDays className="size-[18px] shrink-0" aria-hidden />
+            {pending ? <LoaderCircle className="size-[18px] shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> : <CalendarDays className="size-[18px] shrink-0" aria-hidden />}
             <span className="flex min-w-0 flex-col">
               <span className="text-[11px] font-semibold leading-tight text-primary">{caption}</span>
               <span className="truncate text-lg font-semibold leading-tight tabular-nums text-foreground max-md:text-[15px]">{label}</span>
@@ -119,16 +118,27 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
             <Select.Positioner side="bottom" align="start" sideOffset={6} alignItemWithTrigger={false} className="z-50 outline-none">
               <Select.Popup className="min-w-[var(--anchor-width)] origin-[var(--transform-origin)] rounded-[10px] border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_12px_32px_-12px_rgb(27_26_22_/_0.25)] outline-none transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0">
                 <Select.List className="max-h-[min(22rem,var(--available-height))] overflow-y-auto">
-                  <Select.Item value={ALL} className={ITEM}>
-                    <Select.ItemText>All time</Select.ItemText>
-                  </Select.Item>
-                  {/* The dates on screen, so the list shows what is selected; picking it again does nothing. */}
-                  {range && !range.all && (
-                    <Select.Item value={SPAN} className={ITEM}>
-                      <Select.ItemText>{range.label}</Select.ItemText>
+                  {/* Pinned while the weeks scroll under them: All time, Custom range…, the dates on screen (owner 2026-12-10). */}
+                  <div className="sticky top-0 z-10 bg-popover">
+                    <Select.Item value={ALL} className={ITEM}>
+                      <Select.ItemText>All time</Select.ItemText>
                     </Select.Item>
-                  )}
-                  <Select.Separator className="mx-1 my-1 h-px bg-border" />
+                    {/* Custom range… right under All time, not after every week (owner 2026-12-10). */}
+                    <Select.Item
+                      value={CUSTOM}
+                      disabled={!bounds && !days}
+                      className={cn(ITEM, 'justify-start gap-2 data-disabled:text-muted-foreground')}
+                    >
+                      <Select.ItemText>Custom range…</Select.ItemText>
+                    </Select.Item>
+                    {/* The dates on screen, so the list shows what is selected; picking it again does nothing. */}
+                    {range && !range.all && (
+                      <Select.Item value={SPAN} className={ITEM}>
+                        <Select.ItemText>{range.label}</Select.ItemText>
+                      </Select.Item>
+                    )}
+                    <Select.Separator className="mx-1 my-1 h-px bg-border" />
+                  </div>
                   {weeks.length === 0 && <div className="flex min-h-11 items-center px-2.5 text-sm text-muted-foreground">No weekly reports yet</div>}
                   {weeks.map((w) => (
                     <Select.Item
@@ -140,21 +150,13 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
                       {w.from === newest && <span className="text-xs font-normal text-muted-foreground">Latest</span>}
                     </Select.Item>
                   ))}
-                <Select.Separator className="mx-1 my-1 h-px bg-border" />
-                <Select.Item
-                  value={CUSTOM}
-                  disabled={!bounds && !days}
-                  className="flex min-h-11 cursor-default items-center gap-2 rounded-md px-2.5 text-sm text-muted-foreground outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-                >
-                  <Select.ItemText>Custom range…</Select.ItemText>
-                </Select.Item>
                 </Select.List>
               </Select.Popup>
             </Select.Positioner>
           </Select.Portal>
         </Select.Root>
 
-        {!range?.all && <StepLink step={next} dir="next" unit={unit} />}
+        {!range?.all && <StepLink step={next} dir="next" unit={unit} go={go} />}
 
         {/* "Custom range…": the calendar opens under the Period / Week trigger. */}
         {bounds && (
@@ -204,7 +206,7 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
 }
 
 /** ‹ / › : a link to the neighbouring week or span, or a disabled button at the end of the data. */
-function StepLink({step, dir, unit}: {step: Step | null; dir: 'prev' | 'next'; unit: 'week' | 'period'}) {
+function StepLink({step, dir, unit, go}: {step: Step | null; dir: 'prev' | 'next'; unit: 'week' | 'period'; go: (href: string) => void}) {
   const Icon = dir === 'prev' ? ChevronLeft : ChevronRight;
   const name = `${dir === 'prev' ? 'Previous' : 'Next'} ${unit}`;
   if (!step) {
@@ -215,7 +217,18 @@ function StepLink({step, dir, unit}: {step: Step | null; dir: 'prev' | 'next'; u
     );
   }
   return (
-    <Link href={step.href} scroll={false} aria-label={`${name}: ${step.label}`} className={ARROW}>
+    <Link
+      href={step.href}
+      scroll={false}
+      aria-label={`${name}: ${step.label}`}
+      className={ARROW}
+      // A plain click goes through the pending transition (spinner + fade); cmd/ctrl/middle clicks keep the normal link behaviour.
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        go(step.href);
+      }}
+    >
       <Icon className="size-5" aria-hidden />
     </Link>
   );
