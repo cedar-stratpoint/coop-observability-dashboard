@@ -91,6 +91,9 @@ export async function cancelShipmentAction(input: {company: string | null; id: s
     return {ok: true};
   } catch (err) {
     if (err instanceof SupplyError && err.code === 'not_in_transit') return {ok: false, error: 'That shipment was already cancelled.'};
+    if (err instanceof SupplyError && err.code === 'on_po') {
+      return {ok: false, error: 'That shipment is on a purchase order. Take it back on Restock with Undo, so it leaves the order too.'};
+    }
     if (err instanceof SupplyError && err.code === 'already_arrived') {
       return {ok: false, error: 'That shipment is due to have arrived. The store’s next count records it, so it can’t be cancelled.'};
     }
@@ -198,6 +201,7 @@ const DECIDE_ERROR: Record<RestockError['code'], string> = {
   edit_one: 'Edit one line at a time.',
   already_received: 'That line was already received at the store, so it can’t change. Clear its received qty on the purchase order first.',
   already_arrived: 'That line shipped and is due to have arrived, so it can’t be taken back. Record what was received on its purchase order instead.',
+  already_decided: 'Already decided, in another tab or by someone else. Refresh to see where it stands.',
   nothing_changed: 'Those lines can’t be decided (held, covered, or not in your stores). Refresh and try again.',
 };
 

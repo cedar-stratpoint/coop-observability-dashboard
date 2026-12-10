@@ -13,7 +13,7 @@ import {buildRecommendations, runCycle, splitForSave, type Decision, type StoreC
 const db = nichidoDb;
 
 export class RestockError extends Error {
-  constructor(public code: 'remark_required' | 'bad_qty' | 'over_warehouse' | 'edit_one' | 'already_received' | 'already_arrived' | 'nothing_changed') {
+  constructor(public code: 'remark_required' | 'bad_qty' | 'over_warehouse' | 'edit_one' | 'already_received' | 'already_arrived' | 'already_decided' | 'nothing_changed') {
     super(code);
   }
 }
@@ -115,7 +115,7 @@ export async function decideRecommendations(
     p_stores: scope,
   });
   if (error) {
-    const code = (['remark_required', 'bad_qty', 'over_warehouse', 'edit_one', 'already_received', 'already_arrived'] as const).find((c) => (error.message ?? '').includes(c));
+    const code = (['remark_required', 'bad_qty', 'over_warehouse', 'edit_one', 'already_received', 'already_arrived', 'already_decided'] as const).find((c) => (error.message ?? '').includes(c));
     if (code) throw new RestockError(code);
     throw new Error(`decide_recommendations failed: ${error.message}`);
   }

@@ -2,7 +2,7 @@
 
 import {TabPanel, UnderlineTabs} from '@/components/analyst/underline-tabs';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useRef, useState, useTransition} from 'react';
+import {useEffect, useRef, useState, useTransition} from 'react';
 import {useSlideOnChange} from '@/components/analyst/leaving';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useRouter} from 'next/navigation';
@@ -139,7 +139,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
         ]}
       />
 
-      {notice && (
+      {notice && !adding && (
         <p role="status" className={cn('-my-2 text-sm', notice.kind === 'ok' ? 'text-muted-foreground' : 'text-destructive')}>
           {notice.text}
         </p>
@@ -259,7 +259,11 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
           stores={data.stores}
           bas={data.bas}
           pending={pending}
-          onClose={() => setAdding(false)}
+          error={notice?.kind === 'err' ? notice.text : null}
+          onClose={() => {
+            setAdding(false);
+            setNotice(null);
+          }}
           onSave={(v) => act(() => assignBaAction({company, store: v.store, name: v.name, from: v.from}), () => setAdding(false))}
         />
       )}
@@ -601,8 +605,16 @@ function Scorecard({data}: {data: BaScorecard}) {
 
 /** Add BA (Dec 10): a person, the store they cover and the day they started. Saves the same way a store's
  *  "Set BA" does, so a new name becomes a BA and that store's saved forms from that day count against them. */
-function AddBaDialog({stores, bas, pending, onClose, onSave}: {stores: BaStoreRow[]; bas: string[]; pending: boolean; onClose: () => void; onSave: (v: {name: string; store: string; from: string}) => void}) {
+function AddBaDialog({stores, bas, pending, error, onClose, onSave}: {stores: BaStoreRow[]; bas: string[]; pending: boolean; error: string | null; onClose: () => void; onSave: (v: {name: string; store: string; from: string}) => void}) {
   const {closing, close} = useModalExit(onClose);
+  // Esc closes, like the other dialogs (a picker's own Esc is caught first and only closes the picker).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !pending) close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pending, close]);
   // Start on a store that needs a BA, if any: the likely reason to add one.
   const firstMissing = stores.find((s) => !s.ba && s.formsNoBa > 0)?.code ?? '';
   // Started on: the first of the month of the store's latest form, so its saved forms with no BA name
@@ -665,6 +677,12 @@ function AddBaDialog({stores, bas, pending, onClose, onSave}: {stores: BaStoreRo
           <DateField labelId="add-ba-from" value={from} onChange={setFrom} allowFuture={false} />
         </div>
       </div>
+      {/* A refused save says why here, not on the page behind the dialog (Dec 10 QA stories). */}
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="outline" onClick={close}>
           Cancel
