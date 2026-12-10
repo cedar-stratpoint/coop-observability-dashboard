@@ -52,7 +52,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
         .map((a) => ({...a, storeCode: s.storeCode, storeName: s.storeName})),
     );
 
-  const rows = buildBoard({stores: board.stores, catalog: board.catalog, warehouse: board.warehouse, config: board.config, shipments: board.shipments, currentMonth: board.currentMonth, today: board.today, store}).filter((r) => !r.hidden);
+  const rows = buildBoard({stores: board.stores, catalog: board.catalog, shipments: board.shipments, currentMonth: board.currentMonth, today: board.today, store}).filter((r) => !r.hidden);
   // The Where column for one product across stores: how many need it, of the stores that counted it.
   const where = (r: (typeof rows)[number]) =>
     store

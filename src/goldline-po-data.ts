@@ -173,7 +173,7 @@ export async function listPurchaseOrders(companyId: string, date: string, storeS
 export type OrderRow = PoListRow & {
   shippedOn: string | null;
   arrivesOn: string | null;
-  /** Arrived (arrival date passed) with a line nobody has recorded yet: the Record received job. */
+  /** Sent with a line nobody has recorded yet: the Record received job (no arrival estimate since Dec 10). */
   arrivedUnrecorded: boolean;
   /** Shipments to the same store on the same day that aren't on this PO (sent straight from Inventory). */
   sentWithoutPo: number;
@@ -232,7 +232,7 @@ export async function listOrders(companyId: string, today: string, storeScope?: 
         approvedTotal: approvedTotal(lite),
         shippedOn,
         arrivesOn,
-        arrivedUnrecorded: unrecorded && arrivesOn != null && arrivesOn <= today,
+        arrivedUnrecorded: unrecorded, // no delivery-time estimate (Dec 10): sent and not recorded
         sentWithoutPo: shippedOn ? (extra.get(`${p.store_code}|${shippedOn}`) ?? 0) : 0,
       };
     })
