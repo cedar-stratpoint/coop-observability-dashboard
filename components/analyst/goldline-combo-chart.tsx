@@ -41,6 +41,9 @@ export function GoldlineComboChart({
   const host = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(0);
   const [tipShown, setTipShown] = useState(false);
+  // Dec 10 (owner): hovering the bar or a point on the shelf line shows just that one's value; anywhere else in the
+  // month's column still shows both.
+  const [part, setPart] = useState<'bar' | 'line' | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -121,15 +124,15 @@ export function GoldlineComboChart({
   useEffect(() => () => void (hideTimer.current && clearTimeout(hideTimer.current)), []);
 
   const m = litIndex >= 0 ? data[litIndex] : null;
-  const tipRows: [string, string][] = [];
+  const allRows: Array<[string, string, 'bar' | 'line']> = [];
   let tipSrc: string | null = null;
   if (m) {
     const sold = soldOf(m);
-    tipRows.push(m.isForecast ? ['Forecast', sold == null ? 'none' : `about ${sold}`] : ['Sold', sold == null ? 'no count' : pcs(sold)]);
+    allRows.push(m.isForecast ? ['Forecast', sold == null ? 'none' : `about ${sold}`, 'bar'] : ['Sold', sold == null ? 'no count' : pcs(sold), 'bar']);
     const st = stockOf(m);
-    tipRows.push([m.isForecast ? 'On the shelf, no order' : 'On the shelf', st == null ? '—' : pcs(st)]);
-    if (vsLastYear && m.soldLastYear != null) tipRows.push(['Same month last year', pcs(m.soldLastYear)]);
-    if (m.delivery) tipRows.push([`Delivered ${m.delivery.dateLabel}`, `+${m.delivery.qty}`]);
+    allRows.push([m.isForecast ? 'On the shelf, no order' : 'On the shelf', st == null ? '—' : pcs(st), 'line']);
+    if (vsLastYear && m.soldLastYear != null) allRows.push(['Same month last year', pcs(m.soldLastYear), 'bar']);
+    if (m.delivery) allRows.push([`Delivered ${m.delivery.dateLabel}`, `+${m.delivery.qty}`, 'line']);
     tipSrc = m.isForecast
       ? 'Recent pace, shaped by last year once there is a year of history'
       : m.soldSource === 'sales'
@@ -140,6 +143,8 @@ export function GoldlineComboChart({
             ? 'Sold is Watsons where it has a row, else the counts'
             : null;
   }
+  const tipRows: [string, string][] = allRows.filter((r) => part == null || r[2] === part).map(([a, b]) => [a, b]);
+  if (part === 'line') tipSrc = null; // the source note is about Sold
   const tipW = 236;
   // Dec 10 (owner: "hovering blocks the actual line or bar"): the card sits beside the hovered month, not over it:
   // to its right when there's room, else to its left, top-aligned with the plot. Only when neither side fits (a
@@ -231,8 +236,15 @@ export function GoldlineComboChart({
                     style={{opacity: dim ? 0.35 : 1, transition: `opacity 150ms ${EASE}`}}
                   />
                 )}
+                {/* The whole column is the target (both values); the bar on top of it shows just Sold */}
+                <rect x={L + cw * i} y={T} width={cw} height={ph} fill="transparent" />
                 {v != null && (
-                  <g style={{opacity: dim ? 0.35 : 1, transition: `opacity 150ms ${EASE}`}} className="text-emerald-600 dark:text-emerald-400">
+                  <g
+                    style={{opacity: dim ? 0.35 : 1, transition: `opacity 150ms ${EASE}`}}
+                    className="text-emerald-600 dark:text-emerald-400"
+                    onPointerEnter={(e) => e.pointerType === 'mouse' && setPart('bar')}
+                    onPointerLeave={(e) => e.pointerType === 'mouse' && setPart(null)}
+                  >
                     <rect
                       x={x(i) - bw / 2}
                       y={y(v)}
@@ -245,10 +257,11 @@ export function GoldlineComboChart({
                       strokeWidth={1.5}
                       strokeDasharray={d.isForecast ? '5 4' : undefined}
                     />
+                    {on && part === 'bar' && (
+                      <rect x={x(i) - bw / 2 - 3} y={y(v) - 3} width={bw + 6} height={Math.max(0, T + ph - y(v)) + 3} rx={(compact ? 4 : 6) + 2} fill="none" stroke="currentColor" strokeWidth={1.5} className="pointer-events-none" />
+                    )}
                   </g>
                 )}
-                {/* The whole column is the target, not just the bar */}
-                <rect x={L + cw * i} y={T} width={cw} height={ph} fill="transparent" />
               </g>
             );
           })}
@@ -273,6 +286,36 @@ export function GoldlineComboChart({
               ) : null,
             )}
           </g>
+
+          {/* Each month's point on the shelf line is its own hover target (Dec 10): just On the shelf */}
+          {data.map((d, i) => {
+            const st = stockOf(d);
+            if (st == null) return null;
+            const py = d.isForecast && outX != null && x(i) > outX ? y(0) : y(st);
+            const on = i === litIndex && part === 'line';
+            return (
+              <g key={`pt-${d.key}`} className="text-blue-600 dark:text-blue-400">
+                {on && <circle cx={x(i)} cy={py} r={8} fill="none" stroke="currentColor" strokeWidth={2} className="pointer-events-none" />}
+                <circle
+                  cx={x(i)}
+                  cy={py}
+                  r={compact ? 10 : 12}
+                  fill="transparent"
+                  className="cursor-pointer"
+                  onPointerEnter={(e) => {
+                    if (e.pointerType !== 'mouse') return;
+                    show(d.key);
+                    setPart('line');
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType !== 'mouse') return;
+                    setPart(null);
+                    hide();
+                  }}
+                />
+              </g>
+            );
+          })}
 
           {/* Bar values sit above the line, so a stock point never hides them */}
           {data.map((d, i) => {
