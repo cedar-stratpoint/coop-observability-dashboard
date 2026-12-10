@@ -8,6 +8,24 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Four more bugs from the QA user stories (Dec 10)
+
+Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".
+
+- **Restock: deciding a store's last line lands on "All N lines decided".** The store's opening filter was worked out
+  again after every decision, so the last Approve flipped the view to All, brought back the rows that had just faded
+  out, and the card never showed. It is now judged when the store opens.
+- **The step strip leaves Restock's Data check and Accuracy tabs.** Ship (or Decide) only changed the address there,
+  because those tabs are drawn on the server; it now navigates, keeping the store.
+- **Fix spelling only shows to roles that see every store.** A store-limited manager got the button, then "Only roles
+  that see every store can rename a BA." on save.
+- **Orders: read-only roles see "To record", not a Record received job** they can't do. The PO number still opens it.
+
+Checked and left as is: the product page's "Inventory says" uses the form's Delivery column, while the Inventory board
+and the form vs. sales check use what was recorded as received on a PO (as the PO page's ⓘ says). Latent on Staging (no
+receipt falls inside a counted period yet); a decision for the owner. Store-limited managers seeing company-wide sales on
+Stores and Overview is intended (owner, Dec 10).
+
 ## Unreleased — Eight bugs found while writing the QA user stories (Dec 10)
 
 Writing the Dec 10 QA user stories (`docs/scoping/Nichido-USAC-2026-12-10.pdf`) turned up eight bugs, each checked

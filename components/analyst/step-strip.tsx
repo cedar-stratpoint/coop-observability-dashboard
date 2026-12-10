@@ -46,13 +46,22 @@ export function StepStrip({page, jobs, className}: {page: StepPage; jobs: StockJ
     const url = new URL(href, window.location.origin);
     if (url.pathname === pathname) {
       // Same page (Restock's Decide ↔ Ship): keep the store and other filters, swap the view.
-      const q = new URLSearchParams(window.location.search);
+      const here = new URLSearchParams(window.location.search);
+      const onTab = here.has('tab');
+      const q = new URLSearchParams(here);
       q.delete('tab');
       q.delete('page');
       const show = url.searchParams.get('show');
       if (show && show !== 'to_decide') q.set('show', show);
       else q.delete('show');
-      window.history.pushState(null, '', `${pathname}${q.size ? `?${q}` : ''}`);
+      const to = `${pathname}${q.size ? `?${q}` : ''}`;
+      // Restock's Data check and Accuracy tabs are drawn on the server: leaving one needs a real navigation, or only the
+      // address changes (Dec 10 QA stories).
+      if (onTab) {
+        startNav(() => router.push(to));
+        return;
+      }
+      window.history.pushState(null, '', to);
       return;
     }
     startStepNav(url.pathname); // the shell shows that page's skeleton now
