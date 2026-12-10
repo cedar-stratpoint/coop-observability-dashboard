@@ -31,6 +31,7 @@ import {
   ArrowUpRight,
   Calculator,
   ChevronDown,
+  Check,
   CircleCheck,
   Columns3,
   Download,
@@ -180,6 +181,8 @@ type Toast = {id: number; text: string; undo?: () => void};
 type Act = {
   clear: (l: FlagLine) => void;
   reopen: (l: FlagLine) => void;
+  /** Reopen from the Handled list (Dec 10): the row shows working → "Back in To do" → leaves, with Undo. */
+  reopenRow: (l: FlagLine) => void;
   clearAll: (lines: FlagLine[]) => void;
   price: (l: FlagLine, price: number) => void;
   remark: (l: FlagLine, remark: string) => Promise<string | null>;
@@ -212,7 +215,7 @@ export function FlagsHub({
   const view = parseHubView(params.get('status'));
   const page = Math.max(1, Number(params.get('p')) || 1);
   // Lines on their way out (fading) and gone (removed until the server agrees).
-  const {leaving, gone, working, begin, end, remove, restore, reset: forgetRemovals} = useLeaving();
+  const {leaving, gone, working, landed, begin, end, land, remove, restore, reset: forgetRemovals} = useLeaving();
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -295,6 +298,7 @@ export function FlagsHub({
           end([l.key]);
           return fail(res.error);
         }
+        await land([l.key], 'Cleared');
         remove([l.key]);
         say('Flag cleared, moved to Handled', () => act.reopen(l));
         refreshAfterLeave();
@@ -315,6 +319,40 @@ export function FlagsHub({
         router.refresh();
       });
     },
+    reopenRow(l) {
+      if (!l.id) return;
+      setError(null);
+      const t0 = begin([l.key]);
+      start(async () => {
+        const res =
+          l.pickedGroup && l.uploadId
+            ? await setBandPriceAction({company, uploadId: l.uploadId, group: l.pickedGroup, price: null})
+            : await reopenMarkAction({company, id: l.id as string});
+        await workMinimum(t0);
+        if (!res.ok) {
+          end([l.key]);
+          return fail(res.error);
+        }
+        await land([l.key], 'Back in To do');
+        remove([l.key]);
+        // A plain mark can be cleared again; a taken-back price pick is picked again on the page.
+        say(
+          'Moved back to To do',
+          l.pickedGroup
+            ? undefined
+            : () => {
+                setToast(null);
+                restore([l.key]);
+                start(async () => {
+                  const back = await clearMarkAction({company, id: l.id as string});
+                  if (!back.ok) return fail(back.error);
+                  router.refresh();
+                });
+              },
+        );
+        refreshAfterLeave();
+      });
+    },
     clearAll(all) {
       const marks = all.filter((l) => l.open && l.source !== 'check' && l.id);
       const ids = clearableIds(marks);
@@ -329,6 +367,7 @@ export function FlagsHub({
           end(keys);
           return fail(res.error);
         }
+        await land(keys, 'Cleared');
         remove(keys);
         say(`${plural(res.count, 'flag')} cleared, moved to Handled`, () => {
           setToast(null);
@@ -354,8 +393,17 @@ export function FlagsHub({
           end([l.key]);
           return fail(res.error);
         }
+        await land([l.key], `${peso(price)} kept`);
         remove([l.key]);
-        say(`${peso(price)} kept for this form. Change it on the page before commit.`);
+        say(`${peso(price)} kept for this form. Change it on the page before commit.`, () => {
+          setToast(null);
+          restore([l.key]);
+          start(async () => {
+            const back = await setBandPriceAction({company, uploadId: l.uploadId as string, group: band.group, price: null});
+            if (!back.ok) return fail(back.error);
+            router.refresh();
+          });
+        });
         refreshAfterLeave();
       });
     },
@@ -420,6 +468,7 @@ export function FlagsHub({
           pending={pending}
           leaving={leaving}
           working={working}
+          landed={landed}
           act={act}
           endMoments={endMoments}
         />
@@ -834,7 +883,7 @@ function FlagTip({t, sample, tone, where}: {t: HubTile; sample: FlagLine | null;
 
 // -------------------------------------------------------------------------------- Tile view
 
-type ViewProps = {canEdit: boolean; pending: boolean; leaving: Set<string>; working: Set<string>; act: Act};
+type ViewProps = {canEdit: boolean; pending: boolean; leaving: Set<string>; working: Set<string>; landed: Map<string, string>; act: Act};
 type Leave = (rowId: string | null, href: string, label?: string | null) => void;
 
 function TileView({
@@ -1016,7 +1065,7 @@ function openHint(l: FlagLine): string {
   return l.itemCode ? `Opens ${page} and scrolls to ${l.product && l.product !== 'Whole page' ? l.product : l.itemCode}, outlined.` : `Opens ${page}.`;
 }
 
-function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine; listTodo: string; onOpen: (href: string) => void} & ViewProps) {
+function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, landed, act}: {l: FlagLine; listTodo: string; onOpen: (href: string) => void} & ViewProps) {
   const [editing, setEditing] = useState(false);
   const out = leaving.has(l.key);
   const busy = working.has(l.key) && !out;
@@ -1065,7 +1114,14 @@ function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, act}: {l:
             {l.month && <p className="text-xs text-muted-foreground tabular-nums">{monthShort(l.month)}</p>}
           </div>
           <div role="cell" className="flex items-center gap-2 md:justify-end">
-            <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
+            {landed.has(l.key) ? (
+              // Landed (Dec 10): what happened, at full strength, for a beat before the row leaves.
+              <span role="status" className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-[var(--status-good)] duration-200 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
+                <Check className="size-3.5" aria-hidden /> {landed.get(l.key)}
+              </span>
+            ) : (
+              <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
+            )}
             {l.uploadId && (
               <Hint label={openHint(l)}>
                 <Link
@@ -1101,7 +1157,7 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
   if (!l.open) {
     return (
       <Hint label={l.pickedGroup ? 'Moves this flag back to To do and takes back the price picked, so you can pick again.' : 'Moves this flag back to To do.'}>
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopen(l)}>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopenRow(l)}>
           Reopen
         </Button>
       </Hint>
