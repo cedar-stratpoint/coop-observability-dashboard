@@ -6,7 +6,7 @@ import {loadForecastBase} from './goldline-forecast-data';
 import {onHandOf} from './goldline-inventory';
 import {SHIPMENT_COLS, SHIPMENT_OPEN, shipmentOf, type Shipment, type ShipmentRow} from './goldline-supply';
 import {reservedByItem} from './goldline-po';
-import {buildRecommendations, runCycle, splitForSave, type Decision, type StoreCount} from './goldline-restock';
+import {buildRecommendations, runCycle, splitForSave, warehouseLimits, type Decision, type StoreCount} from './goldline-restock';
 
 // Server-only writes for the restock (F11): make a half month's run, and record the
 // owner's decisions. Callers (app/stock/actions.ts) have already authorized the company,
@@ -74,7 +74,7 @@ export async function makeRestockRun(companyId: string, runDate: string, by: str
     lines: base.lines.filter((l) => !decidedPairs.has(`${l.storeCode}|${l.itemCode}`)),
     counts,
     shipments: ship,
-    warehouse: Object.fromEntries(supply.warehouse.map((w) => [w.item_code, w.on_hand])),
+    warehouse: warehouseLimits(supply.warehouse),
     reserved,
   });
   const {keep, skipped} = splitForSave(recs);

@@ -4,6 +4,8 @@ import type {Shipment} from './goldline-supply';
 import {
   buildRecommendations,
   capToWarehouse,
+  NO_LIMIT,
+  warehouseLimits,
   decidable,
   lineState,
   overallScore,
@@ -154,5 +156,26 @@ describe('runCycle and splitForSave', () => {
     const {keep, skipped} = splitForSave(recs);
     expect(keep.map((r) => r.storeCode)).toEqual(['1']);
     expect(skipped).toEqual({no_count: {stores: 1, lines: 2}, out_of_scope: {stores: 1, lines: 1}});
+  });
+});
+
+describe('warehouseLimits (placeholder counts limit nothing, Dec 10)', () => {
+  const rec = (storeCode: string, rawSend: number, itemCode = 'X'): Recommendation => ({
+    storeCode, itemCode, lyUnits: [], need: 0, safety: 0, onHand: 0, onHandPeriodEnd: null, onTheWay: 0, rawSend, suggested: rawSend, warehouseShort: false, holds: [],
+  });
+  it('uses a count a person entered and ignores a placeholder', () => {
+    const lim = warehouseLimits([
+      {item_code: 'REAL', on_hand: 10, is_sample: false},
+      {item_code: 'SAMPLE', on_hand: 89, is_sample: true},
+    ]);
+    expect(lim.REAL).toBe(10);
+    expect(lim.SAMPLE).toBe(NO_LIMIT);
+  });
+  it('does not cap a store against a placeholder count', () => {
+    const recs = capToWarehouse([rec('1', 96, 'LCMS01'), rec('5300', 16, 'LCMS01')], warehouseLimits([{item_code: 'LCMS01', on_hand: 89, is_sample: true}]));
+    expect(recs.map((r) => [r.suggested, r.warehouseShort])).toEqual([
+      [96, false],
+      [16, false],
+    ]);
   });
 });
