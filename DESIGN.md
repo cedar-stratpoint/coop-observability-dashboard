@@ -235,6 +235,12 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 - Press: scale 0.97 over 150ms. Hover: a visible change and a pointer. Never `transition-all` (guarded).
 - A button says what it does ("Make DS Sta Rosa 2's order", not "Submit"); while working it says so ("Saving…").
 
+### Jobs and states in figure pills
+- A **state** (Out of stock, Running low, Counts missing) is a status dot. A **job** that sums up what to do
+  (Send today) is forest, the action colour, and on Inventory carries a truck icon, so it never matches a state's
+  colour (owner, Dec 10: Send today and Out of stock looked alike). Per-row action chips ("Send" on a row) stay
+  in their urgency colour.
+
 ### Three things that must never look alike
 - **Steps** (`.gl-step`): filled colour blocks; the current one solid; hover outlines and lifts.
 - **Filters** (`SegmentedControl`, clickable `HeaderStat`): raised white, outlined, a pointer; pressed = selected.
