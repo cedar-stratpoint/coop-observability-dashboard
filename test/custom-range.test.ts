@@ -124,14 +124,16 @@ describe('dailyRangeMetrics', () => {
 });
 
 describe('storedLazadaDay: a stored Lazada digest day in the live shape (plan T7)', () => {
-  it('newer digests: revenue (price − voucher) becomes Gross, the stored list-price gross becomes price; no fees', () => {
-    expect(storedLazadaDay({day: '2026-12-07', revenue: 285.2, gross: 310, orders: 1, units: 2})).toEqual({day: '2026-12-07', revenue: 285.2, gross: 285.2, price: 310, orders: 1, units: 2});
+  it('newer digests: the stored list-price gross stays Gross, revenue (price − voucher) is Net and the Seller Center Revenue; no fees', () => {
+    expect(storedLazadaDay({day: '2026-12-07', revenue: 285.2, gross: 310, orders: 1, units: 2})).toEqual({day: '2026-12-07', revenue: 285.2, gross: 310, scRevenue: 285.2, orders: 1, units: 2});
+    // A stored gross equal to its revenue has no voucher split: no scRevenue.
+    expect(storedLazadaDay({day: '2026-12-07', revenue: 310, gross: 310, orders: 1, units: 2})).toEqual({day: '2026-12-07', revenue: 310, gross: 310, orders: 1, units: 2});
   });
-  it('older digests (no gross): Gross = revenue, no price', () => {
+  it('older digests (no gross): Gross = revenue, no scRevenue', () => {
     expect(storedLazadaDay({day: '2026-12-08', revenue: 100, orders: 1, units: 1})).toEqual({day: '2026-12-08', revenue: 100, gross: 100, orders: 1, units: 1});
   });
-  it('a live day (it carries price) is left alone', () => {
-    const live = {day: '2026-12-09', revenue: 60, gross: 90, price: 100, orders: 1, units: 1, fees: {sale: -30, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0}};
+  it('a live day (it carries scRevenue) is left alone', () => {
+    const live = {day: '2026-12-09', revenue: 60, gross: 100, scRevenue: 90, orders: 1, units: 1, fees: {sale: -30, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0}};
     expect(storedLazadaDay(live)).toBe(live);
   });
 });
