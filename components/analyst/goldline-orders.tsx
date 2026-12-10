@@ -7,7 +7,8 @@
 // has arrived and isn't recorded yet. Status filter, search and page live in the URL, so an order's
 // page returns here as you left it.
 
-import {useMemo} from 'react';
+import {useEffect, useMemo, useState} from 'react';
+import {useSearchParams} from 'next/navigation';
 import Link from 'next/link';
 import {ClipboardList, Info, Search, Truck, X} from 'lucide-react';
 import type {OrderRow} from '@/src/goldline-po-data';
@@ -62,6 +63,21 @@ function ReceivedMeter({received, lines}: {received: number; lines: number}) {
 
 export function GoldlineOrders({data}: {data: OrdersViewData}) {
   const [lp, setLp] = useListParams(LIST);
+  // Just made on Restock (Dec 10): ?new=<ids> marks those orders for a few seconds, so the hop from Make purchase
+  // orders lands on them. The param is dropped from the address once read, so a refresh doesn't repeat it.
+  const params = useSearchParams();
+  const [fresh, setFresh] = useState<Set<string>>(() => new Set((params.get('new') ?? '').split(',').filter(Boolean)));
+  useEffect(() => {
+    if (!fresh.size) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('new');
+    window.history.replaceState(window.history.state, '', url);
+    const first = document.querySelector(`[data-kept-id="${[...fresh][0]}"]`);
+    first?.scrollIntoView({block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    const t = setTimeout(() => setFresh(new Set()), 6000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const {leave} = useReturnTrip('orders');
   const [pageSize, setPageSize] = usePageSize('orders');
   const counts = useMemo(() => {
@@ -174,7 +190,11 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                     const href = `/stock/orders/${r.id}`;
                     const from = half(r.cycle);
                     return (
-                      <tr key={r.id} data-kept-id={r.id} className={ROW}>
+                      <tr
+                        key={r.id}
+                        data-kept-id={r.id}
+                        className={cn(ROW, 'transition-[background-color] duration-700 ease-out', fresh.has(r.id) && 'bg-[color-mix(in_oklab,var(--status-good)_10%,transparent)]')}
+                      >
                         <td className="py-4 pr-4 pl-6">
                           <Link data-row href={href} onClick={() => leave(r.id, href)} className={ROW_LINK}>
                             {r.storeName ? titleName(r.storeName) : `Store ${r.storeCode}`}
@@ -183,6 +203,11 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                           <div className="text-xs text-muted-foreground">
                             <span className="font-mono">{r.number}</span>
                             {from && <> · from {from}</>}
+                            {fresh.has(r.id) && (
+                              <span className="ml-2 inline-flex h-5 items-center rounded-full bg-[color-mix(in_oklab,var(--status-good)_16%,transparent)] px-2 text-[11px] font-medium text-[var(--status-good)] duration-300 animate-in fade-in-0 motion-reduce:animate-none">
+                                Just made
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-4 pr-4 whitespace-nowrap tabular-nums">
