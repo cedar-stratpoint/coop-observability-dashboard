@@ -241,7 +241,8 @@ export function GoldlineStoresView({
         <CardContent className="flex flex-col gap-3">
           {pageRows.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              No stores yet. Upload a POS sales CSV to populate this.
+              {/* A search or filter that matches nothing isn't an empty company (Dec 10 QA stories). */}
+              {stores.length === 0 ? 'No stores yet. Upload a POS sales CSV to populate this.' : 'No store matches. Try the store code, or show all stores.'}
             </p>
           ) : (
             <TableScroll label="Stores, ranked by gross sales" className="-mx-(--card-spacing)">
