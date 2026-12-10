@@ -408,15 +408,29 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 <h2 className="font-heading text-2xl font-semibold tracking-tight">
                   {scoped?.name ? titleName(scoped.name) : `Store ${store}`} <span className="font-sans text-sm font-normal text-muted-foreground">{store}</span>
                 </h2>
+                {/* Dec 10 (owner: "why is this saying 47 when there's only 1?"): in the Ship view the store's header
+                    follows the view (what's ready to send), not the Decide numbers. */}
                 <Pills
                   items={[
-                    {key: 'decide', dot: 'var(--sheet-2)', value: num(counts.to_decide), label: `to decide${data.toDecide > counts.to_decide ? ` of ${num(data.toDecide)}` : ''}`},
-                    {key: 'units', dot: 'var(--muted-foreground)', value: num(scoped ? scoped.sendUnits : 0), label: 'units to send'},
+                    ...(filter === 'ready'
+                      ? [
+                          {key: 'ready', dot: 'var(--status-warn)', value: num(counts.ready), label: `${counts.ready === 1 ? 'line' : 'lines'} ready to send`},
+                          {key: 'units', dot: 'var(--muted-foreground)', value: num(readyUnits), label: readyUnits === 1 ? 'unit' : 'units'},
+                        ]
+                      : [
+                          {key: 'decide', dot: 'var(--sheet-2)', value: num(counts.to_decide), label: `to decide${data.toDecide > counts.to_decide ? ` of ${num(data.toDecide)}` : ''}`},
+                          {key: 'units', dot: 'var(--muted-foreground)', value: num(scoped ? scoped.sendUnits : 0), label: 'units to send'},
+                        ]),
                     ...(data.newerCounts.includes(store) ? [{key: 'newer', dot: 'var(--status-warn)', value: '', label: 'Sent a newer count', tone: 'warn' as const}] : []),
                   ]}
                 />
               </div>
-              {data.canDecide && quietIds.length > 0 && (
+              {filter === 'ready' && counts.to_decide > 0 && (
+                <button type="button" onClick={() => setLp({show: '', page: '1'})} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                  {num(counts.to_decide)} still to decide
+                </button>
+              )}
+              {filter !== 'ready' && data.canDecide && quietIds.length > 0 && (
                 <span className="flex flex-col items-end gap-1">
                   <Button onClick={() => decide(quietIds, 'approved')} disabled={pending} className="bg-[var(--status-good)] text-white hover:bg-[color-mix(in_oklab,var(--status-good)_88%,black)] dark:text-[var(--background)]">
                     <Check className="size-4" /> Approve {num(quietIds.length)} as suggested
