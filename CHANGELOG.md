@@ -14,6 +14,9 @@ Owner: QA went looking for the forecast graph on a product with too little histo
 update the empty state so that it will still look like a graph but an empty one." `EmptySoldChart` keeps the chart's own
 frame: gridlines, the months with the last count marked, the forecast divider, faint dashed bars where sales will land,
 the legend faded in the header, and the "Not enough history yet" note over the middle. Static (no motion on arrival).
+- Owner: "hovering blocks the actual line or bar." The chart's hover card now sits beside the hovered month (right when
+  there's room, else left, top-aligned with the plot), so the month's bar, value and line stay visible. On a phone too
+  narrow for either side it falls back to above the month's highest mark.
 
 ## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
 
