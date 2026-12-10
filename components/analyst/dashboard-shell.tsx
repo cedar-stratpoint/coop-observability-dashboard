@@ -19,7 +19,6 @@ import {shouldRedirectFromZoomy} from '@/src/company-nav';
 import {leafActive, pathUnder} from '@/src/nav-active';
 import {PlaybookProvider} from './playbook';
 import {CoopChatProvider, AskCoopPill} from './coop-chat';
-import {CustomRangePicker} from './custom-range-picker';
 import {firstDigestDay, spanScopeLabel} from '../../src/sales-range';
 import {phDay} from '../../src/custom-range';
 
@@ -132,9 +131,9 @@ export function DashboardShell({
   // Product Controls (a live catalog, not a period-scoped report).
   const channel = searchParams.get('channel');
   const isHome = pathname === '/' && !channel;
-  // The Sales week view carries its own sticky ‹ Week › bar (SALES-WEEK-01 W1, components/analyst/sales-week-bar.tsx), whose menu also
-  // opens "Custom range…"; the top-bar switcher and Custom dates stay on the date-range view.
-  const salesWeekView = pathname === '/' && Boolean(channel) && !rangeMode;
+  // Sales (week, All time and custom dates) carries its own sticky ‹ Period › bar (SALES-WEEK-01 W1 + W6,
+  // components/analyst/sales-week-bar.tsx) with All time, the weeks and "Custom range…", so the top-bar switcher stays off there.
+  const salesWeekView = pathname === '/' && Boolean(channel);
   const showPeriod =
     Boolean(current) &&
     !isHome &&
@@ -452,11 +451,6 @@ export function DashboardShell({
               </>
             )}
           </div>
-        )}
-
-        {/* Custom dates: any span or all time, on the Sales page */}
-        {showPeriod && current && pathname === '/' && channel && (
-          <CustomRangePicker min={spanBounds.firstDay} max={spanBounds.todayDay} />
         )}
 
         {/* Right cluster: Ask Coop · theme · avatar */}

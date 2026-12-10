@@ -15,7 +15,8 @@ import type {SalesKpis} from '@/src/pos-sales-types';
 import type {DailyProgress} from '@/src/pos-target-types';
 import {crmConfigured, getCrmOrders} from '@/src/crm-data';
 import {getEventCostRows} from '@/src/plan-data';
-import {isRangeRequest} from '@/src/sales-range';
+import {firstDigestDay, isRangeRequest} from '@/src/sales-range';
+import {phDay} from '@/src/custom-range';
 import {loadSalesRange} from '@/src/sales-range-load';
 import {SalesRangeView} from '@/components/analyst/sales-range-view';
 import {getMarketplaceDaily} from '@/src/marketplace-daily-data';
@@ -112,7 +113,10 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
   const span = {from: searchParams.from, to: searchParams.to, span: narrowed ? searchParams.span : 'all'};
   if (isRangeRequest(span)) {
     const [view, syncStatus] = await Promise.all([loadSalesRange(span, digests), shopeeSyncStatus()]);
-    return <SalesRangeView view={view} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />;
+    // The same blocks as the week view (SALES-WEEK-01 W6); Actions come from the newest weekly digest.
+    const weeks = salesWeeks(digests);
+    const latest = weeks[0] ? (digests.find((d) => d.window_from === weeks[0].from) ?? null) : null;
+    return <SalesRangeView view={view} weeks={weeks} latest={latest} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />;
   }
   const [sources, syncStatus] = await Promise.all([weekSources(), shopeeSyncStatus()]);
   // Shopee figures come from the imported daily facts when every day of the week has one, so this view agrees with the date-range view.
@@ -123,6 +127,15 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
   // place), never as a line above the page (owner 2026-12-10).
   const shopeeNote = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published ? `Shopee uses its imported daily report: ₱${shopee.facts.toLocaleString('en-PH')} (the weekly digest said ₱${shopee.published.toLocaleString('en-PH')}).` : null;
   return (
-    <ChannelOverview brief={getBrief()} row={shopee.row} initialChannels={initial} weeks={salesWeeks(digests)} series={series} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} shopeeNote={shopeeNote} />
+    <ChannelOverview
+      brief={getBrief()}
+      row={shopee.row}
+      initialChannels={initial}
+      weeks={salesWeeks(digests)}
+      series={series}
+      shopeeSync={{status: syncStatus, at: new Date().toISOString()}}
+      shopeeNote={shopeeNote}
+      bounds={{min: firstDigestDay(digests) ?? phDay(Date.now()), max: phDay(Date.now())}}
+    />
   );
 }

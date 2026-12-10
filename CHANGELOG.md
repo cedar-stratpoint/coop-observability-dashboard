@@ -8,6 +8,30 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: All time and custom dates look like the week view (SALES-WEEK-01 W6, Dec 10)
+
+Owner 2026-12-10: "hindi ba dapat pati ung ALL nagbago din". The range view (All time, `?from&to`, `?span=all`) now renders the week
+view's own blocks, fed from the range data by small pure adapters (`src/sales-range-week.ts`), so there is one Sales look and one basis
+for every period: **filter bar** with one **Period** control (All time, the weekly reports newest first, the dates on screen, "Custom
+range…" opens the calendar under the trigger; ‹ › step a custom span by its own length and are hidden on All time) and the same
+one-select channel control → **sync strip** → **tiles** (Net with Gross under it, Orders, AOV for the span; the change vs the span before
+only when `compareSpans` says it is fair, else "No fair comparison" with the reason once under the tiles; bars = the last 5 Monday-to-
+Sunday weeks inside the span, a week cut short by the dates or today hatched; new `recentWeeks` on the range data so All time still
+gets 5 bars) → coverage notes (amber, kept) → **Compare channels** (the week chart: Both | Gross | Net, every measure, per-channel change
+vs the span before only for channels fully covered in both spans, Lazada and Offline ⓘ; a **By channel | Over time** switch keeps the
+old Over time chart, `components/analyst/sales-range-over-time.tsx`) → **lower row** (Sales per ₱1 of ads = ROAS per ad report window
+inside the span, the last 5, with the all-window ROAS under it; top products for the span by the channel filter, "Approximate" when
+merged from several windows; Actions = the newest weekly report's top 3, "From the week of …", Show all) → Ask Coop box → "Where these
+numbers come from" (kept). The week view's Week menu gets "All time" and the calendar too, and says **"No weekly reports yet"** instead of
+an empty divider. The top bar's period switcher and "Custom dates" button are gone from Sales (both views carry the bar).
+**Dropped on purpose:** the "Compare with the span before" toggle (the change shows whenever it is fair, like the week view), the Ad spend
+and ROAS KPI tiles and the Exact/Partial tags (ads live in Compare channels' Ad spend/ROAS tabs and the ROAS panel; a partial ad
+coverage note shows under the chart; coverage notes still say what is partial), the multi-select channel chips (one-select, as the week
+view), the page title/back arrow (the Period trigger names the dates). Tests: `test/sales-range-week.test.ts` (tile Net = Σ chart Net,
+fair change, bars, ads points, products, steps) and `recentWeeks` in `test/sales-range.test.ts`.
+Also (own commit): the "Shopee sales use the imported daily report (₱…). The digest published ₱…" line no longer sits above the week
+page; it is one muted line in Compare channels' notes while Shopee is selected (owner 2026-12-10).
+
 ## Unreleased — Sales week view: ads payback, top products and top 3 actions (SALES-WEEK-01 W5, Dec 10)
 
 Fifth slice of the owner's v9 Sales week mock: the **lower row**, three equal columns on desktop (stacked on a phone), titles only.

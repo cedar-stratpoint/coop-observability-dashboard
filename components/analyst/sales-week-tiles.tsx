@@ -6,7 +6,7 @@
 // value and Net is Σ the Compare channels Net. Respects the channel control: selected channels only.
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
-import {pctChange, weekTotals, type WeekChannel, type WeekSlot, type WeekTotals} from '../../src/sales-week-totals';
+import {pctChange, weekTotals, type WeekChannel, type WeekMetrics, type WeekSlot, type WeekTotals} from '../../src/sales-week-totals';
 
 const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.round(Math.abs(n)).toLocaleString('en-PH')}`;
 const count = (n: number) => n.toLocaleString('en-PH');
@@ -17,11 +17,11 @@ const CHANNEL_NAME: Record<WeekChannel, string> = {shopee: 'Shopee', lazada: 'La
 
 type Tile = {key: 'net' | 'orders' | 'aov'; label: string; hint: string; values: (number | null)[]; fmt: (n: number) => string; hero?: boolean};
 
-function Delta({cur, prior, priorLabel}: {cur: number | null; prior: number | null; priorLabel: string | null}) {
+function Delta({cur, prior, priorLabel, noPrior}: {cur: number | null; prior: number | null; priorLabel: string | null; noPrior: string}) {
   const pct = pctChange(cur, prior);
   if (pct == null || !priorLabel) {
     // Same height either way, so the three tiles stay aligned.
-    const why = !priorLabel ? 'No week before to compare' : cur == null ? 'Not loaded this week' : prior == null ? `${noYear(priorLabel)}: not loaded` : `No change to show vs ${noYear(priorLabel)}`;
+    const why = !priorLabel ? noPrior : cur == null ? 'Not loaded this week' : prior == null ? `${noYear(priorLabel)}: not loaded` : `No change to show vs ${noYear(priorLabel)}`;
     return <p className="mt-0.5 text-[13px] text-muted-foreground">{why}</p>;
   }
   const flat = Math.abs(pct) < 0.5;
@@ -41,7 +41,7 @@ function WeekBars({tile, slots}: {tile: Tile; slots: WeekSlot[]}) {
   const vals = tile.values;
   const max = Math.max(1, ...vals.map((v) => (v == null ? 0 : Math.abs(v))));
   const last = vals.length - 1;
-  const describe = (i: number) => `${noYear(slots[i].label)}: ${vals[i] == null ? 'not loaded' : tile.fmt(vals[i] as number)}`;
+  const describe = (i: number) => `${noYear(slots[i].label)}: ${vals[i] == null ? 'not loaded' : tile.fmt(vals[i] as number)}${slots[i].partial ? ' (part of the week)' : ''}`;
   return (
     <div className="flex w-[150px] shrink-0 flex-col max-sm:w-[120px]">
       <div className="flex h-11 items-end gap-1.5" role="img" aria-label={`${tile.label}, last ${vals.length} weeks. ${vals.map((_, i) => describe(i)).join('; ')}`}>
@@ -51,6 +51,8 @@ function WeekBars({tile, slots}: {tile: Tile; slots: WeekSlot[]}) {
               className={cn(
                 'w-full rounded-[3px] transition-opacity duration-150 group-hover:opacity-80',
                 v == null ? 'bg-border' : i === last ? 'bg-primary' : i === last - 1 ? 'bg-muted-foreground/70' : 'bg-muted-foreground/25',
+                // A week cut short (range view): hatched, so a part-week never reads as a real dip.
+                v != null && slots[i].partial && 'bg-[repeating-linear-gradient(135deg,currentColor_0_3px,transparent_3px_6px)] bg-transparent text-primary/60',
               )}
               style={{height: v == null ? 2 : `${Math.max(4, (Math.abs(v) / max) * 100)}%`}}
             />
@@ -65,12 +67,26 @@ function WeekBars({tile, slots}: {tile: Tile; slots: WeekSlot[]}) {
   );
 }
 
-export function SalesWeekTiles({series, channels, channelLabel}: {series: WeekSlot[]; channels: readonly WeekChannel[]; /** One channel selected: its name prefixes each label. */ channelLabel: string | null}) {
-  if (!series.length) return null;
+/**
+ * The range view (All time, custom dates; SALES-WEEK-01 W6): the tiles show the whole span and its change vs the span before, while the
+ * bars stay the last 5 weeks inside the span. Without it the tiles show the week view's last slot and its change vs the slot before.
+ */
+export interface TilesSpan {
+  now: WeekMetrics;
+  /** The span before, only when it can be compared fairly. */
+  prior: WeekMetrics | null;
+  priorLabel: string | null;
+  /** Shown instead of a change when there is none ("No span before to compare"). */
+  noPrior: string;
+}
+
+export function SalesWeekTiles({series, channels, channelLabel, span}: {series: WeekSlot[]; channels: readonly WeekChannel[]; /** One channel selected: its name prefixes each label. */ channelLabel: string | null; span?: TilesSpan}) {
+  if (!series.length && !span) return null;
   const totals: WeekTotals[] = series.map((s) => weekTotals(s.metrics, channels));
-  const now = totals[totals.length - 1];
-  const priorSlot = series.length > 1 ? series[series.length - 2] : null;
-  const priorLabel = priorSlot?.label ?? null;
+  const now = span ? weekTotals(span.now, channels) : totals[totals.length - 1];
+  const prior = span ? weekTotals(span.prior, channels) : totals.length > 1 ? totals[totals.length - 2] : null;
+  const priorLabel = span ? span.priorLabel : series.length > 1 ? series[series.length - 2].label : null;
+  const pick = (k: 'net' | 'orders' | 'aov') => ({cur: now[k], prior: prior ? prior[k] : null});
   const pre = (label: string) => (channelLabel ? `${channelLabel} ${label.toLowerCase()}` : label);
   const tiles: Tile[] = [
     {
@@ -93,10 +109,9 @@ export function SalesWeekTiles({series, channels, channelLabel}: {series: WeekSl
   const grossNote = now.net != null && now.grossMissing.length ? `Gross not in for ${now.grossMissing.map((c) => CHANNEL_NAME[c]).join(', ')}` : null;
 
   return (
-    <section aria-label="This week at a glance" className="mb-6 grid gap-4 md:grid-cols-[1.35fr_1fr_1fr]">
+    <section aria-label={span ? 'These dates at a glance' : 'This week at a glance'} className="mb-6 grid gap-4 md:grid-cols-[1.35fr_1fr_1fr]">
       {tiles.map((t) => {
-        const v = t.values[t.values.length - 1];
-        const p = t.values.length > 1 ? t.values[t.values.length - 2] : null;
+        const {cur: v, prior: p} = pick(t.key);
         return (
           <div key={t.key} className="flex items-end justify-between gap-4 rounded-xl border border-border bg-card px-[18px] py-4">
             <div className="min-w-0">
@@ -112,9 +127,9 @@ export function SalesWeekTiles({series, channels, channelLabel}: {series: WeekSl
                 </p>
               )}
               {t.hero && grossNote && <p className="mt-0.5 text-[12px] text-muted-foreground">{grossNote}</p>}
-              <Delta cur={v} prior={p} priorLabel={priorLabel} />
+              <Delta cur={v} prior={p} priorLabel={priorLabel} noPrior={span?.noPrior ?? 'No week before to compare'} />
             </div>
-            <WeekBars tile={t} slots={series} />
+            {series.length > 0 && <WeekBars tile={t} slots={series} />}
           </div>
         );
       })}
