@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: Both | Gross | Net and By channel | Over time match the Revenue tabs on PROD (Dec 10)
+
+Owner 2026-12-10 on PROD: "bat ganito ung nasa prod?" The two switches used the shared SegmentedControl, which is a pill on staging (the
+Dec 9 Goldline restyle, not released yet) but the old bordered box on main, so v1.43.0 looked fine on staging and mismatched on PROD.
+All three tab groups in Compare channels now use one local `PillTabs` (the Revenue tabs' look), so Sales looks the same on both, without
+touching the shared component the Goldline release will bring.
+
 ## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
 
 Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was

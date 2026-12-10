@@ -6,10 +6,9 @@
 // vs the week before. The channel filter dims the other groups instead of removing them. Every figure comes from the same 5-week series
 // as the KPI tiles (src/sales-week.ts), so Σ Net here = the Net tile.
 import {useState, type ReactNode} from 'react';
-import {SegmentedControl} from './segmented-control';
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
-import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
+import {GROSS_HINT, NET_HINT_WEEK} from './revenue-basis-switch';
 import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {CHANNEL_META, peso} from './sales-channel-meta';
@@ -23,6 +22,37 @@ const HINTS: Record<Exclude<CompareMeasure, 'revenue'>, string> = {
   adSpend: 'Ad spend per channel from Shopee’s and Lazada’s own ad reports. Website and Offline run no marketplace ads.',
   roas: 'Return on ad spend: ad revenue ÷ ad spend. Higher is better. Website and Offline run no marketplace ads.',
 };
+
+/**
+ * The Sales tab look (rounded track, white raised pill) for every tab group in Compare channels. Local on purpose: the shared
+ * SegmentedControl looks different on staging (Goldline restyle) and main, and Sales must look the same on both (owner 2026-12-10).
+ */
+function PillTabs<T extends string>({options, value, onChange, label}: {options: readonly {value: T; label: string}[]; value: T; onChange: (v: T) => void; label: string}) {
+  return (
+    <div role="group" aria-label={label} className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] max-md:h-11',
+            value === o.value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const BASIS: {value: RevenueView; label: string}[] = [
+  {value: 'both', label: 'Both'},
+  {value: 'gross', label: 'Gross'},
+  {value: 'net', label: 'Net'},
+];
 
 const fmt = (m: CompareMeasure, n: number) => (m === 'roas' ? `${n.toFixed(2)}×` : m === 'revenue' || m === 'aov' || m === 'adSpend' ? peso(n) : n.toLocaleString('en-PH'));
 
@@ -96,33 +126,17 @@ export function SalesWeekCompare({series, selected, notes: extra = [], period = 
         </h2>
         <div className="flex max-w-full flex-wrap items-center gap-2 md:ml-auto">
           {/* Measure tabs: scroll inside the card on a phone rather than wrapping or widening the page. */}
-          <div role="group" aria-label="Measure" className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {measures.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                aria-pressed={shownMeasure === m.key}
-                onClick={() => setMeasure(m.key)}
-                className={cn(
-                  'h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] max-md:h-11',
-                  shownMeasure === m.key ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-          {shownMeasure === 'revenue' && (timeMode ? <RevenueBasisSwitch value={timeBasis} onChange={setView} notes={[]} /> : <RevenueBasisSwitch value={view} onChange={setView} notes={[]} withBoth />)}
+          <PillTabs label="Measure" options={measures.map((m) => ({value: m.key, label: m.label}))} value={shownMeasure} onChange={setMeasure} />
+          {shownMeasure === 'revenue' && (timeMode ? <PillTabs label="Revenue basis" options={BASIS.slice(1) as {value: 'gross' | 'net'; label: string}[]} value={timeBasis} onChange={setView} /> : <PillTabs label="Revenue basis" options={BASIS} value={view} onChange={setView} />)}
           {overTime && (
-            <SegmentedControl
+            <PillTabs
+              label="View"
               options={[
                 {value: 'channel', label: 'By channel'},
                 {value: 'time', label: 'Over time'},
               ]}
               value={mode}
               onChange={setMode}
-              ariaLabel="View"
-              touch
             />
           )}
         </div>
