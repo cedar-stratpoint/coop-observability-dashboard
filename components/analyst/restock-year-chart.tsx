@@ -9,6 +9,7 @@
 
 import {useState} from 'react';
 import {cn} from '@/lib/utils';
+import {ChartColumnBand, ChartHoverCard} from '@/components/analyst/chart-hover-card';
 import type {ProjectionMonth, YearMonth} from '@/src/goldline-restock-item';
 
 const W = 760;
@@ -57,11 +58,9 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
   const outAt = have != null ? projection.findIndex((m) => m.stockWithout === 0) : -1;
 
   const show = (i: number, y: number, title: string, lines: string[]) => setHover({col: i, yPct: (y / H) * 100, title, lines});
-  // Dec 10 (owner: the hover card "covers the bar/line graph"): the card sits beside the hovered month, to its right
-  // when there's room, else to its left, level with what's hovered; the month itself gets a soft band.
+  // Dec 10 (owner: the hover card "covers the bar/line graph"): the shared ChartHoverCard sits beside the month.
   const colL = (i: number) => cx(i) - colW / 2;
   const colR = (i: number) => cx(i) + colW / 2;
-  const tipRight = hover ? cx(hover.col) / W < 0.62 : true;
   const clear = () => setHover(null);
 
   return (
@@ -80,7 +79,7 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
           ))}
         </g>
 
-        {hover && <rect x={colL(hover.col)} y={SOLD_TOP - 8} width={colW} height={STOCK_BOTTOM - SOLD_TOP + 16} rx={6} className="fill-foreground" fillOpacity={0.05} />}
+        {hover && <ChartColumnBand x={colL(hover.col)} width={colW} top={SOLD_TOP - 8} bottom={STOCK_BOTTOM + 8} />}
         <line x1={dividerX} x2={dividerX} y1={SOLD_TOP - 26} y2={STOCK_BOTTOM} className="text-border" stroke="currentColor" strokeWidth={1} strokeDasharray="3 4" />
         <text x={dividerX - 6} y={SOLD_TOP - 14} textAnchor="end" className="fill-muted-foreground text-[10px] font-medium">
           Last 12 months
@@ -209,23 +208,7 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
         </g>
       </svg>
 
-      {hover && (
-        <div
-          className="pointer-events-none absolute z-20 -translate-y-1/2 rounded-lg bg-neutral-900 px-3 py-2 text-left shadow-lg duration-150 animate-in fade-in-0 motion-reduce:animate-none dark:bg-neutral-800"
-          style={
-            tipRight
-              ? {left: `calc(${(colR(hover.col) / W) * 100}% + 6px)`, top: `${Math.min(Math.max(hover.yPct, 14), 80)}%`}
-              : {right: `calc(${100 - (colL(hover.col) / W) * 100}% + 6px)`, top: `${Math.min(Math.max(hover.yPct, 14), 80)}%`}
-          }
-        >
-          <div className="text-[11px] font-semibold text-neutral-50">{hover.title}</div>
-          {hover.lines.map((l, k) => (
-            <div key={k} className="whitespace-nowrap text-[11px] text-neutral-300">
-              {l}
-            </div>
-          ))}
-        </div>
-      )}
+      {hover && <ChartHoverCard colL={colL(hover.col)} colR={colR(hover.col)} y={(hover.yPct / 100) * H} w={W} h={H} title={hover.title} lines={hover.lines} />}
 
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">

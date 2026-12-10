@@ -7,8 +7,10 @@ description: House UI/UX rules for the MobilePOS workspace (the Coop dashboard, 
 
 The owner reviews every UI change by hand, and most of their corrections fall into the same few areas. This skill holds what has already been decided, so new work starts from those decisions instead of rediscovering them in QA.
 
+**The design system is `zoomy-observability-dashboard/DESIGN.md`** (Dec 10, owner: "so I won't have to tell you again and again"). It is the source for tokens, components, motion values, patterns and the checklist; `test/design-system-guard.test.ts` enforces the checkable rules. This skill keeps the house context and the corrections log; where they differ, DESIGN.md wins, and a new rule goes into DESIGN.md.
+
 **How to use it**
-1. Before writing UI, read **Rules the owner had to ask for** and **Reuse, don't rebuild**.
+1. Before writing UI in the dashboard, read `DESIGN.md`, then **Rules the owner had to ask for** below.
 2. Build with the general design skills (Emil, Impeccable, motion principles) for taste. This skill decides anything house-specific.
 3. Before opening a PR, run the **Pre-ship checklist**.
 4. When the owner corrects something, add the lesson to `references/owner-corrections.md` and, if it is a new rule, to the list below. Same session, unasked.
@@ -133,6 +135,8 @@ pages and redesigns follow it.
   reporting done. Say plainly what is still different and why.
 
 ## Reuse, don't rebuild
+
+The full, current list is in `DESIGN.md` → Components (including `ChartHoverCard`, `ResultChip`, `useSlideOnChange`, added Dec 10). Summary:
 
 | Need | Use | Where |
 |---|---|---|

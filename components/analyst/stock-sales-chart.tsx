@@ -10,6 +10,7 @@
 
 import {useState} from 'react';
 import {cn} from '@/lib/utils';
+import {ChartColumnBand, ChartHoverCard} from '@/components/analyst/chart-hover-card';
 import type {ChartMonth} from '@/src/pos-product-detail';
 
 const W = 760;
@@ -24,7 +25,7 @@ const STOCK_BOTTOM = 340; // y at stock = 0
 const AXIS_Y = 376;
 
 type Tone = 'green' | 'blue' | 'red' | 'grey';
-type Hover = {xPct: number; yPct: number; title: string; lines: string[]; tone: Tone} | null;
+type Hover = {col: number; yPct: number; title: string; lines: string[]; tone: Tone} | null;
 
 export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo, directLabels = false}: {
   data: ChartMonth[];
@@ -55,7 +56,7 @@ export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo, directLa
 
   const barW = colW * 0.4;
   const show = (i: number, y: number, title: string, lines: string[], tone: Tone) =>
-    setHover({xPct: (cx(i) / W) * 100, yPct: (y / H) * 100, title, lines, tone});
+    setHover({col: i, yPct: (y / H) * 100, title, lines, tone});
   const clear = () => setHover(null);
 
   // Sold connecting line: solid across real, dashed across forecast (sharing the
@@ -91,6 +92,7 @@ export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo, directLa
     <div className="relative w-full">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img"
         aria-label="Pieces sold and stock on hand over the last three months and the next three forecast months">
+        {hover && <ChartColumnBand x={cx(hover.col) - colW / 2} width={colW} top={SOLD_TOP - 8} bottom={STOCK_BOTTOM} />}
         {/* Sold gridlines + y labels */}
         <g className="text-border">
           {gridVals.map((v) => (
@@ -249,15 +251,7 @@ export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo, directLa
         </g>
       </svg>
 
-      {hover && (
-        <div className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-lg bg-neutral-900 px-3 py-2 text-left shadow-lg dark:bg-neutral-800"
-          style={{left: `${hover.xPct}%`, top: `calc(${hover.yPct}% - 10px)`}}>
-          <div className="text-[11px] font-semibold text-neutral-50">{hover.title}</div>
-          {hover.lines.map((l, k) => (
-            <div key={k} className="whitespace-nowrap text-[11px] text-neutral-300">{l}</div>
-          ))}
-        </div>
-      )}
+      {hover && <ChartHoverCard colL={cx(hover.col) - colW / 2} colR={cx(hover.col) + colW / 2} y={(hover.yPct / 100) * H} w={W} h={H} title={hover.title} lines={hover.lines} />}
 
       {/* Legend */}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-muted-foreground">
