@@ -119,15 +119,10 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
   const shopee = overlayShopeeFacts(row, sources.daily);
   // The selected week and the 4 before it, every one built the same way (tiles, their change, the 5 bars and the chart share it).
   const series = weekSeries(digests, idx, sources);
-  const moved = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published;
+  // When the imported daily report and the published digest disagree on Shopee, say so quietly under Compare channels (Shopee's own
+  // place), never as a line above the page (owner 2026-12-10).
+  const shopeeNote = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published ? `Shopee uses its imported daily report: ₱${shopee.facts.toLocaleString('en-PH')} (the weekly digest said ₱${shopee.published.toLocaleString('en-PH')}).` : null;
   return (
-    <>
-      {moved && (
-        <p className="mx-auto max-w-5xl px-6 pt-4 text-xs text-muted-foreground md:px-10">
-          Shopee sales use the imported daily report (₱{shopee.facts!.toLocaleString()}). The digest published ₱{shopee.published!.toLocaleString()}.
-        </p>
-      )}
-      <ChannelOverview brief={getBrief()} row={shopee.row} initialChannels={initial} weeks={salesWeeks(digests)} series={series} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
-    </>
+    <ChannelOverview brief={getBrief()} row={shopee.row} initialChannels={initial} weeks={salesWeeks(digests)} series={series} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} shopeeNote={shopeeNote} />
   );
 }

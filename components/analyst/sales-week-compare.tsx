@@ -39,7 +39,7 @@ function Change({pct}: {pct: number | null}) {
   );
 }
 
-export function SalesWeekCompare({series, selected}: {series: WeekSlot[]; /** The channel filter: the other channels' groups dim. */ selected: readonly WeekChannel[]}) {
+export function SalesWeekCompare({series, selected, notes: extra = []}: {series: WeekSlot[]; /** The channel filter: the other channels' groups dim. */ selected: readonly WeekChannel[]; /** Extra muted lines under the chart (e.g. Shopee's daily report vs the digest). */ notes?: readonly string[]}) {
   const [measure, setMeasure] = useState<CompareMeasure>('revenue');
   const [view, setView] = useState<RevenueView>('both');
   const {groups, max} = compareGroups(series, measure, view);
@@ -143,7 +143,7 @@ export function SalesWeekCompare({series, selected}: {series: WeekSlot[]; /** Th
         })}
       </div>
 
-      {notes.length > 0 && <p className="mt-4 text-[12px] leading-snug text-muted-foreground">{notes.join(' ')}</p>}
+      {(notes.length > 0 || extra.length > 0) && <p className="mt-4 text-[12px] leading-snug text-muted-foreground">{[...notes, ...extra].join(' ')}</p>}
       <OfflineNetNote costs={offlineCosts} />
     </section>
   );
