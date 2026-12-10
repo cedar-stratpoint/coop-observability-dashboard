@@ -8,6 +8,26 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: KPI tiles on one basis (SALES-WEEK-01 W3, Dec 10)
+
+Third slice of the owner's v9 Sales week mock. The old header (Total revenue · Total orders · Blended AOV with ▲▼ arrows) is replaced
+by the mock's 3 tiles: **Net revenue** (hero, "Gross ₱X" under it), **Orders**, **Avg order value**, each with its change vs the week
+before and **5 weekly bars** (the week and the 4 before it; this week primary, last week darker, the rest light; hover a bar for its
+week and value; a week not in the archive keeps a faint stub and reads "not loaded"). The channel control drives them: one channel
+shows only that channel and prefixes the labels ("Lazada net revenue"). **Why (W0 findings):** the old arrows left Offline out, compared
+last week's Shopee **Buyers** with this week's orders (the daily-facts overlay ran on the current week only), took "the next row" as
+last week, and the header Net kept Offline's event costs in while the chart took them out, so the header disagreed with its own weekly
+totals and with Σ channel Net. **Fix:** one pure builder, `src/sales-week.ts` (`weekMetrics`, `weekSeries`; client-safe totals in
+`src/sales-week-totals.ts`), builds every week the same way: Shopee from the imported daily facts on every week, Lazada gross from its
+per-day gross, Website from the digest plus CRM gross, Offline from POS orders and the week's event costs. The page reads each source
+once (digests, daily facts, POS orders, event costs, CRM orders) and builds 5 weeks matched by window (exactly 7 days apart, monthly
+periods skipped). The Compare channels chart reads the same week object, so **Net tile = Σ chart Net**. **Decisions (owner defaults
+2026-12-10):** Offline Net in the tile is after event costs (= chart); AOV is order revenue ÷ orders (event costs are not part of an
+order, so not taken out); Website keeps cancelled orders in as its digest counts them, now said in the Net ⓘ and the Revenue hint.
+Gross under Net is hidden and the missing channel named when a channel has no gross (Website without CRM). Tests:
+`test/sales-week.test.ts` (Σ channel Net = tile, this week's bar = tile, change on the same basis with a prior week whose digest had
+Buyers, Offline Net after event costs, 5-week window matching with gaps, channel filter). UI in `components/analyst/sales-week-tiles.tsx`.
+
 ## Unreleased — Sales week view: sticky week + channel filter bar (SALES-WEEK-01 W1, Dec 10)
 
 First slice of the owner's v9 Sales week mock (plan `knowledge/tasks/2026-12-10-sales-week-redesign-plan.md`). The week view

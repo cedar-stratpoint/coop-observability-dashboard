@@ -3,19 +3,18 @@ import {requireZoomyData} from '@/src/active-context';
 import {getBrief} from '@/src/salesSignals';
 import {pickIndex} from '@/src/week';
 import {salesWeeks} from '@/src/sales-week-nav';
+import {weekSeries, type WeekSources} from '@/src/sales-week';
 import {ChannelOverview, type Channel} from '@/components/analyst/channel-compare';
 import {HomeLanding} from '@/components/analyst/home-landing';
 import {OfflineChannelCard} from '@/components/analyst/offline-channel-card';
 import {getPosOrders} from '@/src/pos-sales';
-import {computeKpis, filterOrdersByRange, offlineCompareMetrics} from '@/src/pos-sales-compute';
+import {computeKpis, filterOrdersByRange} from '@/src/pos-sales-compute';
 import {getDailyTarget} from '@/src/pos-target';
 import {progress as computeProgress, todaysRevenue} from '@/src/pos-target-compute';
 import type {SalesKpis} from '@/src/pos-sales-types';
 import type {DailyProgress} from '@/src/pos-target-types';
-import {inRange, periodDays, websiteRangeMetrics} from '@/src/custom-range';
 import {crmConfigured, getCrmOrders} from '@/src/crm-data';
 import {getEventCostRows} from '@/src/plan-data';
-import {offlineEventCosts, type OfflineEventCosts} from '@/src/offline-event-costs';
 import {isRangeRequest} from '@/src/sales-range';
 import {loadSalesRange} from '@/src/sales-range-load';
 import {SalesRangeView} from '@/components/analyst/sales-range-view';
@@ -28,7 +27,7 @@ export const dynamic = 'force-dynamic'; // reflect the latest archive when live
 // All channels, including offline, are selected by default on the compare
 // Overview (PO decision 2026-09-07). Offline is filtered to the same window as
 // the digest (the period, or the custom range inside it), so the headline totals
-// share one basis. Trend arrows still exclude offline (see CombinedKpis).
+// share one basis. The week view's tiles and their change cover every selected channel, offline included (src/sales-week.ts).
 const ALL_CHANNELS: Channel[] = ['shopee', 'lazada', 'website', 'offline'];
 const DEFAULT_CHANNELS: Channel[] = ['shopee', 'lazada', 'website', 'offline'];
 
@@ -44,30 +43,17 @@ async function offlineKpis(): Promise<SalesKpis | null> {
   }
 }
 
-// Offline metrics for the period's window, for the Compare
-// Channels chart. Same fail-soft contract: null on any error so the chart just omits offline.
-// BHR-15: its Net takes out the event costs of those days (Event costs from the Health Report; a part month by its share of days).
-async function offlineCompare(range: {from: string; to: string}): Promise<(NonNullable<ReturnType<typeof offlineCompareMetrics>> & {eventCosts: OfflineEventCosts | null}) | null> {
-  try {
-    const [orders, costRows] = await Promise.all([getPosOrders(), getEventCostRows()]);
-    const m = offlineCompareMetrics(orders.filter((o) => inRange(o.created_at, range)));
-    if (!m) return null;
-    const days = periodDays(range.from, range.to);
-    return {...m, eventCosts: offlineEventCosts(costRows, days.min, days.max)};
-  } catch {
-    return null;
-  }
-}
-
-// Website gross (before discounts) for the week, from the same CRM orders the date-range view uses: the stamped digest carries no
-// gross. Fail-soft: null just leaves Website's Gross bar as "—".
-async function websiteWeekGross(range: {from: string; to: string}): Promise<number | null> {
-  try {
-    const orders = crmConfigured() ? await getCrmOrders() : null;
-    return orders ? (websiteRangeMetrics(orders, range).metrics?.gross ?? null) : null;
-  } catch {
-    return null;
-  }
+// The week view's sources, each read ONCE for the 5 weeks it shows (src/sales-week.ts builds every week from them). Fail-soft per source:
+// POS orders null = Offline left out; event costs null = Offline Net is the POS net; CRM null = Website gross "—".
+async function weekSources(): Promise<WeekSources> {
+  const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
+  const [daily, posOrders, eventCostRows, websiteOrders] = await Promise.all([
+    soft(getMarketplaceDaily()),
+    soft(getPosOrders()),
+    soft(getEventCostRows()),
+    crmConfigured() ? soft(getCrmOrders()) : Promise.resolve(null),
+  ]);
+  return {daily: daily ?? [], posOrders, eventCostRows, websiteOrders};
 }
 
 // Today's revenue (Manila day) vs the owner-set goal, for the landing's compact
@@ -100,7 +86,6 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
   const idx = pickIndex(digests, searchParams.week);
   const row = digests[idx];
   if (!row) return <div className="p-10 text-muted-foreground">No digests archived yet.</div>;
-  const priorRow = digests[idx + 1] ?? null; // the next-older period, for KPI deltas
 
   // Home ("What should we do today?") is the default; a ?channel opens the unified
   // overview — 'all' (or an unknown value) selects every channel, a single channel
@@ -129,10 +114,11 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
     const [view, syncStatus] = await Promise.all([loadSalesRange(span, digests), shopeeSyncStatus()]);
     return <SalesRangeView view={view} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />;
   }
-  const week = {from: row.window_from, to: row.window_to};
-  const [offline, websiteGross, daily, syncStatus] = await Promise.all([offlineCompare(week), websiteWeekGross(week), getMarketplaceDaily(), shopeeSyncStatus()]);
+  const [sources, syncStatus] = await Promise.all([weekSources(), shopeeSyncStatus()]);
   // Shopee figures come from the imported daily facts when every day of the week has one, so this view agrees with the date-range view.
-  const shopee = overlayShopeeFacts(row, daily);
+  const shopee = overlayShopeeFacts(row, sources.daily);
+  // The selected week and the 4 before it, every one built the same way (tiles, their change, the 5 bars and the chart share it).
+  const series = weekSeries(digests, idx, sources);
   const moved = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published;
   return (
     <>
@@ -141,7 +127,7 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
           Shopee sales use the imported daily report (₱{shopee.facts!.toLocaleString()}). The digest published ₱{shopee.published!.toLocaleString()}.
         </p>
       )}
-      <ChannelOverview brief={getBrief()} row={shopee.row} priorRow={priorRow} initialChannels={initial} weeks={salesWeeks(digests)} offline={offline} websiteGross={websiteGross} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
+      <ChannelOverview brief={getBrief()} row={shopee.row} initialChannels={initial} weeks={salesWeeks(digests)} series={series} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
     </>
   );
 }
