@@ -100,7 +100,7 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">Products a BA wrote in that the catalog doesn’t have. Link one to a product and its count joins Inventory for that store and period.</p>
         </div>
-        <SegmentedControl<View>
+        <SegmentedControl<View> pill
           ariaLabel="Which written-in products"
           value={view}
           onChange={setView}
