@@ -8,6 +8,11 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Step hover stands out again (Dec 10)
+
+Owner: "the hover state should at least be distinguishable." The filled resting colour had overridden the hover rule, so a
+hovered step only swapped its text to "Go to X". Hover (and keyboard focus) on a step you can go to now gives a stronger
+fill, an outline in the step's colour, a solid number circle and a 1px lift, distinct from the solid step you're on.
 ## Unreleased — Sales: loading indicator on every period change; Custom range under All time (Dec 10)
 
 Owner 2026-12-10: changing the picker loaded new data with "wala man lang icon or indication", and "Custom range" sat at the very bottom of

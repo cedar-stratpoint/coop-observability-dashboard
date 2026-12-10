@@ -629,6 +629,16 @@ table { font-variant-numeric: tabular-nums; }
 .gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 16%, var(--card)); border-color: transparent; color: color-mix(in oklab, var(--step-c) 45%, var(--foreground)); }
 .dark .gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 24%, var(--card)); }
 .gl-step:not([data-on]):not([data-filled]) .gl-step-k { background: color-mix(in oklab, var(--step-c) 30%, var(--card)); }
+/* Hover / keyboard focus on a step you can go to: stronger fill, an outline in the step's colour and a 1px lift, so it
+   reads as pressable and still differs from the solid step you're on (Dec 10, owner: "the hover state should at least be
+   distinguishable"). Same selector weight as the rest state above, so it wins. */
+@media (hover: hover) and (pointer: fine) {
+  a.gl-step:not([data-on]):not([data-filled]):hover { background: color-mix(in oklab, var(--step-c) 34%, var(--card)); border-color: var(--step-c); color: var(--foreground); transform: translateY(-1px); box-shadow: 0 4px 10px -4px color-mix(in oklab, var(--step-c) 55%, transparent); }
+  a.gl-step:not([data-on]):not([data-filled]):hover .gl-step-k { background: var(--step-c); color: var(--step-ink); }
+}
+a.gl-step:not([data-on]):not([data-filled]):focus-visible { background: color-mix(in oklab, var(--step-c) 34%, var(--card)); border-color: var(--step-c); color: var(--foreground); }
+a.gl-step:not([data-on]):not([data-filled]):focus-visible .gl-step-k { background: var(--step-c); color: var(--step-ink); }
+a.gl-step:not([data-on]):not([data-filled]):active { transform: scale(0.97); }
 .gl-step-k { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--step-t); color: var(--step-c); flex: none; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1); }
 .gl-step b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
 .gl-step[data-on] { border-color: var(--step-c); background: var(--step-c); color: var(--step-ink); box-shadow: 0 2px 6px -2px color-mix(in oklab, var(--step-c) 45%, transparent); }
