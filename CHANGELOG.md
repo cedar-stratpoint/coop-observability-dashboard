@@ -8,7 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Five more bugs from the QA user stories (Dec 10)
+## v1.45.3 — Thirteen bugs from the QA user stories (Dec 10)
+
+Nichido only. Released together: the eight fixes below (PR #1079, SQL p20 applied on Nichido Staging and prod before
+the code) and these five (PR #1081, no SQL). Store-limited managers seeing company-wide sales on Stores and Overview
+is intended (owner).
+
+### Five more bugs from the QA user stories
 
 Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".
 
@@ -29,7 +35,7 @@ and the form vs. sales check use what was recorded as received on a PO (as the P
 receipt falls inside a counted period yet); a decision for the owner. Store-limited managers seeing company-wide sales on
 Stores and Overview is intended (owner, Dec 10).
 
-## Unreleased — Eight bugs found while writing the QA user stories (Dec 10)
+### Eight bugs found while writing the QA user stories
 
 Writing the Dec 10 QA user stories (`docs/scoping/Nichido-USAC-2026-12-10.pdf`) turned up eight bugs, each checked
 against the code and the Staging database first. Owner: "fix those bugs".
@@ -52,7 +58,7 @@ against the code and the Staging database first. Owner: "fix those bugs".
 
 SQL: `supabase/nichido/p20_po_line_guards.sql` (function bodies only). Tested on Nichido Staging inside a rolled-back
 transaction: Approve again → `already_decided` with the PO line kept; Cancel → `on_po`; Undo → line off the PO and its
-shipment cancelled. Not applied yet; apply on Nichido Staging with the staging promotion, then on prod with the release.
+shipment cancelled. Applied on Nichido Staging (Dec 10) and Nichido prod (Dec 10, before v1.45.3 went live).
 
 ## v1.45.2 — Inventory rows breathe (Dec 10)
 
