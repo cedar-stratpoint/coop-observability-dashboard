@@ -8,6 +8,20 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
+
+Owner 2026-12-10, on "capped from 16": "Where did that 89 from the warehouse come from?… I don't remember having
+warehouse counts." All 263 warehouse counts on Nichido are still the seeded placeholders (`goldline_supply.sql`: a hash
+of the item code, 0 to 399, `is_sample = true`); none was ever entered. Restock was cutting real suggestions to them
+(Cubao's 96 mascara became 70, DS Sta Rosa 2's 16 became 12).
+- **Decision: a placeholder count limits nothing.** `warehouseLimits()` gives placeholder rows no limit, so each store
+  is suggested what it needs; an item with a count a person entered (which sets `is_sample = false`) is capped as before.
+- **SQL p18** (`supabase/nichido/p18_sample_warehouse_uncapped.sql`, applied on Nichido Staging, **not prod**):
+  `record_shipment` ships without the stock check and leaves a placeholder unchanged, `cancel_shipment` doesn't add back
+  to one, `decide_recommendations` doesn't refuse an edit above one. Without it, Make purchase orders would fail on
+  uncapped lines. Prod needs p18 applied before this code ships there.
+- The amber "Warehouse counts are sample data" pill's hover now says suggestions aren't limited by the warehouse yet.
+
 ## Unreleased — Restock product page tidy-up; Send number highlighted (Dec 10)
 
 - Owner: "fix the UI/UX here" (Restock › one product). Page anatomy like the stock pages: PageHeader with the run
