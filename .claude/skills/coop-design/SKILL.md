@@ -27,13 +27,19 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **No bare filter, pill, letter or tile.** Each one carries a status **dot** (`var(--status-good|warn|crit)`, grey for unknown) and a one-line **hint** on hover and focus that says what it shows. Use `SegmentedControl` options `{label, dot, count, hint}`. Tabs that name things rather than statuses (sheets in a file) are colour-coded too, with categorical hues (`--sheet-1..4`) and `tint` on the open one. A hover card for richer meaning should give one plain sentence and one real example from the user's own data (Flags tiles, Reco pills).
 - **Hover timing:** about 350ms before the first tooltip or card (250ms for pills); moving along a row swaps them at once with no re-animation (one `Tooltip.Provider` per row, `data-[instant]:transition-none`).
 - **Every action button says what it does** before it is pressed (a tooltip with the consequence: "Values this band at ₱180 a piece on this form…").
+- **A job in a table is a filled button in its job's colour** (`TodoChip`: Upload red, Order amber, Review blue, Approve green), not a grey pill with a dot, so kinds of job read apart and the odd one out stands out (Von Restorff, Dec 3). Done states (Committed, Handled) are a green tinted pill, never a button. When the same job would sit on most rows (Restock's Approve), the row's chip goes quiet (`TodoChip quiet`, an outline in the job's ink), the filled one moves to the group ("Approve 26" on the store's header), and only the rows that need a look are filled (Dec 3 UI/UX laws audit).
 - **Colour points at the next step.** Numbers in a reason sit in full ink; a value wears the colour of the button that answers it. Only one tinted surface per area (Von Restorff): the thing that needs the user.
 
 - **Pages with decisions waiting carry a drawer count** (Uploads grey, Flags red, SKU linking amber). The count only includes what a person has to decide, it equals the page's own tiles, and its colour matches the stakes (red blocks a commit, amber skews other pages, grey is a queue).
 
+### No AI-template decoration
+- **No coloured side stripe.** Never put a thick accent bar down one edge of a card, callout, quote, alert or takeaway line (`border-left: 4px+ solid <colour>`, `border-right`, an inset box-shadow bar, a `::before` strip), least of all on a rounded card where the bar curves with the corner. The owner called it AI slop (Dec 1, OCR deck). Show state another way: a tinted surface with a matching full hairline border, a status dot or pill, an icon, or a coloured heading. A takeaway line needs no bar; weight and position carry it.
+- The same goes for the rest of the template look it travels with: a gradient text headline, a glassmorphism card, an emoji as an icon, a uniform grid of identical icon-title-text cards. If it could be any AI-made page, redo it.
+
 ### Clickable things look clickable
 - Any row or chip that does something gets a **hover fill**, a **cue** (an underline, or a small "← Show on form" chip that slides in over 200ms with the strong ease-out), and **press feedback** (`active:scale-[0.97 to 0.99]`). Use `pointer-fine:` so touch devices don't get sticky hovers. Hovering a nested control (a switch) must not light the row (`has-[[data-pick]:hover]`).
 - **An indicator that stands for pages or items is a way to reach them.** A progress strip, a dot row or a mini-map links each mark to its page, with a styled tooltip ("Page 46 · Committed") and a hit area taller than the drawn bar. A dense strip magnifies like the Mac dock (`.dock` in `globals.css`).
+- **A card that names one job is clickable as a whole** (Overview's Needs you, Dec 3): a pointer-only cover link under the chip, the card lifts and tints in the job's colour, and the chip lights with it (`group/job`). The chip stays the focusable, labelled link.
 - Things that don't act stay still. Per-row actions that would repeat on every row show only on hover or focus, and keep their space so columns don't shift (Hick's law).
 
 ### Never the browser's own controls
@@ -57,6 +63,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **Pagination is `PagerBar` everywhere.** On the left: "1 to 20 of 148 flags" and Per page (10 / 20 / 50 / 100, default 20, remembered with `usePageSize`). On the right: the page numbers. Tile grids keep their own size (12) with no picker.
 - **Numbers are tabular** (`tabular-nums`; all tables already are). Headline figures are compact (₱382.8M) with the exact value in `title` and `sr-only`.
 - **The point of the page is above the fold** at 1440×900. Collapse headers to a title plus a ? (`InfoTip`) holding the explainer, keep one control row and one quiet context line, and measure where the table starts.
+- **No full list above the page's main job** (SKU linking, Dec 3): a list that fills the screen in a closed card reads as the whole page (a false floor). A second job is one more tile or tab, and its list opens in the shared list area below.
 - **Deep in a long list, keep the context**: a `StickyBar` appears once the filters scroll away, with zero height in the flow so nothing shifts.
 - **Cards in a shared grid row hold their height**; a long list scrolls inside with a faded last row instead of stretching its neighbours.
 - **Handled items stay where the user is working, marked resolved.** A page's flags stay in its Needs review list after they're answered, so the reviewer still sees what came in on that page. Only to-do lists elsewhere (counts, Flags To do) drop them.
@@ -156,6 +163,7 @@ Reduced motion: no movement; fades stay; Undo stays. The attention loops (the As
 7. The main content is above the fold at 1440×900?
 8. Headless Chrome screenshots: 1440 dark, 1440 light, 390 dark. No horizontal scroll; reduced motion checked for anything that moves.
 9. **Interaction combinations, not just the happy path**: pick something, then turn the page by hand; click twice fast; Back and Forward; deep link; filter, then page 2.
-10. Copy: grep for `—` and `–` in strings; one line per note; plain words.
-11. Typecheck and tests green; a CHANGELOG entry with the owner's ask and the decision.
-12. Read `references/owner-corrections.md` once more: does this change repeat an old miss?
+10. No coloured side-stripe borders on cards, callouts or quotes (grep `border-left:` / `border-l-[0-9]`); state is shown by tint, dot, pill or icon.
+11. Copy: grep for `—` and `–` in strings; one line per note; plain words.
+12. Typecheck and tests green; a CHANGELOG entry with the owner's ask and the decision.
+13. Read `references/owner-corrections.md` once more: does this change repeat an old miss?

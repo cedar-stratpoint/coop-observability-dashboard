@@ -26,10 +26,13 @@ const AXIS_Y = 376;
 type Tone = 'green' | 'blue' | 'red' | 'grey';
 type Hover = {xPct: number; yPct: number; title: string; lines: string[]; tone: Tone} | null;
 
-export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo}: {
+export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo, directLabels = false}: {
   data: ChartMonth[];
   vsLastYear: boolean;
   lastCountedWeeksAgo: number | null;
+  /** Name the marks where they are drawn ("Sold", "if nothing is ordered") instead of a paragraph above the chart
+   *  (Dec 3 UI/UX laws audit, 12 · Proximity). Nichido's product page. */
+  directLabels?: boolean;
 }) {
   const [hover, setHover] = useState<Hover>(null);
   const n = data.length;
@@ -154,8 +157,21 @@ export function StockSalesChart({data, vsLastYear, lastCountedWeeksAgo}: {
           })}
         </g>
 
+        {directLabels && (
+          <text x={plotL} y={SOLD_TOP - 8} className="fill-emerald-700 text-[11px] font-semibold dark:fill-emerald-400">Pieces sold</text>
+        )}
+
         {/* Stock panel label */}
-        <text x={plotL} y={STOCK_LABEL_Y} className="fill-foreground text-[11px] font-semibold">Stock on hand</text>
+        <text x={plotL} y={STOCK_LABEL_Y} className={cn('text-[11px] font-semibold', directLabels ? 'fill-blue-700 dark:fill-blue-400' : 'fill-foreground')}>Stock on hand</text>
+        {directLabels && fcStock.length > 1 && (() => {
+          const last = fcStock[fcStock.length - 1];
+          const i = data.indexOf(last);
+          return (
+            <text x={cx(i) + 8} y={ky((last.stockForecast ?? last.stockEnd) as number) - 10} textAnchor="end" className="fill-blue-700 text-[10px] font-medium dark:fill-blue-400">
+              if nothing is ordered
+            </text>
+          );
+        })()}
 
         {/* Stock area + lines */}
         <g className="text-blue-600 dark:text-blue-400">

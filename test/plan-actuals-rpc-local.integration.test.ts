@@ -43,6 +43,49 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
     expect(((await sb().from('plan_actuals').select('metric').eq('month', M)).data ?? []).length).toBe(0);
   });
 
+  describe('BHR-10: overrides of the three synced GMV channels', () => {
+    const OVERRIDES = ['gmv_marketplace', 'gmv_website', 'gmv_events'];
+    it('each channel override is saved in pesos, logged with old and new value, and compare-and-set', async () => {
+      for (const id of OVERRIDES) {
+        expect((await set(id, 86300, null, 'a@x.com')).error, id).toBeNull();
+        expect(await cell(id), id).toBe(86300);
+        expect((await set(id, 1, 5)).error?.message, id).toBe('stale_value');
+      }
+      const l = await logs();
+      expect(l.map((r) => [r.metric, r.action, r.old_value, Number(r.new_value)])).toEqual(OVERRIDES.map((id) => [id, 'edit', null, 86300]));
+    });
+    it('computed lines are never typed over: Total GMV, COGS, CM1-CM3, ad spend, overhead and EBITDA are refused', async () => {
+      for (const id of ['gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda']) {
+        expect((await set(id, 1, null)).error?.message, id).toBe('invalid_line');
+        expect(await cell(id), id).toBeNaN();
+      }
+    });
+    it('a GMV override is never negative', async () => {
+      for (const id of OVERRIDES) {
+        expect((await set(id, -1, null)).error?.message, id).toBe('negative_cost');
+        expect(await cell(id), id).toBeNaN();
+      }
+    });
+    it('Reset (a null amount) clears the override and logs a clear with the override as the old value', async () => {
+      await set('gmv_marketplace', 86300, null, 'a@x.com');
+      expect((await set('gmv_marketplace', null, 86300, 'b@x.com')).error).toBeNull();
+      expect(await cell('gmv_marketplace')).toBeNaN();
+      expect((await logs()).map((r) => [r.metric, r.action, Number(r.old_value ?? NaN), r.new_value === null ? null : Number(r.new_value), r.actor])).toEqual([['gmv_marketplace', 'edit', NaN, 86300, 'a@x.com'], ['gmv_marketplace', 'clear', 86300, null, 'b@x.com']]);
+    });
+    it('a closed month refuses an override and a Reset, and its stored override stays', async () => {
+      await set('gmv_marketplace', 100, null);
+      const v = (await sb().from('plan_versions').select('id').limit(1)).data![0].id;
+      await sb().from('plan_month_closes').insert({month: M, plan_version: v, closed_by: 'x@x.com'});
+      try {
+        expect((await set('gmv_marketplace', 200, 100)).error?.message).toBe('month_closed');
+        expect((await set('gmv_marketplace', null, 100)).error?.message).toBe('month_closed');
+        expect(await cell('gmv_marketplace')).toBe(100);
+      } finally {
+        await sb().from('plan_month_closes').delete().eq('month', M);
+      }
+    });
+  });
+
   it('writes who and when, and one log row with the old and new value in the same call', async () => {
     await set('marketplace_cogs', 1500, null, 'a@x.com');
     await set('marketplace_cogs', 2500, 1500, 'b@x.com');
@@ -51,6 +94,18 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
     expect(row?.updated_at).toBeTruthy();
     const l = await logs();
     expect(l.map((r) => [r.actor, Number(r.old_value ?? NaN), Number(r.new_value), r.action])).toEqual([['a@x.com', NaN, 1500, 'edit'], ['b@x.com', 1500, 2500, 'edit']]);
+  });
+
+  it('BHR-11: the meta (what the person typed when Coop worked this line out) is kept on the log row; no meta = null; a meta that is not an object is refused', async () => {
+    const meta = {line: 56, side: 'actual', month: M, value: 60000};
+    expect((await sb().rpc('plan_set_actual', {p_month: M, p_metric: 'marketplace_cogs', p_amount: 30000, p_expected: null, p_by: 'a@x.com', p_meta: meta})).error).toBeNull();
+    expect((await set('marketplace_cogs', 31000, 30000)).error).toBeNull(); // five arguments: the app before BHR-11
+    expect((await sb().rpc('plan_set_actual', {p_month: M, p_metric: 'marketplace_cogs', p_amount: 1, p_expected: 31000, p_by: 'a@x.com', p_meta: 'x'})).error?.message).toBe('invalid_meta');
+    expect((await logs()).map((r) => r.meta)).toEqual([meta, null]);
+  });
+
+  it('BHR-11: every input the solver can pick is accepted (the cash, stock and customer inputs included)', async () => {
+    for (const id of ['inv_purchases_paid', 'bridge_funding', 'liability_settlement', 'freight_onetime', 'gmv_marketplace', 'gmv_website', 'gmv_events', 'roas']) expect((await set(id, 5, null)).error, id).toBeNull();
   });
 
   it('compare-and-set: a stale expected value is rejected, nothing is written and nothing is logged', async () => {
@@ -188,6 +243,58 @@ describe.skipIf(!local)('plan_set_actual on the local stack', () => {
       expect((await set('opening_cash', 5, null)).error?.message).toBe('invalid_line');
       expect((await set('marketplace_cogs', -1, null)).error?.message).toBe('negative_cost');
       expect((await set('salaries', -1, null, 'a@x.com', first)).error?.message).toBe('negative_cost');
+    });
+  });
+
+  describe('BHR-15: Event costs follows its 4 lines', () => {
+    const PARTS = ['event_rent', 'event_manpower', 'event_drivers', 'event_samples'];
+    const ec = () => cell('event_costs');
+    const ecLogs = async () => (await logs()).filter((r) => r.metric === 'event_costs').map((r) => [r.action, r.old_value === null ? null : Number(r.old_value), r.new_value === null ? null : Number(r.new_value), r.reason]);
+    it('a month typed as one total keeps it while none of the 4 lines is typed (legacy unchanged)', async () => {
+      expect((await set('event_costs', 48_000, null)).error).toBeNull();
+      expect((await set('salaries', 1, null)).error).toBeNull();
+      expect(await ec()).toBe(48_000);
+    });
+    it('typing one line splits the month: Event costs is cleared (waiting) and logged; all 4 = their sum, logged', async () => {
+      await set('event_costs', 48_000, null);
+      expect((await set('event_rent', 30_000, null)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_manpower', 26_000, null)).error).toBeNull();
+      expect((await set('event_drivers', 9_000.1, null)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_samples', 6_200.2, null)).error).toBeNull();
+      expect(await ec()).toBe(71_200.3);
+      expect((await set('event_samples', 6_000, 6_200.2)).error).toBeNull();
+      expect(await ec()).toBe(71_000.1);
+      expect(await ecLogs()).toEqual([
+        ['edit', null, 48_000, null],
+        ['clear', 48_000, null, 'Waiting for all 4 event cost lines'],
+        ['edit', null, 71_200.3, 'Sum of the 4 event cost lines'],
+        ['edit', 71_200.3, 71_000.1, 'Sum of the 4 event cost lines'],
+      ]);
+    });
+    it('clearing one of 4 goes back to waiting; clearing the rest leaves Event costs alone (empty); then the one total can be typed again (Undo)', async () => {
+      for (const [k, id] of PARTS.entries()) await set(id, (k + 1) * 1_000, null);
+      expect(await ec()).toBe(10_000);
+      expect((await set('event_rent', null, 1_000)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_costs', 5, null)).error?.message).toBe('event_costs_split');
+      for (const [k, id] of PARTS.slice(1).entries()) expect((await set(id, null, (k + 2) * 1_000)).error).toBeNull();
+      expect(await ec()).toBeNaN();
+      expect((await set('event_costs', 48_000, null)).error).toBeNull();
+      expect(await ec()).toBe(48_000);
+    });
+    it('the 4 lines are never negative, a closed month refuses them, and Close month still counts 21 lines (the 4 never count)', async () => {
+      expect((await set('event_rent', -1, null)).error?.message).toBe('negative_cost');
+      const src = (await sb().rpc('plan_close_month', {p_month: '1999-01-01', p_by: 'x', p_gmv: {}})).error?.message;
+      expect(src).toBeTruthy(); // the close RPC is still there; its 21-line count is checked in test/plan-event-costs.test.ts
+      const v = (await sb().from('plan_versions').select('id').limit(1)).data![0].id;
+      await sb().from('plan_month_closes').insert({month: M, plan_version: v, closed_by: 'x@x.com'});
+      try {
+        expect((await set('event_rent', 1, null)).error?.message).toBe('month_closed');
+      } finally {
+        await sb().from('plan_month_closes').delete().eq('month', M);
+      }
     });
   });
 });

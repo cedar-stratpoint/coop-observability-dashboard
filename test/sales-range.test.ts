@@ -4,6 +4,8 @@ import {spanAds} from '../src/span-windows';
 import {cmp, digestRow, phMidnight, series} from './support/channel-report-fixture';
 import {addDaysKey} from '../src/chat/range';
 import {dailyRowsToDigests} from '../src/daily-sales-digests';
+import {revenueFor} from '../src/period-rollup';
+import {line, mkOrder} from './support/skill-eval-fixtures';
 
 // Tue 20 Oct 2026 (PH). The last finished Sunday is 18 Oct. Data starts 1 Sep.
 const bounds = {firstDay: '2026-09-01', todayDay: '2026-10-20'};
@@ -103,9 +105,29 @@ describe('buildSalesRange', () => {
     expect(v.snap).toEqual({fromDay: '2026-10-05', toDay: '2026-10-18', label: 'Oct 5 to Oct 18, 2026'});
     expect(v.notes.join(' ')).toContain('only partly inside');
   });
+  it('SALES-WEEK-01 W6: recentWeeks = the last 5 weekly buckets inside the span, even when it is too long for weekly Over time bars', () => {
+    const short = buildSalesRange({...base, span: {from: '2026-10-05', to: '2026-10-18'}});
+    expect(short.recentWeeks.map((b) => b.fromDay)).toEqual(['2026-10-05', '2026-10-12']);
+    const long = buildSalesRange({...base, firstDay: '2025-01-06', span: {from: '2025-01-06', to: '2026-10-18'}});
+    expect(long.series.week).toEqual([]);
+    expect(long.recentWeeks.map((b) => b.fromDay)).toEqual(['2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05', '2026-10-12']);
+  });
   it('says "none", not zero, when no full ad window is inside', () => {
     const v = buildSalesRange({...base, span: {from: '2026-10-07', to: '2026-10-10'}});
     expect(v.ads.total).toMatchObject({spend: null, roas: null, tag: {kind: 'none'}});
+  });
+  it('SALES-GN-01: carries gross for every channel (totals and Over time); Net equals revenue for every channel and bucket', () => {
+    const orders = [{createdAt: '2026-10-06T02:00:00.000Z', totalPrice: '480', lineItems: [{title: 'Meaty Treats', quantity: 2, price: 250, total_discount: 20}]}];
+    const pos = [{...mkOrder('p1', '2026-10-07T02:00:00.000Z', [line('P1', 'A', 1, 400)]), subtotal: 400, discount: 40, total: 360}];
+    const before = buildSalesRange({...base, website: {orders, asOf: '2026-10-20T01:00:00.000Z'}, offline: offlineInput(pos), span: {from: '2026-10-05', to: '2026-10-18'}});
+    const by = Object.fromEntries(before.channels.map((c) => [c.channel, c]));
+    expect(by.website).toMatchObject({revenue: 480, gross: 500});
+    expect(by.offline).toMatchObject({revenue: 360, gross: 400});
+    expect(revenueFor(by.shopee, 'gross')).toBe(by.shopee.revenue);
+    expect(revenueFor(by.lazada, 'gross')).toBe(by.lazada.revenue); // option A: Lazada order.price is before vouchers
+    for (const c of [...before.channels, ...before.series.week.flatMap((b) => b.channels), ...before.series.month.flatMap((b) => b.channels)]) expect(revenueFor(c, 'net')).toBe(c.revenue);
+    expect(before.totals.revenue).toBe(1400 + 1400 + 480 + 360); // totals stay net
+    expect(before.series.week.map((b) => b.channels.find((c) => c.channel === 'offline')!.gross)).toEqual([400, 0]);
   });
   it('lists website products from orders and keeps marketplace products separate', () => {
     const orders = [{createdAt: '2026-10-06T02:00:00.000Z', totalPrice: '500', lineItems: [{title: 'Meaty Treats', quantity: 2, price: 250}]}];

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {addDaysKey} from '../src/chat/range';
-import {buildSalesRange, previousSpan} from '../src/sales-range';
+import {buildSalesRange, previousSpan, readWindow} from '../src/sales-range';
 import {compareSpans, pctLabel} from '../src/sales-range-compare';
 import {buildSeries} from '../src/sales-range-series';
 import {cmp, digestRow, phMidnight, series} from './support/channel-report-fixture';
@@ -28,6 +28,16 @@ const all = (over?: Parameters<typeof week>[1]) => MONDAYS.map((_, i) => week(i,
 const build = (span: {from?: string; to?: string; span?: string}, digests = all()) =>
   buildSalesRange({span, digests: digests as never, website: null, offline: null, ...bounds});
 const CH = ['shopee', 'lazada', 'website', 'offline'] as const;
+
+describe('readWindow (the days a live source is fetched for)', () => {
+  it('covers the span before, so Compare with the span before uses the same live basis', () => {
+    expect(readWindow('2026-11-01', '2026-11-30', '2026-09-07')).toEqual({fromDay: '2026-10-02', toDay: '2026-11-30'});
+  });
+  it('no span before (all time, or too close to the first day): only the dates shown', () => {
+    expect(readWindow('2026-09-07', '2026-12-09', '2026-09-07')).toEqual({fromDay: '2026-09-07', toDay: '2026-12-09'});
+    expect(readWindow('2026-09-10', '2026-09-20', '2026-09-07')).toEqual({fromDay: '2026-09-10', toDay: '2026-09-20'});
+  });
+});
 
 describe('previousSpan', () => {
   it('is the span of the same length directly before', () => {

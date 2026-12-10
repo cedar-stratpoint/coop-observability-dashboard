@@ -24,7 +24,7 @@ import {NativeSelect} from '@/components/ui/native-select';
 import {StickyBar, TopButton, useStuckSentinel} from '@/components/analyst/sticky-bar';
 import {FileTypeBadge} from '@/components/analyst/file-type-badge';
 import {DeleteUploadDialog} from '@/components/analyst/delete-upload-dialog';
-import {KIND_LABEL, StatusPill, fmtWhen} from '@/components/analyst/uploads-view';
+import {KIND_LABEL, StatusPill, UploadTodo, fmtWhen} from '@/components/analyst/uploads-view';
 
 
 const TONE = {good: 'var(--status-good)', warn: 'var(--status-warn)', crit: 'var(--status-crit)'} as const;
@@ -417,7 +417,7 @@ export function ScanFileList({files, canEdit, company, version = null, title = n
                     )}
                   </span>
                 </div>
-                <StatusPill status={u.status} />
+                <UploadTodo u={u} href={`/uploads/${u.id}?${reviewQuery}`} onOpen={() => leave(u.id, `/uploads/${u.id}`)} name={label.title} />
                 {canEdit && u.status === 'failed' && (
                   <Button
                     variant="ghost"

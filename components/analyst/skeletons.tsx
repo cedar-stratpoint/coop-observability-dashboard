@@ -100,6 +100,17 @@ export function OverviewSkeleton() {
   return (
     <Shell label="overview" className={GL_PAGE}>
       <Head title="w-72" sub={['w-56']} right={pill('w-32', 'h-7')} />
+      <div className="flex flex-col gap-2.5">
+        <Bone className="h-3.5 w-28" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {Array.from({length: 3}, (_, i) => (
+            <div key={i} className={cn(CARD, 'flex h-[3.25rem] items-center justify-between gap-3 px-4')}>
+              <Bone className="h-3.5 w-40" />
+              <Bone className="h-6 w-20 rounded-full" />
+            </div>
+          ))}
+        </div>
+      </div>
       <Stats n={3} cols="md:grid-cols-3" h="h-[8.5rem]" icon />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className={cn(CARD, 'flex h-[26rem] flex-col gap-6 p-6')}>
@@ -399,8 +410,6 @@ export function InventorySkeleton() {
           {button('w-36')}
         </div>
       </div>
-      <Bone className="h-16 w-full rounded-xl" />
-      <Bone className="h-3.5 w-[40rem] max-w-full" />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({length: 4}, (_, i) => (
           <div key={i} className={cn(CARD, 'flex h-[4.75rem] items-center gap-3 px-4')}>
@@ -412,10 +421,11 @@ export function InventorySkeleton() {
           </div>
         ))}
       </div>
-      <div className={cn(CARD, 'flex h-[4.25rem] items-center gap-10 px-5')}>
+      <div className={cn(CARD, 'flex h-[5.25rem] items-center gap-10 px-5')}>
         <div className="flex flex-col gap-2">
           <Bone className="h-2.5 w-20" />
           <Bone className="h-5 w-28" />
+          <Bone className="h-2.5 w-48" />
         </div>
         <div className="flex flex-col gap-2">
           <Bone className="h-2.5 w-36" />
@@ -531,12 +541,11 @@ export function PoFormSkeleton() {
 /** Restock: title and Make run, the tabs, the run's line and controls, the summary, the decision table. */
 export function RestockSkeleton() {
   return (
-    <Shell label="restock" className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:py-10">
+    <Shell label="restock" className={cn(GL_PAGE, 'min-w-0')}>
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-end gap-3">
-            <Bone className="h-9 w-40" />
-            <Bone className="h-4 w-20" />
+            <Bone className="h-8 w-36" />
           </div>
           <Bone className="h-10 w-32 rounded-full" />
         </div>
@@ -574,7 +583,7 @@ export function RestockSkeleton() {
 /** A product's page: back, title, store picker line, four status cards, the month chart. */
 export function ProductSkeleton() {
   return (
-    <Shell label="product" className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6">
+    <Shell label="product" className={GL_PAGE}>
       <div className="flex flex-col gap-3">
         <Bone className="h-3 w-20" />
         <Bone className="h-8 w-[26rem] max-w-full" />
@@ -589,7 +598,6 @@ export function ProductSkeleton() {
           <Bone className="h-5 w-56" />
           <Bone className="h-4 w-20" />
         </div>
-        <Bone className="h-3 w-[34rem] max-w-full" />
         <Bone className="mt-2 w-full flex-1 rounded-lg" />
       </div>
     </Shell>
@@ -644,8 +652,8 @@ export function SkusSkeleton() {
       <Head title="w-36" sub={['w-80']} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-6">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {Array.from({length: 4}, (_, i) => (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {Array.from({length: 5}, (_, i) => (
               <div key={i} className={cn(CARD, 'flex h-[9.25rem] flex-col justify-center gap-3 px-5')}>
                 <Bone className="h-8 w-14" />
                 <Bone className="h-4 w-32" />
@@ -669,6 +677,132 @@ export function SkusSkeleton() {
           ))}
         </div>
       </div>
+    </Shell>
+  );
+}
+
+// ─── Dec 3 UI/UX laws audit (15 · Doherty): routes that borrowed a parent's skeleton ───────────────
+
+/** Store health: title, the "no form" card beside four stat cards, the stores table. */
+export function HealthSkeleton() {
+  return (
+    <Shell label="store health" className={GL_PAGE}>
+      <Head title="w-44" sub={['w-48']} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_1fr]">
+        <div className={cn(CARD, 'flex flex-col justify-center gap-3 px-6 py-6')}>
+          <Bone className="h-5 w-56" />
+          <Bone className="h-3.5 w-64 max-w-full" />
+          <Bone className="h-6 w-28 rounded-full" />
+        </div>
+        <Stats n={4} cols="grid-cols-2" h="h-[7.25rem]" />
+      </div>
+      <TableCard rows={6} toolbar={false} cols={['w-48', 'w-10', 'w-12', 'w-12', 'w-16', 'w-12', 'w-24']} />
+    </Shell>
+  );
+}
+
+/** Orders: title, the month picker, one month's dates table. */
+export function OrdersSkeleton() {
+  return (
+    <Shell label="orders" className={GL_PAGE}>
+      <Head title="w-28" sub={['w-80']} right={<div className="flex items-center gap-1">{button('w-8')}<Bone className="h-9 w-52 rounded-lg" />{button('w-8')}</div>} />
+      <TableCard rows={6} toolbar={false} cols={['w-32', 'w-10', 'w-24', 'w-20', 'w-28']} tall />
+    </Shell>
+  );
+}
+
+/** One purchase order: breadcrumb and print, the paper form card with its header and lines. */
+export function PurchaseOrderSkeleton() {
+  return (
+    <Shell label="purchase order" className={GL_PAGE}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Bone className="h-3.5 w-64" />
+        <div className="flex items-center gap-3">
+          <Bone className="h-3.5 w-40" />
+          {button('w-20')}
+        </div>
+      </div>
+      <div className={cn(CARD, 'flex flex-col gap-5 p-6')}>
+        <div className="flex flex-col items-center gap-2">
+          <Bone className="h-3 w-40" />
+          <Bone className="h-5 w-56" />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Bone className="h-12" />
+          <Bone className="h-12" />
+        </div>
+        {Array.from({length: 10}, (_, i) => (
+          <div key={i} className="flex items-center gap-6">
+            <Bone className="h-4 w-8" />
+            <Bone className={cn('h-3.5', i % 3 === 1 ? 'w-48' : 'w-64')} />
+            <Bone className="ml-auto h-3.5 w-16" />
+            <Bone className="h-3.5 w-14 max-md:hidden" />
+          </div>
+        ))}
+      </div>
+    </Shell>
+  );
+}
+
+/** All forms: breadcrumb, the summary line and store pills, then groups of form cards. */
+export function AllFormsSkeleton() {
+  return (
+    <Shell label="all forms" className={GL_PAGE}>
+      <Bone className="h-3.5 w-36" />
+      <div className="flex flex-col gap-2.5">
+        <Bone className="h-3.5 w-80 max-w-full" />
+        <div className="flex flex-wrap gap-2">
+          {['w-16', 'w-32', 'w-40', 'w-28', 'w-36'].map((w, i) => (
+            <Bone key={i} className={cn('h-8 rounded-full', w)} />
+          ))}
+        </div>
+      </div>
+      {[0, 1].map((g) => (
+        <div key={g} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Bone className="h-4 w-40" />
+            {g === 0 && <Bone className="h-3 w-96 max-w-full" />}
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {Array.from({length: 3}, (_, i) => (
+              <div key={i} className={cn('flex h-[13.5rem] flex-col gap-3.5 rounded-2xl border border-border bg-card p-5')}>
+                <Bone className="h-4 w-48" />
+                <Bone className="h-3 w-36" />
+                <Bone className="mt-1 h-3 w-full" />
+                <Bone className="h-9 w-full rounded-xl" />
+                <Bone className="mt-auto h-9 w-full rounded-xl" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </Shell>
+  );
+}
+
+/** SKU linking activity: back link, title, search, then entries grouped by day. */
+export function SkuActivitySkeleton() {
+  return (
+    <Shell label="SKU linking activity" className={GL_PAGE}>
+      <Head back title="w-32" sub={['w-[28rem] max-w-full']} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Bone className="h-9 w-80 max-w-full rounded-md" />
+        <Bone className="h-3 w-24" />
+      </div>
+      {[0, 1].map((d) => (
+        <div key={d} className="flex flex-col gap-2">
+          <Bone className="h-3 w-28" />
+          {Array.from({length: d ? 3 : 5}, (_, i) => (
+            <div key={i} className="flex items-start gap-3 py-2">
+              <Bone className="size-6 shrink-0 rounded-full" />
+              <div className="flex flex-1 flex-col gap-1.5">
+                <Bone className={cn('h-3.5', i % 2 ? 'w-2/3' : 'w-1/2')} />
+                <Bone className="h-2.5 w-32" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
     </Shell>
   );
 }

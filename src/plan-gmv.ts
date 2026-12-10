@@ -146,6 +146,29 @@ export function websiteCells(months: readonly string[], nowKey: string, crm: {or
   return covered(months, nowKey, first, (k) => sums.get(k) ?? 0).map((c, i) => (c.state === 'ok' && unknown.has(key(months[i])) ? {...c, state: 'partial', note: MISSING_LINES_NOTE} : c));
 }
 
+export const MISSING_TOTAL_NOTE = 'Some orders this month came without a readable total, so net revenue is understated.';
+
+/**
+ * BHR-12: Website NET revenue = Σ order totalPrice by Manila month, from the same CRM read as websiteCells (no extra fetch) and the same
+ * every-order rule and coverage (a truncated read covers only months after its oldest order). totalPrice is what the customer paid:
+ * after discounts, INCLUDING shipping and tax, refunds not subtracted. An unreadable total makes its month partial, never a silent low number.
+ */
+export function websiteNetCells(months: readonly string[], nowKey: string, crm: {orders: readonly {createdAt: string | null; totalPrice?: unknown}[]; truncated: boolean} | null): ActualCell[] {
+  if (!crm || crm.orders.length === 0) return months.map(() => GAP);
+  const sums = new Map<string, number>();
+  const unknown = new Set<string>();
+  for (const o of crm.orders) {
+    const m = phMonthKey(o.createdAt);
+    if (m === null) continue;
+    const total = readNum(o.totalPrice);
+    if (total === null) unknown.add(m);
+    else sums.set(m, (sums.get(m) ?? 0) + total);
+  }
+  const oldest = minKey(crm.orders.map((o) => phMonthKey(o.createdAt)));
+  const first = oldest !== null && crm.truncated ? nextKey(oldest) : oldest;
+  return covered(months, nowKey, first, (k) => sums.get(k) ?? 0).map((c, i) => (c.state === 'ok' && unknown.has(key(months[i])) ? {...c, state: 'partial', note: MISSING_TOTAL_NOTE} : c));
+}
+
 function nextKey(k: string): string {
   const [y, m] = k.split('-').map(Number);
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
@@ -154,8 +177,15 @@ function nextKey(k: string): string {
 /* ---------- Marketplace ---------- */
 
 /**
- * Shopee + Lazada per PH day, from rollupChannels(['shopee','lazada'], 'month'). ok = both channels cover the whole month; one channel
- * or part of a month = partial (value understated, grey); neither = gap. `buckets` is null when the digests could not be read.
+ * A rollup channel's GMV: its gross (owner 2026-12-09: the P&L is on Gross; Lazada's `revenue` is Net from the Dec 14 digests on), else its
+ * revenue (older digests and Shopee have gross == revenue). null when the channel has no usable figure for the bucket.
+ */
+const channelGmv = (c: RollupBucket['channels'][number]): number | null =>
+  (c.status === 'ok' || c.status === 'partial') ? (c.gross ?? c.revenue ?? null) : null;
+
+/**
+ * Shopee + Lazada per PH day, from rollupChannels(['shopee','lazada'], 'month'), on Gross (channelGmv). ok = both channels cover the whole
+ * month; one channel or part of a month = partial (value understated, grey); neither = gap. `buckets` is null when the digests could not be read.
  */
 export function marketplaceCells(months: readonly string[], nowKey: string, buckets: readonly RollupBucket[] | null): ActualCell[] {
   if (!buckets) return months.map(() => GAP);
@@ -163,24 +193,34 @@ export function marketplaceCells(months: readonly string[], nowKey: string, buck
   return months.map((m) => {
     const b = byMonth.get(key(m));
     if (!b || key(m) > nowKey) return GAP;
-    const have = b.channels.filter((c) => (c.status === 'ok' || c.status === 'partial') && c.revenue !== null);
+    const have = b.channels.filter((c) => channelGmv(c) !== null);
     if (have.length === 0) return GAP;
-    const value = round2(have.reduce((a, c) => a + (c.revenue as number), 0));
+    const value = round2(have.reduce((a, c) => a + (channelGmv(c) as number), 0));
     const whole = have.length === b.channels.length && have.every((c) => c.status === 'ok');
     return {value, state: whole ? 'ok' : 'partial', ...(whole ? {} : {note: 'Some Shopee or Lazada days are missing.'})};
   });
 }
 
-/* ---------- Total ---------- */
+/** One month's Marketplace GMV by channel (null = that channel has no figure that month). */
+export interface MarketplaceSplit {shopee: number | null; lazada: number | null}
 
-/** The sum only when no channel is a gap or partial; otherwise the sum of what exists, marked partial (grey). Every channel a gap = gap. */
-export function totalCells(channels: readonly (readonly ActualCell[])[]): ActualCell[] {
-  const n = Math.max(0, ...channels.map((c) => c.length));
-  return Array.from({length: n}, (_, i): ActualCell => {
-    const cells = channels.map((c) => c[i] ?? GAP);
-    const have = cells.filter((c) => c.value !== null);
-    if (have.length === 0) return GAP;
-    const value = round2(have.reduce((a, c) => a + (c.value as number), 0));
-    return cells.every((c) => c.state === 'ok') ? {value, state: 'ok'} : {value, state: 'partial', note: 'At least one channel is missing or partial.'};
+/**
+ * v1.42.0 (owner 2026-12-09): the Shopee / Lazada split of each month's Marketplace GMV, from the SAME buckets and rule as marketplaceCells (no extra
+ * read), so the two add up to its value. null where marketplaceCells is a gap. The CM panel shows it only when it adds up to the GMV on screen.
+ */
+export function marketplaceSplit(months: readonly string[], nowKey: string, buckets: readonly RollupBucket[] | null): (MarketplaceSplit | null)[] {
+  if (!buckets) return months.map(() => null);
+  const byMonth = new Map(buckets.map((b) => [key(b.fromDay), b] as const));
+  return months.map((m) => {
+    const b = byMonth.get(key(m));
+    if (!b || key(m) > nowKey) return null;
+    const of = (ch: 'shopee' | 'lazada') => { const c = b.channels.find((x) => x.channel === ch); const v = c ? channelGmv(c) : null; return v === null ? null : round2(v); };
+    const split = {shopee: of('shopee'), lazada: of('lazada')};
+    return split.shopee === null && split.lazada === null ? null : split;
   });
 }
+
+/* ---------- Total ---------- */
+
+/** Moved to plan-compute (BHR-10: an override re-sums Total GMV there); re-exported so the readers keep importing it from here. */
+export {totalCells} from './plan-compute';

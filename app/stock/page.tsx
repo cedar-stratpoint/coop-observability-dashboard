@@ -8,7 +8,7 @@ import {GoldlineInventoryBoard} from '@/components/analyst/goldline-inventory-bo
 export const dynamic = 'force-dynamic';
 
 // Goldline Inventory (non-Zoomy companies) — counts and forecast in one board, with
-// the warehouse side (need, ship by, produce by). Lives at /stock because /inventory is
+// each store's need and run-out date. Lives at /stock because /inventory is
 // Zoomy's page behind the Zoomy data guard. ?store= picks a store; no ?store= = all of
 // the caller's stores added up. Company + store-scope fenced in the loaders.
 export default async function Page(props: {searchParams: Promise<{store?: string}>}) {
@@ -32,8 +32,6 @@ export default async function Page(props: {searchParams: Promise<{store?: string
   const rows = buildBoard({
     stores: board.stores,
     catalog: board.catalog,
-    warehouse: board.warehouse,
-    config: board.config,
     shipments: board.shipments,
     currentMonth: board.currentMonth,
     today: board.today,
@@ -52,9 +50,7 @@ export default async function Page(props: {searchParams: Promise<{store?: string
         store,
         rows,
         summary: boardSummary(rows, board.today),
-        config: board.config,
         productLines: board.productLines,
-        warehouse: board.warehouse,
         // Still on the way: arrival after that store's latest count.
         shipments: board.shipments.filter((s) => inView(s.storeCode) && (latestOf.get(s.storeCode) == null || s.arrivesOn > (latestOf.get(s.storeCode) as string))),
         today: board.today,

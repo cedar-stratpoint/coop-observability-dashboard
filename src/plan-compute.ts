@@ -125,6 +125,8 @@ export interface PlanData {
   versionId?: number | null;
   months: string[];
   targets: Record<string, (number | null)[]>;
+  /** BHR-11 follow-up: the stepped-driver months typed over in this version (plan_versions.meta.pins; src/plan-model.ts Pins). None = no month typed over. */
+  pins?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 /** The plan months (Aug 2026 to Dec 2027, 17 of them): the page layout when no target is stored yet (mock mode, a fresh database). Dates only, no figure. */
@@ -148,8 +150,13 @@ export interface PlanTargetRow {month: string; metric: string; value: number | s
 
 /** A Business Plan sheet row's target id: the page's own id where it has one (gmv_total, cash, ...), else `r<row>` (BHR-06, src/plan-sheet.json). */
 export const sheetTargetId = (r: {row: number; id?: string}): string => r.id ?? `r${r.row}`;
+/**
+ * A sheet row that holds a TARGET series: every value row except the actual-only lines Coop adds under a workbook row (BHR-15: the 4 event cost lines
+ * under row 61, sheet rows 61.1-61.4, which have no workbook value and no target).
+ */
+export const holdsTarget = (r: {unit?: string; actualOnly?: boolean}): boolean => !!r.unit && !r.actualOnly;
 /** Every sheet row that holds a value: the plan keeps a target series for each. */
-const extraTargetIds: readonly string[] = (SHEET_JSON as {row: number; id?: string; unit?: string}[]).filter((r) => r.unit).map(sheetTargetId);
+const extraTargetIds: readonly string[] = (SHEET_JSON as {row: number; id?: string; unit?: string; actualOnly?: boolean}[]).filter(holdsTarget).map(sheetTargetId);
 /** Rows of one plan version -> PlanData. Months come from the rows, sorted; a metric with no row in a month is null (a gap, never 0). */
 export function assemblePlan(label: string, rows: readonly PlanTargetRow[], versionId: number | null = null, fallbackMonths: readonly string[] = []): PlanData {
   const fromRows = [...new Set(rows.map((r) => r.month))].sort();
@@ -220,6 +227,20 @@ export const LINE_IDS: readonly string[] = LINES.map((l) => l.id);
 /** How many typed lines a month needs before it can close. */
 export const REQUIRED_COUNT = LINES.length;
 
+/* ---------- BHR-15: Event costs broken into 4 typed lines ---------- */
+
+/**
+ * The 4 lines Event costs (row 61) is the sum of (Syl, Dec 4 ask 5: Offline net after rent, Ditas, transport (Syl: "drivers") and samples). Typed every month in pesos,
+ * like any cost line, but NOT among the 21 lines that close a month: event_costs stays the stored, required line. The save RPC (plan_set_actual)
+ * keeps it equal to the 4 lines; rollUpEventCosts is the same rule for the page, so the grid moves the moment a line is saved.
+ */
+export type EventCostPartId = 'event_rent' | 'event_manpower' | 'event_drivers' | 'event_samples';
+export const EVENT_COST_PARTS: readonly {id: EventCostPartId; label: string}[] = [
+  {id: 'event_rent', label: 'Booth / venue rent'}, {id: 'event_manpower', label: 'Ditas & manpower'}, {id: 'event_drivers', label: 'Transport'}, {id: 'event_samples', label: 'Samples'},
+];
+export const EVENT_COST_PART_IDS: readonly string[] = EVENT_COST_PARTS.map((p) => p.id);
+export const isEventCostPart = (id: unknown): id is EventCostPartId => EVENT_COST_PART_IDS.includes(id as string);
+
 /** Row labels of the typed lines in the grid (the prototype's wording; LINES keeps the short names used elsewhere). */
 export const GRID_LINE_LABEL: Record<string, string> = {
   roas: 'ROAS: paid GMV per peso of ad spend', opening_cash: 'Opening cash (bank balance at Aug 1)', opening_inventory: 'Opening stock at Aug 1', opening_customers: 'Opening active customers at Aug 1',
@@ -227,17 +248,18 @@ export const GRID_LINE_LABEL: Record<string, string> = {
   salaries: 'Salaries', rent: 'Rent', accounting: 'Accounting', tech: 'Tech costs', growth_consultant: 'Growth consultant', rnd: 'R&D / product dev, testing and sampling',
   overhead: 'Total company overhead', marketplace_cogs: 'Marketplace COGS', website_cogs: 'Website COGS', events_cogs: 'Events COGS', cogs: 'Total COGS',
   platform_fees: 'Platform fees paid', fulfilment: 'Fulfilment and delivery cost',
-  event_costs: 'Event costs', ad_marketplace: 'Marketplace ad spend', ad_website: 'Website ad spend', event_marketing: 'Event marketing', content_socials: 'Content and socials spend', other_spend: 'Other spend', ad_total: 'Total ad spend',
+  event_costs: 'Event costs', ...Object.fromEntries(EVENT_COST_PARTS.map((p) => [p.id, p.label])), ad_marketplace: 'Marketplace ad spend', ad_website: 'Website ad spend', event_marketing: 'Event marketing', content_socials: 'Content and socials spend', other_spend: 'Other spend', ad_total: 'Total ad spend',
 };
 
 /** Server-side check of one typed value (pesos). null = clearing the cell. Returns an error message, or null when fine. */
 export function validateLine(metric: unknown, amount: unknown): string | null {
-  const line = LINES.find((l) => l.id === metric) ?? measureOf(metric as string);
+  const over = isOverride(metric);
+  const line = LINES.find((l) => l.id === metric) ?? measureOf(metric as string) ?? partOf(metric as string) ?? (over ? {label: OVERRIDE_LABEL[metric]} : undefined);
   if (!line) return 'Unknown line.';
   if (amount === null) return null;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return 'Enter a number.';
   if (Math.abs(amount) > 1e12) return 'That number is too large.';
-  if (amount < 0 && metric !== 'opening_cash') return `${line.label} cannot be negative.`;
+  if (amount < 0 && metric !== 'opening_cash') return over ? OVERRIDE_MSG.negative : `${line.label} cannot be negative.`;
   return null;
 }
 
@@ -280,8 +302,59 @@ export const MEASURE_LINES: readonly MeasureLineDef[] = [
   // Opening stock and opening customers are typed by an admin (the workbook's values are plan assumptions, never actuals: BHR-06); until one is typed the stock and customer rows wait. First month only, never needed to close.
   {id: 'opening_inventory', label: 'Opening stock', unit: 'php'}, {id: 'opening_customers', label: 'Opening customers', unit: 'count'},
 ];
-export const ALL_LINE_IDS: readonly string[] = [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id)];
+
+/* ---------- BHR-15: Event costs follows its 4 lines ---------- */
+
+/**
+ * How month i's Event costs is held: legacy = typed as one total (stored, none of the 4 lines), split = all 4 lines typed (the total is their sum),
+ * waiting = some of the 4 typed (the total waits for the rest), empty = nothing typed yet.
+ */
+export type EventCostsMode = 'legacy' | 'split' | 'waiting' | 'empty';
+export function eventCostsMode(lines: LineSeries, i: number): EventCostsMode {
+  const n = EVENT_COST_PART_IDS.filter((id) => typeof lines[id]?.[i] === 'number').length;
+  if (n === EVENT_COST_PART_IDS.length) return 'split';
+  if (n > 0) return 'waiting';
+  return typeof lines.event_costs?.[i] === 'number' ? 'legacy' : 'empty';
+}
+/**
+ * Month i's Event costs after one of its 4 lines changed, as plan_set_actual writes it: all 4 = their sum (whole centavos); some = empty (waiting);
+ * none = left as it was (a total typed as one number stands). Never mutates `lines`.
+ */
+export function rollUpEventCosts(lines: LineSeries, i: number): LineSeries {
+  const parts = EVENT_COST_PART_IDS.map((id) => lines[id]?.[i]);
+  const have = parts.filter((v): v is number => typeof v === 'number');
+  if (have.length === 0) return lines;
+  const total = have.length === parts.length ? Math.round(have.reduce((t, v) => t + v, 0) * 100) / 100 : null;
+  const series = [...(lines.event_costs ?? [])];
+  while (series.length <= i) series.push(null);
+  series[i] = total;
+  return {...lines, event_costs: series};
+}
+/** One typed line set (null = cleared) in month i, with the save's side effect: a change to one of the 4 event cost lines rolls up Event costs. Never mutates `lines`. */
+export function setLine(lines: LineSeries, metric: string, i: number, value: number | null): LineSeries {
+  const series = [...(lines[metric] ?? [])];
+  while (series.length <= i) series.push(null);
+  series[i] = value;
+  const next = {...lines, [metric]: series};
+  return isEventCostPart(metric) ? rollUpEventCosts(next, i) : next;
+}
+
+/**
+ * The Undo of a split: a save that typed event cost lines into a month whose Event costs was typed as one total. Undoing the lines leaves Event costs
+ * empty (the RPC cleared it when the first line came in), so Undo also puts the one total back: per such month, the total before the save.
+ */
+export function splitUndo(before: LineSeries, saved: readonly {month: string; metric: string}[], months: readonly string[]): {month: string; amount: number}[] {
+  const out: {month: string; amount: number}[] = [];
+  for (const m of new Set(saved.filter((s) => isEventCostPart(s.metric)).map((s) => s.month))) {
+    const i = months.indexOf(m), amount = before.event_costs?.[i];
+    if (i >= 0 && typeof amount === 'number' && eventCostsMode(before, i) === 'legacy') out.push({month: m, amount});
+  }
+  return out;
+}
+
+export const ALL_LINE_IDS: readonly string[] = [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...EVENT_COST_PART_IDS];
 const measureOf = (id: string) => MEASURE_LINES.find((l) => l.id === id);
+const partOf = (id: string) => EVENT_COST_PARTS.find((l) => l.id === id);
 /** Unit a line is typed and stored in. The lines are typed in thousands of pesos and stored in pesos; ROAS is typed and stored as it is. */
 export const lineUnit = (id: string): PlanUnit => measureOf(id)?.unit ?? 'php';
 
@@ -388,17 +461,20 @@ export function lastPastMonths(months: readonly string[], nowKey: string): numbe
 }
 
 /** The lines that close a month, in sheet row order (33-38, 41, 52-54, 59-61, 66-70, 87-89): the order Enter and "Fill in" walk. */
-const SHEET_ROW_OF = new Map((SHEET_JSON as {row: number; id?: string; unit?: string}[]).filter((r) => r.unit).map((r) => [sheetTargetId(r), r.row]));
+const SHEET_ROW_OF = new Map((SHEET_JSON as {row: number; id?: string; unit?: string; actualOnly?: boolean}[]).filter(holdsTarget).map((r) => [sheetTargetId(r), r.row]));
 export const REQUIRED_LINE_ORDER: readonly string[] = LINES.map((l) => l.id).sort((a, b) => (SHEET_ROW_OF.get(LINE_TARGET_ID[a]) ?? 0) - (SHEET_ROW_OF.get(LINE_TARGET_ID[b]) ?? 0));
 /**
  * The next still-empty required line of month i, walking the grid order from just after `after` and wrapping (so the cell you are on comes last).
  * `treatFilled` = a line being saved right now (typed but not back from the server yet). Null when all are in. A real 0 counts as filled.
  */
 export function nextEmptyLine(lines: LineSeries, i: number, after: string | null = null, treatFilled?: string): string | null {
-  const k = after ? REQUIRED_LINE_ORDER.indexOf(after) : -1;
-  const order = [...REQUIRED_LINE_ORDER.slice(k + 1), ...REQUIRED_LINE_ORDER.slice(0, k + 1)];
-  return order.find((id) => id !== treatFilled && typeof lines[id]?.[i] !== 'number') ?? null;
+  // BHR-15: Event costs is filled through its 4 lines, so the walk visits those (while the month's Event costs is still empty) in its place.
+  const k = after ? FILL_ORDER.indexOf(after === 'event_costs' ? EVENT_COST_PART_IDS[EVENT_COST_PART_IDS.length - 1] : after) : -1;
+  const order = [...FILL_ORDER.slice(k + 1), ...FILL_ORDER.slice(0, k + 1)];
+  const empty = (id: string) => id !== treatFilled && typeof lines[id]?.[i] !== 'number';
+  return order.find((id) => empty(id) && (!isEventCostPart(id) || typeof lines.event_costs?.[i] !== 'number')) ?? null;
 }
+const FILL_ORDER: readonly string[] = REQUIRED_LINE_ORDER.flatMap((id) => (id === 'event_costs' ? EVENT_COST_PART_IDS : [id]));
 /** Whole days from the last day of `month` to `today` ('YYYY-MM-DD'); 0 on the last day itself. */
 export function daysSinceMonthEnd(month: string, today: string): number {
   const t = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
@@ -447,36 +523,55 @@ export function targetInputText(unit: PlanUnit, value: number): string {
 }
 
 /**
- * Which targets may be typed in the Targets tab. The plan is FIXED targets from the workbook and Coop does not recalculate it (no driver engine), so:
- * a derived row (CM, EBITDA, cash, coverage, customers, CAC) is never typed, Total GMV is the sum of its channels, and a workbook INPUT target
- * (a channel GMV, overhead, ROAS) is locked when changing it would leave derived targets silently out of date, which today is every one of them.
+ * BHR-10 Slice D: which targets may be typed on the grid. The sheet's INPUT rows (drivers, itemised input lines, one-value settings) and the static
+ * market-sizing rows that are inputs; never a formula, check or computed static row (103, 107, 108, 110, 111), which keep the "Computed" popover.
+ * BHR-11: the save recalculates every target built from an input on the server (src/plan-save.ts), so plan_edit_targets takes any sheet target
+ * (target_ids); its setting_ids are SETTING_TARGET_IDS (test/plan-target-edit.test.ts keeps both lists equal).
  */
-const DERIVED_TARGETS: readonly string[] = ['cm1', 'cm1_pct', 'cm2', 'cm2_pct', 'cm3', 'cm3_pct', 'ebitda', 'ebitda_pct', 'cash', 'coverage', 'cac', 'customers'];
-const ALL_DERIVED = DERIVED_TARGETS;
-/** Input-driven targets and the derived targets each one feeds (the ones that would go stale). */
-export const TARGET_FEEDS: Readonly<Record<string, readonly string[]>> = {
-  gmv_events: ALL_DERIVED, gmv_website: ALL_DERIVED, gmv_marketplace: ALL_DERIVED,
-  overhead: ['ebitda', 'ebitda_pct', 'cash'],
-  roas: ['cm3', 'cm3_pct', 'ebitda', 'ebitda_pct', 'cash', 'cac'],
-};
-/** Input targets whose dependents Coop CAN keep consistent itself: Total GMV is re-summed (by the RPC), so it never goes stale. */
-const RECOMPUTED_TARGETS: readonly string[] = ['gmv_total'];
+const STATIC_COMPUTED_ROWS: readonly number[] = [103, 107, 108, 110, 111];
+type SheetJsonRow = {row: number; id?: string; unit?: string; kind: string; single?: boolean; actualOnly?: boolean};
+const INPUT_ROWS = (SHEET_JSON as SheetJsonRow[]).filter((r) => holdsTarget(r) && (r.kind === 'input' || (r.kind === 'static' && !STATIC_COMPUTED_ROWS.includes(r.row))));
+export const INPUT_TARGET_IDS: readonly string[] = INPUT_ROWS.map(sheetTargetId);
+/** One value for the whole plan (stored repeated in every month): a single input or a static input. The engine writes every month of the new version. */
+export const SETTING_TARGET_IDS: readonly string[] = INPUT_ROWS.filter((r) => r.single || r.kind === 'static').map(sheetTargetId);
+export const isSettingTarget = (metric: string): boolean => SETTING_TARGET_IDS.includes(metric);
+
 export type TargetLock = {locked: false} | {locked: true; reason: string};
 export function targetLock(metric: string): TargetLock {
+  if (INPUT_TARGET_IDS.includes(metric)) return {locked: false};
   if (metric === 'gmv_total') return {locked: true, reason: 'Total GMV is the sum of the three channels, so it cannot be typed.'};
-  if (DERIVED_TARGETS.includes(metric)) return {locked: true, reason: 'Calculated by the workbook from other targets, so it cannot be typed.'};
-  const feeds = TARGET_FEEDS[metric];
-  if (!feeds) return {locked: true, reason: 'This target cannot be changed here.'};
-  const stale = feeds.filter((f) => !RECOMPUTED_TARGETS.includes(f));
-  if (stale.length === 0) return {locked: false};
-  const short = (id: string) => (id.startsWith('cm') ? 'the CM margins' : id.startsWith('ebitda') ? 'EBITDA' : id === 'cac' ? 'CAC' : id);
-  const names = [...new Set(stale.map(short))].join(', ');
-  return {locked: true, reason: `Locked: changing it would leave ${names} out of date, because Coop does not recalculate the plan. Change the workbook and reload the plan instead.`};
+  if (SHEET_ROW_OF.has(metric) || METRICS.some((m) => m.id === metric)) return {locked: true, reason: 'Calculated by the workbook from other targets, so it cannot be typed.'};
+  return {locked: true, reason: 'This target cannot be changed here.'};
 }
 
-/** A target can be edited from the current month on, never in a closed month, and never while its row is locked (see targetLock). */
-export const targetEditable = (month: string, metric: string, nowKey: string, closes: Readonly<Record<string, ClosedMonth>>): boolean =>
-  !targetLock(metric).locked && month.slice(0, 7) >= nowKey && !closes[month];
+/**
+ * A monthly target can be edited in every month that is not closed (BHR-11: past open months too; owner 2026-12-04, every field editable); a setting
+ * (one value) whatever the month. Locked rows never. `nowKey` is kept for the callers; the month no longer matters.
+ */
+export const targetEditable = (month: string, metric: string, _nowKey: string, closes: Readonly<Record<string, ClosedMonth>>): boolean =>
+  !targetLock(metric).locked && (isSettingTarget(metric) || !closes[month]);
+
+/**
+ * A setting's value as the grid shows it: the current month's (a closed earlier month keeps the version it closed under, so the first month can hold an
+ * older value). After the plan, its last month; before it, its first. A gap reads the nearest later value, then the nearest earlier one; never invented.
+ */
+export function settingValue(series: readonly (number | null)[] | undefined, months: readonly string[], nowKey: string): number | null {
+  if (months.length === 0) return null;
+  let i = months.findIndex((m) => m.slice(0, 7) === nowKey);
+  if (i < 0) i = nowKey > months[months.length - 1].slice(0, 7) ? months.length - 1 : 0;
+  return valueNear(series, i);
+}
+
+/**
+ * A setting's value for month i: that month's own (after overlayClosedTargets, a closed month holds the version it closed under), else the nearest
+ * later month's, else the nearest earlier one's. Null when the series has none. Anything a setting feeds into a month reads it through this.
+ */
+export function valueNear(series: readonly (number | null)[] | undefined, i: number): number | null {
+  if (!series) return null;
+  for (let k = Math.max(0, i); k < series.length; k++) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
+  for (let k = Math.min(i, series.length) - 1; k >= 0; k--) if (series[k] !== null && series[k] !== undefined) return series[k] as number;
+  return null;
+}
 
 export interface ClosedTargetRow {plan_version: number; month: string; metric: string; value: number | string | null}
 /**
@@ -498,8 +593,12 @@ export function overlayClosedTargets(plan: PlanData, closes: Readonly<Record<str
 
 /** The customer roll's two scalar inputs, read from the plan targets repeat_rate and aov (loaded from the workbook). Null = not loaded: customers and CAC wait. */
 export interface CustomerAssumptions {repeatRate: number | null; aov: number | null}
-export const assumptionsOf = (plan: {targets: Record<string, (number | null)[]>}): CustomerAssumptions => ({
-  repeatRate: plan.targets.repeat_rate?.find((v) => v !== null) ?? null, aov: plan.targets.aov?.find((v) => v !== null) ?? null,
+/**
+ * Month i's customer-roll settings: that month's own values (BHR-10 Slice D: a setting can be edited, and a closed month keeps the version it closed
+ * under, so each month reads its own; a gap reads the nearest month, see valueNear).
+ */
+export const assumptionsAt = (plan: {targets: Record<string, (number | null)[]>}, i: number): CustomerAssumptions => ({
+  repeatRate: valueNear(plan.targets.repeat_rate, i), aov: valueNear(plan.targets.aov, i),
 });
 
 /**
@@ -564,13 +663,14 @@ export function coverageSeries(onHand: readonly ActualCell[], nextCogs: readonly
  * Needs the marketplace and website GMV of this month and every earlier one (a gap waits, a partial GMV is partial), and for CAC all four ad lines.
  * Cohorts need GMV only, so a month with no ad spend typed still has its customers.
  */
-export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite: readonly ActualCell[], lines: LineSeries, assume: CustomerAssumptions): {customers: ActualCell[]; cac: ActualCell[]; newCustomers: ActualCell[]; repeatGmv: ActualCell[]; newGmv: ActualCell[]} {
+export function customerSeries(gmvMarketplace: readonly ActualCell[], gmvWebsite: readonly ActualCell[], lines: LineSeries, assumeAt: CustomerAssumptions | ((i: number) => CustomerAssumptions)): {customers: ActualCell[]; cac: ActualCell[]; newCustomers: ActualCell[]; repeatGmv: ActualCell[]; newGmv: ActualCell[]} {
   const customers: ActualCell[] = [], cac: ActualCell[] = [], newCustomers: ActualCell[] = [], repeatGmv: ActualCell[] = [], newGmv: ActualCell[] = [];
   const gap3 = () => { newCustomers.push(GAP); repeatGmv.push(GAP); newGmv.push(GAP); };
   let base: number | null = lines.opening_customers?.[0] ?? null, partial = false;
   const adIds = ['ad_marketplace', 'ad_website', 'event_marketing', 'content_other'];
   gmvMarketplace.forEach((m, i) => {
     const w = gmvWebsite[i] ?? GAP;
+    const assume = typeof assumeAt === 'function' ? assumeAt(i) : assumeAt;
     if (base === null) { customers.push(GAP); cac.push(GAP); gap3(); return; }
     customers.push({value: base, state: partial ? 'partial' : 'ok', ...(partial ? {note: 'Understated: a GMV channel was missing in an earlier month.'} : {})});
     if (m.value === null || w.value === null || assume.repeatRate === null || assume.aov === null) { base = null; cac.push(GAP); gap3(); return; }
@@ -593,7 +693,7 @@ export function derivedActuals(plan: {months: readonly string[]; targets: Record
   const pad = (id: string): ActualCell[] => plan.months.map((_, i) => live[id]?.[i] ?? GAP);
   const margins = marginCells(pad('gmv_total'), lines);
   const onHand = inventorySeries(lines, plan.months.length);
-  const {customers, cac, newCustomers, repeatGmv, newGmv} = customerSeries(pad('gmv_marketplace'), pad('gmv_website'), lines, assumptionsOf(plan));
+  const {customers, cac, newCustomers, repeatGmv, newGmv} = customerSeries(pad('gmv_marketplace'), pad('gmv_website'), lines, (i) => assumptionsAt(plan, i));
   return {...margins, cash: cashSeries(margins.ebitda, lines), on_hand: onHand, coverage: coverageSeries(onHand, plannedCogs(plan)), customers, cac, new_customers: newCustomers, repeat_gmv: repeatGmv, new_gmv: newGmv};
 }
 
@@ -602,4 +702,121 @@ export function closeAction(i: {waiting: string | null; tag: string; blocker: st
   if (!i.waiting) return null;
   const reason = i.blocker ?? (i.filled < i.required ? `${i.filled} of ${i.required} lines entered for ${i.tag}. Fill in the rest to close it.` : null);
   return {label: `Close ${i.tag}`, blocked: reason !== null, reason};
+}
+
+/* ---------- BHR-10: the synced GMV channels can be typed over ---------- */
+
+/**
+ * The synced lines an admin may type over for an open month (owner design 2026-12-03): the three GMV channels, rows 48-50. A typed-over value is an
+ * OVERRIDE: stored in plan_actuals under the channel's own id (no extra column: the id says it is an override), it replaces that month's synced value
+ * and every line below it recalculates from it. Never one of the 21 lines that close a month. Computed lines (Total GMV, COGS, CM1-CM3, ad spend,
+ * overhead, EBITDA and every percent) are never typed over: a click explains their formula instead.
+ */
+export const OVERRIDE_IDS = ['gmv_marketplace', 'gmv_website', 'gmv_events'] as const;
+export type OverrideId = (typeof OVERRIDE_IDS)[number];
+export const isOverride = (id: unknown): id is OverrideId => (OVERRIDE_IDS as readonly unknown[]).includes(id);
+export const OVERRIDE_LABEL: Record<OverrideId, string> = {gmv_marketplace: 'Marketplace GMV', gmv_website: 'Website GMV', gmv_events: 'Events GMV'};
+/** Where Coop syncs each channel from (the warning names it). */
+export const OVERRIDE_SOURCE: Record<OverrideId, string> = {gmv_marketplace: 'Shopee + Lazada', gmv_website: 'Shopify gross sales (CRM)', gmv_events: 'POS events'};
+/** The P&L lines a channel override recalculates (for the message after a save). */
+export const OVERRIDE_FEEDS: readonly string[] = ['Total GMV', 'CM1', 'CM2', 'CM3', 'EBITDA'];
+/** "A, B and C" */
+const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** What the page says after an override is saved or reset: "Marketplace GMV saved for Oct'26. Total GMV, CM1, CM2, CM3 and EBITDA recalculated." */
+export const overrideSavedText = (id: OverrideId, tag: string, reset: boolean): string => `${OVERRIDE_LABEL[id]} ${reset ? 'reset' : 'saved'} for ${tag}. ${andList(OVERRIDE_FEEDS)} recalculated.`;
+/** The words an override cell shows when a save is refused (the plan's error copy). Typed in thousands of pesos, like every money cell in the grid. */
+export const OVERRIDE_MSG = {
+  closed: (tag: string) => `${tag} is closed. Unlock it to change this number.`,
+  stale: 'Someone changed this number while you were typing. It now shows their value; type yours again to replace it.',
+  nan: 'Type a number in thousands of pesos, for example 86.3 for ₱86,300.',
+  negative: "This line can't be below zero.",
+} as const;
+
+/** The sum only when no channel is a gap or partial; otherwise the sum of what exists, marked partial (grey). Every channel a gap = gap. */
+export function totalCells(channels: readonly (readonly ActualCell[])[]): ActualCell[] {
+  const n = Math.max(0, ...channels.map((c) => c.length));
+  return Array.from({length: n}, (_, i): ActualCell => {
+    const cells = channels.map((c) => c[i] ?? GAP);
+    const have = cells.filter((c) => c.value !== null);
+    if (have.length === 0) return GAP;
+    const value = Math.round(have.reduce((a, c) => a + (c.value as number), 0) * 100) / 100;
+    return cells.every((c) => c.state === 'ok') ? {value, state: 'ok'} : {value, state: 'partial', note: 'At least one channel is missing or partial.'};
+  });
+}
+
+/** Every actual the page shows, the lines the sheet formulas read, each channel's synced value, and the synced GMV (close gating reads it, never an override). */
+export interface ResolvedActuals {actuals: Record<string, ActualCell[]>; lines: LineSeries; source: Partial<Record<OverrideId, (number | null)[]>>; synced: Record<string, ActualCell[]>}
+const GMV_CHANNELS = ['gmv_events', 'gmv_website', 'gmv_marketplace'] as const;
+/**
+ * The ONE place the page's actuals are assembled. `gmv` = Coop's synced GMV, `raw` = the stored plan_actuals rows by id (typed lines AND channel
+ * overrides), `closes` = closed months. In order: a closed month's GMV is its snapshot; a channel override replaces the synced channel and Total GMV
+ * re-sums from the channels in that month; the itemised rows' totals are their sums (withTotals); margins, cash, stock, customers and CAC are derived.
+ * With no override every cell is what it was before BHR-10. `source` = per channel, the synced value an override replaced.
+ */
+export function resolveActuals(plan: {months: readonly string[]; targets: Record<string, (number | null)[]>}, gmv: Readonly<Record<string, ActualCell[]>>, raw: LineSeries, closes: Readonly<Record<string, ClosedMonth>>): ResolvedActuals {
+  const {months} = plan;
+  const ovAt = (id: string, i: number): number | null => { const v = raw[id]?.[i]; return typeof v === 'number' ? v : null; };
+  const source: ResolvedActuals['source'] = {};
+  const synced = applySnapshots(gmv, months, closes);
+  const ch = Object.fromEntries(GMV_CHANNELS.map((id) => {
+    source[id] = synced[id].map((c) => c.value);
+    return [id, synced[id].map((c, i): ActualCell => { const o = ovAt(id, i); return o === null ? c : {value: o, state: 'ok'}; })];
+  })) as Record<(typeof GMV_CHANNELS)[number], ActualCell[]>;
+  const resum = totalCells(GMV_CHANNELS.map((id) => ch[id]));
+  const live: Record<string, ActualCell[]> = {...synced, ...ch, gmv_total: synced.gmv_total.map((c, i) => (GMV_CHANNELS.some((id) => ovAt(id, i) !== null) ? resum[i] ?? GAP : c))};
+  const lines: Record<string, (number | null)[] | undefined> = {...withTotals(raw)};
+  for (const id of OVERRIDE_IDS) delete lines[id];
+  const cells: Record<string, ActualCell[]> = {};
+  for (const id of [...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), 'overhead', 'cogs', 'content_other']) cells[id] = months.map((_, i): ActualCell => { const v = lines[id]?.[i] ?? null; return v === null ? GAP : {value: v, state: 'ok'}; });
+  return {actuals: {...live, ...cells, ...derivedActuals(plan, live, lines)}, lines, source, synced};
+}
+
+/* ---------- BHR-10: the change log (plan_actuals_log), read by the page ---------- */
+
+/** One change as the page shows it: an edit or clear of a line, or a month's close / unlock (no metric, unlock has a reason). */
+export interface PlanLogEntry {
+  at: string; actor: string; month: string | null; metric: string | null; action: 'edit' | 'clear' | 'close' | 'unlock'; oldValue: number | null; newValue: number | null; reason: string | null;
+  /** BHR-11: set when the person typed a computed cell and Coop worked this input out for them (column meta). */
+  meta?: TypedMeta;
+}
+/**
+ * BHR-11: what the person typed when Coop worked the inputs out for them (they typed a computed cell, e.g. CM1, and Coop changed the part behind it):
+ * the cell (sheet row, or opening cash; side; 'YYYY-MM-01') and the value typed. A target save also records, worked out on the server, what the cell
+ * held before (`before`) and what it holds now (`achieved`: the typed value, unless the cell can't land on it exactly). Stored as jsonb on the
+ * plan version (plan_versions.meta) or the log row (plan_actuals_log.meta); History names the typed line with it.
+ */
+export interface TypedMeta {line: number | 'opening_cash'; side: 'target' | 'actual'; month: string; value: number; before?: number | null; achieved?: number | null}
+const optNum = (v: unknown): number | null | undefined => (v === undefined ? undefined : v === null ? null : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+/** A stored meta -> TypedMeta, or null when it is missing or not one (never half-read). */
+export function readTypedMeta(x: unknown): TypedMeta | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const o = x as Record<string, unknown>;
+  const line = o.line === 'opening_cash' ? 'opening_cash' : typeof o.line === 'number' && Number.isInteger(o.line) ? o.line : null;
+  const side = o.side === 'target' || o.side === 'actual' ? o.side : null;
+  const month = typeof o.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(o.month) ? o.month : null;
+  const value = typeof o.value === 'number' && Number.isFinite(o.value) ? o.value : null;
+  const before = optNum(o.before), achieved = optNum(o.achieved);
+  if (line === null || side === null || month === null || value === null || ('before' in o && before === undefined) || ('achieved' in o && achieved === undefined)) return null;
+  return {line, side, month, value, ...(before !== undefined ? {before} : {}), ...(achieved !== undefined ? {achieved} : {})};
+}
+const LOG_ACTIONS: ReadonlySet<string> = new Set(['edit', 'clear', 'close', 'unlock']);
+const LOG_METRICS: ReadonlySet<string> = new Set([...LINE_IDS, ...MEASURE_LINES.map((l) => l.id), ...EVENT_COST_PART_IDS, ...OVERRIDE_IDS]);
+/**
+ * plan_actuals_log rows -> the page's log, newest first. A row the page cannot name is dropped, never shown with a raw id: an unknown metric or
+ * action, a month outside the plan, no time or actor, a value that is not a number.
+ */
+export function mapPlanLog(rows: readonly Record<string, unknown>[], months: readonly string[]): PlanLogEntry[] {
+  const num = (v: unknown): number | null | undefined => (v === null || v === undefined ? null : Number.isFinite(Number(v)) && v !== '' ? Number(v) : undefined);
+  const out: {e: PlanLogEntry; t: number}[] = [];
+  for (const r of rows) {
+    const at = typeof r.at === 'string' ? r.at : null, t = at ? Date.parse(at) : NaN;
+    const action = String(r.action ?? ''), metric = r.metric == null ? null : String(r.metric), month = r.month == null ? null : String(r.month);
+    const oldValue = num(r.old_value), newValue = num(r.new_value);
+    if (!at || !Number.isFinite(t) || typeof r.actor !== 'string' || !LOG_ACTIONS.has(action) || oldValue === undefined || newValue === undefined) continue;
+    if ((action === 'edit' || action === 'clear') !== (metric !== null) || (metric !== null && !LOG_METRICS.has(metric))) continue;
+    if (month !== null && !months.includes(month)) continue;
+    const meta = readTypedMeta(r.meta);
+    out.push({t, e: {at, actor: r.actor, month, metric, action: action as PlanLogEntry['action'], oldValue, newValue, reason: typeof r.reason === 'string' ? r.reason : null, ...(meta ? {meta} : {})}});
+  }
+  return out.sort((a, b) => b.t - a.t).map((x) => x.e);
 }

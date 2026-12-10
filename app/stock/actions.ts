@@ -16,15 +16,12 @@ import {activatePoForm, discardPoFormDraft, PoFormError, setPoFormItem} from '@/
 import {
   cancelShipment,
   existingItems,
-  existingLines,
   existingStores,
   recordShipment,
   saveForecastSettings,
-  saveSupplySettings,
   setHidden,
   setRetired,
   setPrice,
-  setWarehouseStock,
   shipmentStore,
   SupplyError,
 } from '@/src/goldline-supply-writes';
@@ -32,7 +29,7 @@ import {
 // Server actions behind the Goldline Inventory board's controls. Each re-derives the
 // tenant context server-side, re-checks write capability and store scope, validates
 // input, then writes. A store-scoped role can only touch its own stores, and can't
-// change company-wide settings (defaults, production lead times, warehouse, catalog).
+// change company-wide settings (defaults, catalog).
 
 export type ActionResult<T = object> = ({ok: true} & T) | {ok: false; error: string};
 
@@ -73,7 +70,7 @@ export async function recordShipmentAction(input: {company: string | null; store
     return {ok: true, arrivesOn: null};
   } catch (err) {
     if (err instanceof SupplyError && err.code === 'not_enough_stock') {
-      return {ok: false, error: `Only ${err.detail ?? 0} in the warehouse. Send ${err.detail ?? 0} or fewer, or update the warehouse stock first.`};
+      return {ok: false, error: 'Could not record that shipment. Please try again.'};
     }
     console.error('recordShipmentAction', err);
     return {ok: false, error: 'Could not record the shipment. Please try again.'};
@@ -101,23 +98,6 @@ export async function cancelShipmentAction(input: {company: string | null; id: s
   }
 }
 
-export async function setWarehouseStockAction(input: {company: string | null; item: string; onHand: number}): Promise<ActionResult> {
-  const e = await editorContext(input.company);
-  if ('error' in e) return {ok: false, error: e.error as string};
-  if (e.ctx.storeScope) return {ok: false, error: 'Only company-wide roles can change warehouse stock.'};
-  const onHand = intIn(input.onHand, 0, 10_000_000);
-  if (onHand == null) return {ok: false, error: 'Enter a whole number, 0 or more.'};
-  if (!ITEM.test(input.item ?? '')) return {ok: false, error: 'Product not found.'};
-  try {
-    if (!(await existingItems(e.companyId, [input.item])).has(input.item)) return {ok: false, error: 'Product not found.'};
-    await setWarehouseStock(e.companyId, input.item, onHand, e.by);
-    refresh(e.companyId, ['supply']);
-    return {ok: true};
-  } catch (err) {
-    console.error('setWarehouseStockAction', err);
-    return {ok: false, error: 'Could not save the warehouse stock. Please try again.'};
-  }
-}
 
 export async function setPriceAction(input: {company: string | null; item: string; price: number}): Promise<ActionResult> {
   const e = await editorContext(input.company);
@@ -169,40 +149,6 @@ export async function setRetiredAction(input: {company: string | null; item: str
   }
 }
 
-export async function saveSupplySettingsAction(input: {
-  company: string | null;
-  defaults: {productionDays: number; transitDays: number} | null;
-  lines: Array<{line: string; days: number}>;
-  stores: Array<{store: string; days: number}>;
-}): Promise<ActionResult> {
-  const e = await editorContext(input.company);
-  if ('error' in e) return {ok: false, error: e.error as string};
-  const scoped = Boolean(e.ctx.storeScope);
-  if (scoped && (input.defaults || input.lines?.length)) return {ok: false, error: 'Only company-wide roles can change production times or defaults.'};
-  if (input.defaults && (intIn(input.defaults.productionDays, 0, 365) == null || intIn(input.defaults.transitDays, 0, 60) == null)) {
-    return {ok: false, error: 'Defaults: production 0 to 365 days, delivery 0 to 60 days.'};
-  }
-  const lines = (input.lines ?? []).slice(0, 500);
-  const stores = (input.stores ?? []).slice(0, 1000);
-  if (lines.some((l) => !l.line || l.line.length > 200 || intIn(l.days, 0, 365) == null)) return {ok: false, error: 'Production times must be 0 to 365 days.'};
-  if (stores.some((s) => !s.store || intIn(s.days, 0, 60) == null)) return {ok: false, error: 'Delivery times must be 0 to 60 days.'};
-  const out = outOfScopeStores(e.ctx.storeScope, stores.map((s) => s.store));
-  if (out.length) return {ok: false, error: `Store ${out[0]} is outside your access.`};
-  try {
-    const [knownStores, knownLines] = await Promise.all([existingStores(e.companyId, stores.map((s) => s.store)), existingLines(e.companyId, lines.map((l) => l.line))]);
-    if (stores.some((s) => !knownStores.has(s.store)) || lines.some((l) => !knownLines.has(l.line))) {
-      return {ok: false, error: 'A store or product line isn’t in this company. Reload and try again.'};
-    }
-    await saveSupplySettings(e.companyId, {defaults: input.defaults, lines, stores}, e.by);
-    refresh(e.companyId, ['supply']);
-    return {ok: true};
-  } catch (err) {
-    // Some tables may have saved before the failure — expire the cache so they show.
-    revalidateTag(glTags.supply(e.companyId), {expire: 0});
-    console.error('saveSupplySettingsAction', err);
-    return {ok: false, error: 'Could not save the settings. Please try again.'};
-  }
-}
 
 export async function saveForecastSettingsAction(input: {company: string | null; windowMonths: number; safetyMonths: number}): Promise<ActionResult> {
   const e = await editorContext(input.company);
@@ -231,7 +177,7 @@ const MAX_IDS = 2000;
 export async function makeRestockRunAction(input: {company: string | null; runDate: string}): Promise<ActionResult<{saved: number}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
-  if (e.ctx.storeScope) return {ok: false, error: 'Only company-wide roles can make a restock run (the warehouse serves every store).'};
+  if (e.ctx.storeScope) return {ok: false, error: 'Only company-wide roles can make a restock run (it covers every store).'};
   const runDate = ISO_DAY.test(input.runDate ?? '') && !Number.isNaN(Date.parse(input.runDate)) ? input.runDate : manilaDate();
   try {
     const {saved} = await makeRestockRun(e.companyId, runDate, e.by);
@@ -246,7 +192,7 @@ export async function makeRestockRunAction(input: {company: string | null; runDa
 const DECIDE_ERROR: Record<RestockError['code'], string> = {
   remark_required: 'Add a remark that says why.',
   bad_qty: 'Enter how many units to send (0 or more).',
-  over_warehouse: 'That is more than the warehouse holds.',
+  over_warehouse: 'Could not save that number. Please try again.',
   edit_one: 'Edit one line at a time.',
   already_received: 'That line was already received at the store, so it can’t change. Clear its received qty on the purchase order first.',
   already_arrived: 'That line shipped and is due to have arrived, so it can’t be taken back. Record what was received on its purchase order instead.',
@@ -272,7 +218,7 @@ export async function decideRecommendationsAction(input: {
   if (input.decision === 'edited' && qty == null) return {ok: false, error: DECIDE_ERROR.bad_qty};
   try {
     const changed = await decideRecommendations(e.companyId, e.ctx.storeScope ?? null, {ids, decision: input.decision, qty, remark: remark || null, by: e.by});
-    // Changing a line already on a PO cancels its shipment, which moves warehouse stock (F12).
+    // Changing a line already on a PO cancels its shipment (F12).
     refresh(e.companyId, ['supply']);
     return {ok: true, changed};
   } catch (err) {
@@ -286,7 +232,7 @@ export async function decideRecommendationsAction(input: {
 
 const PO_ERROR: Record<PoError['code'], string> = {
   run_not_found: 'That restock run is gone. Refresh and try again.',
-  not_enough_stock: 'The warehouse doesn’t hold enough for one of these lines. Nothing was shipped.',
+  not_enough_stock: 'Could not ship one of these lines. Nothing was shipped.',
   over_qty: 'Received can’t be more than was sent.',
   bad_date: 'Pick a received date between the day it was sent and today.',
   line_not_found: 'A line wasn’t found. Refresh and try again.',
@@ -295,7 +241,7 @@ const PO_ERROR: Record<PoError['code'], string> = {
 function poError(err: unknown, where: string, fallback: string): {ok: false; error: string} {
   if (err instanceof PoError) {
     if (err.code === 'not_enough_stock' && err.detail != null) {
-      return {ok: false, error: `The warehouse holds only ${err.detail} of one item, so nothing was shipped. Update the warehouse stock, or edit that line on the run.`};
+      return {ok: false, error: 'Could not ship one of these lines, so nothing was shipped. Please try again.'};
     }
     return {ok: false, error: PO_ERROR[err.code]};
   }
@@ -310,7 +256,7 @@ export async function makePurchaseOrdersAction(input: {company: string | null; r
   if (!UUID.test(input.runId ?? '')) return {ok: false, error: PO_ERROR.run_not_found};
   try {
     const out = await makePurchaseOrders(e.companyId, input.runId, e.ctx.storeScope ?? null, e.by, manilaDate());
-    refresh(e.companyId, ['supply']); // shipping takes stock out of the warehouse
+    refresh(e.companyId, ['supply']);
     return {ok: true, ...out};
   } catch (err) {
     return poError(err, 'makePurchaseOrdersAction', 'Could not make the purchase orders. Please try again.');

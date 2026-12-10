@@ -1,7 +1,7 @@
 // BHR-07: every actual line says where its number comes from (owner, 2026-11-06). type = an admin types it, auto = read from a Coop source, calc = the
 // sheet's own formula over the rows above, with the typed rows it needs (feeds) so a waiting line can say what to fill. Labels only, never a figure.
 import {describe, expect, it} from 'vitest';
-import {SHEET_ROWS, TYPED_ROW, actualKind, actualSource, rowRefs, rowRange} from '../src/plan-sheet';
+import {ROLLUP_ROWS, SHEET_ROWS, TYPED_ROW, actualKind, actualSource, rowRefs, rowRange} from '../src/plan-sheet';
 
 const ROWS = new Set(SHEET_ROWS.map((r) => r.row));
 const actualRows = SHEET_ROWS.map((r) => r.row).filter((r) => actualKind(r) !== null);
@@ -16,9 +16,10 @@ describe('actualSource: one source per actual line', () => {
   it('rows with no actual line have no source', () => {
     for (const r of SHEET_ROWS.filter((x) => actualKind(x.row) === null)) expect(actualSource(r.row), `row ${r.row}`).toBeNull();
   });
-  it('the type rows are exactly TYPED_ROW, plus opening cash under row 90', () => {
+  it('the type rows are exactly TYPED_ROW (less Event costs, which BHR-15 rolls up from its 4 lines), plus opening cash under row 90', () => {
     const typed = actualRows.filter((r) => actualSource(r)!.kind === 'type');
-    expect(typed).toEqual(Object.keys(TYPED_ROW).map(Number).sort((a, b) => a - b));
+    expect(typed).toEqual(Object.keys(TYPED_ROW).map(Number).filter((r) => !ROLLUP_ROWS[r]).sort((a, b) => a - b));
+    expect(actualSource(61)).toMatchObject({kind: 'calc', feeds: [61.1, 61.2, 61.3, 61.4]});
     expect(actualSource('opening_cash')).toMatchObject({kind: 'type', from: 'once'});
   });
   it('rows 48-51 are auto, each naming its source', () => {
