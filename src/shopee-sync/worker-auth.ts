@@ -12,6 +12,8 @@ export interface WorkerGrant {
   jobId: string | null;
   /** The job's only day when it has exactly one (a Refresh press), else null. Decides whether a sales plan is `only_new`. */
   singleDay: string | null;
+  /** The job's stored My Orders pieces; an orders file is accepted only for exactly one of them. */
+  orders: readonly {from: string; to: string}[];
 }
 const WORKING: readonly Job['status'][] = ['running', 'importing'];
 
@@ -19,6 +21,6 @@ const WORKING: readonly Job['status'][] = ['running', 'importing'];
 export const workerAuthFor = (store: SyncStore, workerToken: string | null | undefined, now: () => Date = () => new Date()) => async (bearer: string): Promise<WorkerGrant | null> => {
   if (!secretMatches(bearer, workerToken)) return null;
   const job = (await store.recentJobs(10)).find((j) => WORKING.includes(j.status));
-  if (!job) return {windows: [], jobId: null, singleDay: null};
-  return {windows: issuedWindows(job.days, job.createdAt, now()), jobId: job.id, singleDay: job.days.length === 1 ? job.days[0] : null};
+  if (!job) return {windows: [], jobId: null, singleDay: null, orders: []};
+  return {windows: issuedWindows(job.days, job.createdAt, now()), jobId: job.id, singleDay: job.days.length === 1 ? job.days[0] : null, orders: job.ordersPeriods ?? []};
 };

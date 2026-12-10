@@ -49,16 +49,19 @@ export interface ChannelPeriod {
   aov: number | null;
   /**
    * Gross revenue (before discounts and vouchers), SALES-GN-01. Offline: Σ POS subtotal; Website: Σ line price × quantity.
-   * Shopee: its revenue as stored ("Sales (Confirmed Order)"; owner 2026-12-04 / 2026-12-07: its own sales total is gross), so Net = Gross.
+   * Shopee (plan 2026-12-10): on days with a My Orders file, Σ Product Subtotal (order price) and its `revenue` (Net) is the payout after Zoomy's
+   * vouchers, the Service Fee and the shipping Zoomy pays; on other days its stored sales ("Sales (Confirmed Order)") with Net = Gross.
    * Lazada (owner 2026-12-10): Σ order price before vouchers (the business report figure) and its `revenue` (Net) is the payout, after
    * Zoomy's vouchers and Lazada's fees; on stored digest days the stored list price (else revenue) is Gross and the revenue is Net. Null when it cannot be worked out for these dates. `revenue`
    * stays net.
    */
   gross?: number | null;
-  /** Lazada only: the fee steps from gross to Net over the days read live with their finance lines; null = no fee data for these dates. */
+  /** Lazada (and Shopee, on My Orders days): the fee steps from gross to Net over the days that carry them; null = no fee data for these dates. */
   fees?: LazadaFees | null;
-  /** Lazada only: Seller Center's Revenue, order price − Zoomy's vouchers (gross − those vouchers); null = no voucher split for these dates. */
+  /** Lazada (and Shopee, on My Orders days): order price − Zoomy's vouchers (gross − those vouchers); null = no voucher split for these dates. */
   scRevenue?: number | null;
+  /** Shopee only, when some day has a My Orders file: `days` of the `of` days counted have Gross/Net from order files (the rest: Net = Gross). */
+  orderFiles?: {days: number; of: number};
   /** BHR-15: Offline only, the event costs taken out of its Net in Compare channels (null = none read). `revenue` stays the POS net. */
   eventCosts?: OfflineEventCosts | null;
   status: ChannelStatus;
@@ -213,8 +216,11 @@ function marketplace(channel: 'shopee' | 'lazada', fromDay: string, toDay: strin
   }
   const revenue = revenueC / 100;
   const coveredDays = covered.map((day) => merged.get(day) as DaySales);
-  const fees = channel === 'lazada' ? {fees: sumFees(coveredDays), scRevenue: scRevenueOf(coveredDays, grossC / 100)} : {};
-  return {channel, revenue, orders, units, aov: aovOf(grossC / 100, orders), gross: grossC / 100, ...fees, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
+  // Shopee carries the same steps only when some day came from a My Orders file (absent otherwise, so a Shopee period without them is as before).
+  const orderDays = channel === 'shopee' ? coveredDays.filter((d) => d.fees).length : 0;
+  const fees = channel === 'lazada' || orderDays > 0 ? {fees: sumFees(coveredDays), scRevenue: scRevenueOf(coveredDays, grossC / 100)} : {};
+  const files = orderDays > 0 ? {orderFiles: {days: orderDays, of: covered.length + (tiled ? missing.length : 0)}} : {};
+  return {channel, revenue, orders, units, aov: aovOf(grossC / 100, orders), gross: grossC / 100, ...fees, ...files, status: !tiled && missing.length > 0 ? 'partial' : 'ok', notes};
 }
 
 function website(fromDay: string, toDay: string, w: RollupInput['website']): ChannelPeriod {
@@ -264,12 +270,12 @@ type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number
  * after event costs (POS net − the event costs of the dates shown, src/offline-event-costs.ts), when they were read. Gross never changes.
  */
 /**
- * What one order is worth for AOV: what the customer paid (owner 2026-12-10, option A). Only Lazada differs from its revenue, because its
- * Net is the payout after Lazada fees; there the gross (order price, the business report's figure) is used. Every other channel keeps revenue
- * (their gross is before discounts, a list-price figure).
+ * What one order is worth for AOV: what the customer paid (owner 2026-12-10, option A). Lazada and Shopee differ from their revenue, because
+ * their Net is the payout after marketplace fees; there the gross (order price) is used (Shopee: plan 2026-12-10 decision 3, "AOV = Gross ÷
+ * orders, as Lazada"). Website and Offline keep revenue (their gross is before discounts, a list-price figure).
  */
 export function orderValue(channel: string, c: {revenue: number | null; gross?: number | null}): number | null {
-  return channel === 'lazada' ? (c.gross ?? c.revenue) : c.revenue;
+  return channel === 'lazada' || channel === 'shopee' ? (c.gross ?? c.revenue) : c.revenue;
 }
 
 export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross' | 'eventCosts'>, basis: RevenueBasis): number | null {

@@ -94,8 +94,8 @@ describe('plan, apply, undo', () => {
 
   it('says what it cannot import instead of failing', async () => {
     const store = new FakeStore();
-    // A per-order export holds buyer names and addresses: never read, never stored.
-    expect((await plan(store, 'Order.all.20260901_20260930.xlsx', Buffer.from('x'))).status).toBe('unsupported');
+    // Changed deliberately (plan 2026-12-10): a My Orders export is read for Gross/Net now (only its money columns); a broken one is rejected.
+    expect((await plan(store, 'Order.all.20260901_20260930.xlsx', Buffer.from('x'))).status).toBe('rejected');
     expect((await plan(store, 'something_else.xlsx', Buffer.from('x'))).status).toBe('unsupported');
     // The four weekly reports are supported now: a broken one is recorded as rejected, not skipped.
     expect((await plan(store, 'parentskudetail.20261012_20261018.xlsx', Buffer.from('x'))).status).toBe('rejected');

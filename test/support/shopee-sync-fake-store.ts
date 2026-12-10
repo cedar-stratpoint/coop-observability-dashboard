@@ -42,7 +42,7 @@ export class FakeSyncStore implements SyncStore {
     if (p.status && isActive(p.status) && !isActive(j.status) && this.jobs.some((x) => x.id !== id && isActive(x.status))) return null;
     Object.assign(j, {
       ...(p.status !== undefined && {status: p.status}), ...(p.error !== undefined && {error: p.error}), ...(p.importIds !== undefined && {importIds: p.importIds}),
-      ...(p.progress !== undefined && {progress: p.progress}), ...(p.heartbeatAt !== undefined && {heartbeatAt: p.heartbeatAt}), ...(p.finishedAt !== undefined && {finishedAt: p.finishedAt}), ...(p.awaitingSince !== undefined && {awaitingSince: p.awaitingSince}),
+      ...(p.progress !== undefined && {progress: p.progress}), ...(p.heartbeatAt !== undefined && {heartbeatAt: p.heartbeatAt}), ...(p.finishedAt !== undefined && {finishedAt: p.finishedAt}), ...(p.awaitingSince !== undefined && {awaitingSince: p.awaitingSince}), ...(p.ordersPeriods !== undefined && {ordersPeriods: p.ordersPeriods}),
     });
     return {...j};
   }

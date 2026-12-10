@@ -25,6 +25,8 @@ export interface WorkerGrantLike {
   jobId: string | null;
   /** The job's only day when it has exactly one (a Refresh press); null otherwise. */
   singleDay: string | null;
+  /** The job's My Orders pieces (src/shopee-sync/orders-periods.ts); absent or empty: no orders file is accepted. */
+  orders?: readonly {from: string; to: string}[];
 }
 export const MAX_FILES = 30;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -53,11 +55,14 @@ async function gate(req: Request, d: ApiDeps, workerOk = false): Promise<{denied
  * is one that window carries (day: sales_overview; week: all 5). A missing period, an unissued window or an unknown type (null) is refused.
  */
 export function periodIsWindow(from: string | null | undefined, to: string | null | undefined, windows: readonly SyncWindow[], type?: ReportType | null): boolean {
-  if (!from || !to || type === null) return false;
+  if (!from || !to || type === null || type === 'orders') return false;
   return windows.some((w) => w.from === from && w.to === to && (type === undefined || w.files.includes(type)));
 }
 /** How a run planned by a sync worker is marked, so only that job may apply it. */
 export const syncStamp = (jobId: string): string => `sync:${jobId}`;
+/** A worker's file is in its job: an orders file whose period is exactly a stored My Orders piece, any other an issued window of its type. */
+export const workerMayLoad = (from: string | null | undefined, to: string | null | undefined, type: ReportType | null | undefined, grant: WorkerGrantLike): boolean =>
+  type === 'orders' ? Boolean(from && to && (grant.orders ?? []).some((p) => p.from === from && p.to === to)) : periodIsWindow(from, to, grant.windows, type);
 const outsideJob = (): Response => reply({error: 'A worker token can only load the windows (and file types) issued for the sync job it is running now.'}, 403);
 const workerRefused = (what: string): Response => reply({error: `A worker token cannot do ${what}.`}, 403);
 const phToday = (now: Date): string => new Date(now.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
@@ -89,7 +94,7 @@ export async function handlePlan(req: Request, d: ApiDeps): Promise<Response> {
   if (worker) {
     const cls = files.map((f) => classifyFile(f.name));
     if (files.length > MAX_FILES_PER_WINDOW || new Set(cls.map((c) => c.type)).size !== files.length) return workerRefused(`more than ${MAX_FILES_PER_WINDOW} files, or two files of one type, in one request`);
-    if (cls.some((c) => !periodIsWindow(c.period?.from, c.period?.to, grant.windows, c.type))) return outsideJob();
+    if (cls.some((c) => !workerMayLoad(c.period?.from, c.period?.to, c.type, grant))) return outsideJob();
   }
   // A worker's sales plan only adds days that are missing (no review noise for overlapping loaded days), except a Refresh press (one day, already loaded) so a changed day can update.
   const refresh = worker && grant.singleDay !== null && (await d.store.loadLoadedDays()).includes(grant.singleDay);
@@ -121,7 +126,7 @@ export async function handleApply(req: Request, d: ApiDeps): Promise<Response> {
     for (const id of ids) {
       const run = await d.store.getRun(id);
       if (run?.restated) return workerRefused('a restate');
-      if (run && !periodIsWindow(run.periodFrom, run.periodTo, grant.windows, run.reportType)) return outsideJob();
+      if (run && !workerMayLoad(run.periodFrom, run.periodTo, run.reportType, grant)) return outsideJob();
       if (!run || !grant.jobId || run.importedBy !== syncStamp(grant.jobId)) return reply({error: 'A worker token can only apply runs its own sync job planned.'}, 403);
       if (run.plan && run.plan.flags.length > 0) return reply({error: 'This plan has flags, so a person has to review it in the dashboard.'}, 403);
     }

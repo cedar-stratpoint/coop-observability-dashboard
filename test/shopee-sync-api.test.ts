@@ -84,7 +84,8 @@ describe('the one shared secret (SHOPEE_SYNC_WORKER_TOKEN)', () => {
     expect(await workerAuthFor(store, undefined)('')).toBeNull();
     expect(await workerAuthFor(store, '')('')).toBeNull();
     // Changed deliberately (SYN-09): the grant carries the issued windows (and the job's only day, for a Refresh), not the days.
-    expect(await auth(WORKER)).toEqual({windows: [], jobId: null, singleDay: null});
+    // Changed deliberately (plan 2026-12-10): the grant also carries the job's My Orders pieces (none without a job).
+    expect(await auth(WORKER)).toEqual({windows: [], jobId: null, singleDay: null, orders: []});
     const job = await queued();
     await claim();
     expect(await auth(WORKER)).toMatchObject({jobId: job.id, singleDay: null, windows: [{kind: 'week', from: '2026-10-19', to: '2026-10-25'}, {kind: 'day', from: '2026-10-26', to: '2026-10-26', files: ['sales_overview']}]});
