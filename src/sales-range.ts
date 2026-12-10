@@ -172,7 +172,7 @@ export function sumTotals(channels: readonly ChannelPeriod[]): SalesRangeView['t
   const revenue = live.length ? round2(live.reduce((s, c) => s + (c.revenue as number), 0)) : null;
   const orders = live.length ? live.reduce((s, c) => s + (c.orders as number), 0) : null;
   const unitsKnown = live.length > 0 && live.every((c) => c.units !== null);
-  const value = live.reduce((s, c) => s + (orderValue(c) as number), 0);
+  const value = live.reduce((s, c) => s + (orderValue(c.channel, c) as number), 0);
   return {revenue, orders, aov: revenue !== null && orders ? round2(value / orders) : null, units: unitsKnown ? live.reduce((s, c) => s + (c.units as number), 0) : null};
 }
 

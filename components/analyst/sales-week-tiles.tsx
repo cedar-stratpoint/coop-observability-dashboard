@@ -102,7 +102,7 @@ export function SalesWeekTiles({series, channels, channelLabel, span}: {series: 
     {
       key: 'aov',
       label: pre('Avg order value'),
-      hint: 'Gross ÷ orders, what the customer paid, across the selected channels (revenue where a channel has no gross). Lazada fees and Offline event costs are not part of an order, so they are not taken out here.',
+      hint: 'What the customer paid ÷ orders, across the selected channels (Lazada: its Gross; the others: their revenue). Lazada fees and Offline event costs are not part of an order, so they are not taken out here.',
       values: totals.map((t) => t.aov),
       fmt: money,
     },

@@ -17,7 +17,7 @@ import type {WeekChannel, WeekSlot} from '../../src/sales-week-totals';
 
 const HINTS: Record<Exclude<CompareMeasure, 'revenue'>, string> = {
   orders: 'Orders per channel this week. Shopee counts orders from its imported daily report.',
-  aov: 'Average order value: each channel’s Gross ÷ its orders, what the customer paid (revenue where a channel has no gross).',
+  aov: 'Average order value: what the customer paid ÷ orders. Lazada uses its Gross (its Net is the payout after Lazada fees); other channels use their revenue.',
   units: 'Units sold per channel. Shopee has units only when every day of the week is in its imported daily report.',
   adSpend: 'Ad spend per channel from Shopee’s and Lazada’s own ad reports. Website and Offline run no marketplace ads.',
   roas: 'Return on ad spend: ad revenue ÷ ad spend. Higher is better. Website and Offline run no marketplace ads.',
