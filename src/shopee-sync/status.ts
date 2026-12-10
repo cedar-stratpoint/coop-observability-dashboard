@@ -49,6 +49,8 @@ export interface ShopeeSyncStatus {
   currentJob: SyncJobView | null;
   /** The newest finished sync (done, failed, review or expired). */
   lastJob: SyncJobView | null;
+  /** The newest Shopee day that has data loaded (YYYY-MM-DD), or null when none is. The sync strip's "Loaded through". */
+  loadedThrough: string | null;
   missingDays: string[];
   /** Missing closed days beyond the 31 one job can carry. */
   moreMissing: number;
@@ -94,6 +96,7 @@ export function buildSyncStatus(i: StatusInput): ShopeeSyncStatus {
     remoteUrl: i.viewer.isAdmin ? i.remoteUrl : null,
     currentJob: current ? view(current) : null,
     lastJob: last ? view(last) : null,
+    loadedThrough: i.loadedDays.reduce<string | null>((max, d) => (max === null || d > max ? d : max), null),
     missingDays: missing.days,
     moreMissing: missing.more,
     canSync: gate.ok ? {ok: true, days: gate.days.length, ...(gate.refresh ? {refresh: true} : {}), ...(gate.reportWeeks.length ? {reportWeeks: gate.reportWeeks.length} : {})} : {ok: false, reason: gate.error},

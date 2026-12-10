@@ -105,6 +105,13 @@ describe('buildSalesRange', () => {
     expect(v.snap).toEqual({fromDay: '2026-10-05', toDay: '2026-10-18', label: 'Oct 5 to Oct 18, 2026'});
     expect(v.notes.join(' ')).toContain('only partly inside');
   });
+  it('SALES-WEEK-01 W6: recentWeeks = the last 5 weekly buckets inside the span, even when it is too long for weekly Over time bars', () => {
+    const short = buildSalesRange({...base, span: {from: '2026-10-05', to: '2026-10-18'}});
+    expect(short.recentWeeks.map((b) => b.fromDay)).toEqual(['2026-10-05', '2026-10-12']);
+    const long = buildSalesRange({...base, firstDay: '2025-01-06', span: {from: '2025-01-06', to: '2026-10-18'}});
+    expect(long.series.week).toEqual([]);
+    expect(long.recentWeeks.map((b) => b.fromDay)).toEqual(['2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05', '2026-10-12']);
+  });
   it('says "none", not zero, when no full ad window is inside', () => {
     const v = buildSalesRange({...base, span: {from: '2026-10-07', to: '2026-10-10'}});
     expect(v.ads.total).toMatchObject({spend: null, roas: null, tag: {kind: 'none'}});
