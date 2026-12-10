@@ -56,7 +56,7 @@ function refresh(companyId: string, changed: Array<'catalog' | 'supply' | 'forec
   revalidatePath('/action-feed');
 }
 
-export async function recordShipmentAction(input: {company: string | null; store: string; item: string; qty: number}): Promise<ActionResult<{arrivesOn: string | null}>> {
+export async function recordShipmentAction(input: {company: string | null; store: string; item: string; qty: number}): Promise<ActionResult<{id: string; arrivesOn: string | null}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
   const qty = intIn(input.qty, 1, MAX_QTY);
@@ -66,9 +66,9 @@ export async function recordShipmentAction(input: {company: string | null; store
   try {
     const [items, stores] = await Promise.all([existingItems(e.companyId, [input.item]), existingStores(e.companyId, [input.store])]);
     if (!items.has(input.item) || !stores.has(input.store)) return {ok: false, error: 'That store or product isn’t in this company.'};
-    await recordShipment(e.companyId, input.store, input.item, qty, e.by, manilaDate());
+    const id = await recordShipment(e.companyId, input.store, input.item, qty, e.by, manilaDate());
     refresh(e.companyId, ['supply']);
-    return {ok: true, arrivesOn: null};
+    return {ok: true, id, arrivesOn: null};
   } catch (err) {
     if (err instanceof SupplyError && err.code === 'not_enough_stock') {
       return {ok: false, error: 'Could not record that shipment. Please try again.'};

@@ -7,6 +7,8 @@
 
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
+import {LAND_MS, reducedMotion, useSlideUp, workMinimum} from '@/components/analyst/leaving';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
 import {StepStrip} from '@/components/analyst/step-strip';
@@ -15,7 +17,7 @@ import {PageHeader} from '@/components/analyst/page-header';
 import type {StockJobs} from '@/src/goldline-steps';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
+import {Archive, ArchiveRestore, Check, Loader2, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
@@ -186,7 +188,25 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   }, [visible, filter, focus, line, query, sort, today]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  // Hide / Retire (Dec 10 motion pass): the row shows it's working, lands with what happened, and, when hiding takes it
+  // off the board, fades while the rows below glide up. A toast says so, with Undo. (Was an inline note and a jump.)
+  const add = (set: (f: (s: Set<string>) => Set<string>) => void, k: string) => set((s) => new Set([...s, k]));
+  const drop = (set: (f: (s: Set<string>) => Set<string>) => void, k: string) => set((s) => new Set([...s].filter((x) => x !== k)));
+  const [rowWorking, setRowWorking] = useState<Set<string>>(new Set());
+  const [rowLanded, setRowLanded] = useState<Map<string, string>>(new Map());
+  const [rowFading, setRowFading] = useState<Set<string>>(new Set());
+  const [rowGone, setRowGone] = useState<Set<string>>(new Set());
+  const [rowsSeen, setRowsSeen] = useState(rows);
+  if (rowsSeen !== rows) {
+    setRowsSeen(rows);
+    setRowGone(new Set());
+  }
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const cardsRef = useRef<HTMLUListElement>(null);
+  const armBody = useSlideUp(bodyRef, 260);
+  const armCards = useSlideUp(cardsRef, 260);
+  const {toasts, push: toast, dismiss} = useToasts();
+  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize).filter((r) => !rowGone.has(r.itemCode));
   // Under the To do sort, a header row opens each job's run of rows, and again at the top of a page
   // that continues one, so the reason is said once instead of a red button on every row.
   const grouped = sort.key === 'urgency' && sort.dir === 1;
@@ -223,19 +243,50 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   );
   const storeName = (code: string) => data.stores.find((s) => s.code === code)?.name ?? null;
 
-  function toggleHidden(r: BoardRow) {
+
+  function rowAction(r: BoardRow, run: () => Promise<{ok: true} | {ok: false; error: string}>, outcome: {chip: string; leaves: boolean; text: string; undo: () => void}) {
+    const k = r.itemCode;
+    add(setRowWorking, k);
+    const t0 = performance.now();
     startHide(async () => {
-      const res = await setHiddenAction({company: data.company, item: r.itemCode, hidden: !r.hidden});
-      setNotice(res.ok ? (r.hidden ? `${r.name} is back on the board.` : `${r.name} is hidden. Turn on “Show hidden” to see it.`) : res.error);
+      const res = await run();
+      await workMinimum(t0);
+      drop(setRowWorking, k);
+      if (!res.ok) return setNotice(res.error);
+      setNotice(null);
+      setRowLanded((m) => new Map([...m, [k, outcome.chip]]));
+      if (!reducedMotion()) await new Promise((x) => setTimeout(x, LAND_MS));
+      if (outcome.leaves) {
+        add(setRowFading, k);
+        if (!reducedMotion()) await new Promise((x) => setTimeout(x, 200));
+        armBody();
+        armCards();
+        add(setRowGone, k);
+      }
+      setRowLanded((m) => new Map([...m].filter(([x]) => x !== k)));
+      drop(setRowFading, k);
+      toast({kind: 'ok', text: outcome.text, action: {label: 'Undo', onClick: outcome.undo}});
       router.refresh();
     });
   }
 
+  function toggleHidden(r: BoardRow) {
+    const hiding = !r.hidden;
+    rowAction(r, () => setHiddenAction({company: data.company, item: r.itemCode, hidden: hiding}), {
+      chip: hiding ? 'Hidden' : 'Back on the board',
+      leaves: hiding && !showHidden,
+      text: hiding ? `${r.name} hidden. "Show hidden" brings it back into view.` : `${r.name} is back on the board.`,
+      undo: () => startHide(async () => void (await setHiddenAction({company: data.company, item: r.itemCode, hidden: !hiding}), router.refresh())),
+    });
+  }
+
   function toggleRetired(r: BoardRow) {
-    startHide(async () => {
-      const res = await setRetiredAction({company: data.company, item: r.itemCode, retired: !r.retired});
-      setNotice(res.ok ? (r.retired ? `${r.name} is back in matching and restock.` : `${r.name} is retired: left out of SKU matching and restock.`) : res.error);
-      router.refresh();
+    const retiring = !r.retired;
+    rowAction(r, () => setRetiredAction({company: data.company, item: r.itemCode, retired: retiring}), {
+      chip: retiring ? 'Retired' : 'Back in use',
+      leaves: false,
+      text: retiring ? `${r.name} retired: left out of SKU matching and restock.` : `${r.name} is back in matching and restock.`,
+      undo: () => startHide(async () => void (await setRetiredAction({company: data.company, item: r.itemCode, retired: !retiring}), router.refresh())),
     });
   }
 
@@ -447,15 +498,18 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <th scope="col" className="w-10 py-2 pr-3"><span className="sr-only">More actions</span></th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody ref={bodyRef}>
                         {pageRows.map((r, i) => (
                           <Fragment key={r.itemCode}>
-                          {groupAt(i) && <GroupRow job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} colSpan={6} />}
+                          {groupAt(i) && <GroupRow flipKey={`g-${groupAt(i)}`} job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} colSpan={6} />}
                           <tr
                             data-kept-id={r.itemCode}
+                            data-flip-key={r.itemCode}
                             className={cn(
-                              'group/row relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40',
+                              'group/row relative border-b border-border/60 transition-[background-color,opacity] duration-200 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40 motion-reduce:transition-none',
                               r.hidden && 'opacity-55',
+                              rowWorking.has(r.itemCode) && 'pointer-events-none opacity-60',
+                              rowFading.has(r.itemCode) && 'pointer-events-none opacity-0',
                             )}
                           >
                             <th scope="row" className="max-w-[20rem] py-2 pr-3 pl-4 text-left font-normal">
@@ -504,7 +558,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               </span>
                             </td>
                             <td className="py-2 pr-3 whitespace-nowrap">
-                              <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />
+                              {rowLanded.has(r.itemCode) ? <LandedChip text={rowLanded.get(r.itemCode) as string} /> : rowWorking.has(r.itemCode) ? <WorkingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             </td>
                             <td className="relative z-10 py-2 pr-3">
                               <RowMenu
@@ -526,7 +580,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                   </TableScroll>
 
                   {/* Mobile cards */}
-                  <ul className="flex flex-col divide-y divide-border border-y border-border md:hidden">
+                  <ul ref={cardsRef} className="flex flex-col divide-y divide-border border-y border-border md:hidden">
                     {pageRows.map((r, i) => (
                       <Fragment key={r.itemCode}>
                       {groupAt(i) && (
@@ -534,7 +588,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <GroupLabel job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} />
                         </li>
                       )}
-                      <li data-kept-id={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3', r.hidden && 'opacity-55')}>
+                      <li data-kept-id={r.itemCode} data-flip-key={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3 transition-opacity duration-200', r.hidden && 'opacity-55', rowWorking.has(r.itemCode) && 'pointer-events-none opacity-60', rowFading.has(r.itemCode) && 'pointer-events-none opacity-0')}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <Link data-row href={productHref(r)} onClick={() => leave(r.itemCode, productHref(r))} className="font-medium outline-none after:absolute after:inset-0 after:content-['']">
@@ -547,7 +601,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             <StockLine r={r} all={!store} />
                           </div>
                           <div className="relative z-10 flex items-center gap-1">
-                            <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />
+                            {rowLanded.has(r.itemCode) ? <LandedChip text={rowLanded.get(r.itemCode) as string} /> : rowWorking.has(r.itemCode) ? <WorkingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             <RowMenu
                               r={r}
                               href={productHref(r)}
@@ -591,7 +645,17 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           </Card>
           </div>
 
-          {data.shipments.length > 0 && <OnTheWay shipments={data.shipments} rows={rows} storeName={storeName} company={data.company} canEdit={data.canEdit} today={today} />}
+          {data.shipments.length > 0 && (
+            <OnTheWay
+              shipments={data.shipments}
+              rows={rows}
+              storeName={storeName}
+              company={data.company}
+              canEdit={data.canEdit}
+              today={today}
+              onCancelled={(text) => toast({kind: 'ok', text})}
+            />
+          )}
 
           <p className="text-xs leading-relaxed text-muted-foreground">
             On hand is the latest count (back room = stockroom + drawer · on display). Sold per month is estimated from consecutive counts (or the sales
@@ -611,8 +675,17 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           initial={ship}
           stores={data.stores}
           items={itemOptions}
+          onDone={(v) => {
+            const name = rows.find((x) => x.itemCode === v.item)?.name ?? v.item;
+            toast({
+              kind: 'ok',
+              text: `${v.qty} × ${name} recorded for ${storeName(v.store) ? titleName(storeName(v.store) as string) : `store ${v.store}`}. On the way until the store's next count.`,
+              action: {label: 'Undo', onClick: () => startHide(async () => void (await cancelShipmentAction({company: data.company, id: v.id}), router.refresh()))},
+            });
+          }}
         />
       )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
       {priceEdit && (
         <NumberDialog
           open
@@ -671,9 +744,9 @@ function GroupLabel({job, count, continued}: {job: Job; count: number; continued
     </span>
   );
 }
-function GroupRow({job, count, continued, colSpan}: {job: Job; count: number; continued: boolean; colSpan: number}) {
+function GroupRow({job, count, continued, colSpan, flipKey}: {job: Job; count: number; continued: boolean; colSpan: number; flipKey?: string}) {
   return (
-    <tr className="border-b border-border/60 bg-muted/30">
+    <tr data-flip-key={flipKey} className="border-b border-border/60 bg-muted/30">
       <th scope="colgroup" colSpan={colSpan} className="py-2 pr-3 pl-4 text-left text-xs font-normal">
         <GroupLabel job={job} count={count} continued={continued} />
       </th>
@@ -861,7 +934,7 @@ const STALE_DAYS = 15;
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 type ShipmentGroup = {key: string; storeCode: string; shippedOn: string; firstArrives: string; lastArrives: string; units: number; lines: Shipment[]};
 
-function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipments: Shipment[]; rows: BoardRow[]; storeName: (c: string) => string | null; company: string | null; canEdit: boolean; today: string}) {
+function OnTheWay({shipments, rows, storeName, company, canEdit, today, onCancelled}: {shipments: Shipment[]; rows: BoardRow[]; storeName: (c: string) => string | null; company: string | null; canEdit: boolean; today: string; onCancelled?: (text: string) => void}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -986,6 +1059,7 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
                                           setConfirm(null);
                                           if (!res.ok) return setError(res.error);
                                           setError(null);
+                                          onCancelled?.(`Shipment of ${s.qty} × ${n?.name ?? s.itemCode} to ${store(s.storeCode)} cancelled.`);
                                           router.refresh();
                                         })
                                       }
@@ -1121,5 +1195,23 @@ function ValueLine({rows, summary}: {rows: BoardRow[]; summary: BoardSummary}) {
         <span className="font-medium text-foreground tabular-nums">{pesoShort(summary.stockValue)}</span> on hand at selling price · {pesoShort(low)} of it running low
       </button>
     </Hint>
+  );
+}
+
+/** A row's result for a beat before it moves on (Dec 10 motion pass). */
+function LandedChip({text}: {text: string}) {
+  return (
+    <span role="status" className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-[var(--status-good)] duration-200 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
+      <Check className="size-3.5" aria-hidden /> {text}
+    </span>
+  );
+}
+
+/** A row's action is saving. */
+function WorkingChip() {
+  return (
+    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden /> Saving…
+    </span>
   );
 }
