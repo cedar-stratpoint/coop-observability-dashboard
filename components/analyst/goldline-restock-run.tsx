@@ -11,7 +11,7 @@ import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {CalendarClock, ChartColumn, Check, ChevronDown, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
@@ -53,7 +53,6 @@ const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: strin
 // store's header approves them all at once (Fitts).
 export function lookReason(l: RunLine): string | null {
   if (l.state !== 'send') return null;
-  if (l.warehouseShort) return 'Capped: the warehouse is short';
   if (l.onHand == null) return 'Not counted on the form';
   if (l.lyUnits.length > 0 && l.lyUnits.every((u) => !u)) return 'No sales last year';
   return null;
@@ -192,7 +191,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
           <div className="flex flex-wrap items-center gap-2">
             {run && data.canDecide && data.toOrder.lines > 0 && (
-              <Button onClick={makeOrders} disabled={pending} title="Puts approved lines on each store's purchase order and ships them from the warehouse.">
+              <Button onClick={makeOrders} disabled={pending} title="Puts approved lines on each store's purchase order and ships them.">
                 <ClipboardList className="size-4" /> Make purchase orders
                 <span className="text-primary-foreground/75 tabular-nums">
                   {num(data.toOrder.lines)} {data.toOrder.lines === 1 ? 'line' : 'lines'} · {num(data.toOrder.stores)} {data.toOrder.stores === 1 ? 'store' : 'stores'}
@@ -277,8 +276,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
         </EmptyCard>
       ) : (
         <>
-          {data.warehouseSample && <Banner>Warehouse stock is still sample data, so the cap on suggestions isn&apos;t real yet. Enter real counts on the Inventory board.</Banner>}
-
           <Card className="py-0">
             <dl className="grid grid-cols-2 lg:grid-cols-4">
               <Stat i={0} label="To decide" value={num(data.toDecide)} sub="lines to review" valueClassName={data.toDecide ? 'text-[var(--status-warn)]' : undefined} />
@@ -481,14 +478,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                               </td>
                               <td className={cn(TD, NUM, 'tabular-nums')}>{l.safety == null ? '·' : num(l.safety)}</td>
                               <td className={cn(TD, NUM, 'whitespace-nowrap tabular-nums')}>
-                                {/* The cap explains the number, so it sits with it, before the digits so they stay
-                                    right-aligned (a covered line's chip already says it). */}
-                                {l.warehouseShort && l.state === 'send' && (
-                                  <span title={`Warehouse short. Coop's number before the cap was ${num(l.rawSend ?? 0)}.`} className="mr-1.5 inline-flex align-[-2px] text-[var(--status-warn)]">
-                                    <AlertTriangle className="size-3.5" aria-hidden />
-                                    <span className="sr-only">Warehouse short, capped from {num(l.rawSend ?? 0)}.</span>
-                                  </span>
-                                )}
                                 {l.state === 'held' ? (
                                   <span className="text-muted-foreground">·</span>
                                 ) : l.decision === 'edited' || l.decision === 'rejected' ? (
@@ -613,14 +602,6 @@ function EmptyCard({icon: Icon, title, children}: {icon: React.ComponentType<{cl
   );
 }
 
-function Banner({children}: {children: React.ReactNode}) {
-  return (
-    <div role="status" className="flex items-start gap-3 rounded-xl border border-[color-mix(in_oklab,var(--status-warn)_28%,transparent)] bg-[color-mix(in_oklab,var(--status-warn)_7%,transparent)] px-4 py-3 text-sm text-[color-mix(in_oklab,var(--status-warn)_30%,var(--foreground))]">
-      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--status-warn)]" aria-hidden />
-      <p>{children}</p>
-    </div>
-  );
-}
 
 function DecisionCell({
   line: l,
@@ -655,9 +636,8 @@ function DecisionCell({
   }
   if (l.state === 'covered') {
     return (
-      <span className="flex justify-end whitespace-nowrap" title={l.warehouseShort ? 'The store needs some, but the warehouse has none to spare.' : 'Nothing to send.'}>
-        {/* Capped to 0: the store needs some, but the warehouse has none left (not covered). */}
-        {l.warehouseShort ? <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip> : <ToneChip tone={null}>Covered</ToneChip>}
+      <span className="flex justify-end whitespace-nowrap" title="Nothing to send.">
+        <ToneChip tone={null}>Covered</ToneChip>
       </span>
     );
   }
@@ -742,7 +722,6 @@ function Working({line: l, months, lastYear}: {line: RunLine; months: string[]; 
       {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''} = {num(need - have)}. Plus safety stock ({num(safety)}) ={' '}
       <span className="font-medium text-foreground">{num(Math.max(0, need - have + safety))}</span>
       {need - have + safety <= 0 && ', so the store is good for the window'}.
-      {l.warehouseShort && ` The warehouse can't cover every store, so this store's share is ${num(l.suggested ?? 0)}.`}
       {l.decidedBy && ` Decided by ${l.decidedBy}${l.decidedAt ? ` on ${stamp(l.decidedAt)}` : ''}.`}
     </span>
   );

@@ -292,7 +292,7 @@ function LineRow({
       <td className={cn(CELL, 'text-right')}>{money(l.unitPrice)}</td>
       <td className={cn(CELL, 'text-right')}>{money(l.amount)}</td>
       <td className={cn(CELL, 'whitespace-nowrap')}>
-        <span className="inline-flex items-center gap-1.5" title={l.shippedOn ? `Sent ${fmtDay(l.shippedOn)}, due ${fmtDay(l.arrivesOn)}` : undefined}>
+        <span className="inline-flex items-center gap-1.5" title={l.shippedOn ? `Sent ${fmtDay(l.shippedOn)}` : undefined}>
           <ToneChip tone={d.tone}>{d.label}</ToneChip>
           {l.decision === 'edited' && l.suggested != null && <span className="text-xs text-muted-foreground line-through">{l.suggested}</span>}
         </span>

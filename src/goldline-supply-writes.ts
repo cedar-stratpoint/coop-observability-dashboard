@@ -1,10 +1,9 @@
 import 'server-only';
-import {nichidoConfigured, nichidoDb} from './nichido-client';
+import {nichidoDb} from './nichido-client';
 
-// Server-only writes for the Goldline supply side (warehouse stock, lead times,
-// shipments, price, hidden). Callers (app/stock/actions.ts) have already authorized
+// Server-only writes for the Goldline supply side (shipments, price, hidden). Callers (app/stock/actions.ts) have already authorized
 // the company, role and store scope; every statement here is still company-fenced.
-// Anything edited by a person stops being sample data (is_sample = false).
+// (Warehouse stock and lead times were removed Dec 10: placeholders nobody filled in.)
 
 const db = nichidoDb;
 
@@ -62,20 +61,7 @@ export async function existingStores(companyId: string, stores: string[]): Promi
 }
 
 /** Which of `lines` are product lines in this company's catalog. */
-export async function existingLines(companyId: string, lines: string[]): Promise<Set<string>> {
-  if (!lines.length) return new Set();
-  // pagination-ok: bounded by the (≤ 500) lines asked about.
-  const {data, error} = await db().from('products').select('product_line').eq('company_id', companyId).in('product_line', lines.slice(0, 500));
-  if (error) throw new Error(`products read failed: ${error.message}`);
-  return new Set(((data ?? []) as Array<{product_line: string}>).map((r) => r.product_line));
-}
 
-export async function setWarehouseStock(companyId: string, item: string, onHand: number, by: string | null): Promise<void> {
-  const {error} = await db()
-    .from('warehouse_stock')
-    .upsert({company_id: companyId, item_code: item, on_hand: onHand, is_sample: false, updated_by: by, updated_at: now()}, {onConflict: 'company_id,item_code'});
-  if (error) throw new Error(`warehouse_stock upsert failed: ${error.message}`);
-}
 
 export async function setPrice(companyId: string, item: string, price: number, by: string | null): Promise<void> {
   const {error} = await db().rpc('set_price', {p_company: companyId, p_item: item, p_price: price, p_by: by});
@@ -113,50 +99,6 @@ export async function setStoreScope(companyId: string, store: string, inScope: b
   if (!data?.length) throw new SupplyError('store_not_found');
 }
 
-export async function saveSupplySettings(
-  companyId: string,
-  input: {
-    defaults: {productionDays: number; transitDays: number} | null; // null = leave as is
-    lines: Array<{line: string; days: number}>;
-    stores: Array<{store: string; days: number}>;
-  },
-  by: string | null,
-): Promise<void> {
-  const supa = db();
-  const at = now();
-  if (input.defaults) {
-    const {error} = await supa.from('supply_settings').upsert(
-      {
-        company_id: companyId,
-        default_production_days: input.defaults.productionDays,
-        default_transit_days: input.defaults.transitDays,
-        is_sample: false,
-        updated_by: by,
-        updated_at: at,
-      },
-      {onConflict: 'company_id'},
-    );
-    if (error) throw new Error(`supply_settings upsert failed: ${error.message}`);
-  }
-  if (input.lines.length) {
-    const {error} = await supa
-      .from('line_lead_times')
-      .upsert(
-        input.lines.map((l) => ({company_id: companyId, product_line: l.line, production_days: l.days, is_sample: false, updated_by: by, updated_at: at})),
-        {onConflict: 'company_id,product_line'},
-      );
-    if (error) throw new Error(`line_lead_times upsert failed: ${error.message}`);
-  }
-  if (input.stores.length) {
-    const {error} = await supa
-      .from('store_transit')
-      .upsert(
-        input.stores.map((s) => ({company_id: companyId, store_code: s.store, transit_days: s.days, is_sample: false, updated_by: by, updated_at: at})),
-        {onConflict: 'company_id,store_code'},
-      );
-    if (error) throw new Error(`store_transit upsert failed: ${error.message}`);
-  }
-}
 
 /** Restock window and safety months (F10), company-wide. */
 export async function saveForecastSettings(companyId: string, input: {windowMonths: number; safetyMonths: number}, by: string | null): Promise<void> {
