@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: skeletons drawn from today's pages; landed chip names the real decision (Dec 10)
+
+- Owner: clicking a store showed an inconsistent skeleton. The store's skeleton still drew the old four-tile summary.
+  It now matches the store view (All stores, the name, two pills and the Approve button, the lines card with its filter
+  and product rows), and the All stores summary line and pills hide the moment a store is opened, so the skeleton sits
+  where the page lands. Restock's page skeleton and its Suggestions tab skeleton match All stores too (freshness line,
+  two pills, the store table; the old "By store" title and tiles are gone).
+- Found in the motion audit: Edit or Reject from To decide landed with an "Approved" chip. The landed chip now names
+  the decision it got (Approved, Edited, Rejected).
+
 ## Unreleased — Restock: Undo and Approve land, fade and let the rows glide up (Dec 10)
 
 Owner: "Make Undo have a smooth animation and good feedback… The list also gets cut in an instant." A decision that takes

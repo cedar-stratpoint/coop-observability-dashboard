@@ -566,14 +566,23 @@ export function PoFormSkeleton() {
   );
 }
 
-/** Restock: title, the step strip, the tabs, the suggestions' line and controls, the summary, the decision table. */
+/** Restock: the page header, the step strip, the tabs, then All stores (Dec 10: drawn from today's page; the old
+ *  four-tile summary is gone). */
 export function RestockSkeleton() {
   return (
     <Shell label="restock" className={cn(GL_PAGE, 'min-w-0')}>
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-end gap-3">
-            <Bone className="h-8 w-36" />
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <Bone className="size-11 rounded-xl" />
+            <div className="flex flex-col gap-2">
+              <Bone className="h-6 w-28" />
+              <Bone className="h-3 w-64" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Bone className="size-8 rounded-md" />
+            <Bone className="h-9 w-44 rounded-full" />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -587,52 +596,42 @@ export function RestockSkeleton() {
           <Bone className="h-4 w-16" />
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <Bone className="h-4 w-96 max-w-full" />
-          <Bone className="h-3 w-64" />
-        </div>
-        <div className="flex items-center gap-3">
-          <Bone className="h-8 w-28 rounded-lg" />
-          <Bone className="h-3 w-16" />
-          <Bone className="h-8 w-32 rounded-lg" />
-        </div>
-      </div>
-      <div className={cn(CARD, 'grid grid-cols-2 divide-x divide-border lg:grid-cols-4')}>
-        {Array.from({length: 4}, (_, i) => (
-          <div key={i} className="flex flex-col gap-3 px-6 py-5">
-            <Bone className="h-2.5 w-20" />
-            <Bone className="h-7 w-16" />
-            <Bone className="h-3 w-28" />
-          </div>
-        ))}
-      </div>
-      <RestockStoresBones />
+      <RestockAllBones />
     </Shell>
   );
 }
 
-/** "By store" (the first load of Restock, Dec 9): its title and one row per store. */
-function RestockStoresBones() {
+/** All stores (under the header): the freshness chip and the cover line, two figure pills, then one row per store
+ *  (Store · To decide · Units to send · Has enough · Needs data · To do). */
+function RestockAllBones() {
   return (
-    <div className="flex flex-col gap-3">
-      <Bone className="h-5 w-24" />
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Bone className="h-7 w-48 rounded-full" />
+          <Bone className="h-3.5 w-96 max-w-full" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Bone className="h-8 w-40 rounded-full" />
+          <Bone className="h-8 w-44 rounded-full" />
+        </div>
+      </div>
       <div className={cn(CARD, 'overflow-hidden')}>
-        <div className="flex items-center gap-6 border-b border-border px-6 py-3">
+        <div className="flex items-center gap-6 border-b border-border px-6 py-3.5">
           <Bone className="h-2.5 w-16" />
-          <Bone className="ml-auto h-2.5 w-20" />
-          <Bone className="h-2.5 w-10 max-md:hidden" />
-          <Bone className="h-2.5 w-14 max-md:hidden" />
-          <Bone className="h-2.5 w-24 max-md:hidden" />
-          <Bone className="h-2.5 w-14" />
+          <Bone className="ml-auto h-2.5 w-16" />
+          <Bone className="h-2.5 w-20 max-md:hidden" />
+          <Bone className="h-2.5 w-20 max-md:hidden" />
+          <Bone className="h-2.5 w-20 max-md:hidden" />
+          <Bone className="h-2.5 w-24" />
         </div>
         {Array.from({length: 5}, (_, i) => (
-          <div key={i} className="flex h-[3.95rem] items-center gap-6 border-b border-border/50 px-6 last:border-b-0">
+          <div key={i} className="flex h-[3.3rem] items-center gap-6 border-b border-border/50 px-6 last:border-b-0">
             <Bone className="h-3.5 w-44" />
-            <Bone className="ml-auto h-3.5 w-10" />
-            <Bone className="h-3.5 w-10 max-md:hidden" />
-            <Bone className="h-3.5 w-10 max-md:hidden" />
-            <Bone className="h-3.5 w-10 max-md:hidden" />
+            <Bone className="ml-auto h-4 w-8" />
+            <Bone className="h-3.5 w-14 max-md:hidden" />
+            <Bone className="h-3.5 w-12 max-md:hidden" />
+            <Bone className="h-3.5 w-12 max-md:hidden" />
             <Bone className="h-7 w-24 rounded-full" />
           </div>
         ))}
@@ -641,22 +640,57 @@ function RestockStoresBones() {
   );
 }
 
-/** Restock, while a store's lines (or the all-stores list) load in place under the same header:
- *  the summary strip, then the lines card or By store. */
-export function RestockViewSkeleton({store}: {store: boolean}) {
+/** One store's lines (Dec 10, drawn from the page): All stores, the store's name, its two pills and the Approve
+ *  button, then the lines card with the To decide · Decided · All filter and the product rows. */
+function RestockStoreBones() {
   return (
-    <Shell label={store ? "the store's lines" : 'all stores'} className="flex flex-col gap-6">
-      {store && <Bone className="h-3.5 w-24" />}
-      <div className={cn(CARD, 'grid grid-cols-2 divide-x divide-border lg:grid-cols-4')}>
-        {Array.from({length: 4}, (_, i) => (
-          <div key={i} className="flex flex-col gap-3 px-6 py-5">
-            <Bone className="h-2.5 w-20" />
-            <Bone className="h-7 w-16" />
-            <Bone className="h-3 w-28" />
+    <div className="flex flex-col gap-6">
+      <Bone className="h-3.5 w-24" />
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-3">
+          <Bone className="h-7 w-56" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Bone className="h-8 w-40 rounded-full" />
+            <Bone className="h-8 w-36 rounded-full" />
+          </div>
+        </div>
+        <Bone className="h-9 w-52 rounded-full" />
+      </div>
+      <div className={cn(CARD, 'overflow-hidden rounded-2xl')}>
+        <div className="px-6 pt-5 pb-4">
+          <Bone className="h-9 w-72 rounded-full" />
+        </div>
+        <div className="flex items-center gap-6 border-b border-border px-6 py-3">
+          <Bone className="h-2.5 w-16" />
+          <Bone className="ml-auto h-2.5 w-24 max-md:hidden" />
+          <Bone className="h-2.5 w-14 max-md:hidden" />
+          <Bone className="h-2.5 w-12 max-md:hidden" />
+          <Bone className="h-2.5 w-10" />
+          <Bone className="h-2.5 w-16" />
+        </div>
+        {Array.from({length: 6}, (_, r) => (
+          <div key={r} className="flex h-[4.1rem] items-center gap-6 border-b border-border/60 px-6 last:border-b-0">
+            <Bone className={cn('h-3.5', r % 3 === 1 ? 'w-52' : r % 3 === 2 ? 'w-80' : 'w-64')} />
+            <div className="ml-auto flex flex-col items-end gap-1.5 max-md:hidden">
+              <Bone className="h-3.5 w-6" />
+              <Bone className="h-2.5 w-14" />
+            </div>
+            <Bone className="h-3.5 w-6 max-md:hidden" />
+            <Bone className="h-3.5 w-6 max-md:hidden" />
+            <Bone className="h-7 w-10 rounded-md" />
+            <Bone className="h-7 w-20 rounded-full" />
           </div>
         ))}
       </div>
-      {store ? <TableCard rows={8} tall cols={['w-56', 'w-24', 'w-10', 'w-10', 'w-10', 'w-24']} /> : <RestockStoresBones />}
+    </div>
+  );
+}
+
+/** Restock, while a store's lines (or All stores) load in place under the same header. */
+export function RestockViewSkeleton({store}: {store: boolean}) {
+  return (
+    <Shell label={store ? "the store's lines" : 'all stores'} className="flex flex-col gap-6">
+      {store ? <RestockStoreBones /> : <RestockAllBones />}
     </Shell>
   );
 }
@@ -954,27 +988,7 @@ export function RestockTabBodySkeleton({tab}: {tab: 'run' | 'inputs' | 'hits'}) 
   if (tab === 'run') {
     return (
       <Shell label="the run" className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-2">
-            <Bone className="h-4 w-96 max-w-full" />
-            <Bone className="h-3 w-64" />
-          </div>
-          <div className="flex items-center gap-3">
-            <Bone className="h-8 w-40 rounded-lg" />
-            <Bone className="h-3 w-16" />
-            <Bone className="h-8 w-32 rounded-lg" />
-          </div>
-        </div>
-        <div className={cn(CARD, 'grid grid-cols-2 divide-x divide-border lg:grid-cols-4')}>
-          {Array.from({length: 4}, (_, i) => (
-            <div key={i} className="flex flex-col gap-3 px-6 py-5">
-              <Bone className="h-2.5 w-20" />
-              <Bone className="h-7 w-16" />
-              <Bone className="h-3 w-28" />
-            </div>
-          ))}
-        </div>
-        <RestockStoresBones />
+        <RestockAllBones />
       </Shell>
     );
   }
