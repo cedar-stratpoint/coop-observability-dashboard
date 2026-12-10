@@ -533,7 +533,7 @@ function FormView({tile, company, flags, canEdit, canDisregard, pending, act, on
         </Card>
       ) : (
         <>
-          <SegmentedControl<FlagCause | 'all'>
+          <SegmentedControl<FlagCause | 'all'> pill
             ariaLabel="Which kind of flag"
             value={cause}
             onChange={pickCause}

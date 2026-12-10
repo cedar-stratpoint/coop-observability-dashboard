@@ -405,7 +405,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
               )}
               <div className="flex flex-wrap items-center gap-2 px-4">
 <div className={GL_SCROLL_ROW_MOBILE}>
-                <SegmentedControl<Filter>
+                <SegmentedControl<Filter> pill
                   ariaLabel="Filter by status"
                   value={filter}
                   onChange={(v) => {

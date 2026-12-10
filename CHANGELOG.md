@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Filter rows: the sliding pill is Nichido's, Zoomy keeps its look (Dec 10)
+
+Follow-up to the Nichido-only v1.45.0 release (owner: "on Nichido Coop only"). The Dec 9 SegmentedControl restyle
+(sliding pill, optimistic) also changed Zoomy's Sales, Offline sales, Leads, Rankings and Sheets filter rows. It is
+now opt-in (`pill`), on for the 12 Nichido files, so develop and staging match production and the next full
+promotion doesn't change Zoomy. DESIGN.md says to pass `pill` on Nichido pages.
+
 ## Unreleased — Design system: DESIGN.md, shared chart card and result chip, guard test (Dec 10)
 
 Owner: "can we create a design system so future implementations follow it? This is so I won't have to tell you again

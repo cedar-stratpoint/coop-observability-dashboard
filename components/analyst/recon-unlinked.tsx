@@ -246,7 +246,7 @@ export function NotOnReconcile({
       {open && (
         <div className="tab-panel-in border-t border-border">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3">
-            <SegmentedControl<'skus' | 'written'>
+            <SegmentedControl<'skus' | 'written'> pill
               ariaLabel="What isn't on Reconcile"
               value={tab}
               onChange={setTab}

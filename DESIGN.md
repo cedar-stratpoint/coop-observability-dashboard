@@ -211,7 +211,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Page frame | `GL_PAGE` | `src/goldline-ui.ts` |
 | Page header (icon, title, subtitle, main button, figure pills, strip slot) | `PageHeader`, `HeaderStat` | `components/analyst/page-header.tsx` |
 | Stock steps | `StepStrip`, `startStepNav` | `components/analyst/step-strip.tsx`, `step-pending.ts` |
-| Filter row (dots, counts, hints) | `SegmentedControl` | `components/analyst/segmented-control.tsx` |
+| Filter row (dots, counts, hints) | `SegmentedControl` (pass `pill` on Nichido pages: the sliding-pill look; Zoomy keeps the boxed look) | `components/analyst/segmented-control.tsx` |
 | Page tabs | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
 | Dropdown | `NativeSelect`, `FilterSelect` | `components/ui/native-select.tsx`, `filter-select.tsx` |
 | Searchable picker | `SearchableSelect` | `components/analyst/searchable-select.tsx` |

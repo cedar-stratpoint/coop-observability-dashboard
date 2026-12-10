@@ -666,7 +666,7 @@ export function ReviewRows({
         </div>
         {pageFlags.length > 0 && <FlagChips marks={pageFlags} />}
         <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl<ReviewView>
+          <SegmentedControl<ReviewView> pill
             ariaLabel="Which rows"
             value={view}
             onChange={onView}
