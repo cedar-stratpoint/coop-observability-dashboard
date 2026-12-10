@@ -112,6 +112,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   // way back. working → fading → gone, cleared when the refreshed lines arrive (the rows are gone from them by then).
   const [workingIds, setWorkingIds] = useState<Set<string>>(new Set());
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
+  // What each landed row became, for its chip (Edit and Reject land as themselves, not as "Approved").
+  const [doneAs, setDoneAs] = useState<Map<string, Decision>>(new Map());
   const [fadingIds, setFadingIds] = useState<Set<string>>(new Set());
   const [goneIds, setGoneIds] = useState<Set<string>>(new Set());
   const [linesSeen, setLinesSeen] = useState(data.lines);
@@ -232,6 +234,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       await workMinimum(startedAt);
       if (leaves) {
         // Land first (the row says what happened, at full strength), then fade, then the rows below glide up.
+        setDoneAs((m) => new Map([...m, ...ids.map((id) => [id, decision] as const)]));
         add(setDoneIds);
         drop(setWorkingIds);
         if (!reducedMotion()) await new Promise((r) => setTimeout(r, 380));
@@ -244,6 +247,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
       drop(setWorkingIds);
       drop(setDoneIds);
       drop(setFadingIds);
+      setDoneAs((m) => new Map([...m].filter(([k]) => !ids.includes(k))));
       const one = before.length === 1 ? before[0] : null;
       if (decision === 'approved') {
         const units = one ? (one.finalQty ?? one.suggested ?? 0) : 0;
@@ -334,7 +338,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
         {data.nav}
       </header>
       <RestockBody tab="run">
-        {run && !store && filter !== 'ready' && (
+        {/* Hidden the moment a store is opened (Dec 10), so the store's skeleton sits where its page will. */}
+        {run && !store && filter !== 'ready' && !(navPending && navTo?.store) && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
               <Fresh newer={data.newerCounts} canUpdate={data.canMakeRun && !data.preview} busy={making || pending} making={making} onUpdate={() => setConfirmRun(true)} at={stamp(run.updatedAt)} />
@@ -675,9 +680,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} note={l.decision === 'pending' ? noteOf(l) : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                               </td>
                               <td className={cn(TD, DECIDE, 'relative z-10')}>
-                                {doneIds.has(l.id) && l.decision === 'pending' ? (
-                                  <span className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-                                    <Check className="size-3.5" aria-hidden /> Approved
+                                {doneIds.has(l.id) && doneAs.get(l.id) && doneAs.get(l.id) !== 'pending' ? (
+                                  <span
+                                    className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap"
+                                    style={{color: DECISION[doneAs.get(l.id) as Exclude<Decision, 'pending'>].tone ?? 'var(--muted-foreground)', background: `color-mix(in oklab, ${DECISION[doneAs.get(l.id) as Exclude<Decision, 'pending'>].tone ?? 'var(--muted-foreground)'} 12%, transparent)`}}
+                                  >
+                                    <Check className="size-3.5" aria-hidden /> {DECISION[doneAs.get(l.id) as Exclude<Decision, 'pending'>].label}
                                   </span>
                                 ) : doneIds.has(l.id) ? (
                                   <span className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
