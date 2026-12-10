@@ -10,7 +10,8 @@ import {RestockBody} from '@/components/analyst/restock-tab-switch';
 import {PageHeader} from '@/components/analyst/page-header';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {Fragment, useMemo, useState, useTransition} from 'react';
+import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
+import {reducedMotion, useSlideUp, workMinimum} from '@/components/analyst/leaving';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
@@ -106,12 +107,22 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const setPage = (n: number) => setLp({page: String(n)});
   const [pageSize, setPageSize] = usePageSize('restock-run');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [leavingIds, setLeavingIds] = useState<Set<string>>(new Set());
+  // A decision that takes rows out of this list (Dec 10, owner: Undo "gets cut in an instant"): the row shows it's
+  // working (dimmed, its controls say so), then fades, and the rows below glide up into its place; a toast offers the
+  // way back. working → fading → gone, cleared when the refreshed lines arrive (the rows are gone from them by then).
+  const [workingIds, setWorkingIds] = useState<Set<string>>(new Set());
+  const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
+  const [fadingIds, setFadingIds] = useState<Set<string>>(new Set());
+  const [goneIds, setGoneIds] = useState<Set<string>>(new Set());
   const [linesSeen, setLinesSeen] = useState(data.lines);
   if (linesSeen !== data.lines) {
     setLinesSeen(data.lines);
-    setLeavingIds(new Set());
+    setGoneIds(new Set());
   }
+  const listRef = useRef<HTMLTableSectionElement>(null);
+  const cardsRef = useRef<HTMLUListElement>(null);
+  const armSlide = useSlideUp(listRef, 260);
+  const armCards = useSlideUp(cardsRef, 260);
   const [dialog, setDialog] = useState<{line: RunLine; kind: 'edited' | 'rejected'} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -178,7 +189,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   );
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const at = Math.min(page, pageCount);
-  const pageRows = rows.slice((at - 1) * pageSize, at * pageSize);
+  const pageRows = rows.slice((at - 1) * pageSize, at * pageSize).filter((l) => !goneIds.has(l.id));
   const sendUnits = data.stores.reduce((a, s) => a + s.sendUnits, 0);
   // A store's own numbers when one is open (Dec 9 plan, P1: no company figures in a store's view).
   const scoped = store ? (data.stores.find((s) => s.storeCode === store) ?? null) : null;
@@ -203,21 +214,49 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const decide = (ids: string[], decision: Decision, extra: {qty?: number; remark?: string} = {}, done?: () => void) => {
     setError(null);
     setNotice(null);
+    // Does this decision take the rows out of the list on screen?
+    const leaves = (filter === 'to_decide' && decision !== 'pending') || ((filter === 'decided' || filter === 'ready') && decision === 'pending');
+    const before = data.lines.filter((l) => ids.includes(l.id));
+    const add = (set: (f: (s: Set<string>) => Set<string>) => void) => set((s) => new Set([...s, ...ids]));
+    const drop = (set: (f: (s: Set<string>) => Set<string>) => void) => set((s) => new Set([...s].filter((k) => !ids.includes(k))));
+    add(setWorkingIds);
+    const startedAt = performance.now();
     start(async () => {
       const res = await decideRecommendationsAction({company: data.company, ids, decision, ...extra});
-      if (!res.ok) return setError(res.error);
+      if (!res.ok) {
+        drop(setWorkingIds);
+        return setError(res.error);
+      }
       setSelected(new Set());
       done?.();
+      await workMinimum(startedAt);
+      if (leaves) {
+        // Land first (the row says what happened, at full strength), then fade, then the rows below glide up.
+        add(setDoneIds);
+        drop(setWorkingIds);
+        if (!reducedMotion()) await new Promise((r) => setTimeout(r, 380));
+        add(setFadingIds);
+        if (!reducedMotion()) await new Promise((r) => setTimeout(r, 200 + Math.min(ids.length, 20) * 30));
+        armSlide();
+        armCards();
+        add(setGoneIds);
+      }
+      drop(setWorkingIds);
+      drop(setDoneIds);
+      drop(setFadingIds);
+      const one = before.length === 1 ? before[0] : null;
       if (decision === 'approved') {
-        // Approve (Dec 9 Motion page): the rows show "Approved" and fade, one after another (~30ms apart)
-        // when there are many, then leave as the list refreshes; one toast with Undo.
-        setLeavingIds(new Set(ids));
-        const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        await new Promise((r) => setTimeout(r, reduce ? 0 : 450 + Math.min(ids.length, 20) * 30));
-        const one = ids.length === 1 ? data.lines.find((l) => l.id === ids[0]) : null;
         const units = one ? (one.finalQty ?? one.suggested ?? 0) : 0;
         toast({kind: 'ok', text: one ? `Approved ${splitName(one.name).shade} · ${num(units)} ${units === 1 ? 'unit' : 'units'}` : `Approved ${num(res.changed)} ${res.changed === 1 ? 'line' : 'lines'}`, action: {label: 'Undo', onClick: () => decide(ids, 'pending')}});
-      } else setNotice(decision === 'pending' ? 'Back to decide.' : 'Saved.');
+      } else if (decision === 'pending') {
+        // Back to decide: say where it went, and offer the way back when it was a plain approve.
+        const wasApproved = before.length > 0 && before.every((l) => l.decision === 'approved');
+        toast({
+          kind: 'ok',
+          text: one ? `${splitName(one.name).shade} is back in To decide` : `${num(res.changed)} lines are back in To decide`,
+          ...(wasApproved ? {action: {label: 'Approve again', onClick: () => decide(ids, 'approved')}} : {}),
+        });
+      } else setNotice('Saved.');
       router.refresh();
     });
   };
@@ -535,7 +574,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         <th scope="col" className={cn(TH, DECIDE)}>Decision</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody ref={listRef}>
                       {pageRows.map((l, idx) => {
                         const canPick = data.canDecide && l.state === 'send' && l.decision === 'pending';
                         // All stores: a store header row opens each store's lines (the Store column repeated
@@ -543,7 +582,8 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         const newStore = !store && (idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode);
                         const storeLines = newStore ? rows.filter((x) => x.storeCode === l.storeCode).length : 0;
                         const storeUnits = newStore && filter === 'ready' ? rows.filter((x) => x.storeCode === l.storeCode).reduce((a, x) => a + (x.finalQty ?? x.suggested ?? 0), 0) : 0;
-                        const leaving = leavingIds.has(l.id);
+                        const busy = workingIds.has(l.id);
+                        const fading = fadingIds.has(l.id);
                         // The Ready to send list names each store and its lines, nothing to decide there.
                         const sq = newStore && filter !== 'ready' ? byStore.get(l.storeCode) : undefined;
                         const storeName = l.storeName ? titleName(l.storeName) : `Store ${l.storeCode}`;
@@ -554,7 +594,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                               // Dec 10 (owner: "make the line breaks (stores) more distinguishable"): each store opens
                               // with a band of page background above it, a store icon and its name in full ink, so the
                               // groups read apart at a glance.
-                              <tr className={cn('border-b border-border/60 bg-[color-mix(in_oklab,var(--muted)_70%,var(--card))]', idx > 0 && 'border-t-[10px] border-t-background')}>
+                              <tr data-flip-key={`store-${l.storeCode}`} className={cn('border-b border-border/60 bg-[color-mix(in_oklab,var(--muted)_70%,var(--card))]', idx > 0 && 'border-t-[10px] border-t-background')}>
                                 <th scope="colgroup" colSpan={7} className={cn('py-3 pr-6 pl-6 text-left text-sm font-semibold', idx > 0 && 'shadow-[inset_0_1px_0_var(--border)]')}>
                                   <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
                                     <span className="inline-flex flex-wrap items-center gap-x-2">
@@ -594,8 +634,14 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             )}
                             <tr
                               data-kept-id={l.id}
-                              style={leaving ? {transitionDelay: `${Math.min([...leavingIds].indexOf(l.id), 20) * 30}ms`} : undefined}
-                              className={cn('group/row relative cursor-pointer border-b border-border/50 transition-[background-color,opacity] duration-300 ease-out hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35 motion-reduce:transition-none', selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]', leaving && 'pointer-events-none opacity-40')}
+                              data-flip-key={l.id}
+                              style={fading ? {transitionDelay: `${Math.min([...fadingIds].indexOf(l.id), 20) * 30}ms`} : undefined}
+                              className={cn(
+                                'group/row relative cursor-pointer border-b border-border/50 transition-[background-color,opacity] duration-200 ease-out hover:bg-muted/35 has-[button[aria-expanded]:focus-visible]:bg-muted/35 motion-reduce:transition-none',
+                                selected.has(l.id) && 'bg-primary/[0.06] hover:bg-primary/[0.09]',
+                                busy && !fading && 'pointer-events-none opacity-60',
+                                fading && 'pointer-events-none opacity-0',
+                              )}
                             >
                               <td className={cn(TD, 'relative z-10 pl-6')}>
                               </td>
@@ -629,12 +675,16 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} note={l.decision === 'pending' ? noteOf(l) : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                               </td>
                               <td className={cn(TD, DECIDE, 'relative z-10')}>
-                                {leaving ? (
+                                {doneIds.has(l.id) && l.decision === 'pending' ? (
                                   <span className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium" style={{color: 'var(--status-good)', background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
                                     <Check className="size-3.5" aria-hidden /> Approved
                                   </span>
+                                ) : doneIds.has(l.id) ? (
+                                  <span className="inline-flex h-7 items-center gap-1 rounded-full bg-muted px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
+                                    <RotateCcw className="size-3.5" aria-hidden /> Back to To decide
+                                  </span>
                                 ) : (
-                                <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                                <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} busy={workingIds.has(l.id)} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                                 )}
                               </td>
                             </tr>
@@ -647,7 +697,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 </Tooltip.Provider>
                 {/* Phone (stock tables audit, Dec 9): the table was 871px in a 358px box, with Send and
                     Approve off screen. People decide one line at a time, so each line is a card. */}
-                <ul aria-label="Restock lines" className="flex flex-col border-t border-border/60 md:hidden">
+                <ul ref={cardsRef} aria-label="Restock lines" className="flex flex-col border-t border-border/60 md:hidden">
                   {pageRows.map((l, idx) => {
                     const newStore = idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode;
                     const sq = newStore ? byStore.get(l.storeCode) : undefined;
@@ -674,7 +724,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                             )}
                           </li>
                         )}
-                        <li data-kept-id={l.id} className={cn('relative flex cursor-pointer flex-col gap-2.5 border-b border-border/50 px-4 py-3.5 transition-colors duration-150 active:bg-muted/40', selected.has(l.id) && 'bg-primary/[0.06]')}>
+                        <li data-kept-id={l.id} data-flip-key={l.id} className={cn('relative flex cursor-pointer flex-col gap-2.5 border-b border-border/50 px-4 py-3.5 transition-[background-color,opacity] duration-200 active:bg-muted/40', workingIds.has(l.id) && !fadingIds.has(l.id) && 'pointer-events-none opacity-60', fadingIds.has(l.id) && 'pointer-events-none opacity-0', selected.has(l.id) && 'bg-primary/[0.06]')}>
                           <div className="flex items-start gap-3">
                             <div className="min-w-0 flex-1 text-sm">
                               <LineName line={l} reason={null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
@@ -694,7 +744,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                 <SendValue line={l} canPick={canPick} pending={pending} onEdit={() => setDialog({line: l, kind: 'edited'})} note={l.decision === 'pending' ? noteOf(l) : null} working={<Working line={l} months={run.months} lastYear={run.lastYear} />} />
                               </span>
                             </span>
-                            <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
+                            <DecisionCell line={l} reason={reason} canDecide={data.canDecide} pending={pending} busy={workingIds.has(l.id)} onApprove={() => decide([l.id], 'approved')} onUndo={() => decide([l.id], 'pending')} onDialog={(kind) => setDialog({line: l, kind})} />
                           </div>
                           <p className="text-xs text-muted-foreground tabular-nums">
                             Last year {l.need == null ? '—' : num(l.need)} · On hand {l.onHand == null ? 'blank' : num(l.onHand)}
@@ -883,11 +933,14 @@ function DecisionCell({
   onApprove,
   onUndo,
   onDialog,
+  busy = false,
 }: {
   line: RunLine;
   reason: string | null;
   canDecide: boolean;
   pending: boolean;
+  /** This row's decision is being saved (Dec 10): the controls say so instead of acting again. */
+  busy?: boolean;
   onApprove: () => void;
   onUndo: () => void;
   onDialog: (kind: 'edited' | 'rejected') => void;
@@ -908,6 +961,14 @@ function DecisionCell({
     return (
       <span className="flex justify-end whitespace-nowrap" title="Nothing to send.">
         <ToneChip tone={null}>Has enough</ToneChip>
+      </span>
+    );
+  }
+  if (busy) {
+    return (
+      <span role="status" className="flex items-center justify-end gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+        {l.decision === 'pending' ? 'Saving…' : 'Moving back to To decide…'}
       </span>
     );
   }

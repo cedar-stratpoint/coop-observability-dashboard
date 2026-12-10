@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: Undo and Approve land, fade and let the rows glide up (Dec 10)
+
+Owner: "Make Undo have a smooth animation and good feedback… The list also gets cut in an instant." A decision that takes
+rows out of the list on screen (Undo in Ship or Decided, Approve in To decide) now: shows the row working (dimmed, its
+controls read "Moving back to To decide…" / "Saving…" with a spinner, at least 450ms) → lands at full strength with its
+result ("Back to To decide" or "Approved") → fades → the rows below, store groups included, glide up into the space
+(useSlideUp). A toast confirms it: "Brown Sugar is back in To decide" with **Approve again**, or "Approved … " with
+**Undo**. Reduced motion: no movement, the toast stays. In the All view nothing leaves, so rows just update.
 ## Unreleased — Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (Dec 10)
 
 Owner 2026-12-10: "ung Gross sa lazada may tooltip (Lazada Revenue Data) — eto ung current na computation natin ng net, ililipat sa
