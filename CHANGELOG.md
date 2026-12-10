@@ -8,6 +8,34 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: Undo and Approve land, fade and let the rows glide up (Dec 10)
+
+Owner: "Make Undo have a smooth animation and good feedback… The list also gets cut in an instant." A decision that takes
+rows out of the list on screen (Undo in Ship or Decided, Approve in To decide) now: shows the row working (dimmed, its
+controls read "Moving back to To decide…" / "Saving…" with a spinner, at least 450ms) → lands at full strength with its
+result ("Back to To decide" or "Approved") → fades → the rows below, store groups included, glide up into the space
+(useSlideUp). A toast confirms it: "Brown Sugar is back in To decide" with **Approve again**, or "Approved … " with
+**Undo**. Reduced motion: no movement, the toast stays. In the All view nothing leaves, so rows just update.
+## Unreleased — Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (Dec 10)
+
+Owner 2026-12-10: "ung Gross sa lazada may tooltip (Lazada Revenue Data) — eto ung current na computation natin ng net, ililipat sa
+gross; tas ung net tlga ng lazada ung tapyas na pati fees" + "pero may tooltip pa rin". Where Lazada is read live (custom dates, All time,
+the week view): **Gross** = Σ (`price` − `voucher_seller`), what Net was until today (= Seller Center's Revenue); **Net** = the payout,
+Σ the `/finance/transaction/details/get` lines of each counted order (`order_no` = `order_id`). Decision: the voucher credit lines (Item
+Price Credit + Promotional Charges Vouchers + LazCoins Discount) equal the gross for 111/111 Nov 2026 orders, so Net − Gross is exactly
+the fee lines, no double count; an order whose lines are not posted yet counts at its gross and is flagged pending (no estimate); lines
+with no order (Withholding Tax) stay out, while Sponsored Affiliates and Buyer Review Incentive carry an order and count as sale fees.
+Each value has its own ⓘ: Gross = order price − Zoomy's vouchers & LazCoins; Net = Gross − sale fees − shipping Zoomy pays − programs
+(360 Boost, Free Shipping Max, LazCoins), with "N orders (₱X) — Lazada fees not posted yet". Stored digests have no split, so there Net
+= Gross and the ⓘ says so; stored Lazada digest rows are mapped to the same shape (Gross = their revenue, price − voucher; their
+stored list price only behind the Gross ⓘ, never shown as Gross). Net totals that include Shopee say "Shopee: before fees until the
+My Orders upload". Real Nov 2026: Gross ₱39,187.78, Net ₱19,214.32. The finance API refuses ranges of 180 days or more, so the
+reader asks in 170-day chunks (from the first day to today or the last day + 60 days); a finance failure keeps the orders, Net = Gross.
+Cache key `lazada-live-orders-v3`. Not changed: the Health Report P&L and Ask Coop (they do not read the live reader). **AOV** (owner
+picked option A): what the customer paid ÷ orders. Only Lazada changes basis: its AOV uses Gross (price − Zoomy vouchers), so it stays
+as before instead of halving to payout ÷ orders. Every other channel keeps revenue ÷ orders (their gross is before discounts, a
+list-price figure, so it is not what the customer paid). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
+
 ## Unreleased — Restock lists: each store reads apart (Dec 10)
 
 Owner: "make the line breaks (stores) more distinguishable so it's easier to see." In the all-stores line lists (Ship's
