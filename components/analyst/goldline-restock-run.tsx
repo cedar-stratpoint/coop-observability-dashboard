@@ -101,7 +101,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const {leave} = useReturnTrip('restock');
   // A store opens on what's left to decide, or on all its lines once nothing is (Dec 9 plan, P1).
   const storePending = store ? data.lines.some((l) => l.state === 'send' && l.decision === 'pending') : true;
-  const defaultFilter: Filter = store && !storePending ? 'all' : 'to_decide';
+  // Judged when the store opens, not after each decision (Dec 10 QA stories): deciding the last line used to flip the
+  // view to All, so the rows that had just faded out came back and "All N lines decided" never showed.
+  const [opened, setOpened] = useState({store, pending: storePending});
+  if (opened.store !== store) setOpened({store, pending: storePending});
+  const openedPending = opened.store === store ? opened.pending : storePending;
+  const defaultFilter: Filter = store && !openedPending ? 'all' : 'to_decide';
   const filter: Filter = (Object.hasOwn(FILTER_KEYS, lp.show) ? lp.show : defaultFilter) as Filter;
   const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
   const setPage = (n: number) => setLp({page: String(n)});
@@ -459,7 +464,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                           {key: 'units', dot: 'var(--muted-foreground)', value: num(readyUnits), label: readyUnits === 1 ? 'unit' : 'units'},
                         ]
                       : [
-                          {key: 'decide', dot: 'var(--sheet-2)', value: num(counts.to_decide), label: `to decide${data.toDecide > counts.to_decide ? ` of ${num(data.toDecide)}` : ''}`},
+                          {key: 'decide', dot: 'var(--sheet-2)', value: num(counts.to_decide), label: `to decide${counts.decided > 0 ? ` of ${num(counts.to_decide + counts.decided)}` : ''}`}, // this store's lines (was the company's to-decide count)
                           {key: 'units', dot: 'var(--muted-foreground)', value: num(scoped ? scoped.sendUnits : 0), label: 'units to send'},
                         ]),
                     ...(data.newerCounts.includes(store) ? [{key: 'newer', dot: 'var(--status-warn)', value: '', label: 'Sent a newer count', tone: 'warn' as const}] : []),
@@ -539,14 +544,17 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                   compact
                   title={`All ${num(counts.decided)} ${counts.decided === 1 ? 'line' : 'lines'} decided`}
                   body={
-                    data.toOrder.lines > 0
-                      ? `${num(readyUnits)} ${readyUnits === 1 ? 'unit' : 'units'} to ${num(data.toOrder.stores)} ${data.toOrder.stores === 1 ? 'store' : 'stores'}, ready for their purchase orders.`
+                    // This store's lines and order (Dec 10 QA stories): it mixed the store's units with the company's store
+                    // count, and its button ordered every store.
+                    counts.ready > 0
+                      ? `${num(readyUnits)} ${readyUnits === 1 ? 'unit' : 'units'} ready for ${scoped?.name ? titleName(scoped.name) : `store ${store}`}'s purchase order.`
                       : 'Every approved line is on a purchase order.'
                   }
                 >
-                  {data.toOrder.lines > 0 && data.canDecide ? (
-                    <Button onClick={() => makeOrders(null)} disabled={pending}>
-                      <ClipboardList className="size-4" /> Make purchase orders
+                  {counts.ready > 0 && data.canDecide ? (
+                    <Button onClick={() => makeOrders(store)} disabled={pending}>
+                      <ClipboardList className="size-4" /> Make {scoped?.name ? titleName(scoped.name) : `store ${store}`}&apos;s order
+                      <span className="tabular-nums opacity-75">· {num(counts.ready)} {counts.ready === 1 ? 'line' : 'lines'}</span>
                     </Button>
                   ) : (
                     <Link href="/stock/orders" className={buttonVariants({variant: 'outline'})}>
