@@ -23,8 +23,11 @@ Each value has its own ⓘ: Gross = order price − Zoomy's vouchers & LazCoins;
 stored list price only behind the Gross ⓘ, never shown as Gross). Net totals that include Shopee say "Shopee: before fees until the
 My Orders upload". Real Nov 2026: Gross ₱39,187.78, Net ₱19,214.32. The finance API refuses ranges of 180 days or more, so the
 reader asks in 170-day chunks (from the first day to today or the last day + 60 days); a finance failure keeps the orders, Net = Gross.
-Cache key `lazada-live-orders-v3`. Not changed: the Health Report P&L and Ask Coop (they do not read the live reader); Lazada **AOV**
-now reads payout ÷ orders (flagged for the owner). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
+Cache key `lazada-live-orders-v3`. Not changed: the Health Report P&L and Ask Coop (they do not read the live reader). **AOV** (owner
+picked option A): Gross ÷ orders, what the customer paid, on every Sales AOV (rollup, tiles, Compare channels, Over time, range totals),
+revenue where a channel has no gross; so Lazada AOV stays as before (not payout ÷ orders), Shopee is unchanged (gross = revenue), and
+Offline and Website AOV now use their gross (Offline: POS subtotal before discounts; Website: Σ line price × quantity, before discounts,
+without shipping and tax). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
 
 ## v1.43.3 (Dec 10): placeholder supply removed: warehouse stock, production and delivery days (prod release)
 

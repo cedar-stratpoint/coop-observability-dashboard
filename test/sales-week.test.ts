@@ -52,7 +52,7 @@ describe('weekMetrics', () => {
     const t = weekTotals(m, ['offline']);
     expect(t.net).toBe(3_000);
     expect(t.gross).toBe(11_000);
-    expect(t.aov).toBe(10_000);
+    expect(t.aov).toBe(11_000); // AOV = Gross ÷ orders, what the customer paid (owner 2026-12-10), never after event costs
   });
 
   it('builds Shopee from the daily facts on every week (orders, never Buyers)', () => {
@@ -114,7 +114,7 @@ describe('Lazada live on the week view (owner 2026-12-10: the week showed Gross 
     expect(revenueFor({revenue: lz!.revenue, gross: lz!.gross}, 'gross')).toBeGreaterThan(revenueFor({revenue: lz!.revenue, gross: lz!.gross}, 'net')!);
     expect(lz?.orders).toBe(14);
     expect(lz?.units).toBe(21);
-    expect(lz?.aov).toBe(300);
+    expect(lz?.aov).toBe(350); // Gross (price − voucher) ÷ orders, not the payout
   });
   it('keeps the digest when live is missing or does not cover the week (API down, token expired)', () => {
     expect(weekMetrics(oldDigest, src).channels.lazada?.gross).toBe(4_000);

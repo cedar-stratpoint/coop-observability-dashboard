@@ -15,6 +15,7 @@ import {inRange, listPriceOf, periodDays, storedLazadaDay, sumFees, websiteRange
 import {offlineCompareMetrics} from './pos-sales-compute';
 import {offlineEventCosts, type EventCostRow} from './offline-event-costs';
 import {overlayShopeeFacts} from './shopee-facts-overlay';
+import {orderValue} from './period-rollup';
 import {periodKind} from './week';
 import {weekLabel} from './sales-week-nav';
 import type {ChannelWeek, WeekChannel, WeekMetrics, WeekSlot} from './sales-week-totals';
@@ -84,7 +85,7 @@ export function liveLazadaWeek(live: WeekSources['lazadaLive'], minDay: string, 
     units += d.units;
   }
   const revenue = net / 100;
-  return {revenue, gross: gross / 100, orders, units, aov: orders ? round2(revenue / orders) : null, fees: sumFees(days), listPrice: listPriceOf(days, gross / 100)};
+  return {revenue, gross: gross / 100, orders, units, aov: orders ? round2(gross / 100 / orders) : null, fees: sumFees(days), listPrice: listPriceOf(days, gross / 100)};
 }
 
 /**
@@ -118,7 +119,12 @@ export function weekMetrics(row: DigestArchiveRow, src: WeekSources): WeekMetric
       offline = {...m, eventCosts: offlineEventCosts(src.eventCostRows, days.min, days.max)};
     }
   }
-  const channels: Record<WeekChannel, ChannelWeek | null> = {shopee, lazada, website, offline};
+  // AOV = Gross ÷ orders, what the customer paid (owner 2026-12-10, option A); revenue where a channel has no gross this week.
+  const withAov = (c: ChannelWeek | null): ChannelWeek | null => {
+    const v = c && orderValue(c);
+    return c && v != null && c.orders ? {...c, aov: round2(v / c.orders)} : c;
+  };
+  const channels: Record<WeekChannel, ChannelWeek | null> = {shopee: withAov(shopee), lazada: withAov(lazada), website: withAov(website), offline: withAov(offline)};
   return {from: row.window_from, to: row.window_to, label: weekLabel(row), channels};
 }
 
