@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Motion pass, part 1: rows land before they leave (shared), Flags and Uploads (Dec 10)
+
+Owner liked Restock's Undo/Approve ("I like this animation and behavior… audit which ones act similar"). The audit listed
+where Coop Nichido rows jump or save silently; this is the first part.
+- **Shared (`leaving.ts`):** `land(keys, label)` shows what happened ("Cleared") at full strength for 380ms before the
+  row leaves, and `restore` (Undo) now unfolds a row back into place instead of popping it in. Every page using
+  `useLeaving` gets the unfold; pages adopt `land` one by one.
+- **Flags:** Clear, Clear all and Use / Keep ₱ land ("✓ Cleared", "✓ ₱150 kept") before folding away. **Use / Keep now
+  has Undo** (takes the price pick back). **Reopen** in Handled no longer vanishes: it works, lands "✓ Back in To do",
+  folds, and offers Undo (clear again) for a plain flag.
+- **Uploads, a scan's pages:** deleting a page folds its row out (the rows below glide up) and a toast says which page
+  went; it used to vanish on refresh with no word. **Change BA** keeps the BA cards as they were until the save lands,
+  then glides each to its new group, with "N forms now under <BA>".
+- Rule updated in the coop-design skill (process, land, then leave).
+
 ## Unreleased — Restock: skeletons drawn from today's pages; landed chip names the real decision (Dec 10)
 
 - Owner: clicking a store showed an inconsistent skeleton. The store's skeleton still drew the old four-tile summary.
