@@ -48,7 +48,7 @@ const ARROW =
 // The shared Nichido frame, so the title stays put as you move through the drawer (Dec 3 UI/UX laws audit, 09).
 const PAGE = `${GL_PAGE} min-w-0 *:min-w-0`;
 const HOW_IT_WORKS =
-  "Lines approved on the Restock run ship from the warehouse when the PO is made. When stock arrives, fill in the received section; it counts as delivered in the next form vs. sales check.";
+  "Lines approved on the Restock run ship when the PO is made. When stock arrives, fill in the received section; it counts as delivered in the next form vs. sales check.";
 
 /** A thin received-vs-lines bar plus its count. */
 function ReceivedMeter({received, lines}: {received: number; lines: number}) {

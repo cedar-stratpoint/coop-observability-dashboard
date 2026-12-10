@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.43.3 (Dec 10): placeholder supply removed: warehouse stock, production and delivery days (prod release)
+
+Owner 2026-12-10: "They don't have warehouse stock… we would only want to track if a store has enough product stock to
+sustain it." Every supply figure on prod was still the Oct 7 placeholder (263 warehouse counts, 56 production lines, 5
+store delivery times and the defaults, `is_sample`, never edited), and Restock was capping 72 suggestions to them. Only
+this removal is released; the stock-page redesign on staging stays there.
+- **Inventory:** no Warehouse short or Produce soon tiles, no Warehouse column, no Supply settings or "Edit warehouse
+  stock". **Ship by** is the store's run-out date; Ship now = out or running out today. On the way has no arrival date and
+  a shipment can be cancelled until it's received.
+- **Record shipment:** no warehouse figure, no limit on units, no arrival estimate.
+- **Restock:** no warehouse cap, no "warehouse short" marks or sample-data banner; each store is suggested what it needs.
+- **Purchase orders:** a line stays changeable until what arrived is recorded (it used to lock at its estimated arrival).
+- **SQL:** p18 (already applied on prod) and **p19** (`supabase/nichido/p19_remove_placeholder_supply.sql`):
+  `record_shipment` has no warehouse check or decrement and sets arrival = sent day, `cancel_shipment` works while in
+  transit, `decide_recommendations` has no over_warehouse check. The tables stay, unused.
+
 ## v1.43.2 (2026-12-10): Sales shows when new dates load; Custom range under All time; week view's Lazada Gross / Net live (prod release)
 
 Ships the two entries below (loading fix: !339 develop, !340 staging; Lazada live on the week view: !342 develop, !343 staging).

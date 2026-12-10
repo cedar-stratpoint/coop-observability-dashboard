@@ -186,11 +186,10 @@ function LineStatus({line: l}: {line: RestockItemData['lines'][number]}) {
       </span>
     );
   if (l.state === 'covered')
-    return l.warehouseShort ? <ToneChip tone="var(--status-warn)">Warehouse has none to spare</ToneChip> : <>Good for the window</>;
+    return <>Good for the window</>;
   return (
     <span className="flex flex-wrap items-center gap-1">
       {l.decision ? <ToneChip tone={DECISION[l.decision].tone}>{DECISION[l.decision].label}</ToneChip> : <ToneChip tone={null}>Preview</ToneChip>}
-      {l.warehouseShort && <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip>}
     </span>
   );
 }
@@ -207,7 +206,6 @@ function Working({line: l, lastYear}: {line: ItemStoreLine; lastYear: string[]})
       {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''}, plus {num(safety)} safety ={' '}
       <span className="font-semibold text-foreground">{num(raw)}</span>
       {raw === 0 && ', so the store is good for the window'}.
-      {l.warehouseShort && ` The warehouse can't cover every store, so this store's share is ${num(l.suggested ?? 0)}.`}
       {(l.decision === 'edited' || l.decision === 'rejected') && ` The owner ${l.decision === 'edited' ? `changed it to ${num(l.finalQty ?? 0)}` : 'rejected it'}${l.remark ? `: "${l.remark}"` : ''}.`}
     </p>
   );
