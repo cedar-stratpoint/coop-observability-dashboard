@@ -118,7 +118,8 @@ export function StepStrip({page, jobs, className}: {page: StepPage; jobs: StockJ
  * filled in Decide green, opening that store on Restock (or Restock for every store).
  */
 export function NextDecide({store}: {store: string | null}) {
-  const s = STEPS[1];
+  // By key: STEPS[1] became Check when it got its own step (Dec 10), which painted this plum with a 2.
+  const s = STEPS.find((x) => x.key === 'decide') ?? STEPS[2];
   const href = store ? `/stock/restock?store=${encodeURIComponent(store)}` : '/stock/restock';
   const label = store ? `Next: Decide for ${store}` : 'Next: Decide on Restock';
   return (
