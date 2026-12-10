@@ -7,6 +7,15 @@ import {applyRun, ORDERS_TABLE, planFile} from '../src/shopee-import/pipeline';
 import {isSnapshotType, SNAPSHOT_TYPES, TABLE} from '../src/shopee-import/snapshot';
 import {BUYER_MARKER, ORDERS_HEADER, ordersFile, type FixtureOrder} from './support/shopee-orders-fixture';
 import {FakeStore} from './support/shopee-fake-store';
+import {salesOverviewFile, week} from './support/shopee-fixture';
+
+/** What the view marketplace_orders_daily returns from the fake: per day, the row of the newest ACCEPTED orders import (accepted_at order). */
+function newestOrdersByDay(store: FakeStore): Map<string, {importId: string; row: Record<string, unknown>}> {
+  const out = new Map<string, {importId: string; row: Record<string, unknown>}>();
+  for (const r of store.runs.filter((x) => x.status === 'accepted' && x.reportType === 'orders').sort((x, y) => x.acceptedSeq - y.acceptedSeq))
+    for (const row of store.snapshotRows.get(r.importId)?.records ?? []) out.set(String(row.day), {importId: r.importId, row});
+  return out;
+}
 
 const NAME = 'Order.all.20261101_20261103.xlsx';
 const TODAY = '2026-12-10';
@@ -116,16 +125,46 @@ describe('planFile → applyRun for an orders file', () => {
     expect(applied).toMatchObject({ok: true, receipt: {reportType: 'orders', summary: {gross: 580, net: 467}}});
     expect(store.runs[0].status).toBe('accepted');
   });
-  it('the same file again is already loaded; a rejected file records failures only', async () => {
+  it('a rejected file records failures only', async () => {
     const store = new FakeStore();
-    const bytes = await ordersFile(ORDERS);
-    const first = await planFile({store, bytes, filename: NAME, today: TODAY});
-    if (first.status !== 'staged_report') throw new Error('expected staged');
-    await applyRun(store, first.importId);
-    expect((await planFile({store, bytes, filename: NAME, today: TODAY})).status).toBe('already_loaded');
     const bad = await planFile({store, bytes: Buffer.from('junk'), filename: 'Order.all.20261101_20261102.xlsx', today: TODAY});
     expect(bad.status).toBe('rejected');
     expect(JSON.stringify(store.runs)).not.toContain(BUYER_MARKER);
+  });
+  // Shopee's My Orders export has no real timestamp: an unchanged range re-exports byte-identical. Never "already loaded" (review 2026-12-10).
+  it('identical bytes twice: both staged and accepted, and the second wins per day', async () => {
+    const store = new FakeStore();
+    const bytes = await ordersFile(ORDERS);
+    const ids: string[] = [];
+    for (let k = 0; k < 2; k++) {
+      const o = await planFile({store, bytes, filename: NAME, today: TODAY});
+      expect(o.status).toBe('staged_report');
+      if (o.status !== 'staged_report') throw new Error('expected staged');
+      expect((await applyRun(store, o.importId)).ok).toBe(true);
+      ids.push(o.importId);
+    }
+    expect(store.runs.map((r) => r.status)).toEqual(['accepted', 'accepted']);
+    expect(newestOrdersByDay(store).get('2026-11-01')?.importId).toBe(ids[1]);
+  });
+  it('A, then B, then A again ends on A for a day that changed and changed back', async () => {
+    const store = new FakeStore();
+    const a = await ordersFile(ORDERS);
+    const b = await ordersFile(ORDERS.map((o) => (o.id === 'A2' ? {...o, serviceFee: 99} : o)));
+    for (const bytes of [a, b, a]) {
+      const o = await planFile({store, bytes, filename: NAME, today: TODAY});
+      if (o.status !== 'staged_report') throw new Error('expected staged');
+      await applyRun(store, o.importId);
+    }
+    expect(newestOrdersByDay(store).get('2026-11-01')?.row.service_fee).toBe(58);
+  });
+  it('other report types still dedupe an accepted file by its bytes', async () => {
+    const store = new FakeStore();
+    const name = 'sales_overview_20261012-20261018.xlsx';
+    const bytes = await salesOverviewFile(week('2026-10-12', [1, 2, 3, 4, 5, 6, 7]));
+    const o = await planFile({store, bytes, filename: name, today: TODAY});
+    if (o.status !== 'staged') throw new Error('expected staged');
+    await applyRun(store, o.importId);
+    expect((await planFile({store, bytes, filename: name, today: TODAY})).status).toBe('already_loaded');
   });
   it('the committed fixture keeps the real 60 headers', () => {
     expect(ORDERS_HEADER).toHaveLength(60);

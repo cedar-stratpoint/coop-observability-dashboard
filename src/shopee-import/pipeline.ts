@@ -211,11 +211,12 @@ export const ORDERS_TABLE = 'marketplace_order_day_observations';
  * My Orders (plan 2026-12-10): staged whole like a snapshot (the app reads the newest accepted import per day, view marketplace_orders_daily),
  * accepted by one status flip. `onlyNew` does not apply (a newer file restates its days: fees on in-flight orders change). The original file is
  * NEVER kept (it is full of buyer data), and `checks` holds day totals only.
+ * NO dedupe by sha: Shopee's My Orders file carries no real timestamp, so an unchanged range re-exports byte-identical. Every orders file is
+ * staged and accepted as a new import (the newest accepted wins per day), so A, then B, then A again ends on A, and a re-export is never
+ * "already loaded" (the accepted-file unique index excludes orders, supabase/shopee_orders.sql).
  */
 async function planOrders(i: PlanInput, filenamePeriod: {from: string; to: string} | null): Promise<PlanOutcome> {
   const sha = sha256Of(i.bytes);
-  const already = await i.store.findAcceptedBySha('orders', sha);
-  if (already) return {status: 'already_loaded', filename: i.filename, importId: already.importId};
   const read = await readOrders(i.bytes, filenamePeriod, i.today);
   if (!read.ok) {
     const importId = await i.store.createRun({

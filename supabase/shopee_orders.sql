@@ -24,6 +24,13 @@ end $$;
 alter table public.import_runs add constraint import_runs_report_type_check
   check (report_type in ('sales_overview', 'product_overview', 'traffic', 'sku_detail', 'ads', 'orders'));
 
+-- 1b. An orders file may be accepted again with the same bytes. Shopee's My Orders export has no real timestamp (docProps fixed to 2006), so
+--     re-exporting an unchanged range is byte-identical; each re-export is a new accepted import and the newest wins per day (A, B, A ends on
+--     A). The one-accepted-file-per-sha index therefore excludes orders; it is unchanged for every other report type.
+drop index if exists public.import_runs_accepted_file_uq;
+create unique index if not exists import_runs_accepted_file_uq on public.import_runs (report_type, channel, sha256)
+  where status = 'accepted' and report_type <> 'orders';
+
 -- 2. Per PH day (Order Creation Date) of one My Orders import. Money in pesos.
 --    Counted orders = every order except Cancelled, Unpaid and a completed return/refund.
 --    gross = Σ Product Subtotal; vouchers = Zoomy-funded (seller voucher + coin cashback by seller + seller bundle discount);
@@ -44,14 +51,15 @@ create table if not exists public.marketplace_order_day_observations (
   primary key (import_id, day)
 );
 
--- 3. Per day, the newest accepted import wins (the traffic pattern in shopee_weekly_reports.sql).
+-- 3. Per day, the newest ACCEPTED import wins (the traffic pattern in shopee_weekly_reports.sql), ordered by accepted_at only: the importer never
+--    sets exported_at for orders (the file has no real timestamp), and import_id breaks an exact tie.
 create or replace view public.marketplace_orders_daily as
   select distinct on (o.day) o.day, o.orders, o.cancelled_orders, o.units, o.gross, o.vouchers, o.service_fee, o.shipping, o.net,
          o.pending_fee_orders, r.import_id, r.accepted_at as captured_at
   from public.marketplace_order_day_observations o
   join public.import_runs r using (import_id)
   where r.status = 'accepted' and r.channel = 'shopee' and r.report_type = 'orders'
-  order by o.day, r.exported_at desc nulls last, r.accepted_at desc;
+  order by o.day, r.accepted_at desc, r.import_id desc;
 
 alter table public.marketplace_order_day_observations enable row level security;
 revoke all on public.marketplace_order_day_observations, public.marketplace_orders_daily from anon, authenticated;

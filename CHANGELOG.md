@@ -23,7 +23,9 @@ keeps the Business Insights figure as Gross with Net = Gross, and the ⓘ says s
 
 - **Importer:** `Order.all.<from>_<to>.xlsx` is a new report type `orders` (`src/shopee-import/orders.ts`): the first worksheet,
   by header, only the ID, status, date, money and Quantity columns; buyer columns are never read and the file is never kept. Every
-  day of the file's period gets a row (zeros too); days outside it or from today on are dropped. The real November file adds up to
+  day of the file's period gets a row (zeros too); days outside it or from today on are dropped. No dedupe by file hash for orders:
+  Shopee's export has no real timestamp, so an unchanged range re-exports byte-identical; every file is accepted as a new import and
+  the newest wins per day (a day that changes and changes back ends right). The real November file adds up to
   250 orders · Gross ₱111,391.00 · vouchers ₱3,850.00 · Service Fee ₱12,917.00 · shipping ₱0 · Net ₱94,624.00 (checked locally,
   not committed).
 - **SQL** `supabase/shopee_orders.sql` (apply by hand, local → staging → PROD): `marketplace_order_day_observations`, view
