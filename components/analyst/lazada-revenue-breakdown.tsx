@@ -7,7 +7,7 @@ import {InfoPop} from './info-tip';
 import {lazadaGrossSteps, lazadaNetSteps} from '../../src/lazada-tip';
 import type {LazadaFees} from '../../src/custom-range';
 
-const peso = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString('en-PH', {maximumFractionDigits: 0})}`;
+const peso = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`; // centavos, so every step adds up to the cent (owner 2026-12-10)
 
 const Step = ({label, value}: {label: string; value: number}) => (
   <tr className="text-muted-foreground"><td className="py-0.5 pr-2">{label}</td><td className="whitespace-nowrap py-0.5 text-right">{peso(value)}</td></tr>
