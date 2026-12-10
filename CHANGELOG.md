@@ -8,6 +8,34 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Placeholder supply removed: warehouse stock, production and delivery days (Dec 10)
+
+Owner 2026-12-10: "They don't have warehouse stock, and I really don't remember this being mentioned… we would only want
+to track if a store has enough product stock to sustain it." Justin uses prod, where every supply figure was still the
+Oct 7 placeholder (263 warehouse counts, 56 production lines, 5 store delivery times, defaults; `is_sample`, never edited).
+- **Inventory:** no Warehouse column, no Warehouse short / Make more soon pills, no Produce by, no Supply settings, no
+  "Edit warehouse stock". **Send by** is the store's run-out date (no delivery days); "Send today" = out or running out
+  today. On the way shows the day each shipment was sent.
+- **Record shipment:** no "In the warehouse" figure and no limit on units.
+- **Restock:** no warehouse cap anywhere (run, product page); no "capped", "Warehouse short" or sample-data pill.
+- **Orders:** no arrival estimate: a sent order is "to record" until what arrived is recorded; the column is **Sent**.
+  The Receive step counts every sent line not yet recorded.
+- **SQL p19** (`supabase/nichido/p19_remove_placeholder_supply.sql`, applied on Nichido Staging): `record_shipment` has
+  no warehouse check or decrement and sets arrival = sent day; `cancel_shipment` works while in transit and doesn't touch
+  a warehouse; `decide_recommendations` has no over_warehouse check. Tables kept, unused (undoable). Checked in rolled-back
+  transactions: 500 units shipped and cancelled the same day, an edit to 999 saved.
+- `getGlSupplyRef`, `setWarehouseStock`, `saveSupplySettings` and their actions removed. Nichido plan and feature
+  registry record the decision (F11's warehouse rule dropped).
+- Housekeeping: `goldline-restock-item.tsx` back to the repo's single-quote style (a formatter run in #1031 had switched it).
+## Unreleased — Sales week view: Lazada Gross / Net live from the API, like custom dates (Dec 10)
+
+Owner 2026-12-10: "ung nov 30 to dec 6 same ung gross and net ng lazada pero pag custom day sa picker lumalabas ung totoong gross and net".
+The week view took Lazada from the weekly digest; digests built before the backend formula change (coop-pipeline #54/#55) carry the old
+revenue (= price) and no per-day gross, so Gross fell back to revenue and equalled Net, while custom dates read Lazada live. The week view
+now reads Lazada live for its 5 weeks (one `getLazadaLive` call, the custom-dates reader) and uses it for any week the live days cover;
+the digest stays the fallback, and ads/ROAS stay from the digest. Plan: `knowledge/tasks/2026-12-10-week-view-lazada-live-plan.md`.
+
+
 ## Unreleased — Step hover stands out again (Dec 10)
 
 Owner: "the hover state should at least be distinguishable." The filled resting colour had overridden the hover rule, so a

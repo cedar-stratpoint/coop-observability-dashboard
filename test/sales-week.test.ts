@@ -98,3 +98,32 @@ describe('weekSeries', () => {
     expect(s.map((x) => weekTotals(x.metrics, ['lazada']).net)).toEqual([null, null, null, 2_000, 4_000]);
   });
 });
+
+describe('Lazada live on the week view (owner 2026-12-10: the week showed Gross = Net, a custom range of the same days did not)', () => {
+  // An old-formula digest: revenue = price (₱4,000), no per-day gross, so the digest alone gives Gross = Net.
+  const oldDigest = weekRow('2026-11-30', {lazada: [4_000, 10]});
+  // Live from the API for Nov 30 to Dec 6: each day price ₱700, seller voucher ₱100 → Net ₱600.
+  const liveDays = days('2026-11-30').map((day) => ({day, revenue: 600, gross: 700, orders: 2, units: 3}));
+  const withLive: WeekSources = {...src, lazadaLive: {fromDay: '2026-11-02', toDay: '2026-12-06', days: liveDays}};
+
+  it('uses the live days when they cover the week: Gross > Net, the same figures a custom range of those 7 days shows', () => {
+    const lz = weekMetrics(oldDigest, withLive).channels.lazada;
+    expect(lz?.gross).toBe(4_900);
+    expect(lz?.revenue).toBe(4_200);
+    expect(revenueFor({revenue: lz!.revenue, gross: lz!.gross}, 'gross')).toBeGreaterThan(revenueFor({revenue: lz!.revenue, gross: lz!.gross}, 'net')!);
+    expect(lz?.orders).toBe(14);
+    expect(lz?.units).toBe(21);
+    expect(lz?.aov).toBe(300);
+  });
+  it('keeps the digest when live is missing or does not cover the week (API down, token expired)', () => {
+    expect(weekMetrics(oldDigest, src).channels.lazada?.gross).toBe(4_000);
+    const partial: WeekSources = {...src, lazadaLive: {fromDay: '2026-12-02', toDay: '2026-12-06', days: liveDays}};
+    expect(weekMetrics(oldDigest, partial).channels.lazada?.revenue).toBe(4_000);
+  });
+  it('a live week still adds up: Σ channel Net = the tile Net', () => {
+    const m = weekMetrics(current, withLive);
+    const t = weekTotals(m, WEEK_CHANNELS);
+    const sum = WEEK_CHANNELS.reduce((a, c) => a + (m.channels[c] ? (revenueFor(m.channels[c]!, 'net') ?? 0) : 0), 0);
+    expect(t.net).toBeCloseTo(sum, 2);
+  });
+});

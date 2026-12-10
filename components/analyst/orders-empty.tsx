@@ -13,7 +13,7 @@ import {cn} from '@/lib/utils';
 
 const STEPS = [
   {title: 'Decide', body: 'Approve what each store gets on Restock.'},
-  {title: 'Ship', body: 'Make purchase orders: one per store, and its lines leave the warehouse.'},
+  {title: 'Ship', body: 'Make purchase orders: one per store, sent to the stores.'},
   {title: 'Receive', body: 'Record what arrives. It counts as delivered in the next form check.'},
 ] as const;
 

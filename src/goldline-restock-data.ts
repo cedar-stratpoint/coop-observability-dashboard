@@ -1,7 +1,7 @@
 import 'server-only';
 import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {getGlCatalog, getGlStores, getGlSupplyRef} from './goldline-ref-data';
+import {getGlCatalog, getGlStores} from './goldline-ref-data';
 import {itemDisplayName} from './goldline-item-name';
 import {HOLD_REASONS, type HoldReason} from './goldline-forecast';
 import {runPoLinks} from './goldline-po-data';
@@ -65,7 +65,6 @@ export type RestockRunData = {
   toDecide: number;
   store: string | null; // the store picked, if any
   lines: RunLine[]; // the picked store's lines, or every store's lines with something to send
-  warehouseSample: boolean; // warehouse figures are still sample data
   toOrder: {lines: number; stores: number}; // approved lines not on a purchase order (not shipped) yet (F12)
   /** Stores in the run whose latest committed count is newer than the count their lines used (Dec 9:
    *  Restock updates itself on the 1st and 16th; between those, this offers Update suggestions). */
@@ -100,7 +99,7 @@ const EMPTY_SKIPPED: RunSkipped = {no_count: {stores: 0, lines: 0}, out_of_scope
 
 export async function getRestockRun(companyId: string, runDate: string, store: string | null, storeScope?: string[] | null): Promise<RestockRunData> {
   const cycle = runCycle(runDate);
-  const empty: RestockRunData = {configured: nichidoConfigured(), cycle, run: null, stores: [], score: null, toDecide: 0, store: null, lines: [], warehouseSample: false, toOrder: {lines: 0, stores: 0}, newerCounts: []};
+  const empty: RestockRunData = {configured: nichidoConfigured(), cycle, run: null, stores: [], score: null, toDecide: 0, store: null, lines: [], toOrder: {lines: 0, stores: 0}, newerCounts: []};
   if (!nichidoConfigured()) return empty;
 
   const supa = db();
@@ -113,9 +112,7 @@ export async function getRestockRun(companyId: string, runDate: string, store: s
     .eq('cycle', cycle)
     .maybeSingle();
   if (error) throw new Error(`restock_runs read failed: ${error.message}`);
-  const supply = await getGlSupplyRef(companyId);
-  const warehouseSample = supply.warehouse.some((w) => w.is_sample);
-  if (!runRow) return {...empty, warehouseSample};
+  if (!runRow) return empty;
 
   const picked = store && (!scope || scope.includes(store)) ? store : null;
   const [rows, catalog, storeRows, poLinks] = await Promise.all([
@@ -226,7 +223,6 @@ export async function getRestockRun(companyId: string, runDate: string, store: s
     toDecide: lines.filter((l) => l.state === 'send' && l.decision === 'pending').length,
     store: picked,
     lines: picked ? lines.filter((l) => l.storeCode === picked) : lines.filter((l) => l.state === 'send'),
-    warehouseSample,
     toOrder: {lines: unordered.length, stores: new Set(unordered.map((l) => l.storeCode)).size},
     newerCounts,
   };

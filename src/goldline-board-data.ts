@@ -3,17 +3,16 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {salesUnits} from './goldline-sales-units';
-import {getGlCatalog, getGlStores, getGlSupplyRef} from './goldline-ref-data';
+import {getGlCatalog, getGlStores} from './goldline-ref-data';
 import type {InventoryRowIn} from './goldline-inventory';
 import {addDays, storeMovement, type Count} from './goldline-movement';
 import {deliveredFrom, receivedBetween, type Receipt} from './goldline-po';
 import {countedSoldByMonth, type ItemCount} from './goldline-product';
-import {manilaDate, SHIPMENT_COLS, SHIPMENT_OPEN, shipmentOf, type CatalogItem, type Shipment, type ShipmentRow, type StoreBlock, type SupplyConfig} from './goldline-supply';
+import {manilaDate, SHIPMENT_COLS, SHIPMENT_OPEN, shipmentOf, type CatalogItem, type Shipment, type ShipmentRow, type StoreBlock} from './goldline-supply';
 
 // Server-only reads behind the combined Goldline Inventory board: every store's recent
 // counts (enough for this month, last month, the month before, and the movement
-// estimate), the catalog, linked sales, and the supply side (warehouse, lead times,
-// shipments). Company-scoped on every query (the service-role key bypasses RLS) and
+// estimate), the catalog, linked sales, and shipments. Company-scoped on every query (the service-role key bypasses RLS) and
 // narrowed to a store-scoped role's stores.
 //
 // Reads ~4 months of counts for the caller's stores. At the 300-store ramp that's the
@@ -28,8 +27,6 @@ export type BoardData = {
   storeList: Array<{code: string; name: string | null}>;
   catalog: Record<string, CatalogItem>;
   productLines: string[];
-  warehouse: Record<string, number>;
-  config: SupplyConfig;
   shipments: Shipment[];
   currentMonth: string;
   today: string;
@@ -44,8 +41,6 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     storeList: [],
     catalog: {},
     productLines: [],
-    warehouse: {},
-    config: {defaultProductionDays: 30, defaultTransitDays: 3, lineProductionDays: {}, storeTransitDays: {}, isSample: true},
     shipments: [],
     currentMonth: today.slice(0, 7),
     today,
@@ -55,7 +50,7 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
   const since = addDays(today, -HISTORY_DAYS);
   const scope = storeScope ? new Set(storeScope) : null;
 
-  // Reference data (catalog, stores, supply) comes from the per-company cache; counts
+  // Reference data (catalog, stores) comes from the per-company cache; counts
   // and shipments are read fresh, the big counts read in parallel pages.
   const productsP = getGlCatalog(companyId);
   // The counts are small; the board only shows stores that have them, so linked sales
@@ -79,10 +74,9 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     const counted = [...new Set(rows.map((r) => r.store_code))];
     return counted.length ? linkedSales(supa, companyId, products, since, counted) : [];
   });
-  const [storesRows, products, supply, counts, shipments, sales, received] = await Promise.all([
+  const [storesRows, products, counts, shipments, sales, received] = await Promise.all([
     getGlStores(companyId),
     productsP,
-    getGlSupplyRef(companyId),
     countsP,
     fetchAllRows('shipments', (from, to) => {
       let q = supa
@@ -112,7 +106,6 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     const k = `${r.store_code}|${r.item_code}`;
     receiptsBy.set(k, [...(receiptsBy.get(k) ?? []), {storeCode: r.store_code, itemCode: r.item_code, qty: r.received_qty, receivedOn: r.received_on}]);
   }
-  const {settings, lines, transit, warehouse: wh} = supply;
 
   const itemBySku = new Map(products.filter((p) => p.sku_code?.trim()).map((p) => [p.sku_code!.trim(), p.item_code]));
 
@@ -183,8 +176,6 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     });
 
   const latest = stores.map((s) => s.latestEnd).filter((d): d is string => !!d).sort().pop();
-  const sample =
-    Boolean(settings?.is_sample) || lines.some((l) => l.is_sample) || transit.some((t) => t.is_sample) || wh.some((w) => w.is_sample);
   const activeCodes = storesRows.filter((s) => s.status !== 'closed' && (!scope || scope.has(s.store_code))).map((s) => s.store_code);
   const listCodes = [...new Set([...activeCodes, ...byStore.keys()])].sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
 
@@ -193,14 +184,6 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     storeList: listCodes.map((code) => ({code, name: nameOf.get(code) ?? null})),
     catalog,
     productLines: [...new Set(products.map((p) => p.product_line).filter((l): l is string => !!l))].sort(),
-    warehouse: Object.fromEntries(wh.map((w) => [w.item_code, w.on_hand])),
-    config: {
-      defaultProductionDays: settings?.default_production_days ?? 30,
-      defaultTransitDays: settings?.default_transit_days ?? 3,
-      lineProductionDays: Object.fromEntries(lines.map((l) => [l.product_line, l.production_days])),
-      storeTransitDays: Object.fromEntries(transit.map((t) => [t.store_code, t.transit_days])),
-      isSample: sample,
-    },
     shipments: shipments.map(shipmentOf).filter((s): s is Shipment => s != null),
     currentMonth: (latest ?? today).slice(0, 7),
     today,
