@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock: a store's header follows the Ship view (Dec 10)
+
+Owner: "why is this saying 47 when there's only 1?" In the Ship view for one store, the list showed its one approved line
+but the store's header still showed the Decide numbers ("47 to decide", "Approve 47 as suggested"). In Ship the header now
+reads "N lines ready to send · N units", the Approve button is hidden, and a quiet "47 still to decide" link goes back to
+Decide.
+
 ## Unreleased — Purchase-order lines lock only once received; "on the way" without a date (Dec 10)
 
 Found while porting the placeholder-supply removal to prod. With no arrival estimate a shipment's arrival is its sent day,
