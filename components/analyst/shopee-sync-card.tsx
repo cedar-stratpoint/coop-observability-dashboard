@@ -25,7 +25,7 @@ const ICON: Record<JobStatus, React.ComponentType<{className?: string}>> = {
   expired: Hourglass,
 };
 // Semantic tokens only (style guide): amber for waiting-on-a-person, status-good, destructive. The amber text is mixed toward the foreground to hold contrast.
-const TONE: Record<Tone, string> = {
+export const TONE: Record<Tone, string> = {
   neutral: 'bg-muted text-muted-foreground',
   info: 'bg-accent text-accent-foreground',
   warn: 'bg-[var(--amber-bg)] text-[color-mix(in_oklab,var(--amber-fg)_55%,var(--foreground))]',
@@ -45,7 +45,7 @@ function Pill({tone, icon: Icon, children, spin}: {tone: Tone; icon: React.Compo
 const LOGIN_ICON = {ready: ShieldCheck, needs_password: ShieldAlert, signed_out: AlertTriangle, unknown: Clock} as const;
 
 /** Admin only: the way into the worker's own Chrome to type the Shopee password. Opens a new tab; the address comes from Settings. */
-function RemoteBrowser({status}: {status: ShopeeSyncStatus}) {
+export function RemoteBrowser({status}: {status: ShopeeSyncStatus}) {
   return (
     <div className="flex flex-col gap-2 rounded-lg bg-[var(--amber-bg)] px-3 py-3 text-[color-mix(in_oklab,var(--amber-fg)_55%,var(--foreground))]" role="status">
       <p className="flex items-center gap-2 text-sm font-semibold">

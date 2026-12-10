@@ -5,7 +5,7 @@ import type {ShopeeSyncStatus, SyncJobView} from '../src/shopee-sync/status';
 const now = new Date('2026-10-27T06:00:00Z');
 const ago = (s: number) => new Date(now.getTime() - s * 1000).toISOString();
 const job = (o: Partial<SyncJobView> = {}): SyncJobView => ({id: 'j', requestedBy: 'a@x.com', mine: true, days: ['2026-10-19', '2026-10-20'], status: 'running', error: null, progress: {}, createdAt: ago(60), finishedAt: null, awaitingSince: null, ...o});
-const status = (o: Partial<ShopeeSyncStatus> = {}): ShopeeSyncStatus => ({signedInAs: 'a@x.com', isAdmin: false, mock: false, worker: null, login: {state: 'unknown', checkedAt: null, ageSeconds: null, stale: false}, workerOnline: false, remoteReady: false, remoteUrl: null, currentJob: null, lastJob: null, missingDays: ['2026-10-19', '2026-10-20', '2026-10-21'], moreMissing: 0, canSync: {ok: true, days: 3}, ...o});
+const status = (o: Partial<ShopeeSyncStatus> = {}): ShopeeSyncStatus => ({signedInAs: 'a@x.com', isAdmin: false, mock: false, worker: null, login: {state: 'unknown', checkedAt: null, ageSeconds: null, stale: false}, workerOnline: false, remoteReady: false, remoteUrl: null, currentJob: null, lastJob: null, loadedThrough: '2026-10-18', missingDays: ['2026-10-19', '2026-10-20', '2026-10-21'], moreMissing: 0, canSync: {ok: true, days: 3}, ...o});
 
 describe('agoText', () => {
   it('speaks in seconds, minutes, hours, days', () => {
