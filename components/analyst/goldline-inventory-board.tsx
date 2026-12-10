@@ -97,7 +97,7 @@ const jobOf = (r: BoardRow): Job =>
   r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out')) ? 'none' : r.shipBy.kind !== 'now' ? 'by' : r.need > 0 ? 'now' : 'out';
 const JOB_RANK: Record<Job, number> = {now: 0, out: 1, by: 2, none: 3};
 const JOB_GROUP: Record<Job, {label: string; why: string; tone: string}> = {
-  now: {label: 'Send today', why: 'out, or running out today', tone: 'var(--status-crit)'},
+  now: {label: 'Send today', why: 'out, or running out today', tone: 'var(--primary)'}, // a job: forest, like its pill (Dec 10)
   out: {label: 'Out of stock, send today', why: 'no amount to send worked out yet', tone: 'var(--status-crit)'},
   by: {label: 'Send by a date', why: 'earliest first', tone: 'var(--status-warn)'},
   none: {label: 'Nothing to send', why: 'enough stock, or not enough data yet', tone: 'var(--muted-foreground)'},
@@ -350,7 +350,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
               height, each explaining itself with a real product; the stock value is one quiet line beside them. */}
           <JobPills
             pills={[
-              {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'Out, or running out today, and the store needs more.'},
+              {focus: 'shipNow', value: summary.shipNow, tone: 'crit', color: SEND_JOB, icon: Truck, why: 'Out, or running out today, and the store needs more.'},
               {focus: 'reorder', value: summary.reorder, tone: 'warn', why: `${num(summary.out)} out, the rest under about 10 days left.`},
               {focus: 'out', value: summary.out, tone: 'crit', why: 'Counted at zero in the latest count. Send these first.'},
             ]}
@@ -395,7 +395,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                     onClick={() => setLp({focus: ''})}
                     aria-label={`Clear the ${FOCUS_META[focus].label} filter`}
                     className="inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-medium outline-none transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
-                    style={{borderColor: tint(FOCUS_META[focus].tone, 45), background: tint(FOCUS_META[focus].tone, 10)}}
+                    style={{borderColor: focusMix(focus, 45), background: focusMix(focus, 10)}}
                   >
                     {FOCUS_META[focus].label}
                     <span className="text-muted-foreground tabular-nums">{filtered.length}</span>
@@ -718,11 +718,15 @@ function Th({k, sort, onSort, children, right, className, title}: {k: SortKey; s
   );
 }
 
-const FOCUS_META: Record<BoardFocus, {label: string; tone: 'warn' | 'crit'}> = {
+/** Send today is a job, not a state (owner, Dec 10: it looked like Out of stock): forest, the action colour, with a
+ *  truck. Running low and Out of stock are states and keep their status dots. */
+const SEND_JOB = 'var(--primary)';
+const FOCUS_META: Record<BoardFocus, {label: string; tone: 'warn' | 'crit'; color?: string}> = {
   reorder: {label: 'Running low', tone: 'warn'},
   out: {label: 'Out of stock', tone: 'crit'},
-  shipNow: {label: 'Send today', tone: 'crit'},
+  shipNow: {label: 'Send today', tone: 'crit', color: SEND_JOB},
 };
+const focusMix = (f: BoardFocus, pct: number) => (FOCUS_META[f].color ? `color-mix(in oklab, ${FOCUS_META[f].color} ${pct}%, transparent)` : tint(FOCUS_META[f].tone, pct));
 
 /**
  * The row's stock, said once under its name and only when it's unusual (table audit, Dec 3):
@@ -1123,7 +1127,7 @@ type PillTone = 'warn' | 'crit';
  * list; a click shows only those products (click again to clear). A pill at zero is quiet text.
  */
 function JobPills({pills, rows, today, focus, onPick, all, children}: {
-  pills: Array<{focus: BoardFocus; value: number; tone: PillTone; why: string; dot?: string}>;
+  pills: Array<{focus: BoardFocus; value: number; tone: PillTone; why: string; dot?: string; color?: string; icon?: typeof Truck}>;
   rows: BoardRow[];
   today: string;
   focus: BoardFocus | null;
@@ -1142,6 +1146,10 @@ function JobPills({pills, rows, today, focus, onPick, all, children}: {
       <section aria-label="What needs doing" className="flex flex-wrap items-center gap-2">
         {pills.map((p) => {
           const meta = FOCUS_META[p.focus];
+          // A job pill (Send today) carries its own colour and an icon; states (Running low, Out of stock) keep a dot.
+          const c = p.color ?? toneVar(p.tone);
+          const mix = (pct: number) => `color-mix(in oklab, ${c} ${pct}%, transparent)`;
+          const Icon = p.icon;
           const on = focus === p.focus;
           const live = p.value > 0;
           const ex = live ? example(p.focus) : null;
@@ -1159,12 +1167,16 @@ function JobPills({pills, rows, today, focus, onPick, all, children}: {
                     : 'cursor-default border-transparent bg-[color-mix(in_oklab,var(--muted)_70%,transparent)] text-muted-foreground',
                 )}
                 style={{
-                  ['--pill-b' as string]: tint(p.tone, 45),
-                  ['--pill-bg' as string]: `color-mix(in oklab, ${toneVar(p.tone)} 6%, var(--card))`,
-                  ...(on ? {borderColor: tint(p.tone, 65), background: `color-mix(in oklab, ${toneVar(p.tone)} 10%, var(--card))`} : {}),
+                  ['--pill-b' as string]: mix(45),
+                  ['--pill-bg' as string]: `color-mix(in oklab, ${c} 6%, var(--card))`,
+                  ...(on ? {borderColor: mix(65), background: `color-mix(in oklab, ${c} 10%, var(--card))`} : {}),
                 }}
               >
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: live ? (p.dot ?? toneVar(p.tone)) : 'var(--muted-foreground)'}} />
+                {Icon ? (
+                  <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={2.2} style={{color: live ? c : 'var(--muted-foreground)'}} />
+                ) : (
+                  <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: live ? (p.dot ?? c) : 'var(--muted-foreground)'}} />
+                )}
                 <b className="font-semibold tabular-nums">{num(p.value)}</b>
                 <span className={live ? 'text-muted-foreground' : undefined}>{meta.label}</span>
               </button>
