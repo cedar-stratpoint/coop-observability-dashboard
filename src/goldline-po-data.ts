@@ -359,8 +359,8 @@ export async function getPurchaseOrder(companyId: string, id: string, storeScope
 
 /**
  * A run's lines that are on a PO: recommendation id → its PO. `locked` = the stock was
- * received or is due to have arrived, so the owner can no longer change the line (its
- * shipment can't be cancelled).
+ * received, so the owner can no longer change the line. (No arrival estimate since Dec 10:
+ * a sent line can be changed, cancelling its shipment, until what arrived is recorded.)
  */
 export async function runPoLinks(companyId: string, runId: string): Promise<Map<string, {poId: string; number: string; locked: boolean}>> {
   if (!nichidoConfigured()) return new Map();
@@ -368,14 +368,8 @@ export async function runPoLinks(companyId: string, runId: string): Promise<Map<
     db().from('purchase_orders').select('id,po_no').eq('company_id', companyId).eq('run_id', runId).order('id').range(from, to), // pagination-ok: paged by fetchAllRows (.range below)
   )) as unknown as Array<{id: string; po_no: number}>;
   const numberOf = new Map(pos.map((p) => [p.id, poNumber(p.po_no)]));
-  const lines = await linesFor(companyId, pos.map((p) => p.id), 'id,po_id,recommendation_id,received_qty,shipments(arrives_on)');
-  const today = manilaDate();
-  return new Map(
-    lines.map((l) => {
-      const arrives = one(l.shipments)?.arrives_on;
-      return [l.recommendation_id, {poId: l.po_id, number: numberOf.get(l.po_id) ?? '', locked: l.received_qty != null || (arrives != null && arrives <= today)}];
-    }),
-  );
+  const lines = await linesFor(companyId, pos.map((p) => p.id), 'id,po_id,recommendation_id,received_qty');
+  return new Map(lines.map((l) => [l.recommendation_id, {poId: l.po_id, number: numberOf.get(l.po_id) ?? '', locked: l.received_qty != null}]));
 }
 
 /** Store of a PO (for scope checks), or null. */
