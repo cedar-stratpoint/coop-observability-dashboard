@@ -141,8 +141,18 @@ export function GoldlineComboChart({
             : null;
   }
   const tipW = 236;
+  // Dec 10 (owner: "hovering blocks the actual line or bar"): the card sits beside the hovered month, not over it:
+  // to its right when there's room, else to its left, top-aligned with the plot. Only when neither side fits (a
+  // narrow phone) does it fall back to above the month's highest mark.
+  const gap = 10;
+  const colL = m ? L + cw * litIndex + 4 : 0;
+  const colR = m ? L + cw * (litIndex + 1) - 4 : 0;
+  const fitsRight = colR + gap + tipW <= W;
+  const fitsLeft = colL - gap - tipW >= 0;
+  const side: 'right' | 'left' | 'above' = fitsRight ? 'right' : fitsLeft ? 'left' : 'above';
   const anchorY = m ? y(Math.max(soldOf(m) ?? 0, stockOf(m) ?? 0, vsLastYear ? (m.soldLastYear ?? 0) : 0)) : 0;
-  const tipX = m ? Math.min(Math.max(x(litIndex) - tipW / 2, 0), Math.max(0, W - tipW)) : 0;
+  const tipX = !m ? 0 : side === 'right' ? colR + gap : side === 'left' ? colL - gap - tipW : Math.min(Math.max(x(litIndex) - tipW / 2, 0), Math.max(0, W - tipW));
+  const tipY = side === 'above' ? Math.max(0, anchorY - 118) : Math.max(0, T - 4);
 
   return (
     <div ref={host} className="relative w-full" onPointerLeave={(e) => e.pointerType === 'mouse' && hide()}>
@@ -338,8 +348,8 @@ export function GoldlineComboChart({
         style={{
           width: tipW,
           opacity: tipShown && m ? 1 : 0,
-          transform: `translate(${tipX}px, ${Math.max(0, anchorY - 118)}px) scale(${tipShown && m ? 1 : 0.97})`,
-          transformOrigin: 'bottom center',
+          transform: `translate(${tipX}px, ${tipY}px) scale(${tipShown && m ? 1 : 0.97})`,
+          transformOrigin: side === 'right' ? 'left top' : side === 'left' ? 'right top' : 'bottom center',
         }}
       >
         {m && (
