@@ -84,6 +84,16 @@ export function buildRecommendations(input: {
  * to the largest remainders (ties: larger raw send, then store code). An item with no
  * warehouse row has nothing to spare.
  */
+/** Unlimited, for an item whose warehouse count is still a placeholder (p18). */
+export const NO_LIMIT = Number.MAX_SAFE_INTEGER;
+/**
+ * The warehouse limit per item for the cap (owner, 2026-12-10): only counts a person entered. A row still marked
+ * is_sample is the seeded placeholder, so it limits nothing; an item with no row has nothing to spare.
+ */
+export function warehouseLimits(rows: Array<{item_code: string; on_hand: number; is_sample: boolean}>): Record<string, number> {
+  return Object.fromEntries(rows.map((w) => [w.item_code, w.is_sample ? NO_LIMIT : w.on_hand]));
+}
+
 export function capToWarehouse(recs: Recommendation[], warehouse: Record<string, number>, reserved: Record<string, number> = {}): Recommendation[] {
   const byItem = new Map<string, Recommendation[]>();
   for (const r of recs) {
