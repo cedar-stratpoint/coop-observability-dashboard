@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock product page tidy-up; Send number highlighted (Dec 10)
+
+- Owner: "fix the UI/UX here" (Restock › one product). Page anatomy like the stock pages: PageHeader with the run
+  explainer in the title's ⓘ, a searchable store picker and ⋯ (Inventory view, preview another date); the four big
+  tiles became one row of pills (sold last year · buffer · on hand · to send · Warehouse short); the chart's paragraph
+  moved into an ⓘ; the decorative gradient line went. Nothing new was added.
+- Owner: "Have pagination here similar to the ones we did earlier." Month by month and By store use PagerBar (By store
+  listed all 307 stores on one page). Numbers are tabular text, not monospace; "Shown only" reads "Not used".
+- Owner: "highlight the Send so the user knows what he/she is approving." On Restock, a line waiting for a decision
+  shows its Send number in Approve's green (a tinted chip), so the button and the number it sends read as one.
+
 ## Unreleased — Restock: three pills; Ship view without filters (Dec 10)
 
 - Owner: "Does these things provide value?" Restock's pills go from five to three: **units to send**, **N of M stores
