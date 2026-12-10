@@ -8,6 +8,498 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Send today reads as a job, apart from Out of stock (Dec 10)
+
+Owner: "Send today and Out of stock seem similar" (both red dots on Inventory's pills). Send today is the job, the
+other two are states, so Send today is now forest (the action colour) with a truck icon; Running low stays an amber
+dot and Out of stock a red one. Its "Showing only" chip matches, and the Action feed's Send today group dot is forest
+too (it matched Counts missing). Rows' own Send chips stay red. DESIGN.md: jobs vs states in figure pills.
+
+## Unreleased — Filter rows: the sliding pill is Nichido's, Zoomy keeps its look (Dec 10)
+
+Follow-up to the Nichido-only v1.45.0 release (owner: "on Nichido Coop only"). The Dec 9 SegmentedControl restyle
+(sliding pill, optimistic) also changed Zoomy's Sales, Offline sales, Leads, Rankings and Sheets filter rows. It is
+now opt-in (`pill`), on for the 12 Nichido files, so develop and staging match production and the next full
+promotion doesn't change Zoomy. DESIGN.md says to pass `pill` on Nichido pages.
+
+## Unreleased — Design system: DESIGN.md, shared chart card and result chip, guard test (Dec 10)
+
+Owner: "can we create a design system so future implementations follow it? This is so I won't have to tell you again
+and again." Decision: a written system is not enough (the coop-design skill existed and misses still repeated), so it
+is three layers, each catching what the one before misses:
+- **`DESIGN.md`** (repo root, mandatory per CLAUDE.md): tokens from `app/globals.css`, the components to reuse, motion
+  values, the owner-approved patterns (page anatomy; steps vs filters vs figures; save → result → leave → toast with
+  Undo; hover cards beside the data), do's and don'ts, pre-ship checklist. Records the to-decide blue exception (Start
+  deciding / Review are blue on purpose, from the Dec 9 mockups) and the step job colours.
+- **Shared components for what was copied around:** `ChartHoverCard` + `ChartColumnBand` (the beside-the-month rule;
+  the Restock product chart and the stock/sales chart now use it; the sales combo chart already followed the rule with
+  its own phone fallback) and `ResultChip` / `SavingChip` (replaces 4 hand-copied landed chips: Flags, written-in,
+  store picker, Inventory).
+- **`test/design-system-guard.test.ts`**: fails `npm test` on new em/en dashes in UI text, native select/date/datalist,
+  `confirm()`/`alert()`/`prompt()`, bare `title=""` tooltips, `transition-all`, coloured side stripes, and a chart hover
+  card that isn't the shared one. A ratchet over `test/design-baseline.json` (today: 341 bare titles, 77 dashes, 20
+  transition-all, 15 native dates, 9 browser dialogs, 8 stripes, 1 native select): a file may only go down.
+- A browsable copy as a Design System artifact (tokens in light and dark, 8 component pages with live previews, real
+  screenshots): https://claude.ai/artifact/C5bbacmVcSbXtCuHtVzuBk. coop-design skill and the workspace CLAUDE.md point
+  here; owner corrections log updated.
+
+## Unreleased — Restock product chart: hover card beside the month (Dec 10)
+
+Owner: the hover cards on the Restock product chart "covers the bar/line graph". The card now sits beside the hovered
+month (right of it, or left near the right edge), level with what's hovered, and the month gets a soft band; same rule
+as the sales chart (#1036). "send N" moved left of its triangle: it sat on the first run month's stock number.
+
+## Unreleased — Motion pass, part 3: Restock, store picking, BAs, Stores, PO form (Dec 10)
+
+Last part of the audit of where Coop Nichido rows jump or save silently.
+- **Shared:** `useSlideOnChange(ref, dep)` glides rows when fresh server data arrives (a row coming back after Undo
+  fades in and the rest make room). `useSlideUp` arms for the next render, which a refresh in flight would spend early.
+- **Restock:** Undo back to To decide brings the row back into place with the others making room (it popped in).
+  **Edit** and **Reject** say so in a toast with Undo ("Matte Beige: rejected"); it was a grey "Saved." line.
+  **Phone cards** show the landed chip too.
+- **Uploads, store picking:** only the store you picked shows it's saving (every option spun), then the picker lands on
+  "✓ <store>" for a beat before the form moves on.
+- **BAs:** Add BA, Change BA and Fix spelling confirm in a toast (was grey text above the tabs), and the store list
+  glides when a store leaves "Needs a BA" or moves.
+- **Stores:** a Restock scope change confirms in a toast with **Undo**, and rows glide when the store leaves the filter.
+- **PO form:** a product switched on or off while a filter is on stays in place until the filter or search changes; it
+  used to vanish from "On the form" under the pointer, so a mis-tap couldn't be switched back. Counts still move at once.
+
+## Unreleased — Motion pass, part 2: Inventory and SKU linking (Dec 10)
+
+- **Inventory:** **Record shipment** now confirms ("12 × Classic Mint recorded for DS Sta Rosa 2. On the way until the
+  store's next count.") with **Undo** (cancels the shipment); it used to close silently. **Hide** and **Retire** show the
+  row working, land ("✓ Hidden", "✓ Retired"), and a hidden row fades while the rows below and their group headers glide
+  up; a toast says so with Undo (was an inline note and a jump). Cancelling an **On the way** line says so in a toast.
+  `recordShipmentAction` returns the shipment id.
+- **SKU linking:** decisions hold their saved chip for a beat before the row leaves (they landed and faded at once).
+  **Written in** products (Link, Not a product, Back to waiting) work → land ("✓ Linked") → fold out of their tab, then
+  move; Not a product and Back to waiting offer Undo. They used to drop out of the tab at once.
+
+## Unreleased — Motion pass, part 1: rows land before they leave (shared), Flags and Uploads (Dec 10)
+
+Owner liked Restock's Undo/Approve ("I like this animation and behavior… audit which ones act similar"). The audit listed
+where Coop Nichido rows jump or save silently; this is the first part.
+- **Shared (`leaving.ts`):** `land(keys, label)` shows what happened ("Cleared") at full strength for 380ms before the
+  row leaves, and `restore` (Undo) now unfolds a row back into place instead of popping it in. Every page using
+  `useLeaving` gets the unfold; pages adopt `land` one by one.
+- **Flags:** Clear, Clear all and Use / Keep ₱ land ("✓ Cleared", "✓ ₱150 kept") before folding away. **Use / Keep now
+  has Undo** (takes the price pick back). **Reopen** in Handled no longer vanishes: it works, lands "✓ Back in To do",
+  folds, and offers Undo (clear again) for a plain flag.
+- **Uploads, a scan's pages:** deleting a page folds its row out (the rows below glide up) and a toast says which page
+  went; it used to vanish on refresh with no word. **Change BA** keeps the BA cards as they were until the save lands,
+  then glides each to its new group, with "N forms now under <BA>".
+- Rule updated in the coop-design skill (process, land, then leave).
+
+## Unreleased — Restock: skeletons drawn from today's pages; landed chip names the real decision (Dec 10)
+
+- Owner: clicking a store showed an inconsistent skeleton. The store's skeleton still drew the old four-tile summary.
+  It now matches the store view (All stores, the name, two pills and the Approve button, the lines card with its filter
+  and product rows), and the All stores summary line and pills hide the moment a store is opened, so the skeleton sits
+  where the page lands. Restock's page skeleton and its Suggestions tab skeleton match All stores too (freshness line,
+  two pills, the store table; the old "By store" title and tiles are gone).
+- Found in the motion audit: Edit or Reject from To decide landed with an "Approved" chip. The landed chip now names
+  the decision it got (Approved, Edited, Rejected).
+
+## Unreleased — Restock: Undo and Approve land, fade and let the rows glide up (Dec 10)
+
+Owner: "Make Undo have a smooth animation and good feedback… The list also gets cut in an instant." A decision that takes
+rows out of the list on screen (Undo in Ship or Decided, Approve in To decide) now: shows the row working (dimmed, its
+controls read "Moving back to To decide…" / "Saving…" with a spinner, at least 450ms) → lands at full strength with its
+result ("Back to To decide" or "Approved") → fades → the rows below, store groups included, glide up into the space
+(useSlideUp). A toast confirms it: "Brown Sugar is back in To decide" with **Approve again**, or "Approved … " with
+**Undo**. Reduced motion: no movement, the toast stays. In the All view nothing leaves, so rows just update.
+
+## Unreleased — Restock lists: each store reads apart (Dec 10)
+
+Owner: "make the line breaks (stores) more distinguishable so it's easier to see." In the all-stores line lists (Ship's
+Ready to send), each store now opens with a band of page background above it and a hairline, a store icon, and its name
+in full ink at body size; the code, lines and (in Ship) units sit beside it in small muted text.
+
+## Unreleased — Make purchase orders: look first, one store's order, then on to Orders (Dec 10)
+
+Owner: "add a confirmation modal for Make PO. Along with the modal, a list of what products shall be PO'd. Then once this
+is done, I want the user to know which to look next, which is Orders… the transition must be smooth enough that the user
+knows what he/she is doing." Also yes to a store-level button.
+- **Make purchase orders** (header, and the "all decided" card) opens a dialog listing, per store, each product and units
+  to be ordered, with the totals. Nothing is made until **Make the order / Make N orders**.
+- **A store's Ship view** has **Make <store>'s order · N lines**, which orders only that store's approved lines.
+- The dialog stays put while it works ("Making…", the list dims), then turns into the result in place: **PO-0006 made**
+  (or N orders, listed), the flow **Decide ✓ › Ship ✓ › Receive** with Receive lit, "Next, on Orders: when the stock
+  reaches the store, record what arrived", and **Go to Orders** (prefetched; the Orders skeleton shows at once) or Stay on
+  Restock. The old "N lines shipped" banner is gone.
+- **Orders** marks the orders just made ("Just made", a soft green row for a few seconds, scrolled into view).
+- `makePurchaseOrdersAction` takes an optional store (narrowed to the role's stores) and returns the orders it made.
+
+## Unreleased — Restock: a store's header follows the Ship view (Dec 10)
+
+Owner: "why is this saying 47 when there's only 1?" In the Ship view for one store, the list showed its one approved line
+but the store's header still showed the Decide numbers ("47 to decide", "Approve 47 as suggested"). In Ship the header now
+reads "N lines ready to send · N units", the Approve button is hidden, and a quiet "47 still to decide" link goes back to
+Decide.
+
+## Unreleased — Purchase-order lines lock only once received; "on the way" without a date (Dec 10)
+
+Found while porting the placeholder-supply removal to prod. With no arrival estimate a shipment's arrival is its sent day,
+so a PO line would have locked the moment it was sent (it locked at its estimated arrival). It now locks only once what
+arrived is recorded. An Inventory row's "+5 by Dec 4" (an arrival date) reads "+5 on the way".
+
+## Unreleased — Product chart: hover the bar or the line for just its value (Dec 10)
+
+Owner: "the hover isn't saying whether it's the bar or the line's. Keep this hover for both but allow individual hover on
+the line to see its value and bar to see its value as well." On "Sold and on the shelf", hovering the **bar** outlines it
+and the card shows only Sold (with its source); hovering a **point on the shelf line** rings it and the card shows only On
+the shelf (and a delivery, if any); anywhere else in the month's column still shows both.
+
+## Unreleased — Placeholder supply removed: warehouse stock, production and delivery days (Dec 10)
+
+Owner 2026-12-10: "They don't have warehouse stock, and I really don't remember this being mentioned… we would only want
+to track if a store has enough product stock to sustain it." Justin uses prod, where every supply figure was still the
+Oct 7 placeholder (263 warehouse counts, 56 production lines, 5 store delivery times, defaults; `is_sample`, never edited).
+- **Inventory:** no Warehouse column, no Warehouse short / Make more soon pills, no Produce by, no Supply settings, no
+  "Edit warehouse stock". **Send by** is the store's run-out date (no delivery days); "Send today" = out or running out
+  today. On the way shows the day each shipment was sent.
+- **Record shipment:** no "In the warehouse" figure and no limit on units.
+- **Restock:** no warehouse cap anywhere (run, product page); no "capped", "Warehouse short" or sample-data pill.
+- **Orders:** no arrival estimate: a sent order is "to record" until what arrived is recorded; the column is **Sent**.
+  The Receive step counts every sent line not yet recorded.
+- **SQL p19** (`supabase/nichido/p19_remove_placeholder_supply.sql`, applied on Nichido Staging): `record_shipment` has
+  no warehouse check or decrement and sets arrival = sent day; `cancel_shipment` works while in transit and doesn't touch
+  a warehouse; `decide_recommendations` has no over_warehouse check. Tables kept, unused (undoable). Checked in rolled-back
+  transactions: 500 units shipped and cancelled the same day, an edit to 999 saved.
+- `getGlSupplyRef`, `setWarehouseStock`, `saveSupplySettings` and their actions removed. Nichido plan and feature
+  registry record the decision (F11's warehouse rule dropped).
+- Housekeeping: `goldline-restock-item.tsx` back to the repo's single-quote style (a formatter run in #1031 had switched it).
+
+## Unreleased — Step hover stands out again (Dec 10)
+
+Owner: "the hover state should at least be distinguishable." The filled resting colour had overridden the hover rule, so a
+hovered step only swapped its text to "Go to X". Hover (and keyboard focus) on a step you can go to now gives a stronger
+fill, an outline in the step's colour, a solid number circle and a 1px lift, distinct from the solid step you're on.
+
+## Unreleased — Steps are filled colour blocks (Dec 10)
+
+Owner: "It still looks quite the same even on light mode." The 7% tint was too faint. Steps (Count › Check › Decide › Ship
+› Receive) are now filled blocks in their own colour with no outline (16% light, 24% dark), and the step you're on is solid
+in its colour. Filters stay white outlined pills; plain figures stay flat grey.
+
+## Unreleased — Product page: the empty sales chart still looks like the chart (Dec 10)
+
+Owner: QA went looking for the forecast graph on a product with too little history and found only a dashed note. "Can we
+update the empty state so that it will still look like a graph but an empty one." `EmptySoldChart` keeps the chart's own
+frame: gridlines, the months with the last count marked, the forecast divider, faint dashed bars where sales will land,
+the legend faded in the header, and the "Not enough history yet" note over the middle. Static (no motion on arrival).
+- Owner: "hovering blocks the actual line or bar." The chart's hover card now sits beside the hovered month (right when
+  there's room, else left, top-aligned with the plot), so the month's bar, value and line stay visible. On a phone too
+  narrow for either side it falls back to above the month's highest mark.
+## Unreleased — Steps, filters and figures told apart (Dec 10)
+
+Owner: "the buttons here look identically the same. Yet some are not really pressable… Keep the look right now but only
+change its color/opacity." Same shapes, three surfaces:
+- **Steps** (Count › Check › Decide › Ship › Receive, go to a page): tinted in each step's own colour at rest.
+- **Filters** (Uploads' to review / committed / failed, Inventory's Send today…, Orders' statuses, linked Restock pills):
+  a raised card with a border and shadow (a brighter border in dark mode).
+- **Figures that do nothing** (last upload, units to send, stores counted, the product page's pills, Stores and Health
+  figures, empty Inventory jobs): flat grey, no border, no shadow.
+Rule added to the coop-design skill.
+
+## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
+
+Owner 2026-12-10, on "capped from 16": "Where did that 89 from the warehouse come from?… I don't remember having
+warehouse counts." All 263 warehouse counts on Nichido are still the seeded placeholders (`goldline_supply.sql`: a hash
+of the item code, 0 to 399, `is_sample = true`); none was ever entered. Restock was cutting real suggestions to them
+(Cubao's 96 mascara became 70, DS Sta Rosa 2's 16 became 12).
+- **Decision: a placeholder count limits nothing.** `warehouseLimits()` gives placeholder rows no limit, so each store
+  is suggested what it needs; an item with a count a person entered (which sets `is_sample = false`) is capped as before.
+- **SQL p18** (`supabase/nichido/p18_sample_warehouse_uncapped.sql`, applied on Nichido Staging, **not prod**):
+  `record_shipment` ships without the stock check and leaves a placeholder unchanged, `cancel_shipment` doesn't add back
+  to one, `decide_recommendations` doesn't refuse an edit above one. Without it, Make purchase orders would fail on
+  uncapped lines. Prod needs p18 applied before this code ships there.
+- The amber "Warehouse counts are sample data" pill's hover now says suggestions aren't limited by the warehouse yet.
+
+## Unreleased — Restock product page tidy-up; Send number highlighted (Dec 10)
+
+- Owner: "fix the UI/UX here" (Restock › one product). Page anatomy like the stock pages: PageHeader with the run
+  explainer in the title's ⓘ, a searchable store picker and ⋯ (Inventory view, preview another date); the four big
+  tiles became one row of pills (sold last year · buffer · on hand · to send · Warehouse short); the chart's paragraph
+  moved into an ⓘ; the decorative gradient line went. Nothing new was added.
+- Owner: "Have pagination here similar to the ones we did earlier." Month by month and By store use PagerBar (By store
+  listed all 307 stores on one page). Numbers are tabular text, not monospace; "Shown only" reads "Not used".
+- Owner: "highlight the Send so the user knows what he/she is approving." On Restock, a line waiting for a decision
+  shows its Send number in Approve's green (a tinted chip), so the button and the number it sends read as one.
+
+## Unreleased — Restock: three pills; Ship view without filters (Dec 10)
+
+- Owner: "Does these things provide value?" Restock's pills go from five to three: **units to send**, **N of M stores
+  counted** (was "N stores ready · M waiting on a count") and the sample-data warning while it's true. "132 to decide"
+  repeated the step strip and "19 of 19 approved as suggested" is the Accuracy tab's.
+- Owner: from Ship, clicking the filter row's All landed on the store list ("intended or a navigation bug?"). The Ship
+  view no longer has a filter row (the step strip moves between Decide and Ship). When nothing is waiting it shows
+  "Nothing to ship" with the one next step (Open Orders, or Go to Decide when nothing is approved yet).
+
+## Unreleased — Simplify pass: Restock, Orders, purchase order (Dec 10)
+
+Owner 2026-12-10: "Looking back, it seemed like we've added complexity… What I only wanted was better UI/UX." Removals
+only, nothing new:
+- **Restock filters** back to To decide · Decided · All (Ready to send shows only through the Ship step; Has enough and
+  Needs data were dropped: All and the Data check tab cover them).
+- **No Check first / Ready as suggested groups.** Every row has the same quiet Approve; a line that needs a look says why
+  in a short note under its number ("capped from 5", "shelf not counted", "no sales last year", how Coop got it on
+  hover). The store's "Approve N as suggested" says what it leaves out ("Leaves out 3 with a note by the number").
+- **Orders:** a status pill only when it has orders; no "N more products sent without a PO" note; no Sent column; no
+  repeated arrival labels; a received order's To do is empty (the Received column says it).
+- **Purchase order page** (owner: "the buttons aren't really positioned clearly"): Received on, Mark all and Save
+  received sit in one strip under the form header (Save is the one main button, pinned while the lines scroll, Mark all
+  hides once every line is filled); the explainer moved to an ⓘ; the footer is just the approved total, as on paper; the
+  "Decisions on Restock" link became the form's "From the first December half on Restock" line, with who made it on hover.
+
+## Unreleased — BAs: Add BA instead of "Set BAs" (Dec 10)
+
+Owner 2026-12-10: "Why is Set BA having a dedicated button? It kind of feels random when there are filter pills. What I
+expected from my usability test is that it will add a new BA." "Set BAs" only repeated the amber "2 stores need a BA"
+pill (both opened the stores with no BA).
+- The page's button is now **Add BA**: full name (pick a known BA or type a new one), the store they cover (starts on a
+  store that needs a BA) and the day they started (defaults to the first of the month of that store's latest form, so its
+  saved forms with no BA name count against them). Saves like a store's "Set BA" (`assignBaAction`).
+- The amber pill stays the way to the stores with no BA.
+
+## Unreleased — Restock decides in one click; Inventory sends through the flow (Dec 10)
+
+Owner 2026-12-10: "What does Send differ from Restock's Check?", "this Check contains a lot of clicks and could be
+confusing", "the UI/UX may also not agree with our principles/rules earlier, can you audit it as well".
+- **Restock, one store**: the green **Check** (it only opened the working; approving took ⋯ or a checkbox) is gone. A
+  check-first row's button is **Approve 12**, one click; its reason reads "Capped: the warehouse is short · why?" and
+  hovering it shows how Coop got the number. The checkboxes and "Approve N selected" are gone: the heading's "Approve N
+  as suggested" is the one bulk action. The send figure shows a pencil on hover, so it reads as editable. "Check" now
+  means only step 2 (Inventory).
+- **Inventory**: a row whose product Restock has a suggestion for says **Decide** (opens it on Restock, so it ships on a
+  purchase order and reaches Orders). Rows with no suggestion keep **Send**, and its hover says it records a shipment
+  straight from the warehouse with no purchase order. The row ⋯ shows on hover only.
+- House rules: logged in `coop-design/references/owner-corrections.md` (both copies).
+- Seen, not changed: "Length & Curl Mascara · and Curl Mascara" repeats because of how that item is named in the catalog.
+
+## Unreleased — Stores and Store health: the same page anatomy (Dec 10)
+
+Owner 2026-12-10: "Proceed with the UI/UX fix on Stores and Health too", after the BAs page.
+- **Stores**: `PageHeader` with the month picker as its action; one row of figure pills (stores, gross sales, units, net
+  of VAT; per-store figures in their hovers) instead of four tiles; the restock rule moved from a grey box into an ⓘ by
+  "Leaderboard". Get restock / Paused stay where they filter, on the leaderboard (not repeated as pills). The table
+  starts at 278px at 1440×900.
+- **Store health**: `PageHeader` with **Upload forms** as the one button when stores sent no form; one row of pills
+  ("2 of 6 stores sent no form" in red with their names in the hover, health score, in stock, typical cover, dead
+  stock) instead of the big card and four score cards. Table numbers in the normal font (code font only for codes).
+- Skeletons for both use a shared `PageHead` bone set.
+
+## Unreleased — BAs page: the table on the first screen (Dec 10)
+
+Owner 2026-12-10: "quite a lot before reaching the actual contents of it… it's right at the very bottom". Nine layers
+sat above the table, and "stores with no BA" was said three times (a number and two banners).
+- **Page anatomy** (coop-design): `PageHeader` (icon, "Each BA's month, and who covers each store", the rules in the ⓘ)
+  with **Set BAs** as its one button; one row of pills (7 stores · 9 BAs · 2 stores need a BA, which opens the list of
+  them); the tabs; then on Scorecard one row with the month and Delinquent / At risk / Clear as filter pills (were three
+  tiles), and the table. The tab sentence and both banners are gone; flags on forms with no BA are one quiet note beside
+  the month, which follows the month picked. The table starts at 327px at 1440×900 (was near the bottom).
+- Scorecard's tab count is the newest month's BAs (it counted every month's rows). Skeleton redrawn.
+
+## Unreleased — Settings uses the whole page; Google photo by default (Dec 10)
+
+Owner 2026-12-10, on the new Settings page: "Make this page utilize the whole page, there's unnecessary whitespace.
+Also whenever a user signs in with Google, use their image automatically. But if they have uploaded an image already,
+don't overwrite that of course."
+- **Whole page.** Settings now sits in `GL_PAGE` with the shared `PageHeader` (icon tile, title, one line), like every
+  other page: Profile on the left; Appearance and Starting view on the right from xl; the Zoomy digest across the full
+  width in two columns. Skeleton redrawn to match. Rule added to `coop-design` (both copies) + corrections log.
+- **Google photo by default.** New `avatar_source` ('google' | 'upload' | 'none') and `google_picture` on
+  `company_user_profiles` (both Staging DBs; existing photos marked 'upload'). Right after a page loads, the shell copies
+  the Google picture (from the session, never the client; only `*.googleusercontent.com`, fetched as a 512px JPEG with
+  `=s512-c-rj` because Google otherwise sends PNG) when the profile has no photo yet, or when its photo came from Google
+  and the Google picture changed. **An upload is never replaced, and a photo removed on purpose stays removed**; the
+  database write itself re-checks this (`or(avatar_source.is.null, avatar_source.eq.google)`), so a race with an upload
+  can't break it. Each Google picture is tried once (a failure is remembered). Settings shows "From your Google account"
+  under a Google photo and offers **Use Google photo** when the current one isn't. Done after the page shows (not in the
+  sign-in callback), so sign-in isn't slowed, and existing sessions pick it up without signing in again.
+- Verified end to end on Staging (dev sign-in with `DEV_AUTH_IMAGE`, a new dev-only stand-in for the Google picture):
+  first load copies it; an upload survives a changed Google picture; Use Google photo; a changed Google picture
+  refreshes a Google-sourced photo; a removed photo stays removed. Rules pinned in `test/profile-google.test.ts`.
+
+## Unreleased — Step strip: Check (Inventory) is its own step; Uploads shows Count (Dec 10)
+
+Owner 2026-12-10: Inventory lit Count while counting happens on Uploads ("that may bring a confusion to our users,
+especially when navigating to Uploads"), and "Inventory is also an important step".
+- **Five steps, one page each**: Count (Uploads) › **Check (Inventory)** › Decide (Restock) › Ship (Restock, Ready to send)
+  › Receive (Orders). Check is plum (`--sheet-3`) and shows Inventory's Send today (34), the same number as its first
+  pill (`sendToday`, from the cached board shared with Overview's Stock on hand).
+- **Uploads gets the strip** under its title with Count lit, above its stat pills (PageHeader `strip` slot); Inventory
+  lights Check; Overview and the Action feed light none. Same 168 × 32 steps everywhere; five fit on one line at laptop
+  width. Skeletons (including Uploads') draw five.
+- The stock-on-hand cache no longer listens to the Restock decisions tag (a decision doesn't change the board, and every
+  approve would rebuild it); shipments still drop it through the supply tag.
+
+## Unreleased — Profiles: photo, display name, theme in the avatar menu (Dec 10)
+
+Owner 2026-12-10: "Let's make Coop become more personalized. Allow users to upload a profile photo and edit other things.
+I'm also thinking to put the Settings page in here instead, just above the sign out, as well as the dark mode/light mode
+toggle." Decisions (asked and answered the same day):
+- **Fields: photo + display name only** (job title, phone, accent colour offered and declined).
+- **Teammates see them, same company only.** Users & Roles and the Uploads "uploaded by" line show the face and name;
+  a Coop Admin sees everyone (they grant roles to all). Rule pinned in `src/profile-rules.ts` `canSeeProfile` + tests.
+- **Theme: Light · Dark · System, in the avatar menu**; the header moon button is gone. The choice saves to the profile,
+  so it follows the person to any computer; System follows the OS live. The pre-paint seed reads the profile first,
+  then this browser's last pick, then light (Coop stays light-first). A real switch cross-fades (View Transition, 220ms).
+- **Settings moved into the avatar menu**, just above Sign out (out of the rail and the phone More grid), and opens to
+  **Profile first**: Profile, Appearance (three preview cards), Starting view (multi-view only), Zoomy digest (Zoomy
+  only). Settings now exists for everyone; single-view Nichido users used to be redirected home. The mock "Account" card
+  and the "Mock flow" note are gone.
+
+Build: new `company_user_profiles` (service-role only) + private `avatars` bucket (512 KB, WebP/JPEG), applied to old
+Staging `syxw…` and Pro Staging `aufeohbq…` (`supabase/company_user_profiles.sql`, additive). Photos are cropped in the
+browser (round frame, drag 1:1, zoom slider / wheel / keys) to a 512px WebP (JPEG on Safari) and served only through
+`/api/avatar/<random key>` (auth + same-company check, 404 for both unknown and not-allowed, cached immutable), so the
+CSP keeps `img-src 'self'`. Optimistic everywhere (`ProfileProvider`): the menu changes the moment you do, a failure
+puts the old value back with the reason. The name saves on Enter or blur, Escape reverts. The avatar keeps its initials
+under the photo and holds the old photo until a new one has decoded (no blank circle, no flash). Settings has its own
+skeleton drawn from the page, and is prefetched when the menu opens.
+
+## Unreleased — Step strip: one size everywhere, optimistic and smooth (Dec 10)
+
+Owner 2026-12-10, on the Count › Decide › Ship › Receive strip: "Can the transition or navigation be smooth and apply
+the same skeleton loaders as well? Apply optimistic UI. Also these things look inconsistent in each pages, so let's make
+their sizes, look, and measurements to be consistent."
+- **One size on every page**: each step 10.5rem × 32px, its words left-aligned, the same on Overview, Inventory, Restock,
+  Orders and the Action feed (measured). Inventory's "scans not in yet" moved into the hover; Overview's smaller copy is
+  gone (the strip sits across the foot of the Needs you card instead). Skeleton bones drawn at the same size.
+- **Optimistic**: a click lights the clicked step at once. Going to another page swaps the content for that page's own
+  skeleton immediately (`step-pending.ts`, shown by the shell; measured at 30ms) until the page lands. On Restock,
+  Decide and Ship switch in place (`history.pushState`, the list changes in ~150ms, no server round trip), keeping the
+  store and other filters.
+- **Smooth**: the lit state glides (250ms on colour, border and shadow, the house ease); the hover swap is unchanged.
+- House rules: the corrections are logged in `coop-design/references/owner-corrections.md` (both copies).
+
+## Unreleased — Stock pages checked against the approved mockups, second pass (Dec 9)
+
+Owner 2026-12-09: "recheck the pdf's proposed UIs and check if it aligns with it (of course only the ones I approved)",
+plus "when clicking Ship, it should show the appropriate view on the Restock page" and "use the name of the user".
+- **Overview**: "Good evening, Lance" from the signed-in person (Google name, else the email), not the company.
+- **Restock, all stores**: shared page header with the next job as the button (Start deciding · 137 lines, or Make
+  purchase orders); "✓ Up to date · Dec 9, 4:07 PM" with "Enough stock to last until **March** …" and its details
+  in the ⓘ; one row of pills (to decide, units, 14 of 14 approved as suggested, stores ready · waiting on a count,
+  "Warehouse counts are sample data" instead of the banner); the store table as the mockup (To decide, Units to send,
+  Has enough, Needs data ⓘ, Review N or "✓ Decided · 12 of 12 as suggested"). The preview date moved under ⋯.
+  Tabs stay right under the step strip on every view, so they never move when a store opens.
+- **Restock, one store**: back link, the store's name as a heading, its pills (to decide of 137, units, ready as
+  suggested, to check first) and **Approve 30 as suggested** as its button; lines grouped "Check first" then "Ready as
+  suggested"; green Check; "Sold last Jan to Mar"; codes in the hover; ⋯ only on hover. Approving shows "Approved",
+  fades the rows (30ms apart when many) and lands one toast naming the product, with Undo.
+- **Ship on Restock** lights the Ship step and shows the lines ready to send ("Ready to send · 2 lines at 1 store")
+  instead of the store table; Decide switches back.
+- **Make purchase orders** says "Making 1 purchase order…" while it works, then a card lands with Open Orders.
+- **Inventory**: "Out at 2 of 3 stores"; code font only on the item code; Make more soon has a blue dot; Supply
+  settings under ⋯.
+- **Orders**: the status filter as pills ("3 arrived, to record", "0 on the way"…).
+- **A purchase order**: a received bar that glides to its new width after a save, and the status chip changes in place.
+- Data check and Accuracy use the same page header.
+
+## Unreleased — Overview drawn like the approved mockup (Dec 9)
+
+Owner 2026-12-09, comparing staging with the PDF: "Overview didn't look right compared to the pdf".
+- **Needs you is one card with two columns**, Scans | Stock: each job a row with its number, what it is and its job
+  button (Answer flags, Review, Link · Decide, Record), the blocking row tinted, and the step strip (compact) under
+  Stock. Heading "Needs you · 5 jobs, most urgent first"; "3 deliveries arrived, 22 products to record".
+- **KPI tiles like the mockup**: no icon circles, label with its pill, value, one line "vs ₱21.7M in August · By
+  store ›". Stock on hand shows "59 running low" and "at selling price, latest counts · Inventory ›".
+- **Pills**: "Watsons sales to September" with an amber dot ("October and November not in yet"); "325 stores live" as a
+  plain pill with a green dot. Chart: "Peak Dec 391K · average 214K", "Click a month to see its stores."
+- **Fix**: staging still said "the period before" because the cached overview predates `priorWindow`; the cache key
+  is now versioned (`overview`, `v2`), as are the stock counts and stock on hand.
+
+## Unreleased — Stock pages first glance, P5: the pages these connect to (Dec 9)
+
+Owner approved pages 10 and 12 of the mockups and left Flags (page 11) as it is.
+- **Action feed** (page 10): works from the newest half month two stores counted (`pickCurrentPeriod`), and a count
+  inside it or newer counts (`isCurrentCount`). Fixes "473 has no form for Sep 16 to 30" when 473 had 223 counted
+  rows; the real gaps for Oct 1 to 15 are 854 and 2166. Send today and Running low are Inventory's own lists (same
+  board), so the numbers match; Running low says **Decide on Restock** when Restock has a suggestion waiting, else
+  **Send** (open call Q3, default applied). One table with group rows (Counts missing, Send today, Running low,
+  Numbers to check, Not selling) instead of tiles; buttons in the step colours; filter, search and page in the URL.
+- **After a count is committed** (page 12): "② Next: Decide for 854 →" in Decide green on the committed banner and
+  the batch review banner (opens that store on Restock), and "Next: Decide on Restock" on the Scan filed card.
+- **Words on connected pages**: product page Send today, Has enough, Running low; Restock for one product says
+  Buffer; Supply settings "send by" and "make more by"; Ask Coop's page notes for Inventory and Overview.
+
+## Unreleased — Stock pages first glance, P4: Overview says what's waiting in stock too (Dec 9)
+
+Approved Overview mockup ("One list of everything that needs you, scans and stock together"):
+- **Needs you in two groups**: Scans (flags that block a commit, pages to review, products to link) and Stock
+  (restock lines to decide, approved lines not sent, deliveries to record), each a card with its job in the job colour,
+  then the Count › Decide › Ship › Receive strip. Same counts as the drawer and the strip.
+- **Stock on hand** (₱3.64M, "₱136K of it running low", opens Inventory) replaces Gross sales, which moved almost
+  exactly with Net (owner ticked it). Streams in on its own and is cached, so Overview doesn't wait for it; one shared
+  formatter (`stockPeso`) so it reads the same as Inventory's value line.
+- **Plain words**: "vs ₱21.7M in August" instead of "the period before" (whole months only). Open call Q2, default
+  applied: "158 flags block a commit" stays, matching the Flags page the owner left as is.
+- **Freshness said once**: a chip "Watsons sales to September" and "October and November aren't in yet".
+- Skeleton redrawn (two job groups and the strip).
+
+## Unreleased — Stock pages first glance, P3: Orders as one list (Dec 9)
+
+Approved Orders mockup ("One list of orders that says what arrived and what to do about it"):
+- **One list of every purchase order**, newest first (`listOrders`), instead of month → date → order. Each row: store
+  and PO, from which Restock half month, Sent, Arrival with "Arrived, not recorded yet", products, value, a received
+  bar, and its job: **Record received** (amber) once the arrival date has passed, "Due Dec 12" while on the way, a
+  green Received when done. Opens on "Arrived, to record" when there are any; status filter, search and page in the URL.
+- **Open call Q1, default applied**: a PO lists its own lines and says "60 more products sent without a PO" when the
+  same store got other shipments that day (the Dec 1 delivery to 854: 12 on PO-0003, 60 from Inventory).
+- Shared page header and the step strip with Receive lit. The old `/stock/orders/date/…` and `?date=` links land on the
+  list. The order page goes back to the list ("Orders", as you left it) and says "Decisions on Restock" and "From the
+  first December half on Restock". The empty state tells the Decide · Ship · Receive trip. Skeleton redrawn.
+
+## Unreleased — Stock pages first glance, P2: Inventory reads at a glance (Dec 9)
+
+Approved Inventory mockup ("Same numbers, plain names, and the table on the first screen"):
+- **Shared page header**: icon, "What every store holds, from its latest count · 326 stores", the store picker,
+  Supply settings as a quiet icon, and **Record shipment** as the one main button.
+- **Pills, not tiles**: Send today · Running low · Warehouse short · Make more soon in one row (about 150px less),
+  each with a hover that says what it means with a real product; a click filters the table. The stock value card
+  is one quiet line beside them ("₱3.64M on hand at selling price · ₱136K of it running low", details on hover).
+- **Names that say the job**: Ship now → Send today (rows: **Send**), Reorder now → Running low, Produce soon →
+  Make more soon, "produce by" → "make more by", "Ship by" → "Send by".
+- **Rows read as words**: "11 back · 10 shelf"; the months under the 3-month figure moved into its hover; code font
+  only for item codes. Loading skeleton redrawn to match.
+- Not done from the mockup: **Send all 34** on the group. It would record dozens of shipments across stores in one
+  click; left for a separate decision.
+
+## Unreleased — Stock pages first glance, P1: Restock without Make run (Dec 9)
+
+Owner 2026-12-09 ("what does Make run do, is it necessary?") chose option A: automatic.
+- **No Make run button.** pg_cron (`supabase/nichido/p17_restock_schedule.sql`) asks the new protected
+  `/api/goldline/restock-run` to make each company's suggestions on the 1st and 16th at 09:30 Manila, reusing
+  the scan pump's vault URL and secret. Same `makeRestockRun`, so decided lines keep their numbers.
+- **Freshness chip** under the suggestions line: green "Up to date", or amber "N stores sent newer counts" with
+  **Update suggestions** (the old confirm dialog, reworded). With no suggestions yet, admins get "Make them now".
+- **Words** (approved Words page): tabs Suggestions · Data check · Accuracy (URLs unchanged); "Enough stock to
+  last until March, based on last year's January to March sales"; "12 of 12 approved as suggested" instead of
+  Hit rate 100%; Has enough, Needs data, Buffer.
+- **One store** opens on what's left to decide and shows only that store's numbers; the group button reads
+  "Approve 32 as suggested"; approving lands as a toast with Undo.
+- **Ready to send** filter (`?show=ready`), the Ship step's target, lists approved lines with no PO yet.
+
+## Unreleased — Stock pages first glance, P0: one set of stock counts and the step strip (Dec 9)
+
+Owner 2026-12-09 approved the stock-page mockups ("Stock pages mockups.pdf", plan
+`docs/plans/2026-12-09-stock-pages-first-glance.md`). P0 is the shared base the other phases build on:
+- **One source for the stock to-dos** (`src/goldline-stock-jobs.ts`, pure counts in `src/goldline-steps.ts`):
+  scan pages waiting, this half month's lines to decide, approved lines with no PO, PO lines on the way,
+  and POs that arrived but aren't recorded. Cached a minute; any stock write drops it (new `glTags.stock`).
+- **Count › Decide › Ship › Receive strip** on Inventory, Restock (every tab) and Orders. Each step is a link
+  in its job colour (Count red, Decide green, Ship amber, Receive blue); on hover or focus it fills with that
+  colour and its words change to where it goes ("Go to Restock →", owner: "with contrasting colours of course
+  so it's memorable"). The page's own step is lit and not a link. Same width before and after the swap, so
+  nothing shifts; reduced motion keeps only the fade. Inventory's "N scans not in yet" moved into its lit
+  Count step, and its Restock button went (the strip goes there).
+- **Drawer counts for Restock and Orders**: lines to decide (blue) and deliveries to record (amber), from the
+  same counts.
+
+## Unreleased — Ask Coop fully hidden in the Nichido (non-Zoomy) view (Dec 9)
 ## v1.45.0 — Nichido stock pages, Restock without Make run, motion and the design system (Dec 10)
 
 Nichido-only release (owner, Dec 10: "on Nichido Coop only"). Zoomy pages are unchanged. Built from GitLab staging,
