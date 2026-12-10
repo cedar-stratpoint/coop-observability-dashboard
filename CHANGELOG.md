@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (Dec 10)
+## v1.44.0 (Dec 10): Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (prod release)
 
 Owner 2026-12-10: "ung Gross sa lazada may tooltip (Lazada Revenue Data) — eto ung current na computation natin ng net, ililipat sa
 gross; tas ung net tlga ng lazada ung tapyas na pati fees" + "pero may tooltip pa rin". Where Lazada is read live (custom dates, All time,
