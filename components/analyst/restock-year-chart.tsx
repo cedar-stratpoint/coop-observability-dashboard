@@ -23,7 +23,7 @@ const STOCK_TOP = 272;
 const STOCK_BOTTOM = 330;
 const AXIS_Y = 362;
 
-type Hover = {xPct: number; yPct: number; title: string; lines: string[]} | null;
+type Hover = {col: number; yPct: number; title: string; lines: string[]} | null;
 
 const short = (key: string) => {
   const [y, m] = key.split('-').map(Number);
@@ -56,7 +56,12 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
   const withoutPts = have != null ? [`${nowX},${ky(have)}`, ...projection.flatMap((m, j) => (m.stockWithout == null ? [] : [`${cx(year.length + j)},${ky(m.stockWithout)}`]))] : [];
   const outAt = have != null ? projection.findIndex((m) => m.stockWithout === 0) : -1;
 
-  const show = (i: number, y: number, title: string, lines: string[]) => setHover({xPct: (cx(i) / W) * 100, yPct: (y / H) * 100, title, lines});
+  const show = (i: number, y: number, title: string, lines: string[]) => setHover({col: i, yPct: (y / H) * 100, title, lines});
+  // Dec 10 (owner: the hover card "covers the bar/line graph"): the card sits beside the hovered month, to its right
+  // when there's room, else to its left, level with what's hovered; the month itself gets a soft band.
+  const colL = (i: number) => cx(i) - colW / 2;
+  const colR = (i: number) => cx(i) + colW / 2;
+  const tipRight = hover ? cx(hover.col) / W < 0.62 : true;
   const clear = () => setHover(null);
 
   return (
@@ -75,6 +80,7 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
           ))}
         </g>
 
+        {hover && <rect x={colL(hover.col)} y={SOLD_TOP - 8} width={colW} height={STOCK_BOTTOM - SOLD_TOP + 16} rx={6} className="fill-foreground" fillOpacity={0.05} />}
         <line x1={dividerX} x2={dividerX} y1={SOLD_TOP - 26} y2={STOCK_BOTTOM} className="text-border" stroke="currentColor" strokeWidth={1} strokeDasharray="3 4" />
         <text x={dividerX - 6} y={SOLD_TOP - 14} textAnchor="end" className="fill-muted-foreground text-[10px] font-medium">
           Last 12 months
@@ -143,7 +149,8 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
             {withSend && (
               <g className="text-blue-600 dark:text-blue-400">
                 <path d={`M ${nowX + 3} ${ky(have + send!) - 6} l 6 -10 h -12 z`} fill="currentColor" />
-                <text x={nowX + 13} y={ky(have + send!) - 8} className="fill-current text-[10px] font-semibold" style={{fontVariantNumeric: 'tabular-nums'}}>
+                {/* Left of the triangle (it sat on the first month's number) */}
+                <text x={nowX - 4} y={ky(have + send!) - 9} textAnchor="end" className="fill-current text-[10px] font-semibold" style={{fontVariantNumeric: 'tabular-nums'}}>
                   send {fmt(send!)}
                 </text>
               </g>
@@ -204,8 +211,12 @@ export function RestockYearChart({year, projection, have, send}: {year: YearMont
 
       {hover && (
         <div
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full rounded-lg bg-neutral-900 px-3 py-2 text-left shadow-lg dark:bg-neutral-800"
-          style={{left: `${hover.xPct}%`, top: `calc(${hover.yPct}% - 10px)`}}
+          className="pointer-events-none absolute z-20 -translate-y-1/2 rounded-lg bg-neutral-900 px-3 py-2 text-left shadow-lg duration-150 animate-in fade-in-0 motion-reduce:animate-none dark:bg-neutral-800"
+          style={
+            tipRight
+              ? {left: `calc(${(colR(hover.col) / W) * 100}% + 6px)`, top: `${Math.min(Math.max(hover.yPct, 14), 80)}%`}
+              : {right: `calc(${100 - (colL(hover.col) / W) * 100}% + 6px)`, top: `${Math.min(Math.max(hover.yPct, 14), 80)}%`}
+          }
         >
           <div className="text-[11px] font-semibold text-neutral-50">{hover.title}</div>
           {hover.lines.map((l, k) => (
