@@ -60,6 +60,7 @@ export type BoardViewData = {
   jobs: StockJobs;
   /** Products with a Restock suggestion waiting for a decision (this store, or any store when all): their row says Decide. */
   decideItems: string[];
+  shipItems: string[]; // approved on Restock, not on a purchase order yet
 };
 
 type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'shipBy';
@@ -159,6 +160,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const [notice, setNotice] = useState<string | null>(null);
   const companyWide = data.canEdit && !data.storeScoped;
   const decideSet = useMemo(() => new Set(data.decideItems), [data.decideItems]);
+  const shipSet = useMemo(() => new Set(data.shipItems), [data.shipItems]);
 
   const hiddenCount = rows.filter((r) => r.hidden).length;
   const visible = useMemo(() => rows.filter((r) => showHidden || !r.hidden), [rows, showHidden]);
@@ -559,7 +561,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               </span>
                             </td>
                             <td className="py-3.5 pr-3 whitespace-nowrap">
-                              {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
+                              {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} shipHref={shipSet.has(r.itemCode) ? restockShipHref(store) : null} />}
                             </td>
                             <td className="relative z-10 py-3.5 pr-3">
                               <RowMenu
@@ -602,7 +604,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             <StockLine r={r} all={!store} />
                           </div>
                           <div className="relative z-10 flex items-center gap-1">
-                            {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
+                            {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} shipHref={shipSet.has(r.itemCode) ? restockShipHref(store) : null} />}
                             <RowMenu
                               r={r}
                               href={productHref(r)}
@@ -787,7 +789,12 @@ function StockLine({r, all}: {r: BoardRow; all: boolean}) {
  * The job, at the end of the row (Ship by used to say "Now" in orange on every out row). Ship now
  * when it should leave today and there is a need; a later deadline reads quietly as "Ship by Dec 4".
  */
-function TodoCell({r, canEdit, onShip, decideHref}: {r: BoardRow; canEdit: boolean; onShip: () => void; decideHref: string | null}) {
+/** Restock's Ship view (approved lines waiting for their purchase order), on this store when there is one. */
+function restockShipHref(store: string | null) {
+  return `/stock/restock?${store ? `store=${encodeURIComponent(store)}&` : ''}show=ready`;
+}
+
+function TodoCell({r, canEdit, onShip, decideHref, shipHref}: {r: BoardRow; canEdit: boolean; onShip: () => void; decideHref: string | null; shipHref: string | null}) {
   // Same rule the old Ship by column used: "now" shows when there's a need, or when it's already out.
   if (r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out'))) return null;
   if (r.shipBy.kind === 'now') {
@@ -796,6 +803,9 @@ function TodoCell({r, canEdit, onShip, decideHref}: {r: BoardRow; canEdit: boole
     // decide it there, so it goes through Ship (a purchase order) and shows up on Orders to receive.
     if (decideHref)
       return <TodoChip label="Decide" tone="var(--status-good)" href={decideHref} hint="Restock has a suggestion for this product waiting for your OK. Opens it there, so it ships on a purchase order and shows on Orders." srSuffix={r.name} />;
+    // Approved on Restock, its order not made yet (Dec 10 QA stories): Send here would ship it twice.
+    if (shipHref)
+      return <TodoChip label="Ship" tone="var(--status-warn)" href={shipHref} hint="Approved on Restock, its purchase order isn't made yet. Opens the approved lines there, so Make purchase orders sends it." srSuffix={r.name} />;
     const hint = `${r.need ? `Records a shipment of ${r.need} to this store. ` : 'Out of stock. Records a shipment to this store. '}Restock has no suggestion for it, so this doesn't make a purchase order and won't show on Orders.`;
     // Quiet (Dec 9): Ship now sat filled on every row of page 1; the group header carries the colour.
     return <TodoChip quiet label="Send" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
@@ -1050,8 +1060,16 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today, onCancel
                             <td />
                             <td className="py-2 pr-3 text-right tabular-nums">{num(s.qty)}</td>
                             <td className="py-2 pr-4 text-right whitespace-nowrap">
+                              {!s.received && canEdit && s.onPo && (
+                                // p20: a purchase order's shipment comes back with Undo on Restock, which takes it off the order too.
+                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                  On a PO
+                                  <InfoTip text="This shipment is on a purchase order. To take it back, Undo its line on Restock, so it leaves the order too." />
+                                </span>
+                              )}
                               {!s.received &&
                                 canEdit &&
+                                !s.onPo &&
                                 (confirm === s.id ? (
                                   <span className="inline-flex items-center gap-1">
                                     <Button
