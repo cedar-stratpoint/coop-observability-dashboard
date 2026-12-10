@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Inventory rows breathe (Dec 10)
+
+Owner: "add more vertical padding so the first column doesn't feel too cramped." Inventory's table cells go from 8px
+to 14px top and bottom, and the code line sits 2px under the product name. Group headers and the phone cards are
+unchanged.
+
 ## Unreleased — Shopee Gross and Net from My Orders on every Sync (2026-12-10)
 
 Plan `knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md` (owner GO, "ok go, i want to finish it all"). Dashboard half; the
