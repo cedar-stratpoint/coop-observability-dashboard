@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: loading indicator on every period change; Custom range under All time (Dec 10)
+
+Owner 2026-12-10: changing the picker loaded new data with "wala man lang icon or indication", and "Custom range" sat at the very bottom of
+the Period menu. Every Period / Week change (menu, ‹ ›, calendar) now runs inside a React transition (`components/analyst/
+sales-nav-pending.tsx`): the Period button's calendar icon becomes a spinner, the page below fades (after 120ms, so fast loads don't
+flicker) and is announced as loading; the old figures stay until the new ones arrive. The menu now reads All time · Custom range… · the
+dates on screen, pinned at the top while the weeks scroll under them; Custom range… uses the normal item colour (it looked disabled).
+
 ## v1.43.1 (2026-12-10): Compare channels switches match the Revenue tabs on PROD (prod release)
 
 Ships the entry below (!335 develop, !336 staging): v1.43.0 looked right on staging only, because the shared SegmentedControl there carries
