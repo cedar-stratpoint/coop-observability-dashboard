@@ -8,10 +8,9 @@
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
 import {Check, Globe, Search, Store} from 'lucide-react';
-import type {DigestArchiveRow, DigestFigure, DigestRec} from '../../src/types';
+import type {DigestArchiveRow, DigestRec} from '../../src/types';
 import type {AnalystBrief} from '../../src/salesSignals';
 import {cn} from '@/lib/utils';
-import {metricValueClass} from './metric';
 import {Card, CardContent} from '@/components/ui/card';
 import {Sparkles} from 'lucide-react';
 import {ShopeeIcon, LazadaIcon} from './brand-icons';
@@ -21,15 +20,15 @@ import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} from './playbook';
 import {InfoTip} from './info-tip';
-import {dailyGross} from '../../src/custom-range';
 import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
 import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
-import type {OfflineEventCosts} from '../../src/offline-event-costs';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {channelsFor, choiceFor, type ChannelChoice, type WeekOption} from '../../src/sales-week-nav';
 import {SalesWeekBar} from './sales-week-bar';
+import {SalesWeekTiles} from './sales-week-tiles';
+import type {ChannelWeek, WeekSlot} from '../../src/sales-week-totals';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
 export type Channel = 'shopee' | 'lazada' | 'website' | 'offline';
@@ -55,19 +54,15 @@ const METRICS: {key: Metric; label: string; money?: boolean; ratio?: boolean}[] 
 const METRIC_HINTS: Record<Metric, string> = {
   adSpend: 'Ad spend per channel. Shopee & Lazada from their on-platform ad reports; Website (Meta) isn’t connected, so it reads 0.',
   roas: 'Return on ad spend = ad revenue ÷ ad spend. Higher is better; channels with no ad spend show 0.',
-  revenue: 'Net revenue per channel for this period (excludes cancellations/returns).',
+  revenue: 'Net revenue per channel for this period. Website keeps cancelled orders in, as its weekly digest counts them.',
   orders: 'Orders per channel for this period.',
   aov: 'Average order value = each channel’s revenue ÷ its orders.',
   units: 'Units sold per channel. Shopee doesn’t report units in its sales export, so it’s omitted.',
 };
 
-function figVal(figs: DigestFigure[] | undefined, re: RegExp, exclude?: RegExp): number | null {
-  const f = (figs ?? []).find((x) => re.test(x.label) && (!exclude || !exclude.test(x.label)));
-  return f ? f.value : null;
-}
 // gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and Website (CRM line items, passed in for the week) carry it.
 // Shopee and Lazada: their stored sales totals are already gross (Shopee confirmed-order sales, Lazada order.price before vouchers).
-type ChannelMetrics = Record<Metric, number | null> & {gross?: number | null; /** BHR-15: Offline only, what its Net takes out. */ eventCosts?: OfflineEventCosts | null};
+type ChannelMetrics = ChannelWeek;
 
 /** A custom date range inside the period, resolved server-side (app/page.tsx). */
 // shopee/lazada: summed from the digest's per-day series; undefined when the row
@@ -90,49 +85,6 @@ const noSalesOnDays = (cs: Channel[], custom?: CustomView | null) => {
   return names.length ? `No ${names.join(' or ')} sales on these days.` : 'No sales on these days.';
 };
 const fullOnlyNote = (cs: Channel[]) => `${cs.map((c) => CH[c].label).join(' and ')} only report full-period totals, so they're left out for custom dates.`;
-
-function channelMetrics(row: DigestArchiveRow): Record<Channel, ChannelMetrics | null> {
-  const d = row.digest;
-  // Preferred: the batch's stamped, normalized comparison numbers (facts — no
-  // label matching). Falls back to figure label-matching for pre-stamp archives.
-  const c = d.comparison;
-  if (c) {
-    // Derive AOV = revenue ÷ orders from the SAME figures we display, so a
-    // channel's AOV always reconciles with its revenue and orders (and the
-    // blended KPI is their weighted blend) — never a divergent stamped basis.
-    const pick = (m?: {revenue: number | null; orders: number | null; aov: number | null; units: number | null; adSpend: number | null; roas: number | null}) =>
-      m
-        ? {
-            revenue: m.revenue,
-            orders: m.orders,
-            aov: m.revenue != null && m.orders ? Math.round((m.revenue / m.orders) * 100) / 100 : m.aov,
-            units: m.units,
-            adSpend: m.adSpend,
-            roas: m.roas,
-          }
-        : null;
-    // Lazada gross: Σ the digest's per-day gross (digests built since 2026-12-09 keep revenue = Net, price − Zoomy's vouchers).
-    const lazada = pick(c.lazada);
-    const lzGross = dailyGross(d.daily?.lazada);
-    return {shopee: pick(c.shopee), lazada: lazada && {...lazada, gross: lzGross ?? lazada.revenue}, website: pick(c.website), offline: null};
-  }
-  const sh = d.shopee?.sales?.figures;
-  const lz = d.lazada?.sales?.figures;
-  const wb = d.sales?.figures;
-  const shAds = d.shopee?.ads?.figures;
-  return {
-    shopee: d.shopee?.sales
-      ? {revenue: figVal(sh, /^sales\s*(₱|php)/i), orders: figVal(sh, /buyers/i), aov: figVal(sh, /per buyer/i), units: null, adSpend: figVal(shAds, /ad spend/i), roas: figVal(shAds, /^roas\b/i, /direct/i)}
-      : null,
-    lazada: d.lazada?.sales
-      ? {revenue: figVal(lz, /net revenue/i), orders: figVal(lz, /net orders/i), aov: figVal(lz, /aov/i), units: figVal(lz, /units/i), adSpend: figVal(d.lazada?.ads?.figures, /ad spend|spend/i), roas: figVal(d.lazada?.ads?.figures, /^roas\b/i, /direct/i)}
-      : null,
-    website: d.sales
-      ? {revenue: figVal(wb, /net revenue/i), orders: figVal(wb, /orders/i, /trend|%/i), aov: figVal(wb, /aov/i), units: figVal(wb, /units/i), adSpend: null, roas: null}
-      : null,
-    offline: null, // filled from pos_orders (passed into ChannelOverview), not the digest
-  };
-}
 
 // A marketplace's gross is the one its source gives (Lazada: the digest's per-day `gross`, price before vouchers), else its revenue.
 const withMarketplaceGross = (m: Record<Channel, ChannelMetrics | null>): Record<Channel, ChannelMetrics | null> => ({
@@ -297,79 +249,6 @@ function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metric
         <OfflineNetNote costs={offlineNet} />
       </CardContent>
     </Card>
-  );
-}
-
-// ── combined KPIs (for selected channels) ────────────────────────────────────────
-function KpiDelta({cur, prior, range}: {cur: number; prior: number | null; range: string | null}) {
-  if (prior == null || prior === 0 || !Number.isFinite(cur)) return null;
-  const pct = ((cur - prior) / prior) * 100;
-  if (!Number.isFinite(pct)) return null;
-  const flat = Math.abs(pct) < 0.5;
-  const up = pct > 0;
-  const color = flat ? 'var(--muted-foreground)' : up ? 'var(--status-good)' : 'var(--status-crit)';
-  return (
-    <span
-      className="inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums"
-      style={{color}}
-      title={range ? `vs ${range}` : 'vs previous period'}
-    >
-      {flat ? '±' : up ? '▲' : '▼'} {Math.abs(pct).toFixed(0)}%
-    </span>
-  );
-}
-
-function CombinedKpis({
-  metrics,
-  priorMetrics,
-  priorRange,
-  channels,
-}: {
-  metrics: Record<Channel, ChannelMetrics | null>;
-  priorMetrics?: Record<Channel, ChannelMetrics | null> | null;
-  priorRange?: string | null;
-  channels: Channel[];
-}) {
-  const sumOf = (src: Record<Channel, ChannelMetrics | null> | null | undefined, m: Metric, chans: Channel[] = channels) =>
-    src ? chans.reduce((a, c) => a + (src[c]?.[m] ?? 0), 0) : 0;
-  // Displayed totals include every selected channel (offline included).
-  const revenue = sumOf(metrics, 'revenue');
-  const orders = sumOf(metrics, 'orders');
-  const aov = orders ? revenue / orders : 0;
-
-  // Period-over-period delta is like-for-like: compare only channels that exist
-  // in BOTH periods. Offline has no prior-window data (it isn't in the weekly
-  // digest), so including it would inflate every delta against a permanent zero
-  // baseline. With offline absent this set == channels, so the arrows are
-  // byte-identical to before. The big totals above still include offline.
-  const cmp = priorMetrics ? channels.filter((c) => priorMetrics[c] != null) : channels;
-  const cRevenue = sumOf(metrics, 'revenue', cmp);
-  const cOrders = sumOf(metrics, 'orders', cmp);
-  const cAov = cOrders ? cRevenue / cOrders : 0;
-  const pRevenue = priorMetrics ? sumOf(priorMetrics, 'revenue', cmp) : null;
-  const pOrders = priorMetrics ? sumOf(priorMetrics, 'orders', cmp) : null;
-  const pAov = priorMetrics && pOrders ? (pRevenue as number) / pOrders : null;
-
-  const tiles = [
-    {label: 'Total revenue', value: money(revenue), cur: cRevenue, prior: pRevenue, hint: 'Sum of net revenue across the selected channels for this period. The trend compares only channels with prior-period data.'},
-    {label: 'Total orders', value: orders.toLocaleString(), cur: cOrders, prior: pOrders, hint: 'Sum of orders across the selected channels for this period. The trend compares only channels with prior-period data.'},
-    // Weighted blend — total revenue ÷ total orders — NOT the average of per-channel AOVs.
-    {label: 'Blended AOV', value: money(aov), cur: cAov, prior: pAov, hint: 'Total revenue ÷ total orders (a weighted blend — not the simple average of each channel’s AOV).'},
-  ];
-  return (
-    <div className="flex flex-wrap items-center gap-x-7 gap-y-3 sm:gap-x-9">
-      {tiles.map((t, i) => (
-        <div key={t.label} className={cn('flex flex-col', i > 0 && 'sm:border-l sm:border-border/70 sm:pl-7 md:pl-9')}>
-          <span className="flex items-center gap-1 text-[9.5px] font-semibold uppercase tracking-[0.09em] text-foreground/80">
-            {t.label} <InfoTip text={t.hint} />
-          </span>
-          <span className="flex items-baseline gap-2">
-            <span className={cn(metricValueClass, 'text-[23px] text-foreground')}>{t.value}</span>
-            <KpiDelta cur={t.cur} prior={t.prior} range={priorRange ?? null} />
-          </span>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -591,7 +470,7 @@ function ChannelDetail({channel, row}: {channel: Channel; row: DigestArchiveRow}
 }
 
 // ── the unified overview ─────────────────────────────────────────────────────────
-export function ChannelOverview({row, priorRow, initialChannels, weeks, offline, websiteGross, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; /** The week's Website gross from CRM orders (the digest has none). */ websiteGross?: number | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
+export function ChannelOverview({row, initialChannels, weeks, series, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; /** The selected week and the 4 before it, oldest first (src/sales-week.ts): one source for the tiles and the chart. */ series: WeekSlot[]; initialChannels: Channel[]; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   // The card is about the data as a whole (every missing day), not the week on screen.
   const syncView = sync.status;
@@ -599,24 +478,16 @@ export function ChannelOverview({row, priorRow, initialChannels, weeks, offline,
   // Default to Revenue (not Ad spend) so every channel — including offline, which
   // has no ad spend — shows a bar on first paint.
   const [metric, setMetric] = useState<Metric>('revenue');
-  // Offline metrics come from pos_orders (passed in), merged over the digest-derived
-  // channels. Offline has no ad spend / ROAS, so those metric views show it as N-A.
-  // A custom range recomputes every channel server-side: Website from CRM orders,
-  // Offline from POS orders, Shopee/Lazada from the digest's per-day series. A
-  // marketplace without a series (older rows) drops out rather than mix bases.
+  // The week's channels come from the same builder as the tiles (src/sales-week.ts), so Σ chart Net = the Net tile. Offline has no ad
+  // spend / ROAS, so those metric views show it as N-A. A custom range (kept for the range drill-in) recomputes every channel server-side.
+  const current = series[series.length - 1]?.metrics ?? null;
   const metrics = useMemo(
     () =>
       custom
-        ? withMarketplaceGross({shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: offline ?? null})
-        : (() => {
-            const m = channelMetrics(row);
-            return withMarketplaceGross({...m, website: m.website && {...m.website, gross: websiteGross ?? null}, offline: offline ?? null});
-          })(),
-    [row, offline, websiteGross, custom],
+        ? withMarketplaceGross({shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: null})
+        : (current?.channels ?? {shopee: null, lazada: null, website: null, offline: null}),
+    [current, custom],
   );
-  // No like-for-like prior for an arbitrary range → no deltas.
-  const priorMetrics = useMemo(() => (priorRow && !custom ? channelMetrics(priorRow) : null), [priorRow, custom]);
-  const priorRange = priorRow ? fmtRange(priorRow.window_from, priorRow.window_to, priorRow.digest.window?.label) : null;
   // Merged recs, reordered so those relevant to the metric on the chart come first.
   const recs = useMemo(() => orderRecsByMetric(collectRecs(row, selected), metric), [row, selected, metric]);
   // Action toolbar: text filter · channel narrow · hide-completed.
@@ -654,6 +525,8 @@ export function ChannelOverview({row, priorRow, initialChannels, weeks, offline,
     />
   );
 
+  const single = selected.length === 1 ? selected[0] : null;
+
   // An empty week keeps the bar, so ‹ › and the Week menu still lead out of it.
   if (hasNoSalesData(row)) {
     return (
@@ -664,16 +537,13 @@ export function ChannelOverview({row, priorRow, initialChannels, weeks, offline,
     );
   }
 
-  const single = selected.length === 1 ? selected[0] : null;
-
   return (
     <div className="w-full px-6 py-8 md:px-10 lg:px-12 max-md:px-4 max-md:py-6">
       {/* sticky filter bar — ‹ Week › · one channel (SALES-WEEK-01 W1); it names the week, so the old heading and back arrow went */}
       {weekBar}
 
-      {/* custom-dates note · compact KPIs (right) */}
-      <div className="mb-7 flex flex-wrap items-center gap-x-6 gap-y-4">
-        {custom && (
+      {custom ? (
+        <div className="mb-7">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/[0.08] px-3 py-1 text-[12px] font-medium text-foreground">
             Showing {custom.label}
             <InfoTip
@@ -684,12 +554,11 @@ export function ChannelOverview({row, priorRow, initialChannels, weeks, offline,
               }
             />
           </span>
-        )}
-
-        <div className="ml-auto">
-          <CombinedKpis metrics={metrics} priorMetrics={priorMetrics} priorRange={priorRange} channels={selected} />
         </div>
-      </div>
+      ) : (
+        /* Net revenue · Orders · Avg order value: value, change vs the week before, 5 weekly bars (SALES-WEEK-01 W3) */
+        <SalesWeekTiles series={series} channels={selected} channelLabel={single ? CH[single].label : null} />
+      )}
 
       {selected.includes('shopee') && syncView && cardVisible(syncView, sync.now) && <ShopeeSyncCard status={syncView} now={sync.now} refresh={sync.refresh} />}
 
