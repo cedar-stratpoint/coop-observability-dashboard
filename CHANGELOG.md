@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
+
+Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was
+a black pill; it now uses the Period button's look (accent fill, 1.5px primary ring, accent text), so the filter bar reads as one piece.
+
+
 ## Unreleased — Product page: the empty sales chart still looks like the chart (Dec 10)
 
 Owner: QA went looking for the forecast graph on a product with too little history and found only a dashed note. "Can we
