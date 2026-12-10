@@ -4,7 +4,7 @@
 // What each says (rows, words) is built in src/marketplace-tip.ts and tested there; this file only draws it. The row on screen is the last
 // one, in bold.
 import {InfoPop} from './info-tip';
-import {lazadaGrossTip, lazadaNetTip, tipPeso, type TipContent} from '../../src/marketplace-tip';
+import {lazadaGrossTip, lazadaNetTip, shopeeGrossTip, shopeeNetTip, tipPeso, type OrderFiles, type TipContent} from '../../src/marketplace-tip';
 import type {LazadaFees} from '../../src/custom-range';
 
 const ROW: Record<TipContent['rows'][number]['kind'], {tr: string; td: string}> = {
@@ -45,4 +45,14 @@ export function LazadaGrossTip({gross, scRevenue}: {gross: number; scRevenue?: n
 /** Net (payout): Gross, Zoomy's vouchers, Lazada's fees in three groups, = Net; the orders whose fees are not posted yet. */
 export function LazadaNetTip({gross, net, scRevenue, fees}: {gross: number; net: number; scRevenue?: number | null; fees?: LazadaFees | null}) {
   return <MarketplaceTip tip={lazadaNetTip({gross, net, scRevenue, fees})} />;
+}
+
+/** Shopee Gross (plan 2026-12-10): the order price from the My Orders files; − Zoomy's vouchers. Says when some or all dates have no order file. */
+export function ShopeeGrossTip({gross, scRevenue, orderFiles}: {gross: number; scRevenue?: number | null; orderFiles?: OrderFiles | null}) {
+  return <MarketplaceTip tip={shopeeGrossTip({gross, scRevenue, orderFiles})} />;
+}
+
+/** Shopee Net (payout): Gross − Zoomy's vouchers − the Service Fee − the shipping Zoomy pays; orders whose fee is not in yet. */
+export function ShopeeNetTip({gross, net, scRevenue, fees, orderFiles}: {gross: number; net: number; scRevenue?: number | null; fees?: LazadaFees | null; orderFiles?: OrderFiles | null}) {
+  return <MarketplaceTip tip={shopeeNetTip({gross, net, scRevenue, fees, orderFiles})} />;
 }

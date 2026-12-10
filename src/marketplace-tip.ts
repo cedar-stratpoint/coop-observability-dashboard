@@ -53,3 +53,49 @@ export function lazadaNetTip({gross, net, scRevenue, fees}: {gross: number; net:
   if (s) notes.push({text: 'Sale fees: commission, payment, SPA, order processing, and the affiliate and review-incentive fees Lazada links to an order. Withholding tax (not tied to an order) is left out.'});
   return {label: 'Lazada net: how it is worked out', title: 'Lazada net (payout)', testId: 'lazada-net-breakdown', rows, notes};
 }
+
+// ── Shopee (plan 2026-12-10): the same two ⓘ, from the My Orders files ─────────────────────────────────────────────────────────────
+export type OrderFiles = {days: number; of: number};
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+/** The Gross line: the order price when some day has an order file, else the Business Insights figure it really is. */
+const shopeeGrossLabel = (files: OrderFiles | null | undefined) => (files?.days ? 'Gross · Order price (product subtotal)' : 'Gross · Business Insights sales');
+
+/** The coverage line both Shopee ⓘ carry: none (D4), part of the dates (review #4 item 4) or nothing when every day has an order file. */
+export function shopeeCoverageNote(files: OrderFiles | null | undefined): TipNote | null {
+  if (!files || files.days === 0) return {text: 'No Shopee order file for these dates, so Gross is the Business Insights sales figure and Net equals Gross.', testId: 'shopee-orders-coverage'};
+  if (files.days < files.of) return {text: `Gross/Net from order files for ${files.days} of ${plural(files.of, 'day')}; the other days use the Business Insights sales figure, with Net equal to Gross.`, testId: 'shopee-orders-coverage'};
+  return null;
+}
+
+/** Shopee Gross = Σ Product Subtotal (order price); − Zoomy's vouchers = what is left after them. */
+export function shopeeGrossTip({gross, scRevenue, orderFiles}: {gross: number; scRevenue?: number | null; orderFiles?: OrderFiles | null}): TipContent {
+  const s = orderFiles?.days ? lazadaGrossSteps({gross, scRevenue}) : null;
+  const cover = shopeeCoverageNote(orderFiles);
+  return {
+    label: 'Shopee gross: how it is worked out',
+    title: 'Shopee gross',
+    testId: 'shopee-gross-breakdown',
+    rows: [
+      {label: shopeeGrossLabel(orderFiles), value: gross, kind: 'head'},
+      ...(s ? [{label: '− Zoomy’s vouchers (seller voucher, coin cashback, bundle)', value: s.vouchers, kind: 'step' as const}, {label: '= After Zoomy’s vouchers', value: s.scRevenue, kind: 'total' as const}] : []),
+    ],
+    notes: [
+      ...(orderFiles?.days ? [{text: 'Gross is the order price from Shopee’s My Orders files. Shopee-paid vouchers stay in; cancelled, unpaid and returned orders are left out.'}] : []),
+      ...(cover ? [cover] : []),
+    ],
+  };
+}
+
+/** Shopee Net (payout): Gross − Zoomy's vouchers − Shopee's Service Fee − the shipping Zoomy pays; the orders whose Service Fee is not in yet. */
+export function shopeeNetTip({gross, net, scRevenue, fees, orderFiles}: {gross: number; net: number; scRevenue?: number | null; fees?: LazadaFees | null; orderFiles?: OrderFiles | null}): TipContent {
+  const s = orderFiles?.days ? lazadaNetSteps({gross, net, scRevenue, fees}) : null;
+  const rows: TipRow[] = [{label: shopeeGrossLabel(orderFiles), value: gross, kind: 'step'}];
+  if (s && s.vouchers !== 0) rows.push({label: '− Zoomy’s vouchers (seller voucher, coin cashback, bundle)', value: s.vouchers, kind: 'step'});
+  if (s) rows.push({label: '− Shopee fees (Service Fee)', value: s.sale, kind: 'step'}, {label: '− Shipping Zoomy pays', value: s.shipping, kind: 'step'});
+  rows.push({label: '= Net (payout)', value: net, kind: 'total'});
+  const cover = shopeeCoverageNote(orderFiles);
+  const notes: TipNote[] = [];
+  if (cover) notes.push(cover);
+  if (s?.pending) notes.push({text: `${plural(s.pending.orders, 'order')} with no Shopee Service Fee yet, counted at 0, so Net will drop.`, testId: 'shopee-net-pending'});
+  return {label: 'Shopee net: how it is worked out', title: 'Shopee net (payout)', testId: 'shopee-net-breakdown', rows, notes};
+}
