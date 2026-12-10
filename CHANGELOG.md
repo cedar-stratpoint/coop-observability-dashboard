@@ -24,10 +24,9 @@ stored list price only behind the Gross ⓘ, never shown as Gross). Net totals t
 My Orders upload". Real Nov 2026: Gross ₱39,187.78, Net ₱19,214.32. The finance API refuses ranges of 180 days or more, so the
 reader asks in 170-day chunks (from the first day to today or the last day + 60 days); a finance failure keeps the orders, Net = Gross.
 Cache key `lazada-live-orders-v3`. Not changed: the Health Report P&L and Ask Coop (they do not read the live reader). **AOV** (owner
-picked option A): Gross ÷ orders, what the customer paid, on every Sales AOV (rollup, tiles, Compare channels, Over time, range totals),
-revenue where a channel has no gross; so Lazada AOV stays as before (not payout ÷ orders), Shopee is unchanged (gross = revenue), and
-Offline and Website AOV now use their gross (Offline: POS subtotal before discounts; Website: Σ line price × quantity, before discounts,
-without shipping and tax). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
+picked option A): what the customer paid ÷ orders. Only Lazada changes basis: its AOV uses Gross (price − Zoomy vouchers), so it stays
+as before instead of halving to payout ÷ orders. Every other channel keeps revenue ÷ orders (their gross is before discounts, a
+list-price figure, so it is not what the customer paid). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
 
 ## Unreleased — Sales week view: Lazada Gross / Net live from the API, like custom dates (Dec 10)
 

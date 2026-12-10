@@ -58,7 +58,7 @@ export function bucketValue(b: SeriesBucket, metric: TimeMetric, selected: reado
   const chs = b.channels.filter((c) => selected.includes(c.channel));
   const live = chs.filter((c) => c.revenue !== null && c.orders !== null);
   const net = metric === 'revenue' && basis === 'net';
-  const rev = live.reduce((s, c) => s + (orderValue(c) as number), 0); // AOV: Σ gross (else revenue) ÷ orders, owner 2026-12-10
+  const rev = live.reduce((s, c) => s + (orderValue(c.channel, c) as number), 0); // AOV: what the customer paid (Lazada gross, else revenue) ÷ orders, owner 2026-12-10
   const netRev = Math.round(live.reduce((s, c) => s + (revenueFor(c, 'net') as number), 0) * 100) / 100;
   const ord = live.reduce((s, c) => s + (c.orders as number), 0);
   const incomplete = chs.filter((c) => c.status !== 'ok' && c.status !== 'not_connected').map((c) => CHANNEL_LABEL[c.channel]);

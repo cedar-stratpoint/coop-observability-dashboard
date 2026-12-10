@@ -226,7 +226,7 @@ function website(fromDay: string, toDay: string, w: RollupInput['website']): Cha
   // websiteRangeMetrics counts only parseable line items: 0 units means none were readable, not "0 sold".
   const unitsKnown = metrics.units > 0;
   const notes = [`Website: ${basis}.`, ...(unitsKnown ? [] : ['Website: units unknown (CRM orders carry no line items).'])];
-  return {channel: 'website', revenue: metrics.revenue, orders: metrics.orders, units: unitsKnown ? metrics.units : null, aov: aovOf(metrics.gross ?? metrics.revenue, metrics.orders), gross: metrics.gross ?? null, status: 'ok', notes};
+  return {channel: 'website', revenue: metrics.revenue, orders: metrics.orders, units: unitsKnown ? metrics.units : null, aov: aovOf(metrics.revenue, metrics.orders), gross: metrics.gross ?? null, status: 'ok', notes};
 }
 
 function offline(fromDay: string, toDay: string, o: RollupInput['offline']): ChannelPeriod {
@@ -241,7 +241,7 @@ function offline(fromDay: string, toDay: string, o: RollupInput['offline']): Cha
   const notes = fromDay < o.dataFrom ? [`Offline: POS data starts ${rangeLabel(o.dataFrom, o.dataFrom)}; the days before it have no POS data.`] : [];
   const revenue = round2(k.revenue);
   const gross = round2(computeGross(inDays));
-  return {channel: 'offline', revenue, orders: k.orders, units: k.units, aov: aovOf(gross, k.orders), gross, status: notes.length ? 'partial' : 'ok', notes};
+  return {channel: 'offline', revenue, orders: k.orders, units: k.units, aov: aovOf(k.revenue, k.orders), gross, status: notes.length ? 'partial' : 'ok', notes};
 }
 
 export function rollupChannels(input: RollupInput): RollupBucket[] {
@@ -264,11 +264,12 @@ type WithGross = {channel: RollupChannel; revenue: number | null; gross?: number
  * after event costs (POS net − the event costs of the dates shown, src/offline-event-costs.ts), when they were read. Gross never changes.
  */
 /**
- * What one order is worth for AOV (owner 2026-12-10, option A): the gross, what the customer paid (Lazada: price − Zoomy vouchers, not the
- * payout), else the revenue when the channel has no gross for these dates.
+ * What one order is worth for AOV: what the customer paid (owner 2026-12-10, option A). Only Lazada differs from its revenue, because its
+ * Net is the payout after Lazada fees; there the gross (price − Zoomy vouchers) is what was paid. Every other channel keeps revenue
+ * (their gross is before discounts, a list-price figure).
  */
-export function orderValue(c: {revenue: number | null; gross?: number | null}): number | null {
-  return c.gross ?? c.revenue;
+export function orderValue(channel: string, c: {revenue: number | null; gross?: number | null}): number | null {
+  return channel === 'lazada' ? (c.gross ?? c.revenue) : c.revenue;
 }
 
 export function revenueFor(c: Pick<WithGross, 'revenue' | 'gross' | 'eventCosts'>, basis: RevenueBasis): number | null {

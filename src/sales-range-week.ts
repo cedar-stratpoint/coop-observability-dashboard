@@ -22,7 +22,7 @@ export function rangeChannelWeek(c: ChannelPeriod, ads?: ChannelAds | null): Cha
     revenue: c.revenue,
     gross: c.gross ?? null,
     orders: c.orders,
-    aov: orderValue(c) != null && c.orders ? round2((orderValue(c) as number) / c.orders) : null,
+    aov: orderValue(c.channel, c) != null && c.orders ? round2((orderValue(c.channel, c) as number) / c.orders) : null,
     units: c.units,
     adSpend: ads?.spend ?? null,
     roas: ads?.roas ?? null,

@@ -76,7 +76,7 @@ export function weekTotals(m: WeekMetrics | null, channels: readonly WeekChannel
     if (x.orders != null) {
       ordersKnown = true;
       orders += x.orders;
-      sales += orderValue(x) ?? 0;
+      sales += orderValue(c, x) ?? 0;
     }
   }
   return {
