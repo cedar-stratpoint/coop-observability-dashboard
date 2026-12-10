@@ -16,7 +16,7 @@ import type {TriageForm, TriageResult} from '@/src/goldline-triage-data';
 import {fmtTriagePeriod, FLAG_LABEL, flagTone, VERSION_LABEL} from '@/src/goldline-triage-format';
 import {assignFormStoreAction} from '@/app/uploads/actions';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
-import {useHeldData, vtName} from '@/components/analyst/leaving';
+import {LAND_MS, reducedMotion, useHeldData, vtName, workMinimum} from '@/components/analyst/leaving';
 
 /** Told when a form's store is confirmed, so the board can say so (the card itself moves away). */
 const StoreAssigned = createContext<((a: {code: string; name: string; form: TriageForm}) => void) | null>(null);
@@ -150,16 +150,36 @@ function StorePicker({company, form, stores, loud}: {company: string; form: Tria
     return stores.filter((s) => !t || s.code.toLowerCase().includes(t) || s.name.toLowerCase().includes(t)).slice(0, 8);
   }, [q, stores]);
   const assigned = useContext(StoreAssigned);
+  // Dec 10 motion pass, part 3: only the picked store shows it's saving (every row spun before), then the picker
+  // lands on "✓ <store>" for a beat before the form moves on.
+  const [picking, setPicking] = useState<string | null>(null);
+  const [landedAs, setLandedAs] = useState<string | null>(null);
   const pick = (code: string) =>
     start(async () => {
       setErr(null);
+      setPicking(code);
+      const t0 = performance.now();
       const res = await assignFormStoreAction({company, uploadIds: form.uploadIds, storeCode: code});
+      await workMinimum(t0);
+      setPicking(null);
       if (res.ok) {
+        const name = stores.find((s) => s.code === code)?.name ?? '';
+        setLandedAs(name || `store ${code}`);
+        if (!reducedMotion()) await new Promise((r) => setTimeout(r, LAND_MS));
+        setLandedAs(null);
         setOpen(false);
-        assigned?.({code, name: stores.find((s) => s.code === code)?.name ?? '', form});
+        assigned?.({code, name, form});
         router.refresh();
       } else setErr(res.error);
     });
+
+  if (landedAs) {
+    return (
+      <span role="status" className="inline-flex h-9 items-center gap-1.5 self-start rounded-xl px-3 text-sm font-medium text-[var(--status-good)] duration-200 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
+        <Check className="size-4" aria-hidden /> {landedAs}
+      </span>
+    );
+  }
 
   if (!open) {
     return (
@@ -207,7 +227,7 @@ function StorePicker({company, form, stores, loud}: {company: string; form: Tria
               <MapPin aria-hidden className="size-3.5 shrink-0 text-muted-foreground/55 transition-colors group-hover/opt:text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate font-medium">{st.name}</span>
               <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{st.code}</span>
-              {pending && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
+              {picking === st.code && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
             </button>
           ))
         )}
