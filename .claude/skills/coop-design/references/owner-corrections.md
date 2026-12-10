@@ -20,6 +20,7 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-10
+- **Send today and Out of stock looked alike** (both red dots on Inventory's pills). → A job pill (Send today) is forest with an icon; states keep status dots. In DESIGN.md.
 - **Chart hover cards covered the bar or line they described** (twice, on two charts). → `ChartHoverCard` beside the month, shared and guarded; the bar and the point each show only their own value. *Design system.*
 - **Steps, filters and figures looked identical.** → Steps are filled colour blocks (current solid), filters raised and outlined, figures flat grey; documented as "three things that must never look alike".
 - **Rows teleported or vanished on Approve, Undo, Hide, Clear, Link; saves said nothing.** → Save → result → leave → toast with Undo across Coop Nichido (motion parts 1 to 3).

@@ -30,7 +30,7 @@ const GROUPS: Group[] = ['gap', 'send', 'low', 'anomaly', 'dead'];
 /** Each group's plain name, what it means, its dot, and the colour of its rows' job (the step colours). */
 const GROUP: Record<Group, {label: string; why: string; dot: string; job: string}> = {
   gap: {label: 'Counts missing', why: 'no form yet for the latest half month', dot: 'var(--status-crit)', job: 'var(--status-crit)'},
-  send: {label: 'Send today', why: 'out, or will run out before a delivery could arrive', dot: 'var(--status-crit)', job: 'var(--status-warn)'},
+  send: {label: 'Send today', why: 'out, or will run out before a delivery could arrive', dot: 'var(--primary)', job: 'var(--status-warn)'},
   low: {label: 'Running low', why: 'about 10 days left', dot: 'var(--status-warn)', job: 'var(--status-good)'},
   anomaly: {label: 'Numbers to check', why: 'a count went up with no delivery, or jumped past its usual', dot: 'var(--sheet-2)', job: 'var(--sheet-2)'},
   dead: {label: 'Not selling', why: 'no sales in two half months', dot: 'var(--muted-foreground)', job: 'var(--muted-foreground)'},
