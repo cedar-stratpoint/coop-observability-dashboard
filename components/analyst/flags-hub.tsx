@@ -31,7 +31,6 @@ import {
   ArrowUpRight,
   Calculator,
   ChevronDown,
-  Check,
   CircleCheck,
   Columns3,
   Download,
@@ -48,6 +47,7 @@ import {
   type LucideIcon,
   X,
 } from 'lucide-react';
+import {ResultChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 import {FilterSelect, type FilterOption} from '@/components/ui/filter-select';
 import {Button} from '@/components/ui/button';
@@ -1116,9 +1116,7 @@ function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, landed, a
           <div role="cell" className="flex items-center gap-2 md:justify-end">
             {landed.has(l.key) ? (
               // Landed (Dec 10): what happened, at full strength, for a beat before the row leaves.
-              <span role="status" className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-[var(--status-good)] duration-200 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-                <Check className="size-3.5" aria-hidden /> {landed.get(l.key)}
-              </span>
+              <ResultChip>{landed.get(l.key)}</ResultChip>
             ) : (
               <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
             )}

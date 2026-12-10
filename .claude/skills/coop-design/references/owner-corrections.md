@@ -20,6 +20,13 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-10
+- **Chart hover cards covered the bar or line they described** (twice, on two charts). → `ChartHoverCard` beside the month, shared and guarded; the bar and the point each show only their own value. *Design system.*
+- **Steps, filters and figures looked identical.** → Steps are filled colour blocks (current solid), filters raised and outlined, figures flat grey; documented as "three things that must never look alike".
+- **Rows teleported or vanished on Approve, Undo, Hide, Clear, Link; saves said nothing.** → Save → result → leave → toast with Undo across Coop Nichido (motion parts 1 to 3).
+- **Placeholder warehouse numbers looked real on prod.** → Never show sample supply data as real; removed.
+- **"Tell me once":** the owner asked for a design system. → `DESIGN.md` + guard test (ratchet) + this log.
+
+### 2026-12-10
 - **Step strip, filter pills and plain figures looked identical; some weren't pressable** (Inventory, Orders, Uploads). Owner wanted the shapes kept. → Same shape, different surface: steps tinted in their colour, filters raised (border + shadow), figures flat grey with no border.
 - **"It still looks quite the same even on light mode"** after a 7% tint and coloured border on the steps. → A subtle tint isn't a difference the eye sees: steps became filled colour blocks with no outline, the current one solid. Check a distinction at a glance in both themes before calling it done.
 - **"It seemed like we've added complexity… What I only wanted was better UI/UX"** (Restock, Orders). Extra filters, group headers, data notes and columns crept in while redesigning. → A redesign removes before it adds: no new filters, groups, notes or columns unless asked; ask first. A per-row caveat goes next to the number it qualifies, not in a group header.
