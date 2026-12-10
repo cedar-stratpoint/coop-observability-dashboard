@@ -115,7 +115,7 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
             <CardContent className="flex flex-col gap-3 px-0 pt-4 pb-3">
               <div className="flex items-center justify-between gap-2 px-4">
                 <span className="text-sm font-medium">Stores ({rows.length})</span>
-                <SegmentedControl<'worst' | 'store'>
+                <SegmentedControl<'worst' | 'store'> pill
                   ariaLabel="Sort stores"
                   value={sort}
                   onChange={setSort}

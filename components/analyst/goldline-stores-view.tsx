@@ -201,7 +201,7 @@ export function GoldlineStoresView({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {scope.length > 0 && (
-                <SegmentedControl<ScopeFilter>
+                <SegmentedControl<ScopeFilter> pill
                   ariaLabel="Filter by restock"
                   value={scopeFilter}
                   onChange={(v) => {
