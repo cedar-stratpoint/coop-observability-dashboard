@@ -1,7 +1,8 @@
 // Sales week view (SALES-WEEK-01 W3): the client-safe half of src/sales-week.ts. Types and the totals the KPI tiles show, with no
 // heavy imports beyond what the page already ships (the builder in sales-week.ts pulls the plan sheet for event costs). Pure.
-import {revenueFor} from './period-rollup';
+import {orderValue, revenueFor} from './period-rollup';
 import type {OfflineEventCosts} from './offline-event-costs';
+import type {LazadaFees} from './custom-range';
 
 export const WEEK_CHANNELS = ['shopee', 'lazada', 'website', 'offline'] as const;
 export type WeekChannel = (typeof WEEK_CHANNELS)[number];
@@ -18,6 +19,10 @@ export interface ChannelWeek {
   roas: number | null;
   /** BHR-15: Offline only, the event costs of the week that its Net takes out. */
   eventCosts?: OfflineEventCosts | null;
+  /** Lazada only: its fee steps from gross to Net (payout) when read live; null/absent = no fee data, Net = Gross. */
+  fees?: LazadaFees | null;
+  /** Lazada only: order list price before Zoomy's vouchers (gross + vouchers) when read live; null/absent = no voucher split. */
+  listPrice?: number | null;
 }
 
 /** One archived week: its window and every channel built the same way (src/sales-week.ts weekMetrics). */
@@ -47,7 +52,7 @@ export interface WeekTotals {
   gross: number | null;
   grossMissing: WeekChannel[];
   orders: number | null;
-  /** Σ order revenue (each channel's own net, before Offline event costs) ÷ Σ orders: what a customer paid per order. */
+  /** Σ order value (each channel's gross, else its revenue; owner 2026-12-10) ÷ Σ orders: what a customer paid per order. */
   aov: number | null;
 }
 
@@ -71,7 +76,7 @@ export function weekTotals(m: WeekMetrics | null, channels: readonly WeekChannel
     if (x.orders != null) {
       ordersKnown = true;
       orders += x.orders;
-      sales += x.revenue ?? 0;
+      sales += orderValue(c, x) ?? 0;
     }
   }
   return {
