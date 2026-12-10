@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Make purchase orders: look first, one store's order, then on to Orders (Dec 10)
+
+Owner: "add a confirmation modal for Make PO. Along with the modal, a list of what products shall be PO'd. Then once this
+is done, I want the user to know which to look next, which is Orders… the transition must be smooth enough that the user
+knows what he/she is doing." Also yes to a store-level button.
+- **Make purchase orders** (header, and the "all decided" card) opens a dialog listing, per store, each product and units
+  to be ordered, with the totals. Nothing is made until **Make the order / Make N orders**.
+- **A store's Ship view** has **Make <store>'s order · N lines**, which orders only that store's approved lines.
+- The dialog stays put while it works ("Making…", the list dims), then turns into the result in place: **PO-0006 made**
+  (or N orders, listed), the flow **Decide ✓ › Ship ✓ › Receive** with Receive lit, "Next, on Orders: when the stock
+  reaches the store, record what arrived", and **Go to Orders** (prefetched; the Orders skeleton shows at once) or Stay on
+  Restock. The old "N lines shipped" banner is gone.
+- **Orders** marks the orders just made ("Just made", a soft green row for a few seconds, scrolled into view).
+- `makePurchaseOrdersAction` takes an optional store (narrowed to the role's stores) and returns the orders it made.
+
 ## Unreleased — Restock: a store's header follows the Ship view (Dec 10)
 
 Owner: "why is this saying 47 when there's only 1?" In the Ship view for one store, the list showed its one approved line

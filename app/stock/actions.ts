@@ -252,12 +252,21 @@ function poError(err: unknown, where: string, fallback: string): {ok: false; err
 }
 
 /** Put a run's approved lines on each store's purchase order (one per store per run) and ship them. */
-export async function makePurchaseOrdersAction(input: {company: string | null; runId: string}): Promise<ActionResult<{pos: number; lines: number}>> {
+export async function makePurchaseOrdersAction(input: {
+  company: string | null;
+  runId: string;
+  /** One store's order only (Dec 10: Ship view for a store). Narrowed to the role's stores. */
+  stores?: string[];
+}): Promise<ActionResult<{pos: number; lines: number; orders: Array<{id: string; number: string; storeCode: string}>}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
   if (!UUID.test(input.runId ?? '')) return {ok: false, error: PO_ERROR.run_not_found};
+  const roleScope = e.ctx.storeScope ?? null;
+  const asked = input.stores?.length ? input.stores.filter((s) => typeof s === 'string' && s.length > 0 && s.length < 40) : null;
+  const scope = asked ? (roleScope ? asked.filter((s) => roleScope.includes(s)) : asked) : roleScope;
+  if (scope && scope.length === 0) return {ok: false, error: 'That store is outside your access.'};
   try {
-    const out = await makePurchaseOrders(e.companyId, input.runId, e.ctx.storeScope ?? null, e.by, manilaDate());
+    const out = await makePurchaseOrders(e.companyId, input.runId, scope, e.by, manilaDate());
     refresh(e.companyId, ['supply']);
     return {ok: true, ...out};
   } catch (err) {
