@@ -8,6 +8,11 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
+
+Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was
+a black pill; it now uses the Period button's look (accent fill, 1.5px primary ring, accent text), so the filter bar reads as one piece.
+
 ## Unreleased — Sales: "Data notes" modal instead of the coverage bar; readable Shopee option (Dec 10)
 
 Owner 2026-12-10: the full-width amber "Coverage notes (11)" bar was in the way ("modal na lang ito or simpleng icon … properly displayed").
