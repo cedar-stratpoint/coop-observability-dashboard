@@ -98,7 +98,7 @@ describe('Round 1 (review 1)', () => {
     expect(nov.why).toBe('Partial: Offline event costs are not in yet.');
     // Gross, orders and AOV never change; Offline switched off = no event costs and no reason.
     expect(bucketValue(months[0], 'revenue', ['offline'], today, 'gross').v).toBe(201_000);
-    expect(bucketValue(months[0], 'aov', ['offline'], today, 'net').v).toBe(20_000);
+    expect(bucketValue(months[0], 'aov', ['offline'], today, 'net').v).toBe(20_100); // AOV = Gross ÷ orders (owner 2026-12-10), never after event costs
     expect(bucketValue(months[1], 'revenue', ['website'], today, 'net')).toEqual({v: 50_000, partial: false, why: null});
     // No plan data read: the channels are left as they were (POS net).
     expect(withOfflineEventCosts([ch('offline', 1)], null, '2026-10-01', '2026-10-31')[0]).not.toHaveProperty('eventCosts');

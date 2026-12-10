@@ -2,7 +2,7 @@
 // The buckets come from period-rollup (the same code as the totals), so the bars add up to the page's numbers. A bucket the dates
 // cut short ("clipped") is flagged so the chart can show it as partial; each channel keeps its own status for the same reason.
 import {addDaysKey, mondayOf, rangeLabel} from './chat/range';
-import {buckets, CHANNEL_LABEL, revenueFor, rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RevenueBasis, type RollupChannel, type RollupInput} from './period-rollup';
+import {buckets, CHANNEL_LABEL, orderValue, revenueFor, rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RevenueBasis, type RollupChannel, type RollupInput} from './period-rollup';
 
 export interface SeriesBucket {
   fromDay: string;
@@ -52,13 +52,13 @@ export type TimeMetric = 'revenue' | 'orders' | 'aov';
  * the dates cut the week or month short, it reaches today (today is not finished), or a channel has no complete figures for it
  * (a quiet Website week looks the same as an unreadable CRM, so it is marked partial rather than guessed).
  * BHR-15: Revenue · Net takes Offline's event costs out of each bar (the bar's own days), the same as By channel; a bar with a month whose
- * Event costs is not in yet is partial. Orders and AOV stay on the POS net.
+ * Event costs is not in yet is partial. AOV is Σ gross (else revenue) ÷ orders (owner 2026-12-10), never after event costs.
  */
 export function bucketValue(b: SeriesBucket, metric: TimeMetric, selected: readonly RollupChannel[], todayDay: string, basis: RevenueBasis = 'net'): {v: number | null; partial: boolean; why: string | null} {
   const chs = b.channels.filter((c) => selected.includes(c.channel));
   const live = chs.filter((c) => c.revenue !== null && c.orders !== null);
   const net = metric === 'revenue' && basis === 'net';
-  const rev = live.reduce((s, c) => s + (c.revenue as number), 0);
+  const rev = live.reduce((s, c) => s + (orderValue(c) as number), 0); // AOV: Σ gross (else revenue) ÷ orders, owner 2026-12-10
   const netRev = Math.round(live.reduce((s, c) => s + (revenueFor(c, 'net') as number), 0) * 100) / 100;
   const ord = live.reduce((s, c) => s + (c.orders as number), 0);
   const incomplete = chs.filter((c) => c.status !== 'ok' && c.status !== 'not_connected').map((c) => CHANNEL_LABEL[c.channel]);

@@ -150,6 +150,8 @@ describe('bucketOrders', () => {
     expect(revenueFor(lazada, 'gross')).toBe(720);
     expect(revenueFor(lazada, 'net')).toBe(576.36);
     expect(lazada.fees).toEqual({sale: -49.64, shipping: -60, programs: -34, pendingOrders: 1, pendingGross: 360});
+    // AOV = Gross ÷ orders, what the customer paid (owner 2026-12-10, option A), not payout ÷ orders (288.18).
+    expect(lazada.aov).toBe(360);
     // Gross tooltip: order price 800 − Zoomy vouchers 80 = Gross 720.
     expect(lazada.listPrice).toBe(800);
     const weeks = rollupChannels({fromDay: '2026-11-01', toDay: '2026-11-30', channels: ['lazada'], granularity: 'week', digests: [live], website: null, offline: null});
