@@ -55,5 +55,5 @@ export async function loadSalesRange(span: SpanRequest, digests?: DigestArchiveR
   // BHR-15: Offline's Net in Compare channels takes out the event costs of the dates shown, in By channel and in every Over time bar (each bar its
   // own days). No plan data read (null) = Net stays the POS net, no note.
   const cost = <T extends {fromDay: string; toDay: string; channels: SalesRangeView['channels']}>(x: T): T => ({...x, channels: withOfflineEventCosts(x.channels, costRows, x.fromDay, x.toDay)});
-  return {...cost(view), series: {week: view.series.week.map(cost), month: view.series.month.map(cost)}};
+  return {...cost(view), series: {week: view.series.week.map(cost), month: view.series.month.map(cost)}, recentWeeks: view.recentWeeks.map(cost)};
 }
