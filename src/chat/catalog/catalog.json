@@ -435,7 +435,7 @@
   "marketplace_orders_daily": {
    "name": "marketplace_orders_daily",
    "domain": "digest",
-   "about": "A VIEW: per PH day, the totals of the newest accepted My Orders import (exported_at, then accepted_at). Undoing an import makes it fall back by itself.",
+   "about": "A VIEW: per PH day, the totals of the newest accepted My Orders import (by accepted_at; exported_at is never set for orders, the file has no real timestamp). The same bytes can be accepted again (no sha dedupe for orders). Undoing an import makes it fall back by itself.",
    "columns": "",
    "prefer": null,
    "testOrders": null
