@@ -84,7 +84,8 @@ const CHANNEL_NAME: Record<WeekChannel, string> = {shopee: 'Shopee', lazada: 'La
 
 /** Plain words for every "—" on the chart (channels with no figure that week), in muted text under it. */
 export function missingNotes(groups: readonly CompareGroup[], measure: CompareMeasure, why: {websiteGross?: string} = {}): string[] {
-  const label = COMPARE_MEASURES.find((m) => m.key === measure)?.label.toLowerCase() ?? measure;
+  const name = COMPARE_MEASURES.find((m) => m.key === measure)?.label ?? measure;
+  const label = name === name.toUpperCase() ? name : name.toLowerCase(); // "AOV", "ROAS" stay capitals
   const out: string[] = [];
   const gaps = groups.filter((g) => !g.noAds && g.bars.some((b) => b.value == null));
   const noGross = gaps.filter((g) => g.bars.some((b) => b.kind === 'gross' && b.value == null) && g.bars.some((b) => b.kind === 'net' && b.value != null));

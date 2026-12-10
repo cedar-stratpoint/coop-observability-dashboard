@@ -73,6 +73,7 @@ describe('missingNotes', () => {
     const units = compareGroups(series, 'units', 'both').groups;
     expect(missingNotes(units, 'units')).toEqual(['Shopee units need every day of the week in its imported daily report.', 'No units for Lazada, Website, Offline this week.']);
     expect(missingNotes(compareGroups(series, 'roas', 'both').groups, 'roas')).toEqual([]);
+    expect(missingNotes(compareGroups(series, 'aov', 'both').groups, 'aov')).toEqual(['No AOV for Shopee, Lazada, Website, Offline this week.']);
   });
 });
 

@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: ads payback, top products and top 3 actions (SALES-WEEK-01 W5, Dec 10)
+
+Fifth slice of the owner's v9 Sales week mock: the **lower row**, three equal columns on desktop (stacked on a phone), titles only.
+**Sales per ₱1 of ads:** Shopee's and Lazada's ROAS over the same 5 weeks as the tiles, one line each in the channel colour, the end
+labelled ("Shopee ₱3.34"; the two labels nudge apart when close), the selected week's dot and date emphasised, hover a dot for its week
+and value, a week with no ads export breaks the line instead of bridging it; the y-scale rounds to half pesos (`roasScale`). The
+channel control dims the other line; Website or Offline alone says "No ad spend on Website/Offline". **Top products** of the selected
+channel (top 5, value and units, a thin bar to scale); All shows the **biggest channel's** list (by the week's Net, first channel that
+has a list) and the title says which ("Top products on Shopee"); Offline links to Offline Sales. **Actions:** the **top 3**, the first
+action of each channel with the biggest channel first (reuses the Dec 9 `feat/overview-ux` rule), each tagged with its channel and
+opening its steps; **"Show all N"** expands the full list in place, grouped by channel (biggest first) with the text filter and Hide
+done; "Show top 3" folds it back. **Decision:** the old big actions grid (2 columns of cards, channel chips) at the top of the page is
+gone; the actions now sit after the numbers, as the mock orders the page (filter bar → sync strip → tiles → Compare channels → lower
+row). A single channel still shows its own detail sections after the lower row. Pure helpers in `src/sales-week-compare.ts`
+(`adsSeries`, `roasScale`, `channelsBySize`, `topPerChannel`, `groupByChannel`) with tests in `test/sales-week-compare.test.ts`.
+
 ## Unreleased — Sales week view: Compare channels full width (SALES-WEEK-01 W4, Dec 10)
 
 Fourth slice of the owner's v9 Sales week mock. **Compare channels** moves to full width under the tiles and **stays a vertical bar
