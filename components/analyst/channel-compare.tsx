@@ -14,7 +14,7 @@ import {cn} from '@/lib/utils';
 import {Card, CardContent} from '@/components/ui/card';
 import {Sparkles} from 'lucide-react';
 import {ShopeeIcon, LazadaIcon} from './brand-icons';
-import {ShopeeSyncCard} from './shopee-sync-card';
+import {ShopeeSyncStrip} from './shopee-sync-strip';
 import {useShopeeSyncStatus} from './use-shopee-sync-status';
 import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
@@ -542,6 +542,9 @@ export function ChannelOverview({row, initialChannels, weeks, series, custom, sh
       {/* sticky filter bar — ‹ Week › · one channel (SALES-WEEK-01 W1); it names the week, so the old heading and back arrow went */}
       {weekBar}
 
+      {/* one-line Shopee sync strip: loaded through · steps · Sync now (SALES-WEEK-01 W2) */}
+      {selected.includes('shopee') && syncView && cardVisible(syncView, sync.now) && <ShopeeSyncStrip status={syncView} now={sync.now} refresh={sync.refresh} />}
+
       {custom ? (
         <div className="mb-7">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/[0.08] px-3 py-1 text-[12px] font-medium text-foreground">
@@ -559,8 +562,6 @@ export function ChannelOverview({row, initialChannels, weeks, series, custom, sh
         /* Net revenue · Orders · Avg order value: value, change vs the week before, 5 weekly bars (SALES-WEEK-01 W3) */
         <SalesWeekTiles series={series} channels={selected} channelLabel={single ? CH[single].label : null} />
       )}
-
-      {selected.includes('shopee') && syncView && cardVisible(syncView, sync.now) && <ShopeeSyncCard status={syncView} now={sync.now} refresh={sync.refresh} />}
 
       {single ? (
         /* single channel — full-width detail, no compact comparison layout */

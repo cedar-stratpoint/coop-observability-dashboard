@@ -19,7 +19,7 @@ export function agoText(iso: string | null, now: Date): string {
   return `${plural(Math.floor(s / 86_400), 'day')} ago`;
 }
 
-const dayLabel = (iso: string): string => {
+export const dayLabel = (iso: string): string => {
   const d = new Date(`${iso}T00:00:00Z`);
   return `${d.toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'})} ${d.getUTCDate()} ${d.toLocaleDateString('en-GB', {month: 'short', timeZone: 'UTC'})}`;
 };

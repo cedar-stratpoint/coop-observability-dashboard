@@ -17,7 +17,7 @@ export async function getShopeeSyncStatus(): Promise<ShopeeSyncStatus | null> {
   if (!viewer) return null;
   const d = usingPosMock() ? null : shopeeSyncDeps();
   if (!d) {
-    return {signedInAs: viewer.email, isAdmin: viewer.isAdmin, mock: true, worker: null, login: {state: 'unknown', checkedAt: null, ageSeconds: null, stale: false}, workerOnline: false, remoteReady: false, remoteUrl: null, currentJob: null, lastJob: null, missingDays: [], moreMissing: 0, canSync: {ok: false, reason: MOCK_REASON}};
+    return {signedInAs: viewer.email, isAdmin: viewer.isAdmin, mock: true, worker: null, login: {state: 'unknown', checkedAt: null, ageSeconds: null, stale: false}, workerOnline: false, remoteReady: false, remoteUrl: null, currentJob: null, lastJob: null, loadedThrough: null, missingDays: [], moreMissing: 0, canSync: {ok: false, reason: MOCK_REASON}};
   }
   const now = d.now();
   const [jobs, heartbeat, loadedDays] = await Promise.all([sweepJobs(d.store, now), d.store.getHeartbeat(), d.loadLoadedDays()]);
