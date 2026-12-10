@@ -9,7 +9,7 @@ import {useState, type ReactNode} from 'react';
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
 import {GROSS_HINT, NET_HINT_WEEK} from './revenue-basis-switch';
-import {LazadaRevenueTip} from './lazada-revenue-breakdown';
+import {LazadaGrossTip, LazadaNetTip} from './lazada-revenue-breakdown';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {CHANNEL_META, peso} from './sales-channel-meta';
 import {barHeightPct, COMPARE_MEASURES, compareGroups, missingNotes, type CompareBar, type CompareMeasure, type RevenueView} from '../../src/sales-week-compare';
@@ -17,7 +17,7 @@ import type {WeekChannel, WeekSlot} from '../../src/sales-week-totals';
 
 const HINTS: Record<Exclude<CompareMeasure, 'revenue'>, string> = {
   orders: 'Orders per channel this week. Shopee counts orders from its imported daily report.',
-  aov: 'Average order value: each channel’s revenue ÷ its orders.',
+  aov: 'Average order value: what the customer paid ÷ orders. Lazada uses its Gross (its Net is the payout after Lazada fees); other channels use their revenue.',
   units: 'Units sold per channel. Shopee has units only when every day of the week is in its imported daily report.',
   adSpend: 'Ad spend per channel from Shopee’s and Lazada’s own ad reports. Website and Offline run no marketplace ads.',
   roas: 'Return on ad spend: ad revenue ÷ ad spend. Higher is better. Website and Offline run no marketplace ads.',
@@ -109,11 +109,13 @@ export function SalesWeekCompare({series, selected, notes: extra = [], period = 
   const netHint = hintExtra ?? NET_HINT_WEEK;
   const hint = isRevenue ? (view === 'gross' ? GROSS_HINT : view === 'net' ? netHint : `${GROSS_HINT} ${netHint}`) : HINTS[measure];
 
-  /** The ⓘ beside a value: Lazada's gross-to-net breakdown, Offline's net after event costs. */
+  /** The ⓘ beside a value: Lazada's gross and its net (payout) breakdowns, Offline's net after event costs. */
   const tipFor = (c: WeekChannel, bar: CompareBar) => {
     if (!isRevenue || bar.value == null) return null;
-    if (c === 'lazada' && lazada?.revenue != null && lazada.gross != null && (view !== 'both' || bar.kind === 'net'))
-      return <LazadaRevenueTip gross={lazada.gross} net={lazada.revenue} basis={bar.kind === 'gross' ? 'gross' : 'net'} />;
+    // Lazada: Gross and Net each get their own ⓘ (owner 2026-12-10), on whichever bar shows that basis.
+    if (c === 'lazada' && lazada?.revenue != null && lazada.gross != null) {
+      return bar.kind === 'gross' ? <LazadaGrossTip gross={lazada.gross} listPrice={lazada.listPrice} /> : <LazadaNetTip gross={lazada.gross} net={lazada.revenue} fees={lazada.fees} />;
+    }
     if (c === 'offline' && bar.kind === 'net' && offline?.revenue != null && offline.eventCosts) return <OfflineNetTip posNet={offline.revenue} costs={offline.eventCosts} />;
     return null;
   };
