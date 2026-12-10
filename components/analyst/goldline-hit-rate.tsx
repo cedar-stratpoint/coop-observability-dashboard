@@ -124,7 +124,7 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
         <>
           <div className="flex flex-wrap items-center gap-2" aria-label="Filters">
             <div className={GL_SCROLL_ROW_MOBILE}>
-              <SegmentedControl<RangeKey>
+              <SegmentedControl<RangeKey> pill
                 ariaLabel="Runs"
                 value={rangeKey}
                 onChange={setRange}
@@ -181,7 +181,7 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
             <Panel
               title="Run by run"
               legend={
-                <SegmentedControl<'rate' | 'mix'>
+                <SegmentedControl<'rate' | 'mix'> pill
                   ariaLabel="Chart"
                   value={chart}
                   onChange={setChart}

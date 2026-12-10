@@ -105,7 +105,7 @@ export function GoldlineActionsView({
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <SegmentedControl<Filter>
+            <SegmentedControl<Filter> pill
               ariaLabel="Show actions"
               tint
               value={filter}

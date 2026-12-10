@@ -518,7 +518,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
               {filter !== 'ready' && (
               <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-4">
                 <div className={GL_SCROLL_ROW_MOBILE}>
-                  <SegmentedControl<Filter>
+                  <SegmentedControl<Filter> pill
                     ariaLabel="Filter lines"
                     tint
                     value={filter}
