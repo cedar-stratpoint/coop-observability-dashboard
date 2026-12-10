@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock product chart: hover card beside the month (Dec 10)
+
+Owner: the hover cards on the Restock product chart "covers the bar/line graph". The card now sits beside the hovered
+month (right of it, or left near the right edge), level with what's hovered, and the month gets a soft band; same rule
+as the sales chart (#1036). "send N" moved left of its triangle: it sat on the first run month's stock number.
+
 ## Unreleased — Motion pass, part 3: Restock, store picking, BAs, Stores, PO form (Dec 10)
 
 Last part of the audit of where Coop Nichido rows jump or save silently.
