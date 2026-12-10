@@ -8,6 +8,24 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: Compare channels full width (SALES-WEEK-01 W4, Dec 10)
+
+Fourth slice of the owner's v9 Sales week mock. **Compare channels** moves to full width under the tiles and **stays a vertical bar
+chart, one group per channel** (Andrei's decision; never a table or another chart type). Measure tabs: **Revenue (default) · Orders ·
+AOV · Units · Ad spend · ROAS**. Revenue gets **Both | Gross | Net** with **Both the default**: per channel a light (tinted) gross bar and
+a solid net bar side by side, the value above each and "Gross" / "Net" under each, all on **one shared scale** (Gross and Net alone
+still work). Under each channel name: its **change vs the week before** on the measure (Revenue: Net, or Gross when Gross is chosen).
+Website and Offline read **"No ads"** on Ad spend and ROAS (not 0); any other missing figure is "—" with a plain-words note under the
+chart (Website gross not read, Shopee units need the whole week, "No X for … this week"). The **channel filter dims** the other groups
+(28% opacity) instead of removing them, so the comparison is always there. The ⓘ breakdowns stay beside the values: Lazada's gross to
+net (beside Net in Both), Offline's net after event costs (beside Net), plus the "event costs not in yet" note. **Decision:** the chart
+reads the same 5-week series as the tiles (`src/sales-week.ts`), so Σ chart Net = the Net tile and the per-channel change uses the
+same week the tiles compare with. Pure helpers in `src/sales-week-compare.ts` (`compareGroups`, `barHeightPct`, `missingNotes`);
+`RevenueBasisSwitch` gains an opt-in Both (the date-range view keeps Gross | Net). The old Compare chart (with its unused custom-range
+branch, never passed since the range view took custom dates) and the "metric first" reordering of actions are gone; a single channel
+now shows the chart (others dimmed) above its own detail. Phone: 2 groups per row, 160px plot, tabs 44px and scrolling inside the card.
+Tests: `test/sales-week-compare.test.ts`.
+
 ## Unreleased — Sales week view: one-line Shopee sync strip (SALES-WEEK-01 W2, Dec 10)
 
 Second slice of the owner's v9 Sales week mock. The big Shopee sync card on the week view is replaced by the mock's **one-line strip
