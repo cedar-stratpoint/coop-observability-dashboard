@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Steps, filters and figures told apart (Dec 10)
+
+Owner: "the buttons here look identically the same. Yet some are not really pressable… Keep the look right now but only
+change its color/opacity." Same shapes, three surfaces:
+- **Steps** (Count › Check › Decide › Ship › Receive, go to a page): tinted in each step's own colour at rest.
+- **Filters** (Uploads' to review / committed / failed, Inventory's Send today…, Orders' statuses, linked Restock pills):
+  a raised card with a border and shadow (a brighter border in dark mode).
+- **Figures that do nothing** (last upload, units to send, stores counted, the product page's pills, Stores and Health
+  figures, empty Inventory jobs): flat grey, no border, no shadow.
+Rule added to the coop-design skill.
+
 ## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
 
 Owner 2026-12-10, on "capped from 16": "Where did that 89 from the warehouse come from?… I don't remember having

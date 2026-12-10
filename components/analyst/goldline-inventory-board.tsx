@@ -1169,8 +1169,10 @@ function JobPills({pills, rows, today, focus, onPick, all, children}: {
                 aria-disabled={!live || undefined}
                 aria-pressed={live ? on : undefined}
                 className={cn(
-                  'inline-flex h-8 items-center gap-2 rounded-full border bg-card px-3.5 text-sm outline-none transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring',
-                  live ? 'pointer-fine:hover:border-[var(--pill-b)] pointer-fine:hover:bg-[var(--pill-bg)] active:scale-[0.97] motion-reduce:active:scale-100' : 'cursor-default text-muted-foreground',
+                  'inline-flex h-8 items-center gap-2 rounded-full border px-3.5 text-sm outline-none transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring',
+                  live
+                    ? 'bg-card shadow-[var(--elev-1)] dark:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)] pointer-fine:hover:border-[var(--pill-b)] pointer-fine:hover:bg-[var(--pill-bg)] active:scale-[0.97] motion-reduce:active:scale-100'
+                    : 'cursor-default border-transparent bg-[color-mix(in_oklab,var(--muted)_70%,transparent)] text-muted-foreground',
                 )}
                 style={{
                   ['--pill-b' as string]: tint(p.tone, 45),

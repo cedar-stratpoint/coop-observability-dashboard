@@ -144,7 +144,7 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                     title={`${hint} ${on ? 'Click to show every order.' : 'Click to show only these.'}`}
                     onClick={() => setLp({show: on ? 'all' : key, page: '1'})}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs outline-none transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] pointer-fine:hover:border-foreground/25 motion-reduce:active:scale-100',
+                      'inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs shadow-[var(--elev-1)] dark:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)] outline-none transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] pointer-fine:hover:border-foreground/25 motion-reduce:active:scale-100',
                       on && 'border-foreground/30 bg-[color-mix(in_oklab,var(--foreground)_5%,var(--card))]',
                     )}
                   >
