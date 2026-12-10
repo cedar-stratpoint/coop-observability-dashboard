@@ -122,6 +122,20 @@ describe('progress: "<from>..<to>/orders" (contract item 5)', () => {
     const view: SyncJobView = {id: j.id, requestedBy: j.requestedBy, mine: true, days: j.days, status: j.status, error: j.error, progress: j.progress, createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince};
     expect(statusMeta(view).body).toContain('Shopee order files failed for Tue 13 Oct to Mon 26 Oct; Gross and Net for those dates update on the next Sync.');
   });
+  it('a Done job keeps the worker\'s "orders: failed" note from the final progress call, and the card shows it', async () => {
+    const job = await claimed();
+    const res = await prog({jobId: job.id, status: 'done', error: 'orders: failed 2026-10-13..2026-10-26'});
+    expect((await res.json()).job.status).toBe('done');
+    const j = (await store.getJob(job.id))!;
+    expect(j.error).toBe('orders: failed 2026-10-13..2026-10-26');
+    const view: SyncJobView = {id: j.id, requestedBy: j.requestedBy, mine: true, days: j.days, status: j.status, error: j.error, progress: j.progress, createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince};
+    expect(statusMeta(view).body).toMatch(/orders: failed 2026-10-13\.\.2026-10-26\.$/);
+  });
+  it('a Done job with no note keeps error null', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, status: 'done'});
+    expect((await store.getJob(job.id))?.error).toBeNull();
+  });
   it('the note is empty when no orders piece failed', () => {
     expect(ordersFailedNote({progress: {'2026-10-13..2026-10-26/orders': {state: 'loaded'}, '2026-10-19..2026-10-25/traffic': {state: 'failed'}}})).toBe('');
   });

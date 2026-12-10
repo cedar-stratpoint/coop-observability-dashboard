@@ -173,6 +173,8 @@ export async function handleProgress(req: Request, d: SyncApiDeps): Promise<Resp
     progress,
     importIds: [...importIds],
     ...(end?.status === 'failed' && {error: end.error ?? clip(b.error, 300) ?? 'worker reported a failure'}),
+    // A Done job keeps the worker's note (contract item 5: "orders: failed <from>..<to>"); the card shows it. Done still means no day is missing.
+    ...(end?.status === 'done' && clip(b.error, 300) && {error: clip(b.error, 300)}),
     ...(ending && {finishedAt: now}),
     ...(end?.status === 'awaiting_verification' && job.status !== 'awaiting_verification' && {awaitingSince: now}),
   });

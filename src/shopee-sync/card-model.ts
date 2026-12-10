@@ -110,7 +110,8 @@ export function statusMeta(j: SyncJobView, who: {isAdmin: boolean; workerOnline?
       return m('Importing', 'info', 'Importing orders', `${done} of ${plural(total, 'day')} received. Checking dates and totals before anything is saved.`, ['cancel']);
     case 'done': {
       const last = loadedDays(j).pop() ?? [...j.days].sort().pop() ?? '';
-      const orders = ordersFailedNote(j);
+      // The failed My Orders pieces from progress, else the worker's own note on the Done job ("orders: failed <from>..<to>").
+      const orders = ordersFailedNote(j) || (j.error ? sentence(j.error) : '');
       return m('Done', 'good', `Loaded through ${dayLabel(last)}`, `${plural(done || total, 'day')} loaded, provisional until each day settles. The Monday import can refresh them.${orders ? ` ${orders}` : ''}`, []);
     }
     case 'failed':
