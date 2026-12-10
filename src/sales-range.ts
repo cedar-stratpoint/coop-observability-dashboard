@@ -6,7 +6,7 @@ import {fullDays, windowOf} from './digest-windows';
 import {manilaDayKey} from './pos-sales-compute';
 import {rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RollupDigest} from './period-rollup';
 import type {PosOrder} from './pos-sales-types';
-import {buildSeries, type Series} from './sales-range-series';
+import {buildSeries, type Series, type SeriesBucket} from './sales-range-series';
 import {spanAds, spanTopProducts, type ChannelAds, type ChannelProducts, type UsedWindow, type WindowDigest} from './span-windows';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -120,6 +120,8 @@ export interface SalesRangeView {
   previous: PreviousView | null;
   /** Weekly and monthly buckets for the "Over time" view. */
   series: Series;
+  /** SALES-WEEK-01 W6: the last 5 Monday-to-Sunday weeks inside the span (even when the span is too long for weekly Over time bars), for the tiles' 5 bars. */
+  recentWeeks: SeriesBucket[];
   /** Gaps and anything left out. Shown in an amber banner. */
   notes: string[];
   /** Where the figures came from. Shown quietly. */
@@ -212,6 +214,9 @@ export function buildSalesRange(input: SalesRangeInput): SalesRangeView {
       }
     : null;
   const series = buildSeries({fromDay, toDay, digests: rollupDigests, website: input.website, offline: input.offline});
+  // The last 5 weeks: from the Monday 4 weeks before the last week's Monday (or the span's start, if later).
+  const recentFrom = addDaysKey(mondayOf(toDay), -28);
+  const recentWeeks = series.week.length ? series.week.slice(-5) : buildSeries({fromDay: recentFrom > fromDay ? recentFrom : fromDay, toDay, digests: rollupDigests, website: input.website, offline: input.offline}).week;
   const uniq = (xs: (string | null)[]): string[] => [...new Set(xs.filter((n): n is string => Boolean(n)))];
   const gaps = channels.filter((c) => c.status !== 'ok');
   const notes = uniq([span.note, ...gaps.flatMap((c) => c.notes), ...ads.shopee.warnings, ...ads.lazada.warnings, ...shopee.warnings, ...lazada.warnings, ...(input.weeklyNotes ?? [])]);
@@ -230,6 +235,7 @@ export function buildSalesRange(input: SalesRangeInput): SalesRangeView {
     products: {website, shopee, lazada},
     previous,
     series,
+    recentWeeks,
     notes,
     sources,
   };

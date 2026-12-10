@@ -74,3 +74,8 @@ export function salesWeekHref(week: string, channel: ChannelChoice): string {
 export function customRangeHref(week: Pick<WeekOption, 'fromDay' | 'toDay'>, channel: ChannelChoice): string {
   return `/?${new URLSearchParams({channel, from: week.fromDay, to: week.toDay}).toString()}`;
 }
+
+/** "All time" in the Period menu: the range view over every stored day. */
+export function allTimeHref(channel: ChannelChoice): string {
+  return `/?${new URLSearchParams({channel, span: 'all'}).toString()}`;
+}

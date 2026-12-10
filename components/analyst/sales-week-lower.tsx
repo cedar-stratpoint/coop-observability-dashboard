@@ -28,7 +28,7 @@ const PR = 96;
 const PT = 12;
 const PB = 26;
 
-function AdsPayback({series, selected}: {series: WeekSlot[]; selected: readonly WeekChannel[]}) {
+function AdsPayback({series, selected, note}: {series: WeekSlot[]; selected: readonly WeekChannel[]; /** A quiet line under the chart (the range view: which ad windows it shows). */ note?: string | null}) {
   const lines = adsSeries(series);
   const scale = roasScale(lines.flatMap((l) => l.values));
   const noAdsOnly = selected.length === 1 && NO_AD_CHANNELS.includes(selected[0]);
@@ -114,6 +114,7 @@ function AdsPayback({series, selected}: {series: WeekSlot[]; selected: readonly 
         Sales per ₱1 of ads
       </h2>
       {body}
+      {note && !noAdsOnly && <p className="mt-2 text-[12px] leading-snug text-muted-foreground">{note}</p>}
     </section>
   );
 }
@@ -121,17 +122,22 @@ function AdsPayback({series, selected}: {series: WeekSlot[]; selected: readonly 
 // ── Top products ─────────────────────────────────────────────────────────────────────
 type SkuRow = {title: string; revenue: number; units?: number};
 
-/** The channel's best sellers by revenue this week; [] when it has no per-product list (Offline's lives on its own page). */
-function productsFor(row: DigestArchiveRow, c: WeekChannel): SkuRow[] {
-  if (c === 'offline') return [];
-  const d = row.digest;
-  const raw = c === 'shopee' ? (d.shopee?.sales?.topProducts ?? d.shopee?.products?.topProducts) : c === 'lazada' ? d.lazada?.sales?.topProducts : d.sales?.topProducts;
-  return [...(raw ?? [])].sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+/** A channel's best sellers (top 5 by revenue) and an optional quiet note on how exact the list is. */
+export type ProductsFor = (c: WeekChannel) => {items: SkuRow[]; note?: string | null};
+
+/** The week's best sellers by revenue; [] when the channel has no per-product list (Offline's lives on its own page). */
+export function weekProducts(row: DigestArchiveRow): ProductsFor {
+  return (c) => {
+    if (c === 'offline') return {items: []};
+    const d = row.digest;
+    const raw = c === 'shopee' ? (d.shopee?.sales?.topProducts ?? d.shopee?.products?.topProducts) : c === 'lazada' ? d.lazada?.sales?.topProducts : d.sales?.topProducts;
+    return {items: [...(raw ?? [])].sort((a, b) => b.revenue - a.revenue).slice(0, 5)};
+  };
 }
 
-function TopProducts({row, order, single}: {row: DigestArchiveRow; /** Selected channels, biggest first. */ order: WeekChannel[]; single: WeekChannel | null}) {
-  const channel = single ?? order.find((c) => productsFor(row, c).length) ?? null;
-  const items = channel ? productsFor(row, channel) : [];
+function TopProducts({productsFor, order, single, period}: {productsFor: ProductsFor; /** Selected channels, biggest first. */ order: WeekChannel[]; single: WeekChannel | null; period: string}) {
+  const channel = single ?? order.find((c) => productsFor(c).items.length) ?? null;
+  const {items, note} = channel ? productsFor(channel) : {items: [] as SkuRow[], note: null};
   const max = Math.max(1, ...items.map((p) => p.revenue));
   return (
     <section aria-labelledby="top-products-title" className={PANEL}>
@@ -147,22 +153,25 @@ function TopProducts({row, order, single}: {row: DigestArchiveRow; /** Selected 
           .
         </p>
       ) : items.length === 0 ? (
-        <p className="py-6 text-[13px] text-muted-foreground">No product list for this week{channel ? ` on ${CHANNEL_META[channel].label}` : ''}.</p>
+        <p className="py-6 text-[13px] text-muted-foreground">{note ?? `No product list ${period}${channel ? ` on ${CHANNEL_META[channel].label}` : ''}.`}</p>
       ) : (
-        <ol>
-          {items.map((p, i) => (
-            <li key={p.title} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 py-2.5', i > 0 && 'border-t border-border/60')}>
-              <span className="truncate text-[13.5px] font-medium text-foreground" title={p.title}>
-                {p.title}
-              </span>
-              <span className="row-span-2 text-right text-[13.5px] font-semibold tabular-nums text-foreground">
-                {peso(p.revenue)}
-                {p.units ? <small className="block text-[12px] font-normal text-muted-foreground">{p.units.toLocaleString('en-PH')} units</small> : null}
-              </span>
-              <span aria-hidden className="h-1.5 rounded-r-[3px] bg-primary" style={{width: `${(p.revenue / max) * 100}%`}} />
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol>
+            {items.map((p, i) => (
+              <li key={p.title} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 py-2.5', i > 0 && 'border-t border-border/60')}>
+                <span className="truncate text-[13.5px] font-medium text-foreground" title={p.title}>
+                  {p.title}
+                </span>
+                <span className="row-span-2 text-right text-[13.5px] font-semibold tabular-nums text-foreground">
+                  {peso(p.revenue)}
+                  {p.units ? <small className="block text-[12px] font-normal text-muted-foreground">{p.units.toLocaleString('en-PH')} units</small> : null}
+                </span>
+                <span aria-hidden className="h-1.5 rounded-r-[3px] bg-primary" style={{width: `${(p.revenue / max) * 100}%`}} />
+              </li>
+            ))}
+          </ol>
+          {note && <p className="mt-2 text-[12px] leading-snug text-muted-foreground">{note}</p>}
+        </>
       )}
     </section>
   );
@@ -231,8 +240,8 @@ function ActionRow({item, tag = true}: {item: RecItem; tag?: boolean}) {
   );
 }
 
-function Actions({row, order}: {row: DigestArchiveRow; order: WeekChannel[]}) {
-  const recs = useMemo(() => collectRecs(row, order), [row, order]);
+function Actions({row, order, from}: {row: DigestArchiveRow | null; order: WeekChannel[]; /** The range view: "From the week of Nov 30", the week the actions come from. */ from?: string | null}) {
+  const recs = useMemo(() => (row ? collectRecs(row, order) : []), [row, order]);
   const top = topPerChannel(recs, order, 3);
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState('');
@@ -247,11 +256,12 @@ function Actions({row, order}: {row: DigestArchiveRow; order: WeekChannel[]}) {
 
   return (
     <section aria-labelledby="week-actions-title" className={PANEL}>
-      <h2 id="week-actions-title" className={TITLE}>
+      <h2 id="week-actions-title" className={cn(TITLE, from && 'mb-0.5')}>
         Actions
       </h2>
+      {from && <p className="mb-2 text-[12px] text-muted-foreground">{from}</p>}
       {!recs.length ? (
-        <p className="py-6 text-[13px] text-muted-foreground">No actions{only ? ` for ${CHANNEL_META[only].label}` : ''} this week.</p>
+        <p className="py-6 text-[13px] text-muted-foreground">{row ? `No actions${only ? ` for ${CHANNEL_META[only].label}` : ''} ${from ? 'that week' : 'this week'}.` : 'No weekly report yet, so no actions.'}</p>
       ) : !all ? (
         <div className="divide-y divide-border/60">
           {top.map((it, i) => (
@@ -303,14 +313,31 @@ function Actions({row, order}: {row: DigestArchiveRow; order: WeekChannel[]}) {
   );
 }
 
-export function SalesWeekLower({row, series, selected}: {row: DigestArchiveRow; series: WeekSlot[]; selected: readonly WeekChannel[]}) {
+/**
+ * The week view passes the week's row and its 5-week series. The range view (SALES-WEEK-01 W6) also passes its own ads points (ROAS per
+ * ad window inside the dates), its products for the span, and the latest week's row for Actions with the "From the week of" line.
+ */
+export function SalesWeekLower({row, series, selected, ads, adsNote, products, period = 'this week', actionsFrom}: {
+  /** The digest the actions come from (null: no weekly report yet). */
+  row: DigestArchiveRow | null;
+  /** Orders the channels biggest first (its last slot) and, unless `ads` is given, the ads line's points. */
+  series: WeekSlot[];
+  selected: readonly WeekChannel[];
+  ads?: WeekSlot[];
+  adsNote?: string | null;
+  products?: ProductsFor;
+  /** "this week" or "for these dates", in the empty-state lines. */
+  period?: string;
+  actionsFrom?: string | null;
+}) {
   const cur = series[series.length - 1]?.metrics ?? null;
   const order = useMemo(() => channelsBySize(cur, selected), [cur, selected]);
+  const productsFor = useMemo(() => products ?? (row ? weekProducts(row) : () => ({items: []})), [products, row]);
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      <AdsPayback series={series} selected={selected} />
-      <TopProducts row={row} order={order} single={selected.length === 1 ? selected[0] : null} />
-      <Actions row={row} order={order} />
+      <AdsPayback series={ads ?? series} selected={selected} note={adsNote} />
+      <TopProducts productsFor={productsFor} order={order} single={selected.length === 1 ? selected[0] : null} period={period} />
+      <Actions row={row} order={order} from={actionsFrom} />
     </div>
   );
 }

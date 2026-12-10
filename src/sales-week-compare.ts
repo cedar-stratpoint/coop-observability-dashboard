@@ -83,17 +83,18 @@ export function barHeightPct(value: number | null, max: number): number {
 const CHANNEL_NAME: Record<WeekChannel, string> = {shopee: 'Shopee', lazada: 'Lazada', website: 'Website', offline: 'Offline'};
 
 /** Plain words for every "—" on the chart (channels with no figure that week), in muted text under it. */
-export function missingNotes(groups: readonly CompareGroup[], measure: CompareMeasure, why: {websiteGross?: string} = {}): string[] {
+export function missingNotes(groups: readonly CompareGroup[], measure: CompareMeasure, why: {websiteGross?: string; /** "this week" (default) or the range view's "in these dates". */ period?: string} = {}): string[] {
+  const period = why.period ?? 'this week';
   const name = COMPARE_MEASURES.find((m) => m.key === measure)?.label ?? measure;
   const label = name === name.toUpperCase() ? name : name.toLowerCase(); // "AOV", "ROAS" stay capitals
   const out: string[] = [];
   const gaps = groups.filter((g) => !g.noAds && g.bars.some((b) => b.value == null));
   const noGross = gaps.filter((g) => g.bars.some((b) => b.kind === 'gross' && b.value == null) && g.bars.some((b) => b.kind === 'net' && b.value != null));
-  for (const g of noGross) out.push(`${CHANNEL_NAME[g.channel]} gross: ${g.channel === 'website' && why.websiteGross ? why.websiteGross : 'not available this week'}.`);
+  for (const g of noGross) out.push(`${CHANNEL_NAME[g.channel]} gross: ${g.channel === 'website' && why.websiteGross ? why.websiteGross : `not available ${period}`}.`);
   const rest = gaps.filter((g) => !noGross.includes(g));
-  if (measure === 'units' && rest.some((g) => g.channel === 'shopee')) out.push('Shopee units need every day of the week in its imported daily report.');
+  if (measure === 'units' && rest.some((g) => g.channel === 'shopee')) out.push(period === 'this week' ? 'Shopee units need every day of the week in its imported daily report.' : 'Shopee does not report units for these dates.');
   const others = rest.filter((g) => !(measure === 'units' && g.channel === 'shopee'));
-  if (others.length) out.push(`No ${label} for ${others.map((g) => CHANNEL_NAME[g.channel]).join(', ')} this week.`);
+  if (others.length) out.push(`No ${label} for ${others.map((g) => CHANNEL_NAME[g.channel]).join(', ')} ${period}.`);
   return out;
 }
 
