@@ -1,5 +1,6 @@
 import {redirect} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
+import {canEditData} from '@/src/company';
 import {listOrders} from '@/src/goldline-po-data';
 import {manilaDate} from '@/src/goldline-supply';
 import {GoldlineOrders} from '@/components/analyst/goldline-orders';
@@ -28,5 +29,5 @@ export default async function Page(props: {searchParams: Promise<{date?: string}
   const today = manilaDate();
   const scope = ctx.storeScope ?? null;
   const [{configured, rows}, jobs] = await Promise.all([listOrders(ctx.companyId, today, scope), stockJobs(ctx.companyId, scope).catch(() => NO_JOBS)]);
-  return <GoldlineOrders data={{configured, rows, jobs, today}} />;
+  return <GoldlineOrders data={{configured, rows, jobs, today, canEdit: canEditData(ctx.role)}} />;
 }

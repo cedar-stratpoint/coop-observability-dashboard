@@ -50,7 +50,8 @@ const initials = (name: string) => {
   return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[w.length - 1][0]).toUpperCase();
 };
 
-export function GoldlineBas({company, data, scorecard, canEdit}: {company: string; data: BaDirectory; scorecard: BaScorecard; canEdit: boolean}) {
+// canRename: the roster is shared by every store, so only roles that see every store can fix a spelling (renameBaAction).
+export function GoldlineBas({company, data, scorecard, canEdit, canRename = canEdit}: {company: string; data: BaDirectory; scorecard: BaScorecard; canEdit: boolean; canRename?: boolean}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [notice, setNotice] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
@@ -232,7 +233,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
               </div>
               <ul ref={listRef} className="divide-y">
                 {rows.map((s) => (
-                  <StoreLine key={s.code} s={s} company={company} canEdit={canEdit} pending={pending} act={act} />
+                  <StoreLine key={s.code} s={s} company={company} canEdit={canEdit} canRename={canRename} pending={pending} act={act} />
                 ))}
               </ul>
             </div>
@@ -309,7 +310,7 @@ function Avatar({name, round = true, muted = false}: {name: string; round?: bool
 
 type Act = (fn: () => Promise<BaActionResult>, after?: () => void) => void;
 
-function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company: string; canEdit: boolean; pending: boolean; act: Act}) {
+function StoreLine({s, company, canEdit, canRename, pending, act}: {s: BaStoreRow; company: string; canEdit: boolean; canRename: boolean; pending: boolean; act: Act}) {
   // 'change': give the store another BA from a date. 'spell': fix how this BA's name is spelled everywhere.
   const [mode, setMode] = useState<null | 'change' | 'spell'>(null);
   const editing = mode !== null;
@@ -366,7 +367,7 @@ function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company:
         <div className="md:text-right">
           {canEdit && !editing && (
             <span className="inline-flex flex-wrap gap-2 md:justify-end">
-              {s.ba && (
+              {s.ba && canRename && (
                 <Button size="sm" variant="ghost" onClick={() => { setSpelling(s.ba ?? ''); setMode('spell'); }}>
                   Fix spelling
                 </Button>
