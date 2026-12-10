@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Restock lists: each store reads apart (Dec 10)
+
+Owner: "make the line breaks (stores) more distinguishable so it's easier to see." In the all-stores line lists (Ship's
+Ready to send), each store now opens with a band of page background above it and a hairline, a store icon, and its name
+in full ink at body size; the code, lines and (in Ship) units sit beside it in small muted text.
+
 ## Unreleased — Make purchase orders: look first, one store's order, then on to Orders (Dec 10)
 
 Owner: "add a confirmation modal for Make PO. Along with the modal, a list of what products shall be PO'd. Then once this
