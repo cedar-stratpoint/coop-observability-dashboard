@@ -141,9 +141,13 @@ export function DashboardShell({
   // Product Controls (a live catalog, not a period-scoped report).
   const channel = searchParams.get('channel');
   const isHome = pathname === '/' && !channel;
+  // The Sales week view carries its own sticky ‹ Week › bar (SALES-WEEK-01 W1, components/analyst/sales-week-bar.tsx), whose menu also
+  // opens "Custom range…"; the top-bar switcher and Custom dates stay on the date-range view.
+  const salesWeekView = pathname === '/' && Boolean(channel) && !rangeMode;
   const showPeriod =
     Boolean(current) &&
     !isHome &&
+    !salesWeekView &&
     !pathname.startsWith('/settings') &&
     !pathUnder('/health', pathname) &&
     // Business Health Report: plan vs actual by calendar month, no digest week.
