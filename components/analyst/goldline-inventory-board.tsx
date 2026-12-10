@@ -513,7 +513,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               rowFading.has(r.itemCode) && 'pointer-events-none opacity-0',
                             )}
                           >
-                            <th scope="row" className="max-w-[20rem] py-2 pr-3 pl-4 text-left font-normal">
+                            <th scope="row" className="max-w-[20rem] py-3.5 pr-3 pl-4 text-left font-normal">
                               <span className="flex items-center gap-1.5">
                                 <Link
                                   data-row
@@ -534,7 +534,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                   </span>
                                 )}
                               </span>
-                              <span className="block truncate text-xs text-muted-foreground">
+                              <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                                 <span className={CODE}>{r.itemCode}</span>
                                 {r.productLine ? ` · ${r.productLine}` : ''}
                                 {r.hidden ? ' · hidden' : ''}
@@ -542,26 +542,26 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               </span>
                               <StockLine r={r} all={!store} />
                             </th>
-                            <td className="py-2 pr-3 text-right text-xs tabular-nums">
+                            <td className="py-3.5 pr-3 text-right text-xs tabular-nums">
                               <PriceCell r={r} single={Boolean(store)} />
                             </td>
-                            <td className="py-2 pr-3 text-right whitespace-nowrap">
+                            <td className="py-3.5 pr-3 text-right whitespace-nowrap">
                               {/* The split was an unlabelled "80 · —" explained only in the footnote (Dec 9). */}
                               <Figure className="text-xs" sub={r.onHand != null ? <span title="Back room (stockroom + drawer) · on display">{num(r.backRoom)} back · {num(r.display)} shelf</span> : null}>
                                 {num(r.onHand)}
                               </Figure>
                             </td>
-                            <td className="py-2 pr-3 text-right whitespace-nowrap">
+                            <td className="py-3.5 pr-3 text-right whitespace-nowrap">
                               {/* The 3-month figure leads (it's what the bars show); the two months sit under it (Dec 9). */}
                               <span className="inline-flex items-center gap-2 text-xs tabular-nums" title={`${monthName(data.currentMonth)} ${num(r.thisMonth)} · ${monthName(data.currentMonth, -1)} ${num(r.lastMonth)}`}>
                                 {num(r.threeMonths)}
                                 <Trend values={r.trend} />
                               </span>
                             </td>
-                            <td className="py-2 pr-3 whitespace-nowrap">
+                            <td className="py-3.5 pr-3 whitespace-nowrap">
                               {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             </td>
-                            <td className="relative z-10 py-2 pr-3">
+                            <td className="relative z-10 py-3.5 pr-3">
                               <RowMenu
                                 r={r}
                                 href={productHref(r)}
