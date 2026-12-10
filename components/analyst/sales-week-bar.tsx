@@ -34,7 +34,7 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
   currentLabel: string;
   channel: ChannelChoice;
   onChannel: (c: ChannelChoice) => void;
-  /** Shopee is missing finished days (the sync card's "Behind" tag, kept until the W2 sync strip). */
+  /** Shopee is missing finished days (the "Behind" tag; the W2 sync strip under the bar says how many days). */
   shopeeBehind?: boolean;
 }) {
   const router = useRouter();

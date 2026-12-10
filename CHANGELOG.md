@@ -8,6 +8,25 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: one-line Shopee sync strip (SALES-WEEK-01 W2, Dec 10)
+
+Second slice of the owner's v9 Sales week mock. The big Shopee sync card on the week view is replaced by the mock's **one-line strip
+under the filter bar**: left **"Loaded through <Mon 7 Dec>"** (the newest Shopee day with data; it lights up briefly when a sync moves
+it forward) and **"Last run <ago>"** (plus "N days missing" when behind, and an ⓘ with the Shopee login and server lines); middle a
+**4-step stepper Requested → Exporting → Importing → Done**, quiet when idle (small muted dots showing the last run), live while a
+sync runs (the step pulses, a timer "0:12 of 1–4 min", "waking worker" while the server wakes; no pulse under reduced motion);
+right **Sync now** ("Syncing…" and disabled while a sync runs, **Retry** after a failed or expired one, Cancel beside it for the
+requester or an admin). Phone: the strip stacks, the button is full width at 44px, the step's timer sits on one line under the steps.
+**Decision:** the steps are a pure mapping of the real job states (`src/shopee-sync/strip-model.ts`, built on `card-model.ts`'s
+`statusMeta` / `syncButton` / `serverLine`, so strip and card cannot disagree): queued → Requested (waking worker when the server is
+asleep), running → Exporting, awaiting_verification → Exporting "needs sign-in", importing → Importing, review → Importing "needs
+review", done → all done, failed → Exporting or Importing (whether any day came back) "failed", expired → Requested "expired" / "did
+not wake". Every message the card had stays, as one line under the strip: sign-in needed (admin gets the remote browser link, never a
+password field), waiting for an admin, failed, expired / server did not wake, review with **Confirm and apply**, another person's
+sync, sync not set up, the server's reason when Sync is off, and action errors. The status gains an additive `loadedThrough` (newest
+loaded day). The card itself stays for the date-range view. The strip shows when Shopee is in the channel selection (as the card did).
+Tests: `test/shopee-sync-strip-model.test.ts` (every job status, timer, notices), `loadedThrough` in `test/shopee-sync-status.test.ts`.
+
 ## Unreleased — Sales week view: KPI tiles on one basis (SALES-WEEK-01 W3, Dec 10)
 
 Third slice of the owner's v9 Sales week mock. The old header (Total revenue · Total orders · Blended AOV with ▲▼ arrows) is replaced
