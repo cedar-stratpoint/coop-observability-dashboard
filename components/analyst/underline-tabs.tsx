@@ -1,6 +1,6 @@
 'use client';
 
-import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import Link from 'next/link';
 import {cn} from '@/lib/utils';
 
@@ -37,6 +37,9 @@ function writeMemory(id: string, box: Box) {
 }
 const reduced = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** A page around linked tabs can listen for the clicked tab (Restock shows its skeleton at once). */
+export const TabPendingContext = createContext<((key: string) => void) | null>(null);
+
 export function UnderlineTabs({
   id,
   tabs,
@@ -56,6 +59,7 @@ export function UnderlineTabs({
 }) {
   // The tab shown as current: the clicked one at once, before a linked page has arrived.
   const [shown, setShown] = useState(active);
+  const onPending = useContext(TabPendingContext);
   const [lastActive, setLastActive] = useState(active);
   if (active !== lastActive) {
     setLastActive(active);
@@ -142,7 +146,10 @@ export function UnderlineTabs({
           else tabRefs.current.delete(t.key);
         };
         return t.href ? (
-          <Link key={t.key} ref={ref} href={t.href} aria-current={on ? 'page' : undefined} onClick={() => pick(t.key)} className={cls}>
+          <Link key={t.key} ref={ref} href={t.href} aria-current={on ? 'page' : undefined} onClick={(e) => {
+              pick(t.key);
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) onPending?.(t.key);
+            }} className={cls}>
             {inner}
           </Link>
         ) : (

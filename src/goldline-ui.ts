@@ -42,3 +42,6 @@ export const GL_CARD_LINK =
 /** The "open" cue inside a GL_CARD_LINK: muted at rest (so touch users still see it), accent on hover. */
 export const GL_CARD_CUE =
   'inline-flex items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors duration-200 group-hover/card:text-primary [&>svg]:transition-transform [&>svg]:duration-200 [&>svg]:ease-[cubic-bezier(0.23,1,0.32,1)] group-hover/card:[&>svg]:translate-x-0.5 motion-reduce:group-hover/card:[&>svg]:translate-x-0';
+
+/** Stock value in pesos, short: ₱3.64M, ₱136K (Inventory's value line and Overview's Stock on hand tile, so they agree). */
+export const stockPeso = (n: number) => `₱${new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: n >= 1e6 ? 2 : 0}).format(n)}`;

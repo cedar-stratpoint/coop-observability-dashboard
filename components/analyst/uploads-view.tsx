@@ -1,10 +1,13 @@
 'use client';
 
+import {PageHeader, type HeaderStat} from '@/components/analyst/page-header';
+import {StepStrip} from '@/components/analyst/step-strip';
+import type {StockJobs} from '@/src/goldline-steps';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {AlertTriangle, Check, CheckCircle2, ChevronLeft, Clock, FileStack, LayoutGrid, List, Loader2, Search, SlidersHorizontal, Trash2, X, XCircle} from 'lucide-react';
+import {AlertTriangle, Check, CheckCircle2, ChevronLeft, Clock, FileStack, LayoutGrid, List, Loader2, Search, SlidersHorizontal, Trash2, Upload, X, XCircle} from 'lucide-react';
 import type {StoreOption, UploadKind, UploadRow, UploadStatus} from '@/src/goldline-data';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {BatchUploader} from '@/components/analyst/batch-uploader';
@@ -304,7 +307,10 @@ export function UploadsView({
   uploads,
   initialStatus = 'all',
   stores = [],
+  jobs,
 }: {
+  /** Count › Check › Decide › Ship › Receive counts (the strip under the title, Count lit). */
+  jobs?: StockJobs;
   company: string;
   canEdit: boolean;
   configured: boolean;
@@ -415,23 +421,42 @@ export function UploadsView({
   const activeFilterCount = (from || to ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (kindFilter !== 'all' ? 1 : 0);
   const showFilters = filtersOpen;
 
+  // Live figures for the header (Dec 9): each filters the file list to its status.
+  const byStatus = (st: string) => uploads.filter((u) => u.status === st && !gone.has(u.id)).length;
+  const lastDay = uploads.reduce((m, u) => ((u.created_at ?? '') > m ? (u.created_at ?? '') : m), '');
+  const pickStatus = (st: StatusFilter) => {
+    setStatusFilter(statusFilter === st ? 'all' : st);
+    document.getElementById('uploads-files')?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
+  };
+  const headerStats: HeaderStat[] = [
+    {key: 'review', value: byStatus('needs_review'), label: 'to review', tone: 'var(--status-warn)', active: statusFilter === 'needs_review', onClick: () => pickStatus('needs_review'),
+      hint: 'Pages Coop has read that wait for you to check against the scan and commit. Click to list them.'},
+    {key: 'committed', value: byStatus('committed'), label: 'committed', tone: 'var(--status-good)', active: statusFilter === 'committed', onClick: () => pickStatus('committed'),
+      hint: 'Pages and files saved into Inventory and Sales. Click to list them.'},
+    ...(byStatus('failed') > 0
+      ? [{key: 'failed', value: byStatus('failed'), label: 'failed', tone: 'var(--status-crit)', active: statusFilter === 'failed', onClick: () => pickStatus('failed'),
+          hint: "Files Coop couldn't read. Open one to retry it or upload it again."} satisfies HeaderStat]
+      : []),
+    ...(lastDay ? [{key: 'last', value: fmtDay(lastDay.slice(0, 10)), label: 'last upload', hint: 'The newest file added to Uploads.'} satisfies HeaderStat] : []),
+  ];
+
   return (
     <div className={cn(GL_PAGE, 'gap-8')}>
-      <header className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="font-heading text-xl font-semibold tracking-tight">Uploads</h1>
+      <PageHeader
+        icon={Upload}
+        title="Uploads"
+        subtitle="Inventory scans, POS exports and Watsons sales"
+        actions={
           <Link
             href="/uploads/forms"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm transition-colors hover:border-foreground/25"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-sm shadow-[var(--elev-1)] transition-[border-color,transform] duration-150 hover:border-foreground/25 active:scale-[0.97]"
           >
             <LayoutGrid className="size-3.5 text-muted-foreground" /> All forms
           </Link>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Add a store&apos;s inventory form (every page at once), a POS sales export, or a month of Watsons POS Sales Data.
-          Scans are read automatically and wait for your review; sales are saved right away.
-        </p>
-      </header>
+        }
+        stats={headerStats}
+        strip={jobs && <StepStrip page="uploads" jobs={jobs} />}
+      />
 
       <BatchUploader canEdit={canEdit} configured={configured} stores={stores} />
 
@@ -441,7 +466,7 @@ export function UploadsView({
       <ScanReadingCard />
 
       {/* File list */}
-      <Card>
+      <Card id="uploads-files" className="scroll-mt-20">
         <CardHeader className="grid-cols-[minmax(0,1fr)] gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {selectedGroup ? (

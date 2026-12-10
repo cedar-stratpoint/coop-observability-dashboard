@@ -1,6 +1,6 @@
 import {createHmac} from 'node:crypto';
 import {describe, expect, it} from 'vitest';
-import {bucketOrders, buildParams, orderWindow, parseLazadaTime, signRequest, toLiveDigest, usableToken, type LazadaOrder} from '../src/lazada-live';
+import {bucketOrders, buildParams, feeGroup, financeWindows, orderWindow, parseLazadaTime, signRequest, toLiveDigest, usableToken, type LazadaFeeLine, type LazadaOrder} from '../src/lazada-live';
 import {revenueFor, rollupChannels} from '../src/period-rollup';
 import {digestRow, phMidnight, series} from './support/channel-report-fixture';
 
@@ -37,67 +37,134 @@ describe('parseLazadaTime and orderWindow', () => {
   it('the window runs PH midnight to the PH midnight after the last day', () => {
     expect(orderWindow('2026-11-01', '2026-11-30')).toEqual({created_after: '2026-11-01T00:00:00+08:00', created_before: '2026-12-01T00:00:00+08:00'});
   });
+  it('finance windows run fromDay to min(today, toDay + 60 days), in inclusive chunks under the API\'s 180-day cap', () => {
+    expect(financeWindows('2026-11-01', '2026-11-30', '2026-12-10')).toEqual([{start_time: '2026-11-01', end_time: '2026-12-10'}]);
+    expect(financeWindows('2026-09-01', '2026-09-30', '2026-12-10')).toEqual([{start_time: '2026-09-01', end_time: '2026-11-29'}]);
+    const all = financeWindows('2026-01-01', '2026-12-10', '2026-12-10');
+    expect(all).toEqual([{start_time: '2026-01-01', end_time: '2026-06-19'}, {start_time: '2026-06-20', end_time: '2026-12-06'}, {start_time: '2026-12-07', end_time: '2026-12-10'}]);
+  });
+});
+
+describe('feeGroup', () => {
+  it('sorts the real Nov 2026 fee_name / transaction_type pairs', () => {
+    const g = (transaction_type: string, fee_name: string) => feeGroup({transaction_type, fee_name});
+    expect(g('Orders-Sales', 'Item Price Credit')).toBe('credit');
+    expect(g('Orders-Marketing Fees', 'Promotional Charges Vouchers')).toBe('credit');
+    expect(g('Orders-Marketing Fees', 'LazCoins Discount')).toBe('credit');
+    expect(g('Orders-Sales', 'Order Processing Fee')).toBe('sale');
+    expect(g('Orders-Lazada Fees', 'Commission')).toBe('sale');
+    expect(g('Orders-Lazada Fees', 'Payment Fee')).toBe('sale');
+    expect(g('Orders-Lazada Fees', 'SPA program Fee')).toBe('sale');
+    expect(g('Orders-Lazada Fees', 'Product 360 Boost')).toBe('programs');
+    expect(g('Orders-Lazada Fees', 'Product 360 Boost Rebate')).toBe('programs');
+    expect(g('Orders-Lazada Fees', 'LazCoins Discount Promotion Fee')).toBe('programs');
+    expect(g('Orders-Marketing Fees', 'Free Shipping Max Fee')).toBe('programs');
+    expect(g('Orders-Logistics', 'Shipping Fee Subsidy (By Seller)')).toBe('shipping');
+    expect(g('Other Services-Marketing Fees', 'Sponsored Affiliates')).toBe('sale'); // carries an order_no in real Nov data
+    expect(g('Other Services-Lazada Fees', 'Buyer Review Incentive')).toBe('sale');
+    expect(g('Orders-Something New', 'Mystery Fee')).toBe('sale'); // unknown order-linked line: a sale fee, never lost
+  });
 });
 
 describe('bucketOrders', () => {
-  it('drops canceled/returned/failed, subtracts the seller voucher, and buckets by PH day', () => {
+  it('drops canceled/returned/failed, gross = order price, scRevenue = price − seller voucher, and buckets by PH day', () => {
     const orders: LazadaOrder[] = [
-      {created_at: '2026-11-30T17:00:00Z', statuses: ['delivered'], price: '500.00', voucher_seller: '50.00', items_count: 2}, // PH Dec 1, 01:00
-      {created_at: '2026-11-30 23:59:00 +0800', statuses: ['confirmed'], price: '300.00', voucher_seller: '0.00', items_count: 1},
-      {created_at: '2026-11-30 10:00:00 +0800', statuses: ['canceled'], price: '999.00', voucher_seller: '0', items_count: 1},
-      {created_at: '2026-11-30 11:00:00 +0800', statuses: ['returned'], price: '999.00', voucher_seller: '0', items_count: 1},
-      {created_at: '2026-11-30 12:00:00 +0800', statuses: ['Failed'], price: '999.00', voucher_seller: '0', items_count: 1},
+      {order_id: 1, created_at: '2026-11-30T17:00:00Z', statuses: ['delivered'], price: '500.00', voucher_seller: '50.00', items_count: 2}, // PH Dec 1, 01:00
+      {order_id: 2, created_at: '2026-11-30 23:59:00 +0800', statuses: ['confirmed'], price: '300.00', voucher_seller: '0.00', items_count: 1},
+      {order_id: 3, created_at: '2026-11-30 10:00:00 +0800', statuses: ['canceled'], price: '999.00', voucher_seller: '0', items_count: 1},
+      {order_id: 4, created_at: '2026-11-30 11:00:00 +0800', statuses: ['returned'], price: '999.00', voucher_seller: '0', items_count: 1},
+      {order_id: 5, created_at: '2026-11-30 12:00:00 +0800', statuses: ['Failed'], price: '999.00', voucher_seller: '0', items_count: 1},
     ];
+    // No finance lines read: Net = scRevenue (price − voucher) and no fees.
     expect(bucketOrders(orders)).toEqual([
-      {day: '2026-11-30', revenue: 300, gross: 300, orders: 1, units: 1},
-      {day: '2026-12-01', revenue: 450, gross: 500, orders: 1, units: 2},
+      {day: '2026-11-30', revenue: 300, gross: 300, scRevenue: 300, orders: 1, units: 1},
+      {day: '2026-12-01', revenue: 450, gross: 500, scRevenue: 450, orders: 1, units: 2},
     ]);
   });
 
-  it('gross is Σ price (before vouchers), summed in cents', () => {
+  it('gross is Σ price and scRevenue Σ (price − voucher_seller), summed in cents', () => {
     const at = (price: string, voucher: string): LazadaOrder => ({created_at: '2026-11-03 10:00:00 +0800', statuses: ['delivered'], price, voucher_seller: voucher, items_count: 1});
     const [day] = bucketOrders([at('0.10', '0.05'), at('0.20', '0'), at('1,000.00', '100.00')]);
-    expect(day).toEqual({day: '2026-11-03', revenue: 900.25, gross: 1000.3, orders: 3, units: 3});
+    expect(day).toEqual({day: '2026-11-03', revenue: 900.25, gross: 1000.3, scRevenue: 900.25, orders: 3, units: 3});
   });
 
-  it('November 2026 audit: confirmed 26,283.40 − 1,729.87 + delivered 15,619.37 − 985.12, canceled 310 left out = 39,187.78', () => {
-    const o = (day: string, status: string, price: string, voucher: string): LazadaOrder => ({created_at: `${day} 14:00:00 +0800`, statuses: [status], price, voucher_seller: voucher, items_count: 1});
-    const november = [
-      o('2026-11-03', 'confirmed', '10000.00', '700.00'),
-      o('2026-11-11', 'confirmed', '9283.40', '529.87'),
-      o('2026-11-28', 'confirmed', '7000.00', '500.00'),
-      o('2026-11-05', 'delivered', '8000.00', '500.00'),
-      o('2026-11-20', 'delivered', '7619.37', '485.12'),
-      o('2026-11-15', 'canceled', '310.00', '0.00'),
-    ];
-    const days = bucketOrders(november);
-    const total = Math.round(days.reduce((s, d) => s + d.revenue * 100, 0)) / 100;
-    expect(total).toBe(39187.78);
-    expect(days.reduce((s, d) => s + d.orders, 0)).toBe(5);
+  // Shaped like a real Nov 2026 order: price 400 (Gross), Zoomy voucher 40 (30 voucher + 10 LazCoins), Seller Center Revenue 360.
+  const order = (order_id: number, day = '2026-11-05'): LazadaOrder => ({order_id, created_at: `${day} 14:00:00 +0800`, statuses: ['delivered'], price: '400.00', voucher_seller: '40.00', items_count: 1});
+  const line = (order_no: string, transaction_type: string, fee_name: string, amount: string): LazadaFeeLine => ({order_no, transaction_type, fee_name, amount});
+  const posted = (no: string): LazadaFeeLine[] => [
+    line(no, 'Orders-Sales', 'Item Price Credit', '400.00'),
+    line(no, 'Orders-Marketing Fees', 'Promotional Charges Vouchers', '-30.00'),
+    line(no, 'Orders-Marketing Fees', 'LazCoins Discount', '-10.00'),
+    line(no, 'Orders-Lazada Fees', 'Commission', '-36.00'),
+    line(no, 'Orders-Lazada Fees', 'Payment Fee', '-8.64'),
+    line(no, 'Orders-Sales', 'Order Processing Fee', '-5.00'),
+    line(no, 'Orders-Logistics', 'Shipping Fee Subsidy (By Seller)', '-60.00'),
+    line(no, 'Orders-Marketing Fees', 'Free Shipping Max Fee', '-24.00'),
+    line(no, 'Orders-Lazada Fees', 'Product 360 Boost', '-12.00'),
+    line(no, 'Orders-Lazada Fees', 'Product 360 Boost Rebate', '2.00'),
+  ];
+
+  it('a posted order: Net = Σ its finance lines (payout), fees grouped, scRevenue + fees = Net exactly', () => {
+    const [day] = bucketOrders([order(11)], posted('11'));
+    expect(day).toEqual({day: '2026-11-05', gross: 400, scRevenue: 360, revenue: 216.36, orders: 1, units: 1, fees: {sale: -49.64, shipping: -60, programs: -34, pendingOrders: 0, pendingGross: 0}});
+    const f = day.fees!;
+    expect(Math.round((day.scRevenue! + f.sale + f.shipping + f.programs) * 100) / 100).toBe(day.revenue);
   });
 
-  it('November 2026 through the rollup: Gross ₱41,902.77 (Σ price), Net ₱39,187.78 (Seller Center Revenue); orders, units and AOV on Net', () => {
-    const o = (day: string, status: string, price: string, voucher: string): LazadaOrder => ({created_at: `${day} 14:00:00 +0800`, statuses: [status], price, voucher_seller: voucher, items_count: 2});
-    const november = [
-      o('2026-11-03', 'confirmed', '10000.00', '700.00'),
-      o('2026-11-11', 'confirmed', '9283.40', '529.87'),
-      o('2026-11-28', 'confirmed', '7000.00', '500.00'),
-      o('2026-11-05', 'delivered', '8000.00', '500.00'),
-      o('2026-11-20', 'delivered', '7619.37', '485.12'),
-      o('2026-11-15', 'canceled', '310.00', '0.00'),
-    ];
-    const live = toLiveDigest(bucketOrders(november), '2026-11-01', '2026-11-30', '2026-12-09T00:00:00.000Z');
+  it('an order with no finance lines yet counts at its scRevenue (price − voucher) and is flagged pending; lines without an order are left out', () => {
+    const fees = [...posted('11'), line('', 'Other Services-Marketing', 'Sponsored Affiliates', '-500.00'), {fee_name: 'Withholding Tax', amount: '-99'} as LazadaFeeLine];
+    const [day] = bucketOrders([order(11), order(12)], fees);
+    expect(day).toMatchObject({gross: 800, scRevenue: 720, revenue: 576.36, orders: 2, fees: {sale: -49.64, shipping: -60, programs: -34, pendingOrders: 1, pendingGross: 360}});
+  });
+
+  it('finance lines read but none for these orders: every order pending, Net = scRevenue', () => {
+    expect(bucketOrders([order(12)], [])).toEqual([{day: '2026-11-05', gross: 400, scRevenue: 360, revenue: 360, orders: 1, units: 1, fees: {sale: 0, shipping: 0, programs: 0, pendingOrders: 1, pendingGross: 360}}]);
+  });
+
+  it('lines of other orders (canceled, or outside the dates) are ignored; two identical lines both count (one per item)', () => {
+    const canceled: LazadaOrder = {...order(13), statuses: ['canceled']};
+    const fees = [...posted('11'), ...posted('13'), ...posted('99'), line('11', 'Orders-Lazada Fees', 'Commission', '-1.00'), line('11', 'Orders-Lazada Fees', 'Commission', '-1.00')];
+    const [day] = bucketOrders([order(11), canceled], fees);
+    expect(day).toMatchObject({gross: 400, scRevenue: 360, revenue: 214.36, orders: 1, fees: {sale: -51.64, pendingOrders: 0}});
+  });
+
+  it('mixed with a stored digest day, Gross adds the stored revenue (no vouchers there): Gross − vouchers = scRevenue', () => {
+    const stored = digestRow(phMidnight('2026-11-01'), phMidnight('2026-11-02'), '2026-11-02T01:00:00.000Z', {daily: {lazada: series('2026-11-01', '2026-11-01', 900, 2, 3)}});
+    const live = toLiveDigest(bucketOrders([order(11, '2026-11-03')], posted('11')), '2026-11-02', '2026-11-03', '2026-12-10T00:00:00.000Z');
+    const [b] = rollupChannels({fromDay: '2026-11-01', toDay: '2026-11-03', channels: ['lazada'], granularity: 'total', digests: [stored, live], website: null, offline: null});
+    expect(b.channels[0]).toMatchObject({gross: 1300, scRevenue: 1260, revenue: 1116.36});
+  });
+
+  it('a voucher credit that does not match the order gross lands in sale fees, so the identity still holds', () => {
+    const lines = posted('11').map((l) => (l.fee_name === 'LazCoins Discount' ? {...l, amount: '-12.00'} : l));
+    const [day] = bucketOrders([order(11)], lines);
+    const f = day.fees!;
+    expect(f.sale).toBe(-51.64);
+    expect(Math.round((day.scRevenue! + f.sale + f.shipping + f.programs) * 100) / 100).toBe(day.revenue);
+  });
+
+  it('through the rollup: Gross, Net and fees per bucket; a stored digest day: Gross = its list price (else revenue), Net = its revenue', () => {
+    const live = toLiveDigest(bucketOrders([order(11, '2026-11-03'), order(12, '2026-11-10')], posted('11')), '2026-11-01', '2026-11-30', '2026-12-10T00:00:00.000Z');
     const [bucket] = rollupChannels({fromDay: '2026-11-01', toDay: '2026-11-30', channels: ['lazada'], granularity: 'total', digests: [live], website: null, offline: null});
     const lazada = bucket.channels[0];
-    expect(revenueFor(lazada, 'gross')).toBe(41902.77);
-    expect(revenueFor(lazada, 'net')).toBe(39187.78);
-    expect(lazada).toMatchObject({orders: 5, units: 10, aov: 7837.56, status: 'ok'});
-    // Over time: each bucket gets its own days' gross.
+    expect(revenueFor(lazada, 'gross')).toBe(800);
+    expect(revenueFor(lazada, 'net')).toBe(576.36);
+    expect(lazada.fees).toEqual({sale: -49.64, shipping: -60, programs: -34, pendingOrders: 1, pendingGross: 360});
+    // AOV = Gross ÷ orders = order price ÷ orders (owner 2026-12-10), not payout ÷ orders (288.18).
+    expect(lazada.aov).toBe(400);
+    // Gross tooltip: Gross (order price) 800 − Zoomy vouchers 80 = Seller Center Revenue 720.
+    expect(lazada.scRevenue).toBe(720);
     const weeks = rollupChannels({fromDay: '2026-11-01', toDay: '2026-11-30', channels: ['lazada'], granularity: 'week', digests: [live], website: null, offline: null});
-    const weekGross = weeks.reduce((s, b) => s + Math.round((b.channels[0].gross ?? 0) * 100), 0) / 100;
-    expect(weekGross).toBe(41902.77);
-    // Week of Nov 2 - 8: Nov 3 (10,000 − 700) and Nov 5 (8,000 − 500).
-    expect(weeks.find((b) => b.fromDay === '2026-11-02')!.channels[0]).toMatchObject({gross: 18000, revenue: 16800});
+    expect(weeks.find((b) => b.fromDay === '2026-11-02')!.channels[0]).toMatchObject({gross: 400, revenue: 216.36, fees: {sale: -49.64, pendingOrders: 0}});
+    expect(weeks.find((b) => b.fromDay === '2026-11-09')!.channels[0]).toMatchObject({gross: 400, revenue: 360, fees: {sale: 0, pendingOrders: 1, pendingGross: 360}});
+    // A newer stored digest day (revenue = price − voucher, gross = list price): Gross = its list price, Net = its revenue, which is also the Seller Center Revenue behind the Gross ⓘ.
+    const newer = digestRow(phMidnight('2026-10-05'), phMidnight('2026-10-06'), '2026-10-06T01:00:00.000Z', {daily: {lazada: [{day: '2026-10-05', revenue: 450, gross: 500, orders: 1, units: 1}]}});
+    const [nb] = rollupChannels({fromDay: '2026-10-05', toDay: '2026-10-05', channels: ['lazada'], granularity: 'total', digests: [newer], website: null, offline: null});
+    expect(nb.channels[0]).toMatchObject({gross: 500, revenue: 450, scRevenue: 450, fees: null});
+    // A stored digest alone has no fee data.
+    const stored = digestRow(phMidnight('2026-10-01'), phMidnight('2026-10-04'), '2026-10-04T01:00:00.000Z', {daily: {lazada: series('2026-10-01', '2026-10-03', 900, 2, 3)}});
+    const [old] = rollupChannels({fromDay: '2026-10-01', toDay: '2026-10-03', channels: ['lazada'], granularity: 'total', digests: [stored], website: null, offline: null});
+    expect(old.channels[0]).toMatchObject({gross: 2700, revenue: 2700, fees: null, scRevenue: null});
   });
 });
 
@@ -110,9 +177,9 @@ describe('toLiveDigest', () => {
       window_to: '2026-12-03T16:00:00.000Z',
       created_at: '2026-12-09T00:00:00.000Z',
       digest: {daily: {lazada: [
-        {day: '2026-12-01', revenue: 0, gross: 0, orders: 0, units: 0},
+        {day: '2026-12-01', revenue: 0, gross: 0, scRevenue: 0, orders: 0, units: 0},
         {day: '2026-12-02', revenue: 100, orders: 1, units: 1},
-        {day: '2026-12-03', revenue: 0, gross: 0, orders: 0, units: 0},
+        {day: '2026-12-03', revenue: 0, gross: 0, scRevenue: 0, orders: 0, units: 0},
       ]}},
     });
   });
@@ -136,7 +203,7 @@ describe('toLiveDigest', () => {
 
   it('a stored digest day without gross falls back to its revenue; a live day with gross uses it', () => {
     const stored = digestRow(phMidnight('2026-11-30'), phMidnight('2026-12-03'), '2026-12-03T01:00:00.000Z', {daily: {lazada: series('2026-11-30', '2026-12-02', 900, 2, 3)}});
-    const live = toLiveDigest([{day: '2026-12-02', revenue: 450, gross: 500, orders: 1, units: 1}], '2026-12-02', '2026-12-02', '2026-12-03T05:00:00.000Z');
+    const live = toLiveDigest([{day: '2026-12-02', revenue: 450, gross: 500, scRevenue: 480, orders: 1, units: 1}], '2026-12-02', '2026-12-02', '2026-12-03T05:00:00.000Z');
     const [bucket] = rollupChannels({fromDay: '2026-11-30', toDay: '2026-12-02', channels: ['lazada'], granularity: 'total', digests: [stored, live], website: null, offline: null});
     expect(bucket.channels[0]).toMatchObject({revenue: 900 + 900 + 450, gross: 900 + 900 + 500, orders: 5});
   });

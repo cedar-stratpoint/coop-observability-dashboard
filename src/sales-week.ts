@@ -4,17 +4,18 @@
 // calls this per week.
 // - Shopee: the imported daily facts (overlayShopeeFacts) on EVERY week, so orders are real orders, never the digest's Buyers.
 // - Lazada: live from the Lazada API when its days cover the week (same reader as custom dates, so the week and a custom range of the
-//   same 7 days agree: Gross = Σ price, Net = Σ price − seller voucher; owner 2026-12-10). Fallback: the digest's comparison, gross =
-//   Σ its per-day gross (dailyGross). Ads/ROAS always from the digest (Lazada's ads report).
+//   same 7 days agree: Gross = Σ order price, Net = the payout after Lazada's fees; owner 2026-12-10). Fallback: the digest's
+//   comparison, Gross = its list price (else revenue) and Net = its revenue with no fee data (storedLazadaWeek). Ads/ROAS always from the digest (Lazada's ads report).
 // - Website: the digest's comparison (net of discounts, cancellations as the digest counts them); gross from the CRM orders of the week.
 // - Offline: completed POS orders in the week's window; Net takes out the week's event costs (revenueFor, owner default 2026-12-10).
 import type {DigestArchiveRow, DigestFigure} from './types';
 import type {DailySalesRow} from './daily-sales-digests';
 import type {PosOrder} from './pos-sales-types';
-import {dailyGross, inRange, periodDays, websiteRangeMetrics, type DaySales, type RangeOrder} from './custom-range';
+import {inRange, periodDays, scRevenueOf, storedLazadaDay, sumFees, websiteRangeMetrics, type DaySales, type RangeOrder} from './custom-range';
 import {offlineCompareMetrics} from './pos-sales-compute';
 import {offlineEventCosts, type EventCostRow} from './offline-event-costs';
 import {overlayShopeeFacts} from './shopee-facts-overlay';
+import {orderValue} from './period-rollup';
 import {periodKind} from './week';
 import {weekLabel} from './sales-week-nav';
 import type {ChannelWeek, WeekChannel, WeekMetrics, WeekSlot} from './sales-week-totals';
@@ -73,7 +74,7 @@ export interface WeekSources {
 }
 
 /** A week's Lazada from the live per-day rows, when they cover every day of it; else null (the digest stays in charge). */
-export function liveLazadaWeek(live: WeekSources['lazadaLive'], minDay: string, maxDay: string): Pick<ChannelWeek, 'revenue' | 'gross' | 'orders' | 'units' | 'aov'> | null {
+export function liveLazadaWeek(live: WeekSources['lazadaLive'], minDay: string, maxDay: string): Pick<ChannelWeek, 'revenue' | 'gross' | 'orders' | 'units' | 'aov' | 'fees' | 'scRevenue'> | null {
   if (!live || minDay < live.fromDay || maxDay > live.toDay) return null;
   const days = live.days.filter((d) => d.day >= minDay && d.day <= maxDay);
   let net = 0, gross = 0, orders = 0, units = 0;
@@ -84,7 +85,25 @@ export function liveLazadaWeek(live: WeekSources['lazadaLive'], minDay: string, 
     units += d.units;
   }
   const revenue = net / 100;
-  return {revenue, gross: gross / 100, orders, units, aov: orders ? round2(revenue / orders) : null};
+  return {revenue, gross: gross / 100, orders, units, aov: orders ? round2(gross / 100 / orders) : null, fees: sumFees(days), scRevenue: scRevenueOf(days, gross / 100)};
+}
+
+/**
+ * A week's Lazada from the stored digest (live did not cover it), in the live shape: Net = the digest's revenue with no fee data; Gross =
+ * that revenue plus the Zoomy vouchers its per-day rows store (list price − revenue), so the list price when the digest tells the two
+ * apart (the same Gross a custom range of those days shows), else the revenue. The revenue is then the Seller Center Revenue behind the ⓘ.
+ */
+export function storedLazadaWeek(lz: ChannelWeek, days: readonly DaySales[] | undefined): ChannelWeek {
+  const net = lz.revenue;
+  let split = false;
+  let vouchersC = 0;
+  for (const d of (days ?? []).map(storedLazadaDay)) {
+    if (d.scRevenue === undefined) continue;
+    split = true;
+    vouchersC += Math.round((d.gross ?? d.revenue) * 100) - Math.round(d.scRevenue * 100);
+  }
+  const gross = net == null || !split ? net : (Math.round(net * 100) + vouchersC) / 100;
+  return {...lz, gross, fees: null, scRevenue: net != null && split ? net : null};
 }
 
 /** Every channel for one digest row, built the same way for every week. */
@@ -98,7 +117,7 @@ export function weekMetrics(row: DigestArchiveRow, src: WeekSources): WeekMetric
   const live = liveLazadaWeek(src.lazadaLive, span.min, span.max);
   const lazada: ChannelWeek | null = live
     ? {adSpend: lz?.adSpend ?? null, roas: lz?.roas ?? null, ...live}
-    : lz && {...lz, gross: dailyGross(row.digest.daily?.lazada) ?? lz.revenue};
+    : lz && storedLazadaWeek(lz, row.digest.daily?.lazada);
   const wGross = src.websiteOrders ? (websiteRangeMetrics([...src.websiteOrders], window).metrics?.gross ?? null) : null;
   const website = fromDigest.website && {...fromDigest.website, gross: wGross};
   let offline: ChannelWeek | null = null;
@@ -109,7 +128,12 @@ export function weekMetrics(row: DigestArchiveRow, src: WeekSources): WeekMetric
       offline = {...m, eventCosts: offlineEventCosts(src.eventCostRows, days.min, days.max)};
     }
   }
-  const channels: Record<WeekChannel, ChannelWeek | null> = {shopee, lazada, website, offline};
+  // AOV = what the customer paid ÷ orders (owner 2026-12-10, option A): Lazada's gross (its Net is the payout), every other channel's revenue.
+  const withAov = (ch: WeekChannel, c: ChannelWeek | null): ChannelWeek | null => {
+    const v = c && orderValue(ch, c);
+    return c && v != null && c.orders ? {...c, aov: round2(v / c.orders)} : c;
+  };
+  const channels: Record<WeekChannel, ChannelWeek | null> = {shopee: withAov('shopee', shopee), lazada: withAov('lazada', lazada), website: withAov('website', website), offline: withAov('offline', offline)};
   return {from: row.window_from, to: row.window_to, label: weekLabel(row), channels};
 }
 

@@ -2,15 +2,15 @@
 
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
-import {Upload} from 'lucide-react';
+import {HeartPulse, Upload} from 'lucide-react';
+import {PageHeader} from '@/components/analyst/page-header';
 import type {FormTimeliness, StoreHealth} from '@/src/goldline-movement';
-import {Metric} from '@/components/analyst/metric';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {Card, CardContent} from '@/components/ui/card';
 import {buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {compactPeso, fmtRange, ToneChip} from '@/components/analyst/goldline-ops-shared';
-import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
+import {GL_PAGE, titleName} from '@/src/goldline-ui';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
@@ -61,13 +61,38 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
 
   return (
     <div className={GL_PAGE}>
-      <header className="flex flex-col gap-1.5">
-        <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold tracking-tight">
-          Store health
-          <InfoTip text={SCORE_HELP} />
-        </h1>
-        <p className="text-sm text-muted-foreground">{period ? `Form period ${fmtRange(period.start, period.end)}` : 'No counts yet'}</p>
-      </header>
+      {/* Page anatomy (Dec 10, coop-design): header with Upload forms as the one button when stores are missing,
+          one row of pills (the missing-forms card and four score cards before), then the stores. */}
+      <PageHeader
+        icon={HeartPulse}
+        title={
+          <span className="inline-flex items-center gap-2">
+            Store health
+            <InfoTip text={SCORE_HELP} />
+          </span>
+        }
+        subtitle={period ? `Form period ${fmtRange(period.start, period.end)}` : 'No counts yet'}
+        actions={
+          period && canEdit && missing.length > 0 ? (
+            <Link href="/uploads" className={buttonVariants()}>
+              <Upload className="size-4" /> Upload forms
+            </Link>
+          ) : undefined
+        }
+        stats={
+          period
+            ? [
+                ...(missing.length > 0
+                  ? [{key: 'missing', value: `${missing.length} of ${rows.length}`, label: `${rows.length === 1 ? 'store' : 'stores'} sent no form`, tone: 'var(--status-crit)', hint: <>{shownMissing.join(', ')}{moreMissing > 0 ? ` and ${moreMissing} more` : ''}. Chase their BAs, then upload the forms.</>}]
+                  : []),
+                {key: 'score', value: score == null ? '—' : String(score), label: 'health score', hint: scored.length ? `From the ${scored.length} ${scored.length === 1 ? 'store' : 'stores'} with a count this period.` : 'No store has a count this period.'},
+                {key: 'instock', value: pct(inStock), label: 'in stock', hint: 'Of the counted items.'},
+                {key: 'cover', value: days(cover), label: 'typical cover', hint: cover == null ? 'Needs two counts.' : 'Median days of stock left.'},
+                {key: 'dead', value: compactPeso(deadValue), label: 'dead stock', hint: stockValue ? `${pct(deadValue / stockValue)} of stock value, with no movement.` : 'No movement data yet.'},
+              ]
+            : undefined
+        }
+      />
 
       {!period ? (
         <Card>
@@ -85,52 +110,12 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
         </Card>
       ) : (
         <>
-          <section aria-label="Company health" className={cn('grid gap-4', missing.length > 0 && 'lg:grid-cols-[minmax(16rem,22rem)_1fr]')}>
-            {missing.length > 0 && (
-              <Card
-                className="justify-center"
-                style={{borderColor: 'color-mix(in oklab, var(--status-crit) 35%, transparent)', background: 'color-mix(in oklab, var(--status-crit) 6%, var(--card))'}}
-              >
-                <CardContent className="flex flex-col items-start gap-2">
-                  <p className="font-heading text-lg leading-snug font-semibold text-balance">
-                    <span className="text-[var(--status-crit)] tabular-nums">
-                      {missing.length} of {rows.length}
-                    </span>{' '}
-                    {rows.length === 1 ? 'store' : 'stores'} sent no form this period
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {shownMissing.join(', ')}
-                    {moreMissing > 0 && ` and ${moreMissing} more`}
-                  </p>
-                  {canEdit && (
-                    <TodoChip
-                      label="Upload forms"
-                      tone="var(--status-crit)"
-                      href="/uploads"
-                      hint="No form is committed for these stores this period. Chase their BAs, then upload the forms here."
-                    />
-                  )}
-                </CardContent>
-              </Card>
-            )}
-            <div className={cn('grid grid-cols-2 gap-4', missing.length === 0 && 'lg:grid-cols-4', GL_TILES_MOBILE)}>
-              <Metric
-                sentenceCase
-                label="Health score"
-                value={score == null ? '—' : String(score)}
-                sub={scored.length ? `from the ${scored.length} ${scored.length === 1 ? 'store' : 'stores'} with a count` : 'no store has a count this period'}
-              />
-              <Metric sentenceCase label="In stock" value={pct(inStock)} sub="of counted items" />
-              <Metric sentenceCase label="Typical cover" value={days(cover)} sub={cover == null ? 'needs two counts' : 'median days of stock'} />
-              <Metric sentenceCase label="Dead stock" value={compactPeso(deadValue)} sub={stockValue ? `${pct(deadValue / stockValue)} of stock value` : 'no movement data yet'} />
-            </div>
-          </section>
 
           <Card className="py-0">
             <CardContent className="flex flex-col gap-3 px-0 pt-4 pb-3">
               <div className="flex items-center justify-between gap-2 px-4">
                 <span className="text-sm font-medium">Stores ({rows.length})</span>
-                <SegmentedControl<'worst' | 'store'>
+                <SegmentedControl<'worst' | 'store'> pill
                   ariaLabel="Sort stores"
                   value={sort}
                   onChange={setSort}
@@ -165,7 +150,7 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
                       ].map(([k, v]) => (
                         <div key={k} className="flex flex-col">
                           <dt className="text-[10.5px] text-muted-foreground">{k}</dt>
-                          <dd className="font-mono tabular-nums">{v}</dd>
+                          <dd className="tabular-nums">{v}</dd>
                         </div>
                       ))}
                     </dl>
@@ -200,10 +185,10 @@ export function GoldlineHealthView({rows, period, canEdit}: {rows: HealthRow[]; 
                             {none ? <Exception>No count this period</Exception> : h.form === 'late' ? <Exception tone="var(--status-warn)">Form came in late</Exception> : null}
                           </th>
                           <td className="py-2 pr-3 text-right">{none ? null : <ToneChip tone={scoreTone(h.score!)}>{h.score}</ToneChip>}</td>
-                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : pct(h.inStockRate)}</td>
-                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : days(h.medianCoverDays)}</td>
-                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : h.deadStockValue ? compactPeso(h.deadStockValue) : '—'}</td>
-                          <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">{none ? null : `${h.low - h.out} · ${h.out}`}</td>
+                          <td className="py-2 pr-3 text-right text-sm tabular-nums">{none ? null : pct(h.inStockRate)}</td>
+                          <td className="py-2 pr-3 text-right text-sm tabular-nums">{none ? null : days(h.medianCoverDays)}</td>
+                          <td className="py-2 pr-3 text-right text-sm tabular-nums">{none ? null : h.deadStockValue ? compactPeso(h.deadStockValue) : '—'}</td>
+                          <td className="py-2 pr-3 text-right text-sm tabular-nums">{none ? null : `${h.low - h.out} · ${h.out}`}</td>
                           <td className="py-2 pr-4">
                             {h.form === 'missing' && canEdit && (
                               <TodoChip

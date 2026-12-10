@@ -8,6 +8,8 @@
 import {useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {Link2, PackageMinus, PenLine, Undo2} from 'lucide-react';
+import {LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
+import {RowProgress} from '@/components/analyst/row-progress';
 import {Button} from '@/components/ui/button';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {SearchableSelect, type SearchableOption} from '@/components/analyst/searchable-select';
@@ -15,6 +17,7 @@ import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {linkWrittenInAction, setWrittenInStatusAction} from '@/app/stock/skus/written-in-actions';
 import type {WrittenInListItem} from '@/src/goldline-written-in-data';
 import type {Counts} from '@/src/goldline-written-in';
+import {ResultChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 
 type View = 'open' | 'linked' | 'dismissed';
@@ -40,30 +43,50 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
   const [busy, setBusy] = useState<number | null>(null);
   const [, start] = useTransition();
   const {toasts, push, dismiss} = useToasts();
+  // Dec 10 motion pass: a decided product shows it's working, lands ("✓ Linked"), then folds out of its tab while the
+  // rows below glide up; only then does it move to Linked / Not a product. (It used to drop out of the tab at once.)
+  const {leaving, working, landed, begin, end, land, remove, reset} = useLeaving();
   const counts = useMemo(() => ({open: entries.filter((e) => e.status === 'open').length, linked: entries.filter((e) => e.status === 'linked').length, dismissed: entries.filter((e) => e.status === 'dismissed').length}), [entries]);
   const shown = entries.filter((e) => e.status === view);
   const nameOf = (code: string) => products.find((p) => p.value === code)?.label ?? code;
   if (!entries.length) return null;
 
-  const done = (e: WrittenInListItem, text: string) => {
-    setEntries((all) => all.map((x) => (x.id === e.id ? {...x, ...e} : x)));
+  const done = async (e: WrittenInListItem, chip: string, text: string, undo?: () => void) => {
+    const k = String(e.id);
     setConflict(null);
-    push({kind: 'ok', text});
+    await land([k], chip);
+    remove([k]);
+    if (!reducedMotion()) await new Promise((r) => setTimeout(r, LEAVE_MS));
+    setEntries((all) => all.map((x) => (x.id === e.id ? {...x, ...e} : x)));
+    reset();
+    push({kind: 'ok', text, ...(undo ? {action: {label: 'Undo', onClick: undo}} : {})});
     start(() => router.refresh());
   };
   const link = async (id: number, item: string, mode: 'add' | 'keep' | null) => {
     setBusy(id);
+    const t0 = begin([String(id)]);
     const res = await linkWrittenInAction({company, id, item, mode});
+    await workMinimum(t0);
     setBusy(null);
-    if (res.ok) return done({...entries.find((x) => x.id === id)!, ...res.entry}, `Linked to ${item}. Its count is in Inventory.`);
+    if (res.ok) return done({...entries.find((x) => x.id === id)!, ...res.entry}, 'Linked', `Linked to ${item}. Its count is in Inventory.`);
+    end([String(id)]);
     if (res.conflict) return setConflict({id, item, existing: res.conflict});
     push({kind: 'error', text: res.error});
   };
   const setStatus = async (id: number, status: 'open' | 'dismissed') => {
     setBusy(id);
+    const t0 = begin([String(id)]);
     const res = await setWrittenInStatusAction({company, id, status});
+    await workMinimum(t0);
     setBusy(null);
-    if (res.ok) return done({...entries.find((x) => x.id === id)!, ...res.entry}, status === 'dismissed' ? 'Marked as not a product.' : 'Back to waiting.');
+    if (res.ok)
+      return done(
+        {...entries.find((x) => x.id === id)!, ...res.entry},
+        status === 'dismissed' ? 'Not a product' : 'Back to waiting',
+        status === 'dismissed' ? 'Marked as not a product.' : 'Back to waiting.',
+        () => void setStatus(id, status === 'dismissed' ? 'open' : 'dismissed'),
+      );
+    end([String(id)]);
     push({kind: 'error', text: res.error});
   };
 
@@ -77,7 +100,7 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">Products a BA wrote in that the catalog doesn’t have. Link one to a product and its count joins Inventory for that store and period.</p>
         </div>
-        <SegmentedControl<View>
+        <SegmentedControl<View> pill
           ariaLabel="Which written-in products"
           value={view}
           onChange={setView}
@@ -97,7 +120,9 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
             const value = e.unitPrice && e.ending_on_hand ? e.unitPrice * e.ending_on_hand : null;
             const c = conflict?.id === e.id ? conflict : null;
             return (
-              <li key={e.id} className="flex flex-col gap-2 py-3 first:pt-1 last:pb-1 lg:flex-row lg:items-center lg:gap-4">
+              <li key={e.id} className={leaveRow(leaving.has(String(e.id)))} aria-busy={working.has(String(e.id)) || undefined}>
+               <div className={cn('flex min-h-0 flex-col gap-2 overflow-hidden py-3 lg:flex-row lg:items-center lg:gap-4', rowWorking(working.has(String(e.id))))}>
+                <RowProgress on={working.has(String(e.id))} />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     {e.name}
@@ -127,7 +152,10 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
                   )}
                 </div>
 
-                {canEdit && e.status === 'open' && !c && (
+                {landed.has(String(e.id)) && (
+                  <ResultChip className="self-start lg:self-center">{landed.get(String(e.id))}</ResultChip>
+                )}
+                {canEdit && e.status === 'open' && !c && !landed.has(String(e.id)) && (
                   <div className="flex flex-wrap items-center gap-2">
                     <SearchableSelect
                       value={pick[e.id] ?? ''}
@@ -164,11 +192,12 @@ export function WrittenInSection({company, entries: initial, products, canEdit}:
                     </div>
                   </div>
                 )}
-                {canEdit && e.status === 'dismissed' && (
+                {canEdit && e.status === 'dismissed' && !landed.has(String(e.id)) && (
                   <Button size="sm" variant="ghost" disabled={busy === e.id} onClick={() => void setStatus(e.id, 'open')} className={cn('self-start lg:self-center')}>
                     <Undo2 aria-hidden className="size-3.5" /> Back to waiting
                   </Button>
                 )}
+               </div>
               </li>
             );
           })}

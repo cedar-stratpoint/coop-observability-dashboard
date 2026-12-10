@@ -51,11 +51,12 @@ const intIn = (v: unknown, min: number, max: number) => (Number.isInteger(v) && 
 /** Expire the cached reference data this write changed (next load is fresh), then the pages. */
 function refresh(companyId: string, changed: Array<'catalog' | 'supply' | 'forecast'>) {
   for (const c of changed) revalidateTag(glTags[c](companyId), {expire: 0});
+  revalidateTag(glTags.stock(companyId), {expire: 0}); // the step strip, drawer and Needs you counts
   revalidatePath('/stock', 'layout');
   revalidatePath('/action-feed');
 }
 
-export async function recordShipmentAction(input: {company: string | null; store: string; item: string; qty: number}): Promise<ActionResult<{arrivesOn: string | null}>> {
+export async function recordShipmentAction(input: {company: string | null; store: string; item: string; qty: number}): Promise<ActionResult<{id: string; arrivesOn: string | null}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
   const qty = intIn(input.qty, 1, MAX_QTY);
@@ -65,9 +66,9 @@ export async function recordShipmentAction(input: {company: string | null; store
   try {
     const [items, stores] = await Promise.all([existingItems(e.companyId, [input.item]), existingStores(e.companyId, [input.store])]);
     if (!items.has(input.item) || !stores.has(input.store)) return {ok: false, error: 'That store or product isn’t in this company.'};
-    await recordShipment(e.companyId, input.store, input.item, qty, e.by, manilaDate());
+    const id = await recordShipment(e.companyId, input.store, input.item, qty, e.by, manilaDate());
     refresh(e.companyId, ['supply']);
-    return {ok: true, arrivesOn: null};
+    return {ok: true, id, arrivesOn: null};
   } catch (err) {
     if (err instanceof SupplyError && err.code === 'not_enough_stock') {
       return {ok: false, error: 'Could not record that shipment. Please try again.'};
@@ -181,6 +182,7 @@ export async function makeRestockRunAction(input: {company: string | null; runDa
   const runDate = ISO_DAY.test(input.runDate ?? '') && !Number.isNaN(Date.parse(input.runDate)) ? input.runDate : manilaDate();
   try {
     const {saved} = await makeRestockRun(e.companyId, runDate, e.by);
+    revalidateTag(glTags.stock(e.companyId), {expire: 0});
     revalidatePath('/stock/restock');
     return {ok: true, saved};
   } catch (err) {
@@ -250,12 +252,21 @@ function poError(err: unknown, where: string, fallback: string): {ok: false; err
 }
 
 /** Put a run's approved lines on each store's purchase order (one per store per run) and ship them. */
-export async function makePurchaseOrdersAction(input: {company: string | null; runId: string}): Promise<ActionResult<{pos: number; lines: number}>> {
+export async function makePurchaseOrdersAction(input: {
+  company: string | null;
+  runId: string;
+  /** One store's order only (Dec 10: Ship view for a store). Narrowed to the role's stores. */
+  stores?: string[];
+}): Promise<ActionResult<{pos: number; lines: number; orders: Array<{id: string; number: string; storeCode: string}>}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
   if (!UUID.test(input.runId ?? '')) return {ok: false, error: PO_ERROR.run_not_found};
+  const roleScope = e.ctx.storeScope ?? null;
+  const asked = input.stores?.length ? input.stores.filter((s) => typeof s === 'string' && s.length > 0 && s.length < 40) : null;
+  const scope = asked ? (roleScope ? asked.filter((s) => roleScope.includes(s)) : asked) : roleScope;
+  if (scope && scope.length === 0) return {ok: false, error: 'That store is outside your access.'};
   try {
-    const out = await makePurchaseOrders(e.companyId, input.runId, e.ctx.storeScope ?? null, e.by, manilaDate());
+    const out = await makePurchaseOrders(e.companyId, input.runId, scope, e.by, manilaDate());
     refresh(e.companyId, ['supply']);
     return {ok: true, ...out};
   } catch (err) {

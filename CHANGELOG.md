@@ -8,6 +8,76 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.45.0 — Nichido stock pages, Restock without Make run, motion and the design system (Dec 10)
+
+Nichido-only release (owner, Dec 10: "on Nichido Coop only"). Zoomy pages are unchanged. Built from GitLab staging,
+holding back everything that isn't Nichido: per-event stock and profiles (need the Zoomy DB, and the POS app for
+per-event), the Zoomy Inventory header/filter redesign, and teammates' unreleased Ask Coop, Shopee and Sales changes.
+The shared filter control's new sliding-pill look is turned on for Nichido pages only.
+
+**Stock pages, first glance (Dec 9 plan, approved mockups)**
+- One set of stock counts behind a Count › Check › Decide › Ship › Receive strip on every stock page; one size,
+  optimistic, filled colour blocks with the current step solid. PageHeader (icon, title, subtitle, figure pills) on
+  Uploads, Inventory, Restock, Orders, BAs and Stores. Steps, filters and plain figures look different.
+- **Restock suggestions update themselves** on the 1st and 16th (needs `p17_restock_schedule.sql` on the Nichido DB);
+  Make run is gone. Opens on By store; a store's lines when picked; decides in one click; Undo and Approve land,
+  fade, and let rows glide; three pills; the Ship view without filters; store groups read apart.
+- **Make purchase orders** asks first with the product list, can order one store, then leads to Orders.
+- Orders as one list with Record received; PO lines lock only once received.
+- Inventory pills, plain names, rows as words; stock value card; sends through the flow.
+- Overview drawn like the mockup with stock jobs in Needs you; Action feed matches Inventory.
+- Product page redesign (the answer first, Inventory says vs Watsons says with the math); an empty sales chart still
+  looks like a chart; chart hover cards sit beside the month and show only the hovered bar or point.
+- Restock Inputs and Hit or miss redesign; Restock product page layout with pagination and the Send highlighted.
+- BAs page reads top to bottom with Add BA; Stores and Store health use the same page anatomy.
+- Table fixes for Restock, PO form and Inventory; placeholder supply (warehouse, production, delivery days) removed
+  in full.
+
+**Motion (Dec 10)**: every action works, lands ("✓ Cleared"), leaves while the rows below glide up, and confirms in a
+toast with Undo where honest: Flags, Uploads, Inventory, SKU linking, Restock, BAs, Stores, PO form.
+
+**Flags (Dec 1)**: one blocking rule, To do without notes, BA links, reopening takes back a price.
+
+**Design system**: `DESIGN.md` (mandatory for UI work), shared `ChartHoverCard` and `ResultChip`, and
+`test/design-system-guard.test.ts` (a ratchet against dashes, native controls, bare tooltips, `transition-all`, side
+stripes and chart cards that cover the data).
+
+**Database**: Nichido prod gets `supabase/nichido/p17_restock_schedule.sql`. No change to the Coop (Zoomy) database.
+
+## v1.44.1 (Dec 10): Lazada Gross = order price (business report figure); Seller Center Revenue moves into the ⓘ (prod release)
+
+Owner 2026-12-10: "mas maganda na ung order price na lang ipakita pero retain lang natin ung tooltip, kasi un ung ginagamit sa business
+report". Supersedes the Gross half of the entry below. Where Lazada is read live, **Gross** = Σ `price` (order price before vouchers,
+Lazada-paid vouchers stay in), the figure Lazada's business report uses; Σ (`price` − `voucher_seller`), Seller Center's Revenue, moves
+to a new `scRevenue` field shown only in the Gross ⓘ (Gross − Zoomy's vouchers & LazCoins = Seller Center Revenue). **Net** is
+unchanged: the payout, Σ the finance lines per order; an order with no line posted yet counts at its price − voucher (pending). The fee
+identity is now Seller Center Revenue + sale + shipping + programs = Net, and the Net ⓘ reads Gross − Zoomy's vouchers − sale fees −
+shipping − programs = Net. Stored digest days and weeks: Gross = the stored list price (else the revenue), Net = the stored revenue, and
+that revenue is the Seller Center Revenue in the ⓘ when the two differ (a stored week adds its days' stored vouchers to the digest
+revenue, so it shows the same Gross a custom range of those days does). **Lazada AOV = Gross ÷ orders, so now order price ÷ orders**
+(every other channel unchanged). `listPrice` / `listPriceOf` / `DaySales.price` are renamed `scRevenue` / `scRevenueOf` /
+`DaySales.scRevenue`; cache key `lazada-live-orders-v4`. Shopee, Website and Offline unchanged.
+
+## v1.44.0 (Dec 10): Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (prod release)
+
+Owner 2026-12-10: "ung Gross sa lazada may tooltip (Lazada Revenue Data) — eto ung current na computation natin ng net, ililipat sa
+gross; tas ung net tlga ng lazada ung tapyas na pati fees" + "pero may tooltip pa rin". Where Lazada is read live (custom dates, All time,
+the week view): **Gross** = Σ (`price` − `voucher_seller`), what Net was until today (= Seller Center's Revenue); **Net** = the payout,
+Σ the `/finance/transaction/details/get` lines of each counted order (`order_no` = `order_id`). Decision: the voucher credit lines (Item
+Price Credit + Promotional Charges Vouchers + LazCoins Discount) equal the gross for 111/111 Nov 2026 orders, so Net − Gross is exactly
+the fee lines, no double count; an order whose lines are not posted yet counts at its gross and is flagged pending (no estimate); lines
+with no order (Withholding Tax) stay out, while Sponsored Affiliates and Buyer Review Incentive carry an order and count as sale fees.
+Each value has its own ⓘ: Gross = order price − Zoomy's vouchers & LazCoins; Net = Gross − sale fees − shipping Zoomy pays − programs
+(360 Boost, Free Shipping Max, LazCoins), with "N orders (₱X) — Lazada fees not posted yet". Stored digests have no split, so there Net
+= Gross and the ⓘ says so; stored Lazada digest rows are mapped to the same shape (Gross = their revenue, price − voucher; their
+stored list price only behind the Gross ⓘ, never shown as Gross). Net totals that include Shopee say "Shopee: before fees until the
+My Orders upload". Real Nov 2026: Gross ₱39,187.78, Net ₱19,214.32. The finance API refuses ranges of 180 days or more, so the
+reader asks in 170-day chunks (from the first day to today or the last day + 60 days); a finance failure keeps the orders, Net = Gross.
+Cache key `lazada-live-orders-v3`. Not changed: the Health Report P&L and Ask Coop (they do not read the live reader). **AOV** (owner
+picked option A): what the customer paid ÷ orders. Only Lazada changes basis: its AOV uses Gross (price − Zoomy vouchers), so it stays
+as before instead of halving to payout ÷ orders. Every other channel keeps revenue ÷ orders (their gross is before discounts, a
+list-price figure, so it is not what the customer paid). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
+
 ## v1.43.3 (Dec 10): placeholder supply removed: warehouse stock, production and delivery days (prod release)
 
 Owner 2026-12-10: "They don't have warehouse stock… we would only want to track if a store has enough product stock to

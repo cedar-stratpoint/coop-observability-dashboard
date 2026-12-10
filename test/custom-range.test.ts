@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {periodDays, resolveCustomRange, websiteRangeMetrics, inRange, dailyRangeMetrics, dailyGross} from '../src/custom-range';
+import {periodDays, resolveCustomRange, websiteRangeMetrics, inRange, dailyRangeMetrics, storedLazadaDay} from '../src/custom-range';
 
 // A period on PHT midnights (how the scheduled digest writes windows) and one on
 // UTC midnights (how older archive rows were written — starts 08:00 PHT).
@@ -123,12 +123,17 @@ describe('dailyRangeMetrics', () => {
   });
 });
 
-describe('dailyGross: a marketplace week gross from its per-day rows', () => {
-  it('sums each day gross, falling back to revenue on days without one (older digests: revenue is price)', () => {
-    expect(dailyGross([{day: '2026-12-07', revenue: 285.2, gross: 310, orders: 1, units: 2}, {day: '2026-12-08', revenue: 100, orders: 1, units: 1}])).toBe(410);
+describe('storedLazadaDay: a stored Lazada digest day in the live shape (plan T7)', () => {
+  it('newer digests: the stored list-price gross stays Gross, revenue (price − voucher) is Net and the Seller Center Revenue; no fees', () => {
+    expect(storedLazadaDay({day: '2026-12-07', revenue: 285.2, gross: 310, orders: 1, units: 2})).toEqual({day: '2026-12-07', revenue: 285.2, gross: 310, scRevenue: 285.2, orders: 1, units: 2});
+    // A stored gross equal to its revenue has no voucher split: no scRevenue.
+    expect(storedLazadaDay({day: '2026-12-07', revenue: 310, gross: 310, orders: 1, units: 2})).toEqual({day: '2026-12-07', revenue: 310, gross: 310, orders: 1, units: 2});
   });
-  it('is null when there are no per-day rows', () => {
-    expect(dailyGross(undefined)).toBeNull();
-    expect(dailyGross([])).toBeNull();
+  it('older digests (no gross): Gross = revenue, no scRevenue', () => {
+    expect(storedLazadaDay({day: '2026-12-08', revenue: 100, orders: 1, units: 1})).toEqual({day: '2026-12-08', revenue: 100, gross: 100, orders: 1, units: 1});
+  });
+  it('a live day (it carries scRevenue) is left alone', () => {
+    const live = {day: '2026-12-09', revenue: 60, gross: 100, scRevenue: 90, orders: 1, units: 1, fees: {sale: -30, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0}};
+    expect(storedLazadaDay(live)).toBe(live);
   });
 });

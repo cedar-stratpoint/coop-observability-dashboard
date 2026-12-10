@@ -12,9 +12,9 @@ import {cn} from '@/lib/utils';
 // figures. Static on arrival (an empty state isn't a moment that happens while you watch).
 
 const STEPS = [
-  {title: 'Approve lines', body: 'Pick what each store gets on the Restock run.'},
-  {title: 'Make purchase orders', body: 'Each store with approved lines gets one, and its lines ship.'},
-  {title: 'Fill in what arrives', body: 'Received stock counts as delivered in the next form check.'},
+  {title: 'Decide', body: 'Approve what each store gets on Restock.'},
+  {title: 'Ship', body: 'Make purchase orders: one per store, sent to the stores.'},
+  {title: 'Receive', body: 'Record what arrives. It counts as delivered in the next form check.'},
 ] as const;
 
 const good = (p: number) => `color-mix(in oklab, var(--status-good) ${p}%, transparent)`;
@@ -36,7 +36,7 @@ export function OrdersEmpty() {
           <h2 id="orders-empty-title" className="font-heading text-2xl font-semibold tracking-tight">
             No purchase orders yet
           </h2>
-          <p className="text-sm leading-relaxed text-pretty text-muted-foreground">Orders start on the Restock run. Here is the trip each one takes.</p>
+          <p className="text-sm leading-relaxed text-pretty text-muted-foreground">Orders start on Restock, once a store's count is in. Here is the trip each one takes: Decide, Ship, Receive.</p>
         </div>
 
         <ol className="grid w-full max-w-4xl grid-cols-1 gap-8 sm:grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] sm:gap-0">
@@ -97,7 +97,7 @@ function RunArt() {
   ];
   return (
     <div className={cn(MINI, 'flex flex-col gap-2.5')}>
-      <span className="text-[11px] font-medium text-muted-foreground">Restock run</span>
+      <span className="text-[11px] font-medium text-muted-foreground">Restock</span>
       {rows.map((r, i) => (
         <div key={i} className="flex items-center gap-2">
           <span className="h-1.5 rounded-full bg-muted-foreground/25" style={{width: r.w}} />
