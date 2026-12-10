@@ -113,3 +113,10 @@ export async function loadDigestsForReconcile(sb: SupabaseClient): Promise<impor
   const data = await fetchAllRows('digest_archive', (a, b) => sb.from('digest_archive').select('window_from,window_to,created_at,digest').order('window_to', {ascending: false}).order('created_at', {ascending: false}).range(a, b));
   return data as unknown as import('./reconcile').DigestForReconcile[];
 }
+
+/** Whether any My Orders import has been accepted (the first Sync with orders support backfills when none has). */
+export async function hasAcceptedOrders(sb: SupabaseClient): Promise<boolean> {
+  const {data, error} = await sb.from('import_runs').select('import_id').eq('report_type', 'orders').eq('channel', 'shopee').eq('status', 'accepted').limit(1); // pagination-ok: existence check
+  fail('looking for My Orders imports', error);
+  return (data ?? []).length > 0;
+}
