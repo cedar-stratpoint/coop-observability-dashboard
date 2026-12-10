@@ -74,7 +74,7 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     const counted = [...new Set(rows.map((r) => r.store_code))];
     return counted.length ? linkedSales(supa, companyId, products, since, counted) : [];
   });
-  const [storesRows, products, counts, shipments, sales, received] = await Promise.all([
+  const [storesRows, products, counts, shipments, sales, received, onPo] = await Promise.all([
     getGlStores(companyId),
     productsP,
     countsP,
@@ -100,7 +100,18 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
       if (storeScope) q = q.in('store_code', storeScope);
       return q.order('id').range(from, to);
     }) as unknown as Promise<Array<{store_code: string; item_code: string; received_qty: number; received_on: string}>>,
+    // Shipments a purchase order made and still waits on (p20): they're taken back on Restock, not cancelled here.
+    fetchAllRows('po_lines', (from, to) => {
+      let q = supa
+        .from('po_lines') // pagination-ok: paged by fetchAllRows (.range below)
+        .select('shipment_id')
+        .eq('company_id', companyId)
+        .is('received_qty', null);
+      if (storeScope) q = q.in('store_code', storeScope);
+      return q.order('id').range(from, to);
+    }) as unknown as Promise<Array<{shipment_id: string}>>,
   ]);
+  const onPoIds = new Set(onPo.map((r) => r.shipment_id));
   const receiptsBy = new Map<string, Receipt[]>(); // store|item → receipts
   for (const r of received) {
     const k = `${r.store_code}|${r.item_code}`;
@@ -184,7 +195,10 @@ export async function getBoardData(companyId: string, storeScope?: string[] | nu
     storeList: listCodes.map((code) => ({code, name: nameOf.get(code) ?? null})),
     catalog,
     productLines: [...new Set(products.map((p) => p.product_line).filter((l): l is string => !!l))].sort(),
-    shipments: shipments.map(shipmentOf).filter((s): s is Shipment => s != null),
+    shipments: shipments
+      .map(shipmentOf)
+      .filter((s): s is Shipment => s != null)
+      .map((s) => (onPoIds.has(s.id) ? {...s, onPo: true} : s)),
     currentMonth: (latest ?? today).slice(0, 7),
     today,
   };
