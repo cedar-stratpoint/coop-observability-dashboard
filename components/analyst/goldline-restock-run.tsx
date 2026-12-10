@@ -101,7 +101,12 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
   const {leave} = useReturnTrip('restock');
   // A store opens on what's left to decide, or on all its lines once nothing is (Dec 9 plan, P1).
   const storePending = store ? data.lines.some((l) => l.state === 'send' && l.decision === 'pending') : true;
-  const defaultFilter: Filter = store && !storePending ? 'all' : 'to_decide';
+  // Judged when the store opens, not after each decision (Dec 10 QA stories): deciding the last line used to flip the
+  // view to All, so the rows that had just faded out came back and "All N lines decided" never showed.
+  const [opened, setOpened] = useState({store, pending: storePending});
+  if (opened.store !== store) setOpened({store, pending: storePending});
+  const openedPending = opened.store === store ? opened.pending : storePending;
+  const defaultFilter: Filter = store && !openedPending ? 'all' : 'to_decide';
   const filter: Filter = (Object.hasOwn(FILTER_KEYS, lp.show) ? lp.show : defaultFilter) as Filter;
   const page = Math.max(1, Number.parseInt(lp.page, 10) || 1);
   const setPage = (n: number) => setLp({page: String(n)});
