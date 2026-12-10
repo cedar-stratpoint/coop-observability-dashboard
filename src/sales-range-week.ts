@@ -16,7 +16,7 @@ export const RANGE_BARS = 5;
 
 type Ads = Pick<SalesRangeView['ads'], 'shopee' | 'lazada'>;
 
-/** One range channel as a week channel: Net, gross, orders, units, Offline's event costs, and the marketplace ads of the same span. */
+/** One range channel as a week channel: Net, gross, orders, units, Offline's event costs, Lazada's fees, and the marketplace ads of the same span. */
 export function rangeChannelWeek(c: ChannelPeriod, ads?: ChannelAds | null): ChannelWeek {
   return {
     revenue: c.revenue,
@@ -27,6 +27,7 @@ export function rangeChannelWeek(c: ChannelPeriod, ads?: ChannelAds | null): Cha
     adSpend: ads?.spend ?? null,
     roas: ads?.roas ?? null,
     eventCosts: c.eventCosts ?? null,
+    ...(c.channel === 'lazada' ? {fees: c.fees ?? null, listPrice: c.listPrice ?? null} : {}),
   };
 }
 

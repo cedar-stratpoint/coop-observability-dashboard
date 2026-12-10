@@ -2,6 +2,7 @@
 // heavy imports beyond what the page already ships (the builder in sales-week.ts pulls the plan sheet for event costs). Pure.
 import {revenueFor} from './period-rollup';
 import type {OfflineEventCosts} from './offline-event-costs';
+import type {LazadaFees} from './custom-range';
 
 export const WEEK_CHANNELS = ['shopee', 'lazada', 'website', 'offline'] as const;
 export type WeekChannel = (typeof WEEK_CHANNELS)[number];
@@ -18,6 +19,10 @@ export interface ChannelWeek {
   roas: number | null;
   /** BHR-15: Offline only, the event costs of the week that its Net takes out. */
   eventCosts?: OfflineEventCosts | null;
+  /** Lazada only: its fee steps from gross to Net (payout) when read live; null/absent = no fee data, Net = Gross. */
+  fees?: LazadaFees | null;
+  /** Lazada only: order list price before Zoomy's vouchers (gross + vouchers) when read live; null/absent = no voucher split. */
+  listPrice?: number | null;
 }
 
 /** One archived week: its window and every channel built the same way (src/sales-week.ts weekMetrics). */
