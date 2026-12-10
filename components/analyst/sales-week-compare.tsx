@@ -114,7 +114,7 @@ export function SalesWeekCompare({series, selected, notes: extra = [], period = 
     if (!isRevenue || bar.value == null) return null;
     // Lazada: Gross and Net each get their own ⓘ (owner 2026-12-10), on whichever bar shows that basis.
     if (c === 'lazada' && lazada?.revenue != null && lazada.gross != null) {
-      return bar.kind === 'gross' ? <LazadaGrossTip gross={lazada.gross} listPrice={lazada.listPrice} /> : <LazadaNetTip gross={lazada.gross} net={lazada.revenue} fees={lazada.fees} />;
+      return bar.kind === 'gross' ? <LazadaGrossTip gross={lazada.gross} scRevenue={lazada.scRevenue} /> : <LazadaNetTip gross={lazada.gross} net={lazada.revenue} scRevenue={lazada.scRevenue} fees={lazada.fees} />;
     }
     if (c === 'offline' && bar.kind === 'net' && offline?.revenue != null && offline.eventCosts) return <OfflineNetTip posNet={offline.revenue} costs={offline.eventCosts} />;
     return null;

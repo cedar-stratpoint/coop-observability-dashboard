@@ -2,7 +2,8 @@
 // Pure: request signing, per-day bucketing and the shape the Sales rollup reads. The I/O lives in lazada-live-data.ts.
 // Signing mirrors the backend's zoomy-observability/src/observability/lazada.js (signRequest / buildParams).
 // Over orders not canceled, returned or failed, bucketed by the PH day of created_at (owner 2026-12-10, checked against Nov 2026):
-// - gross   = Σ (price − voucher_seller): after Zoomy-funded vouchers incl. LazCoins = Lazada Seller Center's "Revenue" (the old Net).
+// - gross   = Σ price: the order price before vouchers, the figure Lazada's business report uses (owner 2026-12-10).
+// - scRevenue = Σ (price − voucher_seller): after Zoomy-funded vouchers incl. LazCoins = Lazada Seller Center's "Revenue" (ⓘ only).
 //   Platform vouchers are not taken off: Lazada funds them (the finance API credits the full item price and never charges them back).
 // - revenue = the Net, the payout: Σ `amount` of every `/finance/transaction/details/get` line whose order_no is a counted order. On real
 //   Nov 2026 data the voucher lines (Item Price Credit + Promotional Charges Vouchers + LazCoins Discount) equal the gross for 111/111
@@ -118,35 +119,36 @@ function financeByOrder(lines: readonly LazadaFeeLine[]): Map<string, OrderFinan
 }
 
 /**
- * Per-PH-day price (Σ order price, before vouchers), gross (Σ price − voucher_seller), revenue (the Net), orders and units, oldest day first. Only days with counted orders appear.
- * Without `feeLines` (not read) Net = gross and no day has `fees`. With them, each counted order's Net is Σ its lines, its sale fees are
- * Net − gross − shipping − programs (so gross + the three groups = Net exactly, a voucher credit that differs included), and an order
- * with no line yet counts at its gross as pending.
+ * Per-PH-day gross (Σ order price, before vouchers: the figure Lazada's business report uses, owner 2026-12-10), scRevenue (Σ price −
+ * voucher_seller = Lazada Seller Center's Revenue), revenue (the Net), orders and units, oldest day first. Only days with counted orders appear.
+ * Without `feeLines` (not read) Net = scRevenue and no day has `fees`. With them, each counted order's Net is Σ its lines, its sale fees are
+ * Net − scRevenue − shipping − programs (so scRevenue + the three groups = Net exactly, a voucher credit that differs included), and an
+ * order with no line yet counts at its scRevenue as pending.
  */
 export function bucketOrders(orders: readonly LazadaOrder[], feeLines?: readonly LazadaFeeLine[]): DaySales[] {
   const finance = feeLines ? financeByOrder(feeLines) : null;
-  type Acc = {priceCents: number; grossCents: number; cents: number; orders: number; units: number; sale: number; shipping: number; programs: number; pendingOrders: number; pendingGross: number};
+  type Acc = {scCents: number; grossCents: number; cents: number; orders: number; units: number; sale: number; shipping: number; programs: number; pendingOrders: number; pendingGross: number};
   const byDay = new Map<string, Acc>();
   for (const o of orders) {
     const day = countedDay(o);
     if (!day) continue;
-    const d = byDay.get(day) ?? {priceCents: 0, grossCents: 0, cents: 0, orders: 0, units: 0, sale: 0, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0};
-    const gross = Math.round((num(o.price) - num(o.voucher_seller)) * 100);
+    const d = byDay.get(day) ?? {scCents: 0, grossCents: 0, cents: 0, orders: 0, units: 0, sale: 0, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0};
+    const sc = Math.round((num(o.price) - num(o.voucher_seller)) * 100); // Seller Center Revenue
     const f = finance?.get(String(o.order_id ?? '').trim());
     if (f) {
       d.cents += f.net;
       d.shipping += f.shipping;
       d.programs += f.programs;
-      d.sale += f.net - gross - f.shipping - f.programs;
+      d.sale += f.net - sc - f.shipping - f.programs;
     } else {
-      d.cents += gross;
+      d.cents += sc;
       if (finance) {
         d.pendingOrders += 1;
-        d.pendingGross += gross;
+        d.pendingGross += sc;
       }
     }
-    d.grossCents += gross;
-    d.priceCents += Math.round(num(o.price) * 100);
+    d.scCents += sc;
+    d.grossCents += Math.round(num(o.price) * 100);
     d.orders += 1;
     d.units += num(o.items_count);
     byDay.set(day, d);
@@ -154,7 +156,7 @@ export function bucketOrders(orders: readonly LazadaOrder[], feeLines?: readonly
   return [...byDay.entries()]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([day, d]) => {
-      const row: DaySales = {day, revenue: round2(d.cents / 100), gross: round2(d.grossCents / 100), price: round2(d.priceCents / 100), orders: d.orders, units: d.units};
+      const row: DaySales = {day, revenue: round2(d.cents / 100), gross: round2(d.grossCents / 100), scRevenue: round2(d.scCents / 100), orders: d.orders, units: d.units};
       if (finance) row.fees = {sale: d.sale / 100, shipping: d.shipping / 100, programs: d.programs / 100, pendingOrders: d.pendingOrders, pendingGross: d.pendingGross / 100};
       return row;
     });
@@ -191,7 +193,7 @@ export function financeWindows(fromDay: string, toDay: string, today: string): {
 export function toLiveDigest(days: readonly DaySales[], fromDay: string, toDay: string, nowIso = new Date().toISOString(), withFees = days.some((d) => d.fees)): RollupDigest {
   const byDay = new Map(days.map((d) => [d.day, d] as const));
   // When the finance lines were read, a day with no order has zero fees (not "no fee data").
-  const zero = (day: string): DaySales => ({day, revenue: 0, gross: 0, price: 0, orders: 0, units: 0, ...(withFees ? {fees: {sale: 0, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0}} : {})});
+  const zero = (day: string): DaySales => ({day, revenue: 0, gross: 0, scRevenue: 0, orders: 0, units: 0, ...(withFees ? {fees: {sale: 0, shipping: 0, programs: 0, pendingOrders: 0, pendingGross: 0}} : {})});
   return {
     source: 'daily_rows',
     window_from: new Date(phDayStart(fromDay)).toISOString(),

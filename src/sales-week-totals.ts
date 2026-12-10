@@ -19,10 +19,10 @@ export interface ChannelWeek {
   roas: number | null;
   /** BHR-15: Offline only, the event costs of the week that its Net takes out. */
   eventCosts?: OfflineEventCosts | null;
-  /** Lazada only: its fee steps from gross to Net (payout) when read live; null/absent = no fee data, Net = Gross. */
+  /** Lazada only: its fee steps from gross to Net (payout) when read live; null/absent = no fee data. */
   fees?: LazadaFees | null;
-  /** Lazada only: order list price before Zoomy's vouchers (gross + vouchers) when read live; null/absent = no voucher split. */
-  listPrice?: number | null;
+  /** Lazada only: Seller Center's Revenue (order price − Zoomy vouchers); null/absent = no voucher split. */
+  scRevenue?: number | null;
 }
 
 /** One archived week: its window and every channel built the same way (src/sales-week.ts weekMetrics). */

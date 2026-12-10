@@ -14,7 +14,7 @@ import type {RollupDigest} from './period-rollup';
  * The token is READ from `marketplace_tokens` (archive, service role); the backend owns its rotation, so this never refreshes
  * or writes it. Soft by design: env unset, mock mode, a missing or expired token, a 429 or any API error gives null, and the
  * Sales page falls back to the stored digests. Only numeric, status and date fields of an order are read (no buyer fields).
- * The finance lines are softer still: if they fail, the orders are used with Net = Gross and no fee data (the tooltip says so).
+ * The finance lines are softer still: if they fail, the orders are used with Net = price − Zoomy vouchers (Seller Center Revenue) and no fee data (the tooltip says so).
  */
 const PAGE = 100;
 const MAX_PAGES = 200; // 20,000 orders: a guard against a gateway that ignores offset, far above a year of Zoomy orders
@@ -88,13 +88,13 @@ const readCached = unstable_cache(
     const [orders, feeLines] = await Promise.all([
       fetchOrders(token, fromDay, toDay),
       fetchFeeLines(token, fromDay, toDay).catch((error: unknown) => {
-        console.warn(`[lazada-live] no fee data, Net = Gross: ${error instanceof Error ? error.message : String(error)}`);
+        console.warn(`[lazada-live] no fee data, Net = price − Zoomy vouchers: ${error instanceof Error ? error.message : String(error)}`);
         return undefined;
       }),
     ]);
     return toLiveDigest(bucketOrders(orders, feeLines), fromDay, toDay, undefined, feeLines !== undefined);
   },
-  ['lazada-live-orders-v3'], // v2: day rows carry gross (v1.41.0); v3: gross = price − voucher, revenue = payout, day fees
+  ['lazada-live-orders-v4'], // v2: day rows carry gross (v1.41.0); v3: revenue = payout, day fees; v4: gross = order price, scRevenue
   {revalidate: 600, tags: ['lazada-live']},
 );
 
