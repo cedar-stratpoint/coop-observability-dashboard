@@ -8,6 +8,15 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: Lazada Gross / Net live from the API, like custom dates (Dec 10)
+
+Owner 2026-12-10: "ung nov 30 to dec 6 same ung gross and net ng lazada pero pag custom day sa picker lumalabas ung totoong gross and net".
+The week view took Lazada from the weekly digest; digests built before the backend formula change (coop-pipeline #54/#55) carry the old
+revenue (= price) and no per-day gross, so Gross fell back to revenue and equalled Net, while custom dates read Lazada live. The week view
+now reads Lazada live for its 5 weeks (one `getLazadaLive` call, the custom-dates reader) and uses it for any week the live days cover;
+the digest stays the fallback, and ads/ROAS stay from the digest. Plan: `knowledge/tasks/2026-12-10-week-view-lazada-live-plan.md`.
+
+
 ## Unreleased — Step hover stands out again (Dec 10)
 
 Owner: "the hover state should at least be distinguishable." The filled resting colour had overridden the hover rule, so a
