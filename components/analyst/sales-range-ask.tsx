@@ -40,24 +40,24 @@ export function SalesRangeAsk({label, hasPrevious}: {label: string; hasPrevious:
             onChange={(e) => setQ(e.target.value)}
             aria-label="Ask Coop about these dates"
             placeholder="Ask about these dates..."
-            className="min-w-0 flex-1 rounded-full border border-border bg-card px-4 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="min-h-11 min-w-0 flex-1 rounded-full border border-border bg-card px-4 py-2 text-sm md:min-h-9 outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40"
           />
           <button
             type="submit"
             aria-label="Ask"
             disabled={!q.trim()}
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors duration-150 ease-out hover:bg-primary/90 active:scale-[0.97] disabled:opacity-40"
+            className="grid size-11 shrink-0 place-items-center rounded-full md:size-9 bg-primary text-primary-foreground transition-colors duration-150 ease-out hover:bg-primary/90 active:scale-[0.97] disabled:opacity-40"
           >
             <ArrowUp className="size-4" />
           </button>
         </form>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2 max-md:flex-col">
           {chips.map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => ask(c)}
-              className="rounded-xl border border-primary/30 bg-primary/[0.07] px-3 py-2 text-left text-[13px] text-foreground transition-colors duration-150 ease-out hover:bg-primary/[0.12] active:scale-[0.99]"
+              className="min-h-11 rounded-xl border border-primary/30 bg-primary/[0.07] px-3 py-2 text-left md:min-h-9 text-[13px] text-foreground transition-colors duration-150 ease-out hover:bg-primary/[0.12] active:scale-[0.99]"
             >
               {c}
             </button>

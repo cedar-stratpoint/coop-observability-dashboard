@@ -3,8 +3,10 @@
 import {revalidatePath, updateTag} from 'next/cache';
 import type {ActionResult} from './pos-actions';
 import {planEditor} from './plan-auth';
-import {PLAN_TAG, getGmvActuals, planClient} from './plan-data';
-import {METRICS, currentMonthKey, gmvSnapshot, MONTH_NOT_OVER, closeBlocker, monthEnded, monthTag, targetLock, validateLine} from './plan-compute';
+import {PLAN_TAG, getGmvActuals, getPlanForSave, planClient} from './plan-data';
+import {OVERRIDE_MSG, currentMonthKey, gmvSnapshot, isOverride, MONTH_NOT_OVER, closeBlocker, monthEnded, monthTag, validateLine} from './plan-compute';
+import {cleanTyped, isInputTargetId, planTargetSave, typedOutcome} from './plan-save';
+import {SHEET_TARGET_IDS} from './plan-sheet';
 import {phDay} from './custom-range';
 import {PLAN_WEB_TAG} from './crm-cache';
 import {POS_TAGS} from './pos-cache';
@@ -29,34 +31,50 @@ const RPC_ERRORS: Record<string, string> = {
   no_plan_version: 'There is no plan version stored yet.',
   invalid_snapshot: 'Could not take the GMV snapshot. Please try again.',
   stale_version: 'Someone else changed the plan just now. The page has been refreshed, check the new targets and try again.',
-  past_month: 'That month is already over. Only the current and future months can be changed.',
   unknown_target: 'That target is not in the plan.',
   calculated_target: 'Total GMV is calculated from the three channels, so it cannot be typed.',
   derived_target: 'That target is calculated by the workbook from other targets, so it cannot be typed.',
+  invalid_meta: 'Could not read what was typed. Refresh the page and try again.',
   no_changes: 'Change at least one target first.',
   invalid_part: 'That breakdown does not belong to this line.',
   invalid_change: 'One of the targets is not a valid number.',
+  event_costs_split: 'Event costs for this month follows its 4 lines (booth / venue rent, Ditas & manpower, transport, samples). Change those instead.',
 };
 const rpcMessage = (message: string | undefined): string => RPC_ERRORS[(message ?? '').trim()] ?? 'Could not save. Please try again.';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])-01$/;
 
-/** Save one typed line for one month. `amountPhp` is pesos (null clears the cell); `expected` is the value the page showed (null = it was empty). */
-export async function savePlanLineAction(input: {month: string; metric: string; amountPhp: number | null; expected: number | null}): Promise<ActionResult> {
+/** An override cell (BHR-10) says a refusal in its own words: the closed month by name, and what a stale save does to the cell. */
+const overrideMessage = (code: string, month: string): string | null => (code === 'month_closed' ? OVERRIDE_MSG.closed(monthTag(month)) : code === 'stale_value' ? OVERRIDE_MSG.stale : null);
+
+const TYPED_BAD = 'Could not read what was typed. Refresh the page and try again.';
+
+/**
+ * Save one typed line for one month, or (BHR-10) an override of a P&L line (src/plan-compute.ts OVERRIDE_IDS). `amountPhp` is pesos (null clears the
+ * cell; for an override, null is Reset: the synced or formula value comes back); `expected` is the value the page showed (null = it was empty).
+ * BHR-11: `typed` (optional) = the computed actual the person typed when Coop worked this line out for them (src/plan-solve.ts): {line, side
+ * 'actual', month, value}. It is a label for History only, stored on the log row: the saved number is `amountPhp`, an input, and every computed
+ * actual is worked out from the inputs when the page reads them, so nothing computed is ever stored.
+ */
+export async function savePlanLineAction(input: {month: string; metric: string; amountPhp: number | null; expected: number | null; typed?: unknown}): Promise<ActionResult> {
   const editor = await planEditor();
   if (!editor) return {ok: false, error: 'Not authorized. You need to be a Coop Admin or a Zoomy admin to change these numbers.'};
   if (!input || typeof input.month !== 'string' || !MONTH.test(input.month)) return {ok: false, error: 'Unknown month.'};
   const bad = validateLine(input.metric, input.amountPhp);
   if (bad) return {ok: false, error: bad};
   if (input.expected !== null && (typeof input.expected !== 'number' || !Number.isFinite(input.expected))) return {ok: false, error: 'Unreadable previous value. Refresh the page.'};
+  const typed = cleanTyped(input.typed, 'actual');
+  if (typed === 'bad') return {ok: false, error: TYPED_BAD};
   const sb = planClient();
   if (!sb) return {ok: false, error: 'Demo mode: no database is connected, so nothing was saved.'};
-  const {error} = await sb.rpc('plan_set_actual', {p_month: input.month, p_metric: input.metric, p_amount: input.amountPhp, p_expected: input.expected, p_by: editor.email});
+  // p_meta only when there is one: a plain save calls the RPC exactly as before BHR-11.
+  const {error} = await sb.rpc('plan_set_actual', {p_month: input.month, p_metric: input.metric, p_amount: input.amountPhp, p_expected: input.expected, p_by: editor.email, ...(typed ? {p_meta: typed} : {})});
   if (error) {
     if (error.message?.trim() === 'stale_value') revalidatePath('/health-report');
     else if (!RPC_ERRORS[error.message?.trim() ?? '']) console.error('savePlanLineAction', error.message);
-    return {ok: false, error: rpcMessage(error.message)};
+    return {ok: false, error: (isOverride(input.metric) && overrideMessage(error.message?.trim() ?? '', input.month)) || rpcMessage(error.message)};
   }
+  updateTag(PLAN_TAG); // BHR-15: the Sales page's Offline net reads Event costs through a PLAN_TAG cache
   revalidatePath('/health-report');
   return {ok: true};
 }
@@ -111,10 +129,17 @@ export async function unlockMonthAction(input: {month: string; reason: string}):
 }
 
 /**
- * Change future-month targets as a NEW plan version (BHR-05). The reason is required here and again in the RPC; the RPC copies the newest version,
- * applies the changes, rejects closed and past months, and refuses if `expectedVersion` is not the newest (someone saved first). Old versions are kept.
+ * Change targets as a NEW plan version (BHR-05; BHR-10 Slice D; BHR-11). The client sends only the INPUT cell(s) it changes (an input target, or the
+ * input Coop's solver picked for a typed computed cell) and the version it showed; it never sends a computed number. The server loads that version
+ * itself (getPlanForSave: newest, closed months overlaid), applies the change(s) and works every formula target out again with the workbook's formulas
+ * (src/plan-save.ts planTargetSave), then writes the inputs plus every target that moved, in open months only, through ONE plan_edit_targets call =
+ * one new version (lock + expected-version check in the RPC). Every month that is not closed can be changed, past ones too (BHR-11); a setting is
+ * written to every open month. A closed month is never written. `typed` (optional) = the computed cell the person typed ({line, side, month,
+ * value}; an actual side only when the part Coop changed for it is a plan setting); for a target the server adds what that cell held before and holds now, and stores it on the version for History. Reason required (the grid
+ * sends the person's or an automatic one). A change that moves nothing (the same value, or a setting when every month is closed) writes no version
+ * and returns `{ok: true, unchanged: true}`, so the page says "Nothing changed" instead of "Saved as a new plan version".
  */
-export async function editTargetsAction(input: {changes: Array<{month: string; metric: string; value: number}>; reason: string; expectedVersion: number}): Promise<ActionResult> {
+export async function editTargetsAction(input: {changes: Array<{month: string; metric: string; value: number}>; reason: string; expectedVersion: number; typed?: unknown}): Promise<ActionResult | {ok: true; unchanged: true}> {
   const editor = await planEditor();
   if (!editor) return {ok: false, error: NOT_ALLOWED};
   const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
@@ -125,22 +150,33 @@ export async function editTargetsAction(input: {changes: Array<{month: string; m
   if (changes.length > 400) return {ok: false, error: 'Too many changes at once.'};
   for (const c of changes) {
     if (!c || typeof c.month !== 'string' || !MONTH.test(c.month)) return {ok: false, error: 'Unknown month.'};
-    if (!METRICS.some((m) => m.id === c.metric)) return {ok: false, error: rpcMessage('unknown_target')};
     if (c.metric === 'gmv_total') return {ok: false, error: rpcMessage('calculated_target')};
-    const lock = targetLock(c.metric);
-    if (lock.locked) return {ok: false, error: lock.reason};
+    if (typeof c.metric !== 'string' || !SHEET_TARGET_IDS.includes(c.metric)) return {ok: false, error: rpcMessage('unknown_target')};
+    if (!isInputTargetId(c.metric)) return {ok: false, error: rpcMessage('derived_target')};
     if (typeof c.value !== 'number' || !Number.isFinite(c.value) || Math.abs(c.value) > 1e12) return {ok: false, error: rpcMessage('invalid_change')};
   }
   if (typeof input.expectedVersion !== 'number' || !Number.isInteger(input.expectedVersion)) return {ok: false, error: 'Unreadable plan version. Refresh the page.'};
+  // Usually the typed target; an ACTUAL typed in the modal whose part Coop changed was a plan setting arrives here too (History keeps it).
+  const typed = cleanTyped(input.typed, 'any');
+  if (typed === 'bad') return {ok: false, error: TYPED_BAD};
   const sb = planClient();
   if (!sb) return {ok: false, error: 'Demo mode: no database is connected, so nothing was saved.'};
-  const clean = changes.map((c) => ({month: c.month, metric: c.metric, value: c.value}));
-  const {error} = await sb.rpc('plan_edit_targets', {p_changes: clean, p_reason: reason, p_by: editor.email, p_expected_version: input.expectedVersion});
+  const refused = (code: string): ActionResult => { updateTag(PLAN_TAG); revalidatePath('/health-report'); return {ok: false, error: rpcMessage(code)}; };
+  const loaded = await getPlanForSave();
+  if (!loaded) return {ok: false, error: 'Could not read the plan to work the targets out. Nothing was saved. Please try again.'};
+  // Work out from exactly the version the person saw: a newer one means someone saved first (the RPC checks again under its lock).
+  if (loaded.plan.versionId !== input.expectedVersion) return refused('stale_version');
+  const save = planTargetSave(loaded.plan, loaded.closes, changes.map((c) => ({month: c.month, metric: c.metric, value: c.value})));
+  if (!save.ok) return save.code === 'no_value' ? {ok: false, error: `That change leaves ${save.line} with no value (it would divide by zero), so it was not saved.`} : refused(save.code);
+  if (save.writes.length === 0) return {ok: true, unchanged: true}; // nothing moves: no new version
+  // The version's meta: what the person typed, and the stepped-driver months typed over so far (worked out here from the edits and the base
+  // version's pins, never taken from the browser; src/plan-model.ts steppedSeries). Neither: no meta, the RPC called as before.
+  const pins = Object.keys(save.pins).length ? {pins: save.pins} : null;
+  const meta = typed || pins ? {...(typed ? typedOutcome(typed, loaded.plan.months, save) : {}), ...pins} : null;
+  const {error} = await sb.rpc('plan_edit_targets', {p_changes: save.writes, p_reason: reason, p_by: editor.email, p_expected_version: input.expectedVersion, ...(meta ? {p_meta: meta} : {})});
   if (error) {
     if (!RPC_ERRORS[error.message?.trim() ?? '']) console.error('editTargetsAction', error.message);
-    updateTag(PLAN_TAG); // the plan read is cached for a minute: expire it so the next page load has the newest version
-    revalidatePath('/health-report');
-    return {ok: false, error: rpcMessage(error.message)};
+    return refused(error.message ?? '');
   }
   updateTag(PLAN_TAG);
   revalidatePath('/health-report');

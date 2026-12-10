@@ -8,6 +8,8 @@ import {GoldlineCategories} from '@/components/analyst/goldline-categories';
 import {buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {GL_CARD_CUE, GL_CARD_LINK, GL_PAGE} from '@/src/goldline-ui';
+import {NO_BADGES, navBadges, type NavBadges} from '@/src/goldline-nav-badges';
+import {TodoChip} from '@/components/analyst/table-parts';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +58,11 @@ export default async function Page() {
     );
   }
 
-  const {companyName, storesLive, overview: o, trend} = await getGoldlineOverviewData(ctx.companyId);
+  const linkRole = canEditData(ctx.role) && !Array.isArray(ctx.storeScope);
+  const [{companyName, storesLive, overview: o, trend}, jobs] = await Promise.all([
+    getGoldlineOverviewData(ctx.companyId),
+    ctx.companyId === 'zoomy' ? Promise.resolve(NO_BADGES) : navBadges(ctx.companyId, ctx.storeScope ?? null, linkRole).catch(() => NO_BADGES),
+  ]);
   const firstName = companyName.split(/\s+/)[0] || companyName;
   const window = windowLabel(o.window.start, o.window.end);
   const canEdit = canEditData(ctx.role);
@@ -81,6 +87,8 @@ export default async function Page() {
         <StoresPill count={storesLive} />
       </header>
 
+      <NeedsYou jobs={jobs} />
+
       <section aria-label="Sales this window" className="grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2">
         <KpiTile href="/stores?sort=net" Icon={Wallet} label="Net sales" value={o.hasSales ? peso(o.net.current) : '—'} delta={o.net.deltaPct} sub={sub(o.net, peso)} />
         <KpiTile href="/stores?sort=units" Icon={Package} label="Units sold" value={o.hasSales ? compact(o.units.current) : '—'} delta={o.units.deltaPct} sub={sub(o.units, compact)} />
@@ -96,6 +104,79 @@ export default async function Page() {
         <EmptySales canEdit={canEdit} hasSales={o.hasSales} />
       )}
     </div>
+  );
+}
+
+/** A Needs you card (owner, Dec 3): hovering lifts it 2px, deepens its border and fill in the job's colour
+ *  and lights its chip (`group/job` in TodoChip); pressing settles it. Same strong ease-out and 200ms as
+ *  GL_CARD_LINK. Keyboard focus on the chip gives the card the same state. The blocking card keeps its
+ *  red tint at rest (`--rest`, `--edge`). Touch devices skip the hover and keep the press. */
+const JOB_TILE =
+  'group/job relative flex min-w-0 items-center justify-between gap-3 rounded-xl border px-4 py-3.5 ' +
+  'border-[color-mix(in_oklab,var(--job)_var(--edge),var(--border))] bg-[color-mix(in_oklab,var(--job)_var(--rest),var(--card))] ' +
+  'transition-[border-color,background-color,box-shadow,translate,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ' +
+  'pointer-fine:hover:-translate-y-0.5 pointer-fine:hover:border-[color-mix(in_oklab,var(--job)_50%,var(--border))] pointer-fine:hover:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] pointer-fine:hover:shadow-[0_10px_28px_-14px_color-mix(in_oklab,var(--job)_55%,transparent)] ' +
+  'has-[:focus-visible]:-translate-y-0.5 has-[:focus-visible]:border-[color-mix(in_oklab,var(--job)_50%,var(--border))] has-[:focus-visible]:bg-[color-mix(in_oklab,var(--job)_var(--lit),var(--card))] ' +
+  'active:translate-y-0 active:scale-[0.99] active:duration-100 motion-reduce:translate-y-0 motion-reduce:hover:translate-y-0 motion-reduce:has-[:focus-visible]:translate-y-0 motion-reduce:active:scale-100';
+
+/** "Needs you" (Dec 3 UI/UX laws audit, 02 · Von Restorff, Miller): the queues that need someone, named
+ *  with their real counts and one job each, above the sales nobody acts on from here. The counts are the
+ *  drawer's own (navBadges), so the two always agree. Only the job that blocks other work (flags that block a
+ *  commit) is tinted. With nothing waiting it is one quiet line. */
+function NeedsYou({jobs}: {jobs: NavBadges}) {
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  const skus = jobs.skus + jobs.writtenIn;
+  const tiles: Array<{key: string; text: string; label: string; tone: string; href: string; hint: string; blocks?: boolean}> = [];
+  if (jobs.flagsNeeds > 0)
+    tiles.push({
+      key: 'flags',
+      text: `${fmt(jobs.flagsNeeds)} ${jobs.flagsNeeds === 1 ? 'flag blocks' : 'flags block'} a commit`,
+      label: 'Answer flags',
+      tone: 'var(--status-crit)',
+      href: '/flags',
+      hint: 'Opens Flags on To do. Pages with these flags can’t be committed until they’re answered.',
+      blocks: true,
+    });
+  if (jobs.uploads > 0)
+    tiles.push({
+      key: 'uploads',
+      text: `${fmt(jobs.uploads)} ${jobs.uploads === 1 ? 'page' : 'pages'} waiting for review`,
+      label: 'Review',
+      tone: 'var(--status-warn)',
+      href: '/uploads',
+      hint: 'Opens Uploads. Check each page against its scan, then commit it.',
+    });
+  if (skus > 0)
+    tiles.push({
+      key: 'skus',
+      text: `${fmt(skus)} ${skus === 1 ? 'product' : 'products'} to link`,
+      label: 'Link SKUs',
+      tone: 'var(--status-warn)',
+      href: '/stock/skus',
+      hint: 'Opens SKU linking. Until a Watsons SKU is linked, its sales skew Reconcile and Restock.',
+    });
+  if (tiles.length === 0) return <p className="-mt-2 text-sm text-muted-foreground">Nothing is waiting for you.</p>;
+  return (
+    <section aria-label="Needs you" className="flex flex-col gap-2.5">
+      <h2 className="flex items-baseline gap-2 text-sm font-medium">
+        Needs you <span className="text-xs font-normal text-muted-foreground tabular-nums">{tiles.length} {tiles.length === 1 ? 'job' : 'jobs'}</span>
+      </h2>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {tiles.map((t) => (
+          <div
+            key={t.key}
+            className={JOB_TILE}
+            style={{'--job': t.tone, '--rest': t.blocks ? '6%' : '0%', '--edge': t.blocks ? '35%' : '0%', '--lit': t.blocks ? '11%' : '6%'} as React.CSSProperties}
+          >
+            {/* The whole card opens the job (Fitts): a pointer-only cover link under the chip, which
+                stays the one focusable, labelled link for keyboards and screen readers. */}
+            <Link href={t.href} aria-hidden tabIndex={-1} className="absolute inset-0 rounded-xl" />
+            <span className="min-w-0 text-sm font-medium text-pretty tabular-nums">{t.text}</span>
+            <TodoChip label={t.label} tone={t.tone} href={t.href} hint={t.hint} />
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

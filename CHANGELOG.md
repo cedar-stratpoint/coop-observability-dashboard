@@ -8,6 +8,716 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.43.3 (Dec 10): placeholder supply removed: warehouse stock, production and delivery days (prod release)
+
+Owner 2026-12-10: "They don't have warehouse stock… we would only want to track if a store has enough product stock to
+sustain it." Every supply figure on prod was still the Oct 7 placeholder (263 warehouse counts, 56 production lines, 5
+store delivery times and the defaults, `is_sample`, never edited), and Restock was capping 72 suggestions to them. Only
+this removal is released; the stock-page redesign on staging stays there.
+- **Inventory:** no Warehouse short or Produce soon tiles, no Warehouse column, no Supply settings or "Edit warehouse
+  stock". **Ship by** is the store's run-out date; Ship now = out or running out today. On the way has no arrival date and
+  a shipment can be cancelled until it's received.
+- **Record shipment:** no warehouse figure, no limit on units, no arrival estimate.
+- **Restock:** no warehouse cap, no "warehouse short" marks or sample-data banner; each store is suggested what it needs.
+- **Purchase orders:** a line stays changeable until what arrived is recorded (it used to lock at its estimated arrival).
+- **SQL:** p18 (already applied on prod) and **p19** (`supabase/nichido/p19_remove_placeholder_supply.sql`):
+  `record_shipment` has no warehouse check or decrement and sets arrival = sent day, `cancel_shipment` works while in
+  transit, `decide_recommendations` has no over_warehouse check. The tables stay, unused.
+
+## v1.43.2 (2026-12-10): Sales shows when new dates load; Custom range under All time; week view's Lazada Gross / Net live (prod release)
+
+Ships the two entries below (loading fix: !339 develop, !340 staging; Lazada live on the week view: !342 develop, !343 staging).
+
+## Unreleased — Sales week view: Lazada Gross / Net live from the API, like custom dates (Dec 10)
+
+Owner 2026-12-10: "ung nov 30 to dec 6 same ung gross and net ng lazada pero pag custom day sa picker lumalabas ung totoong gross and net".
+The week view took Lazada from the weekly digest; digests built before the backend formula change (coop-pipeline #54/#55) carry the old
+revenue (= price) and no per-day gross, so Gross fell back to revenue and equalled Net, while custom dates read Lazada live. The week view
+now reads Lazada live for its 5 weeks (one `getLazadaLive` call, the custom-dates reader) and uses it for any week the live days cover;
+the digest stays the fallback, and ads/ROAS stay from the digest. Plan: `knowledge/tasks/2026-12-10-week-view-lazada-live-plan.md`.
+
+## Unreleased — Sales: loading indicator on every period change; Custom range under All time (Dec 10)
+
+Owner 2026-12-10: changing the picker loaded new data with "wala man lang icon or indication", and "Custom range" sat at the very bottom of
+the Period menu. Every Period / Week change (menu, ‹ ›, calendar) now runs inside a React transition (`components/analyst/
+sales-nav-pending.tsx`): the Period button's calendar icon becomes a spinner, the page below fades (after 120ms, so fast loads don't
+flicker) and is announced as loading; the old figures stay until the new ones arrive. The menu now reads All time · Custom range… · the
+dates on screen, pinned at the top while the weeks scroll under them; Custom range… uses the normal item colour (it looked disabled).
+
+## v1.43.1 (2026-12-10): Compare channels switches match the Revenue tabs on PROD (prod release)
+
+Ships the entry below (!335 develop, !336 staging): v1.43.0 looked right on staging only, because the shared SegmentedControl there carries
+the unreleased Goldline restyle.
+
+## Unreleased — Sales: Both | Gross | Net and By channel | Over time match the Revenue tabs on PROD (Dec 10)
+
+Owner 2026-12-10 on PROD: "bat ganito ung nasa prod?" The two switches used the shared SegmentedControl, which is a pill on staging (the
+Dec 9 Goldline restyle, not released yet) but the old bordered box on main, so v1.43.0 looked fine on staging and mismatched on PROD.
+All three tab groups in Compare channels now use one local `PillTabs` (the Revenue tabs' look), so Sales looks the same on both, without
+touching the shared component the Goldline release will bring.
+
+## v1.43.0 (2026-12-10): Sales page redesign: week, All time and custom dates in one look (prod release)
+
+Ships the eight "Sales" entries below (SALES-WEEK-01 W1–W6 plus the owner's Dec 10 fixes): sticky Week/Period + channel filter bar, one-line
+Shopee sync strip, Net / Orders / AOV tiles on one basis with 5-week bars, Compare channels with Both | Gross | Net side by side, ads
+payback, top products and top 3 actions, the same blocks on All time and custom dates, a "Data notes" modal, a calendar that opens on this
+month, and a green selected channel. develop !324 !327 !329 !332, staging !325 !328 !330 !333. Owner checked staging and said release.
+
+## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
+
+Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was
+a black pill; it now uses the Period button's look (accent fill, 1.5px primary ring, accent text), so the filter bar reads as one piece.
+
+
+## Unreleased — Sales: "Data notes" modal instead of the coverage bar; readable Shopee option (Dec 10)
+
+Owner 2026-12-10: the full-width amber "Coverage notes (11)" bar was in the way ("modal na lang ito or simpleng icon … properly displayed").
+Now one small "Data notes N" button opens a modal: coverage notes grouped by channel (a note sits under the first channel it names; the
+channel name is dropped when a colon follows it) and "Where these numbers come from" in the same place (`src/data-notes.ts`,
+`components/analyst/data-notes.tsx`). Also: the selected channel's label turned dark on its black pill while hovered, which hid "Shopee"
+behind the "Behind" tag ("panget"); the label now stays light, and "Behind" is a small amber dot (the sync strip says how many days).
+
+## Unreleased — Sales: All time and custom dates look like the week view (SALES-WEEK-01 W6, Dec 10)
+
+Owner 2026-12-10: "hindi ba dapat pati ung ALL nagbago din". The range view (All time, `?from&to`, `?span=all`) now renders the week
+view's own blocks, fed from the range data by small pure adapters (`src/sales-range-week.ts`), so there is one Sales look and one basis
+for every period: **filter bar** with one **Period** control (All time, the weekly reports newest first, the dates on screen, "Custom
+range…" opens the calendar under the trigger; ‹ › step a custom span by its own length and are hidden on All time) and the same
+one-select channel control → **sync strip** → **tiles** (Net with Gross under it, Orders, AOV for the span; the change vs the span before
+only when `compareSpans` says it is fair, else "No fair comparison" with the reason once under the tiles; bars = the last 5 Monday-to-
+Sunday weeks inside the span, a week cut short by the dates or today hatched; new `recentWeeks` on the range data so All time still
+gets 5 bars) → coverage notes (amber, kept) → **Compare channels** (the week chart: Both | Gross | Net, every measure, per-channel change
+vs the span before only for channels fully covered in both spans, Lazada and Offline ⓘ; a **By channel | Over time** switch keeps the
+old Over time chart, `components/analyst/sales-range-over-time.tsx`) → **lower row** (Sales per ₱1 of ads = ROAS per ad report window
+inside the span, the last 5, with the all-window ROAS under it; top products for the span by the channel filter, "Approximate" when
+merged from several windows; Actions = the newest weekly report's top 3, "From the week of …", Show all) → Ask Coop box → "Where these
+numbers come from" (kept). The week view's Week menu gets "All time" and the calendar too, and says **"No weekly reports yet"** instead of
+an empty divider. The top bar's period switcher and "Custom dates" button are gone from Sales (both views carry the bar).
+**Dropped on purpose:** the "Compare with the span before" toggle (the change shows whenever it is fair, like the week view), the Ad spend
+and ROAS KPI tiles and the Exact/Partial tags (ads live in Compare channels' Ad spend/ROAS tabs and the ROAS panel; a partial ad
+coverage note shows under the chart; coverage notes still say what is partial), the multi-select channel chips (one-select, as the week
+view), the page title/back arrow (the Period trigger names the dates). Tests: `test/sales-range-week.test.ts` (tile Net = Σ chart Net,
+fair change, bars, ads points, products, steps) and `recentWeeks` in `test/sales-range.test.ts`.
+Also (own commit): the Custom range calendar opened on July (the first month with data). It now opens on the picked range's end month,
+or today's month when nothing is picked, kept inside the data's first day to today (`src/calendar-month.ts` `openingMonth`, used by the shared
+`components/ui/calendar.tsx`, so other calendars with no range also open on today's month).
+Also (own commit): the "Shopee sales use the imported daily report (₱…). The digest published ₱…" line no longer sits above the week
+page; it is one muted line in Compare channels' notes while Shopee is selected (owner 2026-12-10).
+
+## Unreleased — Sales week view: ads payback, top products and top 3 actions (SALES-WEEK-01 W5, Dec 10)
+
+Fifth slice of the owner's v9 Sales week mock: the **lower row**, three equal columns on desktop (stacked on a phone), titles only.
+**Sales per ₱1 of ads:** Shopee's and Lazada's ROAS over the same 5 weeks as the tiles, one line each in the channel colour, the end
+labelled ("Shopee ₱3.34"; the two labels nudge apart when close), the selected week's dot and date emphasised, hover a dot for its week
+and value, a week with no ads export breaks the line instead of bridging it; the y-scale rounds to half pesos (`roasScale`). The
+channel control dims the other line; Website or Offline alone says "No ad spend on Website/Offline". **Top products** of the selected
+channel (top 5, value and units, a thin bar to scale); All shows the **biggest channel's** list (by the week's Net, first channel that
+has a list) and the title says which ("Top products on Shopee"); Offline links to Offline Sales. **Actions:** the **top 3**, the first
+action of each channel with the biggest channel first (reuses the Dec 9 `feat/overview-ux` rule), each tagged with its channel and
+opening its steps; **"Show all N"** expands the full list in place, grouped by channel (biggest first) with the text filter and Hide
+done; "Show top 3" folds it back. **Decision:** the old big actions grid (2 columns of cards, channel chips) at the top of the page is
+gone; the actions now sit after the numbers, as the mock orders the page (filter bar → sync strip → tiles → Compare channels → lower
+row). A single channel still shows its own detail sections after the lower row. Pure helpers in `src/sales-week-compare.ts`
+(`adsSeries`, `roasScale`, `channelsBySize`, `topPerChannel`, `groupByChannel`) with tests in `test/sales-week-compare.test.ts`.
+
+## Unreleased — Sales week view: Compare channels full width (SALES-WEEK-01 W4, Dec 10)
+
+Fourth slice of the owner's v9 Sales week mock. **Compare channels** moves to full width under the tiles and **stays a vertical bar
+chart, one group per channel** (Andrei's decision; never a table or another chart type). Measure tabs: **Revenue (default) · Orders ·
+AOV · Units · Ad spend · ROAS**. Revenue gets **Both | Gross | Net** with **Both the default**: per channel a light (tinted) gross bar and
+a solid net bar side by side, the value above each and "Gross" / "Net" under each, all on **one shared scale** (Gross and Net alone
+still work). Under each channel name: its **change vs the week before** on the measure (Revenue: Net, or Gross when Gross is chosen).
+Website and Offline read **"No ads"** on Ad spend and ROAS (not 0); any other missing figure is "—" with a plain-words note under the
+chart (Website gross not read, Shopee units need the whole week, "No X for … this week"). The **channel filter dims** the other groups
+(28% opacity) instead of removing them, so the comparison is always there. The ⓘ breakdowns stay beside the values: Lazada's gross to
+net (beside Net in Both), Offline's net after event costs (beside Net), plus the "event costs not in yet" note. **Decision:** the chart
+reads the same 5-week series as the tiles (`src/sales-week.ts`), so Σ chart Net = the Net tile and the per-channel change uses the
+same week the tiles compare with. Pure helpers in `src/sales-week-compare.ts` (`compareGroups`, `barHeightPct`, `missingNotes`);
+`RevenueBasisSwitch` gains an opt-in Both (the date-range view keeps Gross | Net). The old Compare chart (with its unused custom-range
+branch, never passed since the range view took custom dates) and the "metric first" reordering of actions are gone; a single channel
+now shows the chart (others dimmed) above its own detail. Phone: 2 groups per row, 160px plot, tabs 44px and scrolling inside the card.
+Tests: `test/sales-week-compare.test.ts`.
+
+## Unreleased — Sales week view: one-line Shopee sync strip (SALES-WEEK-01 W2, Dec 10)
+
+Second slice of the owner's v9 Sales week mock. The big Shopee sync card on the week view is replaced by the mock's **one-line strip
+under the filter bar**: left **"Loaded through <Mon 7 Dec>"** (the newest Shopee day with data; it lights up briefly when a sync moves
+it forward) and **"Last run <ago>"** (plus "N days missing" when behind, and an ⓘ with the Shopee login and server lines); middle a
+**4-step stepper Requested → Exporting → Importing → Done**, quiet when idle (small muted dots showing the last run), live while a
+sync runs (the step pulses, a timer "0:12 of 1–4 min", "waking worker" while the server wakes; no pulse under reduced motion);
+right **Sync now** ("Syncing…" and disabled while a sync runs, **Retry** after a failed or expired one, Cancel beside it for the
+requester or an admin). Phone: the strip stacks, the button is full width at 44px, the step's timer sits on one line under the steps.
+**Decision:** the steps are a pure mapping of the real job states (`src/shopee-sync/strip-model.ts`, built on `card-model.ts`'s
+`statusMeta` / `syncButton` / `serverLine`, so strip and card cannot disagree): queued → Requested (waking worker when the server is
+asleep), running → Exporting, awaiting_verification → Exporting "needs sign-in", importing → Importing, review → Importing "needs
+review", done → all done, failed → Exporting or Importing (whether any day came back) "failed", expired → Requested "expired" / "did
+not wake". Every message the card had stays, as one line under the strip: sign-in needed (admin gets the remote browser link, never a
+password field), waiting for an admin, failed, expired / server did not wake, review with **Confirm and apply**, another person's
+sync, sync not set up, the server's reason when Sync is off, and action errors. The status gains an additive `loadedThrough` (newest
+loaded day). The card itself stays for the date-range view. The strip shows when Shopee is in the channel selection (as the card did).
+Tests: `test/shopee-sync-strip-model.test.ts` (every job status, timer, notices), `loadedThrough` in `test/shopee-sync-status.test.ts`.
+
+## Unreleased — Sales week view: KPI tiles on one basis (SALES-WEEK-01 W3, Dec 10)
+
+Third slice of the owner's v9 Sales week mock. The old header (Total revenue · Total orders · Blended AOV with ▲▼ arrows) is replaced
+by the mock's 3 tiles: **Net revenue** (hero, "Gross ₱X" under it), **Orders**, **Avg order value**, each with its change vs the week
+before and **5 weekly bars** (the week and the 4 before it; this week primary, last week darker, the rest light; hover a bar for its
+week and value; a week not in the archive keeps a faint stub and reads "not loaded"). The channel control drives them: one channel
+shows only that channel and prefixes the labels ("Lazada net revenue"). **Why (W0 findings):** the old arrows left Offline out, compared
+last week's Shopee **Buyers** with this week's orders (the daily-facts overlay ran on the current week only), took "the next row" as
+last week, and the header Net kept Offline's event costs in while the chart took them out, so the header disagreed with its own weekly
+totals and with Σ channel Net. **Fix:** one pure builder, `src/sales-week.ts` (`weekMetrics`, `weekSeries`; client-safe totals in
+`src/sales-week-totals.ts`), builds every week the same way: Shopee from the imported daily facts on every week, Lazada gross from its
+per-day gross, Website from the digest plus CRM gross, Offline from POS orders and the week's event costs. The page reads each source
+once (digests, daily facts, POS orders, event costs, CRM orders) and builds 5 weeks matched by window (exactly 7 days apart, monthly
+periods skipped). The Compare channels chart reads the same week object, so **Net tile = Σ chart Net**. **Decisions (owner defaults
+2026-12-10):** Offline Net in the tile is after event costs (= chart); AOV is order revenue ÷ orders (event costs are not part of an
+order, so not taken out); Website keeps cancelled orders in as its digest counts them, now said in the Net ⓘ and the Revenue hint.
+Gross under Net is hidden and the missing channel named when a channel has no gross (Website without CRM). Tests:
+`test/sales-week.test.ts` (Σ channel Net = tile, this week's bar = tile, change on the same basis with a prior week whose digest had
+Buyers, Offline Net after event costs, 5-week window matching with gaps, channel filter). UI in `components/analyst/sales-week-tiles.tsx`.
+
+## Unreleased — Sales week view: sticky week + channel filter bar (SALES-WEEK-01 W1, Dec 10)
+
+First slice of the owner's v9 Sales week mock (plan `knowledge/tasks/2026-12-10-sales-week-redesign-plan.md`). The week view
+(`/?channel=…&week=…`) opens on a sticky card: ‹ previous week · a **Week** button ("Nov 30 to Dec 6, 2026", calendar icon) whose
+listbox lists the archived weekly digests newest first ("Latest" on the newest) plus **Custom range…** · next week ›, and a
+**one-select channel control** (All channels, Shopee, Lazada, Website, Offline). **Decisions:** the bar replaces the round back
+arrow, the serif date heading and the multi-select channel chips on this view, and the shell's top-bar period switcher and Custom
+dates are hidden here (they stay on the date-range view); "Custom range…" opens that range view on the week's PH days. Channel
+picks drive the same `selected` state the chips did (one channel still drills into its detail) and update `?channel=` with
+`history.replaceState`, so the arrows, a reload or a shared link keep the channel without a server round trip. Every week link
+names its week (no week in the link = All time, the Dec 9 "This week" bug). ‹ › are disabled at the ends of the archive; an
+empty week keeps the bar so you can step out of it. Phone: stepper full width, channels scroll sideways, 44px targets, no page
+sideways scroll. Built on Base UI Select + RadioGroup (keyboard, Esc, outside click). Monthly digests stay reachable from the
+range view. Pure logic in `src/sales-week-nav.ts` (tested in `test/sales-week-nav.test.ts`); UI in
+`components/analyst/sales-week-bar.tsx`, wired in `channel-compare.tsx`, `app/page.tsx`, `dashboard-shell.tsx`.
+
+## v1.42.1 (Dec 10): Ask Coop fully hidden in the Nichido (non-Zoomy) view (prod release)
+
+Owner ask: hide Ask Coop for now when a user switches to the Nichido view. The rail pill and `/api/chat` (403) were already
+fenced to Zoomy, but two entry points leaked into non-Zoomy views: the floating ✨ "Ask coop" FAB (bottom-left, desktop) and the
+⌘K / Ctrl+K shortcut, which opened a drawer whose every question then failed with the 403. **Decision:** gate at the one place all
+entry points route through — `CoopChatProvider` takes `enabled` (shell passes `isZoomy`); when false it renders no FAB, no drawer
+and binds no ⌘K. Covers the Goldline/Nichido view and the data-blind Coop Admin view alike. Turning it back on for Nichido later =
+pass `enabled` for that view, but the chat reads only Zoomy digests, so it needs a Nichido data source first. Checked locally
+as `DEV_AUTH_AS=goldline:company_admin` (no FAB, ⌘K does nothing) and as Zoomy (FAB + ⌘K open the chat). Code:
+`components/analyst/coop-chat.tsx`, `components/analyst/dashboard-shell.tsx`.
+## v1.42.0 (2026-12-09): P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (prod release)
+
+Ships the "P&L Marketplace GMV on Gross; Shopee/Lazada split" entry below (!298 develop, !299 staging). The GMV fix lands before the first
+digest that keeps Lazada revenue as Net (Dec 7-13, built on the first Sync on/after Dec 14).
+
+## Unreleased — P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (Dec 9)
+
+**Decision (owner 2026-12-09): the P&L is on Gross.** The Health Report's Marketplace GMV summed each channel's `revenue`; the backend's
+digests from Dec 14 keep Lazada `revenue` = Net (price − Zoomy's seller voucher), so Marketplace GMV would have quietly dropped to Net.
+`marketplaceCells` now sums each channel's `gross ?? revenue` (the rollup's gross = Σ day.gross ?? day.revenue), so past months, whose
+gross equals their revenue, do not move. Partial / gap rules are unchanged.
+
+Owner ask: "pwede din ba sa breakdown na ito mapakita ung lazada and shopee na initial values lang?" The Marketplace CM panel (a
+Marketplace month box or a See all months row) now shows two muted, indented rows under GMV, **Shopee** and **Lazada** (₱'000, % of
+GMV): the GMV split only, not the cost lines. **The split shows only when Shopee + Lazada equals the GMV on screen within ₱1**: a closed
+month's frozen snapshot or an owner override can differ from the live split, and then no split is better than one that doesn't add up.
+Same month buckets as the GMV (`marketplaceSplit`, no extra read), returned beside the GMV by `getGmvActualsSynced` / `getPlanReport`
+as `mpSplit` and passed page → `HealthReportView` → `ChannelCmPanel` like `webNet`. Code: `src/plan-gmv.ts`, `src/plan-data.ts`,
+`src/plan-cm3.ts` (`splitThatAddsUp`), `components/analyst/channel-cm-panel.tsx`, `components/analyst/health-report-view.tsx`,
+`app/health-report/page.tsx`; tests in `test/plan-gmv.test.ts`, `test/channel-cm-panel-render.test.tsx`.
+
+## v1.41.2 (2026-12-09): Lazada bar shows how its revenue is worked out (prod release)
+
+Ships the "Lazada bar shows how its revenue is worked out" entry below (!295 develop, !296 staging).
+
+## Unreleased — Lazada bar shows how its revenue is worked out (Dec 9)
+
+Owner 2026-12-09, pointing at the Lazada bar in Compare channels: "dito dapat may tooltip". An ⓘ beside Lazada's value (Revenue, both
+the date-range and weekly views, Gross or Net) now opens the working: Gross (order price before vouchers) − Zoomy's vouchers & LazCoins =
+Net (Lazada Seller Center's Revenue), the row on screen in bold. Same pattern as Offline's event-cost breakdown (`OfflineNetTip`). Older
+weekly digests with no voucher split say Gross and Net are the same. Code: `components/analyst/lazada-revenue-breakdown.tsx`.
+
+## v1.41.1 (2026-12-09): Weekly view reads Lazada Gross from the digest's per-day gross (prod release)
+
+Ships the "Weekly view: Lazada Gross from the digest's per-day gross" entry below (!292 develop, !293 staging), released with the backend
+coop-pipeline #54/#55 (digests keep Lazada revenue = Net and add per-day gross).
+
+## Unreleased — Weekly view: Lazada Gross from the digest's per-day gross (Dec 9)
+
+Companion to the backend release of coop-pipeline #54/#55 (owner "go backend", 2026-12-09): weekly digests built from now on keep Lazada
+revenue as **Net** (price − Zoomy's own vouchers and LazCoins, Seller Center's Revenue) and add a per-day `gross` (price before vouchers).
+Without this, the WEEKLY view's Lazada "Gross" would have shown the Net figure, because it took the digest's revenue as gross. Now
+`channelMetrics` sums `digest.daily.lazada[].gross` (`dailyGross`, falling back to revenue for older digests, whose revenue is already
+price), and `NET_HINT_WEEK` says Lazada Net is after Zoomy's vouchers for weeks built from Dec 2026. Code: `src/custom-range.ts`
+(`dailyGross`, tested), `components/analyst/channel-compare.tsx`, `components/analyst/revenue-basis-switch.tsx`.
+
+## v1.41.0 (2026-12-09): Lazada Gross vs Net, Net tooltip, compare uses live for both spans (prod release)
+
+Ships the "Lazada Gross vs Net; compare uses live for both spans" entry below (!289 develop, !290 staging). Lazada Gross = order price
+before vouchers, Net = after Zoomy's own vouchers and LazCoins (Seller Center Revenue). Backend companion: coop-pipeline #55. Staging has
+no Lazada token (owner skipped staging checks for this feature 2026-12-09); verified on PROD.
+
+## Unreleased — Lazada Gross vs Net; compare uses live for both spans (Dec 9)
+
+After Lazada went live (entry below), its Gross and Net were the same number (Σ price − voucher_seller). **Owner decision (2026-12-09,
+option A): Lazada Gross = Σ `price` (item price before any voucher, the old formula); Net = Σ (`price` − `voucher_seller`)**, i.e. after
+Zoomy-funded vouchers including LazCoins, equal to Lazada Seller Center's "Revenue". Platform vouchers are NOT taken off. Evidence from
+the Lazada finance API (Nov 2026, read-only): Lazada credits the full item price (Item Price Credit ₱41,949) and does not charge platform
+vouchers back; Zoomy's own vouchers are charged (LazCoins Discount ₱1,469 + Promotional Charges Vouchers ₱1,400). Nov 1-30 2026:
+Gross ₱41,902.77, Net ₱39,187.78. Payout after all fees (≈ ₱18,698) is a separate Health Report / P&L item, parked.
+- Live day rows carry an optional `gross` (`DaySales`, the `DigestDocument.daily` mirror; additive). The rollup sums `day.gross ?? day.revenue`
+  over covered days (digest days have no gross, and their revenue is already Σ price), so By channel and every Over time bar get their own
+  days' gross. Orders, units and AOV stay on Net. The live cache key moved to `lazada-live-orders-v2` so no v1 entry without gross is read.
+- Compare fix: the live fetch now covers the span before as well (`readWindow` in `src/sales-range.ts`: the dates shown plus `previousSpan`),
+  so "Compare with the span before" no longer compares live Lazada with the older digest basis. Still one fetch; All time has no span before,
+  so it fetches nothing extra.
+- Net ⓘ (owner: "lagyan mo ng tooltip ung net"): Compare channels' ⓘ shows `NET_HINT` on Revenue · Net, per channel in plain words
+  (Offline after discounts minus event costs; Website what customers paid; Lazada after Zoomy's own vouchers and LazCoins; Shopee has no
+  voucher split, so Net equals Gross). The weekly view says Shopee and Lazada Net equal Gross there (the digest has no voucher split).
+
+## v1.40.0 (2026-12-09): Lazada live on the Sales page, matching Seller Center (prod release)
+
+Ships the "Lazada live on the Sales range view, matching Seller Center" entry below (!286 develop, !287 staging). Needs
+`LAZADA_APP_KEY` / `LAZADA_APP_SECRET` on Vercel Production (added by the owner 2026-12-09) and reads the PROD `marketplace_tokens`
+Lazada token. The staging browser check was skipped by the owner's call (staging has no Lazada token and no digests); verified on PROD.
+
+## Unreleased — Lazada live on the Sales range view, matching Seller Center (Dec 9)
+
+Two gaps: Lazada only arrived with the weekly digest (the open week, Dec 7-13, was empty), and Coop's Lazada revenue was Σ `order.price`
+including Zoomy's own seller vouchers (Nov 2026: Coop ₱41,903 vs Seller Center ₱39,343). **Decision: read Lazada on demand, not a stored
+table.** The dashboard server now calls Lazada `/orders/get` for the dates shown (up to today), with `LAZADA_APP_KEY` / `LAZADA_APP_SECRET`
+(server-only) and the access token READ from `marketplace_tokens` (the backend keeps rotating it; the dashboard never refreshes or writes
+it). No new table, no worker change: the result is one synthetic per-day run created now, so the existing rollup lets it win over the
+digests day by day. **Formula = Seller Center's "Revenue":** per PH day of `created_at`, over orders not canceled/returned/failed,
+revenue = Σ (`price` − `voucher_seller`), orders = count, units = Σ `items_count` (fixture of the Nov audit: ₱39,187.78; the ₱155 left vs
+Seller Center is one canceled order Lazada still counts, accepted). On the range view Lazada's Gross and Net both show this figure (the
+rollup's marketplace gross = revenue). Only numeric/status/date fields are read; buyer fields are dropped at the fetch. Cached 10 min per
+date range; env unset, token missing/expired, 429 or any API error falls back to the stored digests (a failure is not cached). Not in
+scope: the weekly picker's digest cards, Ask Coop's Lazada numbers. Plan: `knowledge/tasks/2026-12-09-lazada-live-sales-plan.md`.
+Code: `src/lazada-live.ts` (pure, `test/lazada-live.test.ts`), `src/lazada-live-data.ts`, `src/sales-range-load.ts`.
+
+## v1.39.0 (2026-12-07): Health Report P&L work (BHR-10 to BHR-15), Ask Coop P&L, Sales gross for every channel (prod release)
+
+Catch-up version: these went to main Dec 3 to 7 as `release/<topic>-main` merges without a version bump or tag (see
+`knowledge/lessons/2026-12-07-a-release-is-semver-tag-and-template.md`). v1.39.0 names everything shipped since v1.38.0:
+- BHR-10 every P&L field editable or explained, History, CM3 by channel (!248)
+- BHR-12 channel net and margin + Sales Gross | Net switch, SALES-GN-01 (!255)
+- BHR-11 every P&L field editable through its breakdown (!264)
+- BHR-13 CM1 to CM3 per channel on the cards, click a month for its breakdown (!267)
+- BHR-14 Ask Coop answers P&L questions with get_plan_pnl (!270)
+- BHR-15 Event costs in 4 lines, Offline net after event costs (!273); "Drivers" reads "Transport" (!276)
+- Website gross on the weekly Sales view (!279)
+- Shopee and Lazada gross; Gross is the default basis (!284)
+
+The "Unreleased" entries below for these items are what this version ships.
+
+## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
+
+Owner 2026-12-07: "bakit naging net ung data ng shopee, gross ung naeexport natin" and "gawin mo din default ang gross". Shopee's stored
+revenue is the Product Overview export's "Sales (Confirmed Order)", Shopee's own sales total before its fees, so like Lazada it is its own
+gross; no channel reads "—" in Gross for a lack of source any more. The Gross | Net switch now opens on **Gross** (weekly view and range
+view). Net is unchanged and one click away; Offline's net-after-event-costs note still shows only on Net. Open point: whether Shopee's
+"Sales" is before or after vouchers is not stated in the export.
+
+## Unreleased — Lazada shows its Gross on Compare channels (Dec 7)
+
+Owner 2026-12-07: "it's coming from the Lazada API, I don't see why we can't get Lazada gross". Right: every Lazada figure Coop stores
+(digest `netRevenue`, the per-day series, `marketplace_daily_sales`) is Σ Lazada `order.price` of live orders, which is the item price
+**before vouchers** (C1 finding, `knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`). Owner option A (2026-12-04): Lazada gross = that
+figure. So Gross now shows it (weekly view, By channel and Over time on the range view); only Shopee reads "—". Lazada's Net still shows the
+same figure until the true net (after seller vouchers) lands with the backend's per-day stamping (backend PR #42). No SQL, no new read.
+
+## Unreleased — Website shows its Gross on the weekly Sales view (Dec 7)
+
+Owner 2026-12-07: Sales → Compare channels → Revenue → Gross showed "—" for Website on a week ("not in the weekly digest; pick dates to see it").
+The stamped digest has no gross, so the week view now reads the week's CRM orders (the same source and rule as the date-range view:
+`websiteRangeMetrics`, Σ line price × quantity before discounts) and passes it in as `websiteGross`. Fail-soft: a CRM read error keeps "—"
+with "could not read the week's website orders". Net, totals and the other channels are unchanged.
+
+## Unreleased — "Drivers" is now "Transport" (BHR-15 follow-up, Dec 7)
+
+Owner 2026-12-07: Syl's "drivers" means getting stock and the booth to events, so the 4th Event costs line reads **Transport** (driver fees, gas, toll) on the worksheet, the breakdown modal, the Events card tip, the Sales Offline breakdown and Ask Coop. Label only: the saved line keeps its id `event_drivers`, so no SQL and no data change.
+
+## Unreleased — Event costs broken into 4 lines, Offline net after event costs (BHR-15)
+
+Syl 2026-12-04 (ask 5 of `knowledge/tasks/2026-12-04-syl-5-asks-plan.md`): "Offline net after rent, Ditas, drivers, samples" ("Makita natin yung
+net"), said on the Sales Gross / Net screen. Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-15-event-costs-breakdown-offline-net.md`,
+plan `knowledge/tasks/2026-12-07-bhr-15-plan.md`, approved mockup (owner "ok").
+
+- **Decision: Event costs stays a stored, typed line; the SQL rolls the 4 new lines up into it.** New typed lines `event_rent` (booth / venue
+  rent), `event_manpower` (Ditas & manpower), `event_drivers`, `event_samples` (₱). `plan_set_actual` (supabase/plan_report.sql), after a save
+  of one of them, in the same transaction: all 4 stored = `event_costs` is their sum; some = `event_costs` is cleared (waiting); none =
+  `event_costs` is left as typed. Both roll-up writes are logged (reason "Sum of the 4 event cost lines" / "Waiting for all 4 event cost lines").
+  Why not a computed total (withTotals): it overwrites a stored parent, so every month typed as one total before would have gone blank. This way
+  CM2 / CM3 / EBITDA / cash, Close month (still the 21 lines), the channel cards and `get_plan_pnl` read `event_costs` unchanged, and a month
+  nobody splits changes nowhere. A month with any of the 4 lines refuses `event_costs` typed directly (`event_costs_split`).
+  `rollUpEventCosts` / `setLine` (src/plan-compute.ts) are the same rule for the page, so the grid and the breakdown modal move at once.
+- **Worksheet:** the 4 lines sit under row 61 as sheet rows 61.1 to 61.4 (`actualOnly`: no target, never a workbook row number; the loader and
+  every target path skip them via `holdsTarget`). Row 61's ACTUAL is worked out ("= 4 lines below"); a month typed as one total shows
+  "one total · Split" (the cell opens the breakdown modal on the 4 lines; typing one is the Split), a part-typed month shows "waiting". The
+  breakdown modal on Event costs lists the 4 lines, each editable, and says why the total waits; its Result can't be typed until all 4 are in
+  (one line alone never lands a total). Undo of a split puts the one total back. History offers no Revert on an Event costs entry while its
+  month has any of the 4 lines ("Follows its 4 lines: change those.") and keeps it when there are none (the way back to a one-number total).
+  A line value Coop works out for a typed result is saved in whole centavos.
+  Fill in walks the 4 lines in Event costs' place. Row 61's target (# events × cost per event) is unchanged.
+- **Health Report Events card:** net = Events GMV − Event costs, labelled "net after event costs" ("net waiting, fill Event costs" when the
+  month has none); margin = (net − Events COGS) ÷ net; its tip lists the 4 lines (src/plan-channel-margin.ts). CM numbers unchanged.
+- **Sales → Compare channels → Net → Offline** (weekly view, and By channel and every Over time bar on the range view, each bar its own days,
+  so one card never shows two Offline nets): POS net − the event costs of the dates shown
+  (src/offline-event-costs.ts): a whole month takes its Event costs (its 4 lines when it is the only month), part of a month takes its share
+  by Manila days, a month with no Event costs yet is named in a note ("… event costs are not in yet, so this net is high for those days"),
+  days before the plan are not taken out; 3 or more such months read as one span ("Aug 1 – Nov 30 … (4 months)"). An Over time bar with a
+  month not in yet is partial and says why. An ⓘ beside the Offline value lists the breakdown and says the totals at the top use POS net.
+  Gross, totals, orders and AOV unchanged. Read by
+  `getEventCostRows` (src/plan-data.ts, cached under PLAN_TAG; a line save now expires PLAN_TAG); mock mode or a failed read = POS net, no note.
+- **SQL to apply by hand:** only `plan_set_actual` changes (create or replace, same signature): `knowledge/tasks/2026-12-07-staging-bhr15.sql`,
+  then `2026-12-07-prod-bhr15.sql` with the co-worker's OK. Data catalog updated (tables.md `plan_actuals`, pages.md `/` and `/health-report`).
+
+## Unreleased — Ask Coop answers P&L questions with the Health Report's numbers (BHR-14)
+
+Syl 2026-12-04 (ask 4 of `knowledge/tasks/2026-12-04-syl-5-asks-plan.md`): ask Ask Coop "what was Marketplace CM3 in November?" or "how far
+off target was net income in October?" and get the /health-report numbers without opening the worksheet. Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-14-ask-coop-pnl.md`, plan
+`knowledge/tasks/2026-12-07-bhr-14-implementation-plan.md`.
+
+- **Decision: the chat reuses the page's own loaders and compute, through a seam.** New `getPlanReport` (`src/plan-data.ts`) is the one read
+  of what the page shows (synced GMV, typed lines, closes, closed months judged against their own plan version); `app/health-report/page.tsx`
+  now calls it, and so does the new chat seam `app/api/chat/plan-seam.ts` (lazy-imported by the route, like `leads-seam.ts`; service-role reads,
+  no new database role, no SQL). `src/plan-pnl.ts` `planPnl` runs the page's steps (resolveActuals → sheetActuals → sheetStatus per row, cmMonths
+  per channel), so with no data change every figure Ask Coop quotes equals the page (pinned by `test/chat-plan-pnl.test.ts`).
+- **Tool `get_plan_pnl`** (`src/chat/plan-pnl-tool.ts`, sent whenever live): optional `months` (YYYY-MM, up to 12; default every month up to the
+  current one) and `lines` (narrow to named lines, e.g. "Marketplace CM3", so render_chart gets one line by month). Per month: closed flag,
+  phase, and every worksheet row with a value plus each channel's CM1 / CM2 / CM3 in ₱ and % of GMV, actual and target. ₱ whole pesos, % one
+  decimal; status met / missed / waiting / partial / in progress / not judged. A waiting cell is null with what it waits for, never 0. An
+  unreadable plan is a plain error the model repeats. The result is stored with an id for render_table / render_chart / render_kpi.
+- **Grammar cap:** the tool is not strict and validates its own input (unknown keys, bad months and unknown line names are refused with the
+  allowed values); strict schema bytes unchanged at 8,099 with everything on (`knowledge/lessons/strict-tool-grammar-cap.md`). Tool total with
+  everything on is now 25 (our own ceiling, raised from 24).
+- **Prompt:** the per-turn preamble of every live request names get_plan_pnl for P&L, plan, target, CM, EBITDA and cash questions; the cached
+  prompt is at its token budget, so the detail (net income = EBITDA, statuses, waiting never 0) is in the tool description. No prompt text denies
+  P&L data; digest-only mode (no tools) never mentions it (`knowledge/lessons/prompt-must-not-contradict-the-tools.md`).
+- **Review 1 fixes:** the lines that said Website ad spend / Website figures / Meta ads are unavailable now say what is still true (live Meta
+  campaign data is not connected) and name the exception (monthly P&L lines: get_plan_pnl), from one shared constant, in place, so the cached
+  prompt stays within its budget. render_table never adds P&L lines into a "Total" (actual and target are derived); a result with several lines
+  is not chartable (one line by month still is); a demo or empty plan is one short message; stored rows keep their `why`.
+
+## Unreleased — CM1, CM2 and CM3 per channel on the cards, click a month for its breakdown (BHR-13)
+
+Syl 2026-12-04: "CM3 ng website, CM3 ng marketplace, CM3 ng events", to see which channel makes cash negative, and "gawin mong CM1, CM2,
+CM3" for the all-months table. Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-13-channel-cm-breakdown.md`,
+plan `knowledge/tasks/2026-12-04-bhr-13-implementation-plan.md`.
+
+- **Decision: the per-channel CM numbers live on the channel cards, not in the worksheet.** The BHR-10 Slice C "By channel" toggle,
+  the CM3 · Marketplace / Events / Website rows, their caption and their ⓘ text are removed from the All months worksheet (it matches
+  the workbook's own rows again); the toggle's remembered state (`coop.health-report.cm3-by-channel`) is no longer read or written.
+- **Cards:** each past-month box on the Events / Website / Marketplace cards keeps its lines and adds "CM3 ₱x · y% · target ₱z"
+  (red below zero; "partial" / "waiting" like the margin line, never ₱0). The whole box is a button that opens the month's CM panel.
+- **Panel (read-only, viewers too):** "<Channel> · <Mon ’YY>": GMV − product cost = CM1 − delivery (Events: events cost; Marketplace and
+  Website: their share of platform fees + fulfilment by GMV) = CM2 − own ad spend − share of Content & Socials + Other (by GMV) = CM3,
+  in ₱'000 and % of GMV, plus the CM3 target. A missing line says "waiting, fill …". "Open in the P&L ›" closes it and scrolls to the
+  worksheet's CM3 actual for that month (lit up and focused). Same overlay as the BHR-11 modal (`DialogShell`, shared): bottom sheet
+  under 600px, focus trapped, Esc returns focus.
+- **See all months:** Month · GMV (target under it) · CM1 · CM2 · CM3 (CM3 target under it), each CM as ₱ and %. Net revenue and Product
+  cost left the table (owner OK 2026-12-04: net stays on the card, product cost is inside CM1). Five columns fit a 390px phone. Every row
+  (the current month "so far" too) opens the same panel.
+- **One computation:** `src/plan-cm3.ts` `cmWaterfall` over the worksheet's own lines (`sheetActuals`) feeds cards, table and panel;
+  per-channel CM1, CM2 and CM3 add up to the worksheet's rows 56, 62 and 72 (any residual goes to Events, as before). `cm3ByChannel`
+  now reads from it. No number already on the page changed.
+- **Review fixes (same day):** a sub-centavo residual is float noise, not a residual, so a month with no events shows exactly 0
+  (never "−₱0k" in red); fees with no Marketplace or Website GMV to split them by show on Events as "events cost (+ unsplit fees)".
+  The Website panel labels GMV "Shopify gross, before discounts" and says CM lines start from GMV like the P&L while the card's net
+  and margin start from net revenue; the card's CM3 % reads "of GMV". The shared dialog takes focus when it opens (BHR-11's own field
+  focus is kept).
+
+## Unreleased — every P&L field editable through its breakdown (BHR-11)
+
+Owner and Syl 2026-12-04: "whatever the user edits, the workbook still works" / every number in the P&L should be editable.
+Story `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-11-every-pnl-field-editable.md`, spec
+`knowledge/tasks/2026-12-04-bhr-11-every-target-editable.md`, plan `knowledge/tasks/2026-12-04-bhr-11-implementation-plan.md`.
+
+- **Decision: replaces BHR-10's "computed = not editable".** On `/health-report` every number (target, actual, setting,
+  computed or typed) opens one breakdown modal. Formulas are never broken: a save writes INPUTS only (the driver or typed line
+  that has to change), and the server works every formula target out again with the workbook's formulas
+  (`src/plan-save.ts` → `recomputeTargets`), never trusting a number from the browser. The old "Computed · can't be typed over"
+  popover, the BHR-10 override/target warning popovers and the inline target input are gone.
+- **What each cell does:**
+  - Input target / setting: the line itself is the input ("An input: every line built from it is worked out again"), with the
+    lines that change shown live.
+  - Single-driver target (e.g. Marketplace GMV): type a result, the modal says "Coop changes growth …: a → b".
+  - Multi-driver target (e.g. CM1): type a result, pick which line should change (radio list, first working one preselected,
+    "Not possible: …" reasons, "closest" for inexact results, "show in grid" per option).
+  - Computed actual (CM1 actual etc.): type a result, pick which typed input line changes (actual lines only, never plan drivers).
+  - Cash actual: shows its parts (opening cash, EBITDA, stock purchases, bridge funding, liability settlement, one-time freight)
+    and the typed ones can be edited.
+  - Synced GMV actual: typing over it stops Refresh changing it; emptying it goes back to the synced value.
+  - Viewers and closed months see the same modal read-only ("Month closed"). A cell never changes size (the modal is an
+    overlay; bottom sheet under 600px). INPUTS is open by default.
+- **Save = "Save as new plan version"** (targets: ONE `editTargetsAction` with the inputs, a setting writes every open month;
+  actuals: `savePlanLineAction` per part). A typed result is stored as `meta` on the version / log row so History can say what
+  you typed and what Coop changed. Undo toast after a save; History lists each version once with "Coop changed …" and Revert
+  puts every input of that entry back as a new version.
+  A save that moves nothing (the same values, or a setting when every month is closed) writes no version and says "Nothing
+  changed" (no Undo). While a save is in flight the modal cannot be closed (Cancel and ✕ disabled, Escape and the scrim ignored,
+  "Saving…" shown), so a failure is always shown in the modal; a late answer closes only the modal that started the save.
+- **Closed months:** never written. The recompute chains through the closed months' own values; a setting edit writes every open
+  month of the new version.
+- **Rulings:** target edits are allowed in past open months too (BHR-10 only allowed current + future; one-line rule change if the
+  owner wants past targets frozen); a plan-setting edit writes every open month.
+- **Rebased on BHR-12 / SALES-GN-01:** the channel cards' net and margin and the See all months table are read-only figures
+  beside the actuals, not P&L grid cells, so they do not open the breakdown modal; both share the page's one toast.
+- **Known limits:** the solver's worst option takes about 0.65 s on the real workbook; the 10k restock plug means some results come
+  back as "closest" rather than exact; `PLUG_MONTHS` / `STEPPED_FROM` are tied to the vSept26 workbook layout, with no runtime
+  guard; Save label is "Save as new plan version"; no reason field any more (an
+  automatic reason is logged; typed results go in `meta`); CM3-by-channel cells open CM3's breakdown; the red-cell "See why"
+  drilldown was removed.
+- **BHR-11 follow-up (2026-12-04): a target edit changes that month's own drivers first.** Owner on staging: CM1 target
+  Jan'27 offered "Marketplace COGS %, Aug'26" first, which moved every month Aug'26 on. Now the stepped drivers (ROAS, paid share,
+  COGS %, fulfilment %: `STEPPED_FROM`) can be typed in any open month, like typing over the cell in the workbook: that month takes
+  the value, later months keep stepping from it, earlier months never move (a saved version reloads exactly as saved). The options
+  list the cell's own month first (e.g. "Marketplace COGS %, Jan'27"), other months after, and the preselected one is a
+  same-month part. Month m−1's forward coverage (row 84) still moves: it reads next month's COGS, as the workbook's does.
+  A typed month stays typed, as in Excel: each version keeps its typed-over months in `plan_versions.meta.pins` (worked out by
+  the server from the edits, carried to every later version), so typing an earlier month later never moves it; a Revert or Undo
+  that puts it back on its step drops the pin. Versions without pins (imports, earlier saves) behave as before. History names a
+  stepped edit by its typed month; Revert writes every month of it back. BHR-10 versions that changed a stepped driver's later
+  month are revertible again (those months are inputs now). No SQL change (`p_meta` is stored as given).
+- **SQL re-apply needed (staging, then PROD, BEFORE deploying this code):** `supabase/plan_report.sql` as ONE script, wrapped in
+  `begin; … commit;` so it applies all or nothing (no moment where a function is dropped or a new one is executable by PUBLIC). It adds
+  `meta jsonb` to `plan_versions` and `plan_actuals_log`, drops and recreates `plan_edit_targets` and `plan_set_actual` with
+  `p_meta default null` (the deployed pre-BHR-11 app keeps working against it), and the view `plan_target_changes` gains `meta`.
+  Without it History reads fail (History hidden) and formula-target writes are refused.
+
+### Health Report: Lazada's part of Marketplace net is before vouchers (BHR-12 follow-up, 2026-12-04)
+- A read-only check of 25 real Lazada orders showed Lazada's `order.price` (what Coop counts) equals the item prices before seller and platform vouchers (₱9,420 vs ₱7,203 paid). The Marketplace net tip and the data catalog now say so instead of "already net". Numbers unchanged. Owner picked option A (2026-12-04): a later slice makes Lazada net = before vouchers minus seller vouchers.
+
+## Unreleased — Sales › Compare channels: Gross | Net switch on Revenue (SALES-GN-01, BHR-12 Slice B)
+
+Owner 2026-12-04 approved the mockup. Story
+`knowledge/product_docs/domain-features/sales-performance-feature-brief/stories/SALES-GN-01-gross-net-switch.md`, plan
+`knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`.
+
+- **What:** the 6 metric pills stay. With Revenue picked, a Gross | Net switch (44px tap height) shows under the pills, in the
+  range view (By channel and Over time) and in a picked week. **Net is the default and is today's number exactly.** In Gross,
+  Offline = Σ POS `subtotal` (non-voided) and Website = Σ line price × quantity; Shopee and Lazada keep their column but read "—",
+  with a muted note "Shopee and Lazada gross: not connected yet." The KPI totals and the span comparison stay net.
+- **Decisions:**
+  - **Gross is an optional field on the existing types** (`ChannelPeriod.gross`, `RangeMetrics.gross`, `offlineCompareMetrics().gross`),
+    computed next to revenue, never in place of it: `revenueFor(c, 'net')` returns `revenue` untouched (negative equality tests in
+    `test/period-rollup.test.ts` and `test/sales-range.test.ts`). No digest/`DigestDocument` change.
+  - **Website gross is unknown, not smaller, when an order has no readable line items:** that bucket's gross is null ("—", and a
+    partial bar in Over time with the reason), never a silent 0. Website gross excludes shipping and tax while net (`totalPrice`)
+    includes them, so Website gross can sit below net; the ⓘ tip says what each basis is.
+  - **Week view:** the stamped digest comparison has no gross and the page reads no CRM orders for a week, so only Offline shows a
+    gross there; Website says "not in the weekly digest; pick dates to see it" (no extra read added).
+  - Switch state lives in the component like the metric pill (no URL param), and survives switching pills.
+- **Where:** `src/pos-sales-compute.ts` (`computeGross`), `src/custom-range.ts`, `src/period-rollup.ts` (`gross`, `revenueFor`,
+  `grossGapNotes`), `components/analyst/revenue-basis-switch.tsx`, `sales-range-view.tsx`, `channel-compare.tsx`,
+  `segmented-control.tsx` (`touch` size). Data catalog `/` row updated.
+
+## Unreleased — Health Report: net revenue and gross margin per channel, See all months (BHR-12, Slice A)
+
+Owner 2026-12-04 approved the mockup ("ok lets start na build na yan"). Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-12-channel-net-and-margin.md`, plan
+`knowledge/tasks/2026-12-04-bhr-12-gross-net-margin.md`.
+
+- **What:** under Total GMV › Show channels, each channel card's past-month box keeps GMV, target and ±% and adds that month's
+  **net** revenue and **gross margin** (plain labelled text, no tint). A "See all months" button (44px) on each card opens one table
+  under the cards: Month · GMV (gross) · Target · Net revenue · Product cost · Gross margin, newest first, current month "so far",
+  partial months marked. Missing net or product cost reads "waiting", never 0; a channel with no figures at all shows Retry.
+- **Decisions:**
+  - **Product cost = the P&L's typed COGS line per channel** (`marketplace_cogs`, `website_cogs`, `events_cogs`), no new table: a
+    per-product cost would only matter to split Shopee from Lazada, which no screen shows yet.
+  - **Net:** Events and Marketplace GMV are already net (POS totals after discounts, voids out; Shopee confirmed + Lazada net of
+    cancelled/returned), so net = their effective GMV cell, overrides and closed snapshots included. Website GMV is Shopify gross,
+    so its net is Σ order `totalPrice` (after discounts, **including shipping and tax, refunds not subtracted**), taken from the same
+    CRM read (no extra fetch). It is **not snapshotted at close**, so a closed month's Website net is read live; the table tip says so.
+  - **Gross margin = (net − product cost) ÷ net.** It is computed beside `resolveActuals`, not inside it, so no card value, grid cell
+    or close gate moves (negative test in `test/plan-channel-margin.test.ts`).
+  - No loading skeleton: the table renders from data already on the page (the page is server-rendered), so there is nothing to wait
+    for client-side. Retry = `router.refresh()` (a failed CRM read is not cached).
+- **Where:** `src/plan-channel-margin.ts`, `src/plan-gmv.ts` (`websiteNetCells`), `src/plan-data.ts` (`webNet`),
+  `components/analyst/channel-months.tsx`, `components/analyst/health-report-view.tsx`. Data catalog `/health-report` row updated
+  (and its stale Website GMV wording fixed: every order counts, at Shopify gross).
+
+## Unreleased — P&L: the synced GMV channels can be typed over, computed lines explain themselves (BHR-10)
+
+Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this one first. Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-10-pnl-all-editable.md`, plan
+`knowledge/tasks/2026-12-03-bhr-10-pnl-all-editable.md`.
+
+- **What:** on `/health-report`, an admin can type over the three synced GMV channel actuals (rows 48-50, never negative) of an
+  open month, after a warning. A click on one opens "You are typing over a synced number"
+  (source: Shopee + Lazada / Shopify gross sales (CRM) / POS events; Refresh will not change it until reset; Sales pages and
+  Ask Coop still show the synced number; amber, logged, revertible) with "Type over it" / "Cancel"; only then does the cell
+  become an input. An edited cell is amber; a click shows the synced value it replaced with Change and Reset.
+  Final review fixes: a failed Reset now says why; if the closed months' plan versions cannot be read the page shows the notice and
+  disables edits (instead of showing the newest version); workbook-import versions are not listed in History; the Undo toast pauses
+  while hovered or focused and Undo cannot be pressed twice.
+  **Computed (ƒ) lines are never typed over** (owner, same day: the earlier build that let COGS, CM1-CM3, ad spend,
+  overhead, EBITDA and Total GMV be overridden was removed, Total GMV is computed and adds the three channels). A click on
+  a computed cell (actual, computed target, % / ratio / check rows) opens "Computed · can't be typed over": the formula in
+  words, "It changes when they change, so the report always adds up.", and buttons for the editable lines that feed it;
+  a button scrolls to that cell (opening INPUTS when needed) and starts its edit flow. A closed month, a month ahead and a
+  viewer get no input (a viewer still reads the formula; a feed button is hidden when its month is closed). A missed Total GMV or cash cell's popover also holds "See why" (the existing drilldown). All popovers are overlays: a cell never changes size.
+- **CM3 by channel (Slice C):** under CM3 a "By channel" toggle (open by default, remembered per viewer in the browser, convenience
+  only) shows CM3 for Marketplace (Shopee + Lazada), Events and Website: a target line and an actual line each, value in the
+  grid's ₱'000 and "x% of GMV" under it, plus one caption. Each channel = its GMV − its COGS − its delivery cost (Events: events
+  cost; Marketplace / Website: platform fees + fulfilment split by their GMV) − its own ad spend − its share of Content & Socials
+  and Other (by GMV). Any rounding residual goes to Events so the three add up to CM3. The channel rows show exactly when CM3
+  shows: until the typed lines are in they wait like CM3 (with the same "fill ..." hint), never a made-up number. Cells are computed: a click opens the computed popover with the channel formula and buttons for the
+  lines it uses. Pure code in `src/plan-cm3.ts` (display rows, not sheet rows: ids `cm3_marketplace` / `cm3_events` / `cm3_website`).
+- **History and Revert (Slice B):** a "History (n)" button in the header opens a right-hand drawer (overlay, focus trapped, Esc closes
+  and returns focus): every logged change newest first, grouped by day, with initials, name (the part of the email before @), time (Manila), the line as the sheet names it and the month, the old value struck then the new one, an "over synced" badge for the three GMV channels, the reason when there is one, "Show in grid" (closes the drawer, scrolls to the cell and marks it for about 2 s) and "Revert". Revert writes the old value back through the same `plan_set_actual` save, expecting the value the cell holds now, so it is a new log entry (nothing is deleted) and a change made meanwhile is refused as stale. A closed month shows "Month closed" instead of Revert; a viewer sees History without Revert. An amber (typed-over) cell's popover now also shows who, when and the value before, plus "Revert to X" and "History (n)" (the drawer filtered to that cell, a chip with a cross clears it). After every save one polite status line appears with "Undo" (the old value written back as a new save); it replaces the old screen-reader-only note. Reads `getPlanLog` in the page's data flow (null when unreadable: no History button, never a wrong log). A typed (pencil) cell whose latest logged entry changed or cleared an existing value (a first fill is normal and unmarked) stays an input but turns amber and carries a small corner marker button ("Changed by NAME: see history") that opens the same popover (who, when, before, Revert to X, History). Only the newest entry per cell offers Revert; older ones say "Superseded", so a revert never silently overwrites a later edit. Target and plan-setting entries and their badges come with Slice D. Pure data in `src/plan-history.ts`, drawer in `components/analyst/plan-history.tsx`.
+- **Targets, drivers and settings as plan versions (Slice D):** the TARGET cells of the sheet's input rows (INPUTS drivers 8-46,
+  the itemised input lines, stock bought, funding, one-time payments) and the one-value settings (rows 44, 45, 118-120 and the
+  market-sizing inputs 98-102, 105, 106, 109) are editable by an admin: a click opens "You are editing a target" / "You are
+  editing a plan setting" (changes the plan, not what happened; saves as a new plan version; green and red judged against it /
+  one value for every month; targets built from it don't follow yet; closed months keep the version they closed under; revert
+  from History) with an optional "Why" (200 characters), then "Edit target" puts the input ON the cell (it never grows). The
+  save is `editTargetsAction` → `plan_edit_targets`, one change per cell, the reason typed or an automatic "Edited <line> for
+  <month> on the grid". The header tag shows the new version at once; the toast offers Undo. A changed target is amber and
+  opens who / before / workbook value / Revert / History. Computed target rows keep the "Computed" popover.
+  History lists target and setting edits with the badges `target · plan vN` / `plan setting · vN`; Revert is a new version with
+  the old value back (newest entry per cell only, never a closed month or a month already over).
+- **Decision: the engine, widened, not a second write path.** `plan_edit_targets` now allows exactly the sheet's input target ids
+  (`input_ids` in the SQL = `INPUT_TARGET_IDS` in `src/plan-compute.ts`, a test keeps them equal) instead of the five BHR-05 ids;
+  the channel GMV and overhead targets are formula rows on the sheet, so they are now `derived_target`, and the Total GMV
+  re-sum is gone. A monthly target is still the current month on and never closed; a setting (`setting_ids`) is written to
+  every month of the new version (closed months keep reading their own version through `plan_month_closes`). `targetLock`
+  opens exactly those ids. The grid shows a setting's CURRENT month value; everything a setting feeds is read per month
+  (`valueNear`: the customer roll's AOV and repeat rate, the coverage band and check, the market-sizing ratios), so a closed
+  month keeps judging and computing with the version it closed under and an edit never rewrites it. The warning popover now
+  focuses Cancel after a real click (it focused nothing while still hidden), and a setting's popover anchors to its button.
+- **Decision: History from the versions, no new log table.** A version IS the change (who, when, why), so the new read-only view
+  `plan_target_changes` (security_invoker, service role only) lists each version's cells that differ from the version before;
+  `getPlanTargetChanges` reads it and `targetHistoryItems` turns it into entries (a setting's months collapse into one).
+- **Decision: an override, not a new kind of line.** Stored in `plan_actuals` under the line's own id (no extra column,
+  `plan-sql-single-file.test.ts` still pins that), through the same `plan_set_actual` (month lock, compare-and-set, log row
+  in the same transaction; null = Reset, logged `clear`). The RPC whitelist is `gmv_marketplace`, `gmv_website`, `gmv_events` (any other computed id is `invalid_line`); never negative.
+- **Decision: one resolve step.** `resolveActuals` (`src/plan-compute.ts`) is now the only place the page assembles its
+  actuals: snapshot → channel overrides → Total GMV re-summed from the channels → margins, cash, stock, customers, CAC. With no override every number is what it was (tests compare against the old pipeline).
+- **Kept:** Close month still needs only the 21 typed lines, and close gating reads the synced GMV, never an override.
+  A GMV override applies on top of a closed month's snapshot. (Targets: see Slice D above.)
+- **No layout shift (owner):** the entry cell fills the existing cell, focus is an inset outline, Saving is an opacity
+  change, and an error shows in an overlay under the cell (also in the input's title), never as a new line.
+- **SQL re-apply needed (owner step at release, not done by the build)** on staging (`syxwixxzmytvhwhkwdvw`) and on PROD:
+  `supabase/plan_report.sql` (`create or replace function plan_set_actual` and `plan_edit_targets`, `create or replace view
+  plan_target_changes`; idempotent). Until it is applied, saving an override is refused as "Unknown line.", a target edit as
+  "That target is calculated by the workbook…" and History lists no target edits.
+
+## Unreleased — Scan review: the table's column headings stay pinned while you scroll (Dec 3)
+
+Client ask (via the owner): freeze the columns like Excel, so deep in a long page you can still tell a 5 sits
+under Drawer. The review table's heading row (Item, Delivery, Stockroom, Drawer, Selling area, Ending, Conf.) now
+pins at the top while rows scroll under it, flush under the pinned confidence bar when that shows (the bar
+publishes its height as `--review-pin`), else under the app header. The table's box clips instead of scrolling
+sideways, and its card clips instead of hiding overflow, since either a scroll box or a hidden box would trap the
+pinned row. The Decision column's heading is a real cell now (its label screen-reader only), so the pinned row
+spans the whole table. Phones keep the card list (no columns to freeze).
+
+## Unreleased — Orders: the empty page draws the trip an order takes (Dec 3)
+
+Owner asked to make the "No purchase orders yet" card more aesthetic, with graphics if needed, keeping Go to
+Restock. The icon and plain numbered list became three small pictures in Coop's own UI language, joined by a
+dashed path: a Restock run card with two lines approved, the white purchase order those two lines become
+(fixed inks, like every document in Coop), and the parcel counted as received. Each keeps its numbered step and
+the same copy underneath; a faint dot grid and a soft green glow sit behind (as on sign-in). Illustrative only,
+no tenant data. Static on arrival. Phones stack the three steps. `components/analyst/orders-empty.tsx`.
+
+## Unreleased — Sign-in button shows it is working (Dec 3)
+
+Owner asked for a loading animation on "Continue with Google". The server action and the hop to Google
+take a second or more, and a still button reads as a missed click. On press the label becomes
+"Opening Google…", a thin ring turns around the G, and the button locks so a second press sends nothing
+(`app/signin/google-button.tsx`, `useFormStatus`). It gives itself back if the action returns without
+leaving, and on Back from Google (bfcache `pageshow`), so it never sticks on "Opening Google…". Reduced
+motion: the ring fades in and out instead of turning. Screen readers hear "Opening Google sign-in".
+
+## Unreleased — Nichido UI/UX laws pass (Dec 3)
+
+Owner asked to apply the nine UI/UX laws (Hick, Miller, Von Restorff, Fitts, Jakob, Proximity, Doherty,
+Peak-end, Aesthetic) across Nichido; a side-by-side audit (artifact 8sN4EVF3MLAstZYZ3T5pbR) ranked 14 fixes and
+the owner ticked 9. Not built (not ticked): Uploads drop bar, Reconcile chip row, Flags side stripes, PO form drop
+zone, Review page numbers.
+
+- **SKU linking: written-in products are a tile, not a list on top** (false floor, Dec 3 owner ask). The full
+  "Written on forms, not in our catalog" list sat above the page's tiles and filled a 1440×900 screen, so the page
+  read as only that list and the Watsons SKU work went unseen. It is now a fifth tile, "Written on forms" (amber,
+  waiting count), whose list opens below the tiles like the others; the page opens on it only when no Watsons SKU
+  is waiting. The tiles now add up to the drawer count, and the subtitle points at the tiles.
+- **Overview leads with "Needs you"** (Von Restorff, Miller): the three queues, named with the drawer's own
+  counts (flags that block a commit, pages to review, products to link) and one job each. Only the blocking one
+  is tinted. With nothing waiting it is one quiet line.
+- **Needs you cards hover as a whole** (owner ask, Dec 3; Fitts): hovering anywhere on a card lifts it 2px,
+  deepens its border and fill in the job's colour and lights its chip as if hovered; pressing settles it. The
+  whole card opens the job (a pointer-only cover link); the chip stays the one focusable link, and keyboard focus
+  on it gives the card the same state. Touch devices skip the hover; reduced motion drops the lift.
+- **Restock run** (Von Restorff, Fitts, Peak-end): a row's Approve is now a quiet outline; a line that needs a
+  look (capped by the warehouse, not counted, no sales last year) gets a filled Check that opens Coop's working,
+  with its reason under the name and Approve in its ⋯ menu. Each store's header row approves its ordinary lines at
+  once ("Approve 26"). Deciding the last line lands on an end card with the units and stores ready, and Make
+  purchase orders. This changes the same-day ask (filled Approve on every row); the owner approved it in the audit.
+  "A big jump" was proposed as a reason too but isn't computable from the run, so it is left out.
+- **Inventory** (Miller, Von Restorff, Proximity): the scans banner is half a line under the title with one
+  amber phrase; the sample-values notice moved into the title's ?; "At selling price" sits under the figure it
+  qualifies. The first product row starts about 110px higher.
+- **All forms** (Von Restorff): the Needs a store group says why once; cards drop the repeated pink badge. A
+  card with a read store gets a quiet Confirm store; one with no store read, or a real second problem (Dates
+  disagree, duplicates), gets the filled Pick the store. FYI flags (Year auto-corrected) don't count.
+- **Store health** (Von Restorff): the tinted card names the stores that sent no form, with Upload forms; the
+  score is an ordinary card that says how many stores it covers; "Forms on time" dropped; the scoring rule moved
+  into the ?.
+- **Same frame on every page** (Jakob, Aesthetic): Store health, Restock (Run, Inputs, Hit or miss), Orders, a
+  PO and the product page use `GL_PAGE`, so the title starts at the same place as the rest of Nichido; sentence
+  case headers and stat labels (`Metric sentenceCase`); the odd "Restock Inventory" / "Orders Restock" subtitles
+  and the gradient rule are gone. The PO paper form keeps its printed capitals.
+- **Product page** (Proximity): the chart names its marks (Pieces sold, Stock on hand, if nothing is ordered);
+  the paragraph explaining it moved into the ?.
+- **Scan page list** (Jakob): pages show the same Review job and green Committed as the Uploads list
+  (`UploadTodo`, now shared).
+- **Skeletons** (Doherty): own `loading.tsx` for All forms, Orders, a PO and SKU activity (they flashed a parent
+  page's skeleton), and a Store health skeleton drawn from the page; Overview, Inventory, Restock and Product
+  skeletons follow their new layouts.
+- `TodoChip` gains `quiet` (outline in the job's ink) for a job that repeats on most rows.
+
+## Unreleased — Nichido tables say less, and only what's unusual (Dec 3)
+
+Owner asked for a UI/UX audit of the Nichido tables with the table-fixes skill (gadirlabs/table-fixes, installed with a Coop overlay). The audit artifact (Bvc6GrW7BfkjCmYmGsnJxH) ranked 12 tables; the owner ticked 10 to build (Scan review rows and Reconcile by store were left out). Decision: change how each table shows its data, never the data. The common fault was the same chip, score or button on every row.
+- **Shared pieces** (`components/analyst/table-parts.tsx`): `TableScroll` (named, keyboard-scrollable box), `TodoChip` (a verb-first job with a dot and a hint), `Exception` (the unusual thing, once, under the name), `RowMenu` (the ⋯ menu; destructive items last and red only inside it; the trigger names the row). Headers get `scope`, each record's name is the row header, headers are sentence case.
+- **Inventory:** 13 columns to 7. Status and Lasts (which said "Out" twice) become one line under the name, only when out, low, not selling or uncounted; Oct, Sep, 3 mo and Trend merge into one Sold cell; Ship by "Now" becomes a **Ship now** chip in To do (opens Record shipment); Need's "+5 by Dec 4" moves under the name.
+- **Uploads · All files:** the file-type badge and Type column merge into the File cell; Uploaded and By merge; "Needs review" is a **Review** chip, Committed a quiet word; the trash on every row moves into ⋯ (same confirm dialog, still no Undo, per the earlier owner decision); rows are real links, not `tr role=button`.
+- **Action feed (Table):** item and reason share one cell, the job is the chip at the end, "Urgent" is a small word; 20 a page with PagerBar and a search (was 133 rows on one page).
+- **Restock run:** a store header row replaces the Store column on every line; Approve stays, Change the number and Reject move into ⋯; the Send number itself opens the change dialog; the year-of-sales icon shows on hover or focus (always on touch).
+- **Stores:** Region (empty for 321 of 326) and Restock ("On · Follow sales" on 301) columns go; a paused or hand-set store gets one line under its name; the restock setting moves into ⋯.
+- **Flags list:** the "Pick the price" chip no longer repeats on rows under a list that already says it; the list is a table to screen readers (ARIA roles, so the leave and fold motion still works); the page shows without the long scan name (in the hover title).
+- **Reconcile by product:** the PO column ("Active" on every row) goes; only a product not on the PO is marked.
+- **Store health:** a store with no count says so once and leaves its cells blank; Missing becomes an **Upload form** job; Late moves under the name.
+- **Hit or miss:** product lines that hit every time fold into one line with Show them; units off shows only where Coop missed.
+- **BA scorecard:** the tag shows only for At risk or Delinquent; no "No flags" line; names in name case.
+- **Jobs are filled buttons, coloured by job** (owner, Dec 3: "make the whole button have a color, not just a small dot", Von Restorff). Every To do chip and Flags to-do pill is now solid in its job's colour with text in the page background colour (over 4.5:1 in both themes): Action feed Upload red, Order amber, Review blue, Plan grey; Ship now and Upload form red; Uploads Review amber; Restock Approve green (was an outline button); Flags keep their kind colours. Flags' Handled stays a quiet green tint, since it is done, not a job.
+- **Job buttons answer the pointer** (owner: "change color on hover, label slightly bolder, aesthetic and smooth"). On hover or keyboard focus the fill moves a step toward the text colour (deeper on light, brighter on dark), a soft halo in the same hue grows around it, and the label goes medium to semibold. Inter is loaded at fixed weights, so the two weights cross-fade in one grid cell (staggered 70ms so the text never dims mid-way) and the button is always the semibold width: nothing shifts. One 220ms strong ease-out; touch skips the hover and keeps the press scale.
+- **Uploads · All files, owner follow-up:** Committed is a green tinted pill again (the quiet grey word read as nothing), and the PDF / XLS tag is back beside each file name (the merge had dropped it; it tells a scan from a sales file at a glance).
+- Not built (owner did not tick): Scan review rows, Reconcile by store. Phone widths were not rendered (checked in code only).
+
+## Unreleased — PawSport photo + pet card (RET-20)
+
+Owner 2026-12-03: Syl should recognise the customer's pet without opening Shopify. Story
+`knowledge/product_docs/domain-features/customers-feature-brief/stories/RET-20-pawsport-photo-modal.md`, plan
+`knowledge/tasks/2026-12-03-ret20-pawsport-photo-modal.md`.
+
+- **What:** a small round pet photo (paw icon on sage when there is none, or it fails to load) beside every PawSport: the
+  Website CRM cell (the whole cell is now a button), the customer profile header (photo + the line + a **View PawSport**
+  button) and the Event leads chip (now a button). All three open one pet card (`components/analyst/pawsport-dialog.tsx`):
+  photo, name, type · breed · "one word", birthday, fur parent, Instagram link, joined via + date; empty fields "—".
+  Unknown / Unavailable cells are unchanged and not clickable.
+- **No new read:** the PawSport query already fetched the whole `custom.pet_passport` JSON; `src/pawsport.ts` now keeps
+  `photoUrl`, `breed`, `oneWord`, `birthday`, `furparent`, `socialMedia` (as `instagram`, no leading @).
+- **Decisions:** a simple card, not the storefront's passport art (owner's pick, ~½ day instead of canvas + art files).
+  The photo is a plain `<img loading="lazy" referrerPolicy="no-referrer">`, not `next/image` (28px thumbnails need no
+  optimizer or `remotePatterns`). CSP `img-src` allows exactly `https://cdn.shopify.com` (no wildcard), and the parser
+  drops any photo URL on another host, so the browser never even requests one. Inside the profile drawer the card pauses
+  the drawer's Escape and Tab trap (same as Log contact), so Escape closes the card first.
+- **Ask Coop unchanged:** chat rows still carry only the number + "name (type)" line; a test pins that no photo URL,
+  birthday, breed, one word, fur parent or Instagram reaches the model.
+
 ## Unreleased — Production and staging build on our GitLab runner, not on Vercel (Dec 3)
 
 Cloud Cost Audit follow-up, and a step to retiring GitHub. Main was still built by Vercel's GitHub integration (it had no `.gitlab-ci.yml`), and every build cost Vercel build time (~$0.036 each, ~24 a day across staging and production).

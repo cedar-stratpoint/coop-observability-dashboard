@@ -386,8 +386,14 @@ export function ReviewRows({
     </span>
   );
 
+  // Freeze panes (Dec 3, client: "parang sa excel, nafrefreeze ung rows, so you can see n ung 5 is
+  // drawer"): the heading row pins at the top while the rows scroll under it, so every count still
+  // says which column it is in. It sits under the pinned confidence bar when that bar is showing
+  // (--review-pin, set by ConfidenceSticky), else under the app header. An opaque fill (reaching
+  // 10px up, so no row peeks through above it) and a shadow line stand in for the bottom border,
+  // which a sticky cell in a collapsed table loses.
   const header = (
-    <tr className="border-b border-border text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+    <tr className="text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase [&>th]:sticky [&>th]:top-[var(--review-pin,3.5rem)] [&>th]:z-[15] [&>th]:bg-card [&>th]:shadow-[inset_0_-1px_0_var(--border),0_-10px_0_var(--card)]">
       <th className="py-2 pr-3 pl-3 font-medium">Item</th>
       {cols.map((c) => (
         <th key={c.key} className="py-2 pr-2 text-right leading-tight font-medium" title={c.title}>
@@ -400,7 +406,11 @@ export function ReviewRows({
         </th>
       ))}
       <th className="py-2 pr-2 text-right font-medium">Conf.</th>
-      {editable && <th className="py-2 font-medium sr-only">Decision</th>}
+      {editable && (
+        <th className="py-2 font-medium">
+          <span className="sr-only">Decision</span>
+        </th>
+      )}
     </tr>
   );
 
@@ -629,8 +639,9 @@ export function ReviewRows({
     );
   };
 
+  // overflow-clip, not the card's default hidden: a hidden box would stop the heading row pinning.
   return (
-    <Card className="scroll-mt-4">
+    <Card className="scroll-mt-4 overflow-clip">
       <CardHeader className="gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -703,7 +714,8 @@ export function ReviewRows({
                 ))
               : visible.map(card)}
           </ul>
-          <div className="overflow-x-auto max-md:hidden">
+          {/* overflow-x clip, not auto: a scroll box would trap the pinned heading row inside it. */}
+          <div className="overflow-x-clip max-md:hidden">
             <table className="w-full border-collapse text-sm">
               <thead>{header}</thead>
               {groups ? (

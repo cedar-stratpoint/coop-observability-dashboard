@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
-  CRM_ORDERS_CAP, collectOrderPages, crmCoverage, eventsCells, marketplaceCells, phMonthKey, totalCells, websiteCells, orderGross, MISSING_LINES_NOTE, NO_LINES_NOTE,
+  CRM_ORDERS_CAP, collectOrderPages, crmCoverage, eventsCells, marketplaceCells, marketplaceSplit, phMonthKey, totalCells, websiteCells, orderGross, MISSING_LINES_NOTE, NO_LINES_NOTE, websiteNetCells, MISSING_TOTAL_NOTE,
 } from '../src/plan-gmv';
 import {dailyRowsToDigests} from '../src/daily-sales-digests';
 import {rollupChannels} from '../src/period-rollup';
@@ -209,6 +209,32 @@ describe('Marketplace GMV', () => {
   it('digests not readable (null) is a gap everywhere', () => {
     for (const c of marketplaceCells(MONTHS, NOW, null)) expect(c).toMatchObject({value: null, state: 'gap'});
   });
+  // v1.42.0 (owner 2026-12-09): the P&L is on Gross. From the Dec 14 digests Lazada's revenue is Net (price − seller voucher), its gross is price.
+  const bucket = (lazada: {revenue: number | null; gross?: number | null}) => [{fromDay: '2026-08-01', toDay: '2026-08-31', label: 'Aug', channels: [
+    {channel: 'shopee' as const, revenue: 100, gross: 100, orders: 1, units: 1, aov: 100, status: 'ok' as const, notes: []},
+    {channel: 'lazada' as const, orders: 1, units: 1, aov: null, status: 'ok' as const, notes: [], ...lazada},
+  ]}];
+  it('sums each channel\'s gross, not its net revenue', () => {
+    expect(marketplaceCells(MONTHS, NOW, bucket({revenue: 39187.78, gross: 41902.77}))[0]).toMatchObject({value: 42002.77, state: 'ok'}); // Shopee 100 + Lazada gross 41902.77 (not its net 39187.78)
+  });
+  it('a channel with no gross falls back to its revenue', () => {
+    expect(marketplaceCells(MONTHS, NOW, bucket({revenue: 500, gross: null}))[0]).toMatchObject({value: 600, state: 'ok'});
+    expect(marketplaceCells(MONTHS, NOW, bucket({revenue: 500}))[0]).toMatchObject({value: 600, state: 'ok'});
+  });
+  it('the Shopee / Lazada split comes from the same buckets, on Gross, and adds up to the GMV', () => {
+    const b = bucket({revenue: 39187.78, gross: 41902.77});
+    expect(marketplaceSplit(MONTHS, NOW, b)[0]).toEqual({shopee: 100, lazada: 41902.77});
+    expect(marketplaceSplit(MONTHS, NOW, bucket({revenue: 500, gross: null}))[0]).toEqual({shopee: 100, lazada: 500});
+    const r = buckets([...rows('shopee', aug, 10), ...rows('lazada', aug, 5)]);
+    const [split] = marketplaceSplit(MONTHS, NOW, r), [cell] = marketplaceCells(MONTHS, NOW, r);
+    expect(split!.shopee! + split!.lazada!).toBe(cell.value);
+  });
+  it('the split is null where the GMV is a gap; a channel with no figure is null', () => {
+    expect(marketplaceSplit(MONTHS, NOW, null).every((x) => x === null)).toBe(true);
+    const one = marketplaceSplit(MONTHS, NOW, buckets(rows('shopee', aug, 10)));
+    expect(one[0]).toEqual({shopee: 310, lazada: null});
+    expect(one[2]).toBeNull();
+  });
 });
 
 describe('Total GMV', () => {
@@ -278,5 +304,32 @@ describe('collectOrderPages (paged CRM read)', () => {
       return {orders: [1], nextCursor: 'a' as string | null | undefined};
     };
     await expect(collectOrderPages(fetchPage, 40)).rejects.toThrow('CRM 500');
+  });
+});
+
+describe('Website net revenue by month (BHR-12: Σ order totalPrice, every order)', () => {
+  const o = (createdAt: string, totalPrice: string | number | null) => ({createdAt, totalPrice});
+  it('sums totalPrice per PH month with the same every-order rule as GMV', () => {
+    const cells = websiteNetCells(MONTHS, NOW, {truncated: false, orders: [
+      o('2026-08-05T04:00:00Z', '100.50'), o('2026-08-31T16:00:00Z', 20), o('2026-09-02T04:00:00Z', '30'),
+    ]});
+    expect(cells.map((c) => c.value)).toEqual([100.5, 50, 0, 0]);
+    expect(cells.every((c) => c.state === 'ok')).toBe(true);
+  });
+  it('no read or no orders is waiting for every month, never 0', () => {
+    expect(websiteNetCells(MONTHS, NOW, null).every((c) => c.state === 'gap' && c.value === null)).toBe(true);
+    expect(websiteNetCells(MONTHS, NOW, {orders: [], truncated: false}).every((c) => c.state === 'gap')).toBe(true);
+  });
+  it('a truncated read starts coverage the month after the oldest order it holds', () => {
+    const cells = websiteNetCells(MONTHS, NOW, {truncated: true, orders: [o('2026-09-10T04:00:00Z', '5'), o('2026-10-10T04:00:00Z', '7')]});
+    expect(cells.map((c) => c.state)).toEqual(['gap', 'gap', 'ok', 'ok']);
+    expect(cells[2].value).toBe(7);
+  });
+  it('an order without a readable totalPrice makes its month partial with a note', () => {
+    const cells = websiteNetCells(MONTHS, NOW, {truncated: false, orders: [o('2026-08-05T04:00:00Z', '10'), o('2026-08-06T04:00:00Z', null)]});
+    expect(cells[0]).toEqual({value: 10, state: 'partial', note: MISSING_TOTAL_NOTE});
+  });
+  it('months after the current month are waiting', () => {
+    expect(websiteNetCells(MONTHS, '2026-09', {truncated: false, orders: [o('2026-08-05T04:00:00Z', '10')]}).map((c) => c.state)).toEqual(['ok', 'ok', 'gap', 'gap']);
   });
 });

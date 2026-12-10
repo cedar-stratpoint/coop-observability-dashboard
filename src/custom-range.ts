@@ -72,25 +72,40 @@ export function parseLineItems(raw: unknown): LineItem[] {
 }
 
 export type RangeOrder = {createdAt: string | null; totalPrice: string | number | null; lineItems?: unknown};
-export type RangeMetrics = {revenue: number; orders: number; aov: number; units: number; adSpend: null; roas: null};
+export type RangeMetrics = {
+  revenue: number;
+  orders: number;
+  aov: number;
+  units: number;
+  adSpend: null;
+  roas: null;
+  /** Website only: Σ line price × quantity, before discounts (no shipping or tax). Null when an order in range has no readable line items. */
+  gross?: number | null;
+};
 
 /**
  * Website figures for a range, with the batch's definitions: revenue = Σ totalPrice,
  * AOV = revenue ÷ orders, units = Σ line quantities, top products by net
- * (discount-aware) line revenue. Null metrics when nothing falls in range, so a
+ * (discount-aware) line revenue. Gross (SALES-GN-01) = Σ line price × quantity,
+ * before discounts; unknown (null) when any order in range has no readable lines. Null metrics when nothing falls in range, so a
  * failed CRM read shows "no data" rather than a false ₱0.
  */
 export function websiteRangeMetrics(orders: RangeOrder[], range: {from: string; to: string}, limit = 6) {
   let count = 0;
   let revenue = 0;
   let units = 0;
+  let gross = 0;
+  let grossKnown = true;
   const byTitle = new Map<string, {title: string; units: number; revenue: number}>();
   for (const o of orders) {
     if (!o || !inRange(o.createdAt, range)) continue;
     count += 1;
     revenue += Number(o.totalPrice) || 0;
-    for (const li of parseLineItems(o.lineItems)) {
+    const lines = parseLineItems(o.lineItems);
+    if (lines.length === 0) grossKnown = false;
+    for (const li of lines) {
       units += li.quantity;
+      gross += li.quantity * li.unitPrice;
       const cur = byTitle.get(li.title) ?? {title: li.title, units: 0, revenue: 0};
       cur.units += li.quantity;
       cur.revenue += li.quantity * li.unitPrice - li.discount;
@@ -100,7 +115,7 @@ export function websiteRangeMetrics(orders: RangeOrder[], range: {from: string; 
   if (!count) return {metrics: null, topProducts: []};
   const rev = round2(revenue);
   return {
-    metrics: {revenue: rev, orders: count, aov: round2(rev / count), units, adSpend: null, roas: null} as RangeMetrics,
+    metrics: {revenue: rev, orders: count, aov: round2(rev / count), units, adSpend: null, roas: null, gross: grossKnown ? round2(gross) : null} as RangeMetrics,
     topProducts: [...byTitle.values()]
       .map((p) => ({...p, revenue: round2(p.revenue)}))
       .sort((x, y) => y.revenue - x.revenue)
@@ -108,7 +123,8 @@ export function websiteRangeMetrics(orders: RangeOrder[], range: {from: string; 
   };
 }
 
-export type DaySales = {day: string; revenue: number; orders: number; units: number};
+/** One PH day of marketplace sales. `revenue` is the Net; `gross` (optional, before vouchers) only where the source tells them apart (Lazada live). */
+export type DaySales = {day: string; revenue: number; orders: number; units: number; gross?: number};
 
 /**
  * Shopee/Lazada figures for a range, summed from the digest's per-PH-day series
@@ -116,6 +132,15 @@ export type DaySales = {day: string; revenue: number; orders: number; units: num
  * (older rows → still "full period only"); null when no sales fall in the range.
  * Ad spend / ROAS have no daily source, so they stay null.
  */
+/**
+ * A marketplace period's gross from its per-day rows: each day's `gross` (Lazada since 2026-12-09: Σ price before vouchers), else its
+ * revenue (Shopee's sales and older Lazada digests' Σ price are already gross). Null with no rows. Summed in cents.
+ */
+export function dailyGross(days: readonly DaySales[] | undefined): number | null {
+  if (!days?.length) return null;
+  return days.reduce((c, d) => c + Math.round((d.gross ?? d.revenue) * 100), 0) / 100;
+}
+
 export function dailyRangeMetrics(days: DaySales[] | undefined, range: {fromDay: string; toDay: string}): RangeMetrics | null | undefined {
   if (!days?.length) return undefined;
   let revenue = 0;

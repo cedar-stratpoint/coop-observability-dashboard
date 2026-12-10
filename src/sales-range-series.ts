@@ -2,7 +2,7 @@
 // The buckets come from period-rollup (the same code as the totals), so the bars add up to the page's numbers. A bucket the dates
 // cut short ("clipped") is flagged so the chart can show it as partial; each channel keeps its own status for the same reason.
 import {addDaysKey, mondayOf, rangeLabel} from './chat/range';
-import {buckets, rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RollupInput} from './period-rollup';
+import {buckets, CHANNEL_LABEL, revenueFor, rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RevenueBasis, type RollupChannel, type RollupInput} from './period-rollup';
 
 export interface SeriesBucket {
   fromDay: string;
@@ -43,4 +43,34 @@ export function buildSeries(input: Pick<RollupInput, 'fromDay' | 'toDay' | 'dige
     week: buckets(input.fromDay, input.toDay, 'week').length > MAX_WEEK_BUCKETS ? [] : make('week'),
     month: make('month'),
   };
+}
+
+export type TimeMetric = 'revenue' | 'orders' | 'aov';
+
+/**
+ * One bar of the Over time chart: the metric over the channels switched on, and whether the bar is partial and why. Partial means:
+ * the dates cut the week or month short, it reaches today (today is not finished), or a channel has no complete figures for it
+ * (a quiet Website week looks the same as an unreadable CRM, so it is marked partial rather than guessed).
+ * BHR-15: Revenue · Net takes Offline's event costs out of each bar (the bar's own days), the same as By channel; a bar with a month whose
+ * Event costs is not in yet is partial. Orders and AOV stay on the POS net.
+ */
+export function bucketValue(b: SeriesBucket, metric: TimeMetric, selected: readonly RollupChannel[], todayDay: string, basis: RevenueBasis = 'net'): {v: number | null; partial: boolean; why: string | null} {
+  const chs = b.channels.filter((c) => selected.includes(c.channel));
+  const live = chs.filter((c) => c.revenue !== null && c.orders !== null);
+  const net = metric === 'revenue' && basis === 'net';
+  const rev = live.reduce((s, c) => s + (c.revenue as number), 0);
+  const netRev = Math.round(live.reduce((s, c) => s + (revenueFor(c, 'net') as number), 0) * 100) / 100;
+  const ord = live.reduce((s, c) => s + (c.orders as number), 0);
+  const incomplete = chs.filter((c) => c.status !== 'ok' && c.status !== 'not_connected').map((c) => CHANNEL_LABEL[c.channel]);
+  // Gross sums the channels that have one. Shopee and Lazada never do yet (the note above the chart says so); a Website or Offline
+  // bucket with sales but no gross (an order without line items) makes the bar partial rather than quietly smaller.
+  const gross = metric === 'revenue' && basis === 'gross';
+  const withGross = live.filter((c) => revenueFor(c, 'gross') !== null);
+  const noGross = gross ? live.filter((c) => c.channel !== 'shopee' && c.channel !== 'lazada' && revenueFor(c, 'gross') === null).map((c) => CHANNEL_LABEL[c.channel]) : [];
+  const costsMissing = net && live.some((c) => c.eventCosts?.lines.some((l) => l.amount === null));
+  const reasons = [b.clipped ? 'your dates cut it short' : '', b.toDay >= todayDay ? 'it reaches today, which is not finished' : '', incomplete.length ? `${incomplete.join(' and ')} ${incomplete.length === 1 ? 'has' : 'have'} no complete figures` : '', noGross.length ? `${noGross.join(' and ')} ${noGross.length === 1 ? 'has' : 'have'} no gross figure` : '', costsMissing ? 'Offline event costs are not in yet' : ''].filter(Boolean);
+  const v = gross
+    ? withGross.length === 0 ? null : withGross.reduce((s, c) => s + (revenueFor(c, 'gross') as number), 0)
+    : live.length === 0 ? null : metric === 'revenue' ? netRev : metric === 'orders' ? ord : ord > 0 ? rev / ord : null;
+  return {v, partial: reasons.length > 0, why: reasons.length ? `Partial: ${reasons.join('; ')}.` : null};
 }

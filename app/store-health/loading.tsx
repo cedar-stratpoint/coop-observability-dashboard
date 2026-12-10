@@ -1,5 +1,5 @@
-import {PageSkeleton} from '@/components/analyst/page-skeleton';
+import {HealthSkeleton} from '@/components/analyst/skeletons';
 
 export default function Loading() {
-  return <PageSkeleton label="store health" />;
+  return <HealthSkeleton />;
 }

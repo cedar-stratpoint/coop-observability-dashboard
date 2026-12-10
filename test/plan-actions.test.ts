@@ -6,14 +6,15 @@ const session = vi.hoisted(() => ({email: 'a@x.com' as string | null}));
 const memberships = vi.hoisted(() => ({rows: [] as Array<{companyId: string | null; role: string; status?: string}>}));
 const rpc = vi.hoisted(() => vi.fn(async () => ({error: null as null | {message: string}})));
 const revalidatePath = vi.hoisted(() => vi.fn());
+const updateTag = vi.hoisted(() => vi.fn());
 
 vi.mock('server-only', () => ({}));
-vi.mock('next/cache', () => ({revalidatePath, unstable_cache: (f: unknown) => f}));
+vi.mock('next/cache', () => ({revalidatePath, updateTag, unstable_cache: (f: unknown) => f}));
 vi.mock('@/auth', () => ({auth: async () => (session.email ? {user: {email: session.email}, memberships: [{companyId: null, role: 'coop_admin'}]} : null)}));
 vi.mock('@/src/dev-auth', () => ({devSessionWithMemberships: () => null}));
 vi.mock('@/src/company', async () => ({...(await vi.importActual<typeof import('../src/company')>('../src/company')), fetchMemberships: async () => memberships.rows}));
 const gmv = vi.hoisted(() => vi.fn(async () => ({gmv_events: [{value: 5, state: 'ok'}], gmv_website: [{value: null, state: 'gap'}], gmv_marketplace: [{value: 1, state: 'partial'}], gmv_total: [{value: 6, state: 'partial'}]})));
-vi.mock('../src/plan-data', () => ({planClient: () => ({rpc}), getGmvActuals: gmv}));
+vi.mock('../src/plan-data', () => ({planClient: () => ({rpc}), getGmvActuals: gmv, PLAN_TAG: 'plan-report'}));
 
 import {closeMonthAction, savePlanLineAction, unlockMonthAction} from '../src/plan-actions';
 
@@ -28,6 +29,15 @@ describe('savePlanLineAction', () => {
     memberships.rows = [{companyId: 'zoomy', role: 'company_admin'}];
     expect((await savePlanLineAction(ok)).ok).toBe(true);
     expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('BHR-15: a saved line expires the PLAN_TAG cache (the Sales Offline net reads Event costs through it); the 4 event cost lines save through the same RPC', async () => {
+    updateTag.mockClear();
+    expect(await savePlanLineAction({...ok, metric: 'event_rent', amountPhp: 30_000})).toEqual({ok: true});
+    expect(rpc).toHaveBeenCalledWith('plan_set_actual', expect.objectContaining({p_metric: 'event_rent', p_amount: 30_000}));
+    expect(updateTag).toHaveBeenCalledWith('plan-report');
+    rpc.mockResolvedValueOnce({error: {message: 'event_costs_split'}});
+    expect(await savePlanLineAction({...ok, metric: 'event_costs'})).toEqual({ok: false, error: expect.stringMatching(/follows its 4 lines/)});
   });
 
   it.each([
@@ -93,6 +103,34 @@ describe('savePlanLineAction', () => {
   it('a closed month is reported in words', async () => {
     rpc.mockResolvedValue({error: {message: 'month_closed'}});
     expect(((await savePlanLineAction(ok)) as {error: string}).error).toMatch(/closed/);
+  });
+
+  describe('BHR-10: overrides of the synced GMV channels', () => {
+    it('an editor saves a channel override and clears one (null) through the same RPC', async () => {
+      expect(await savePlanLineAction({...ok, metric: 'gmv_marketplace', amountPhp: 86300})).toEqual({ok: true});
+      expect(rpc).toHaveBeenLastCalledWith('plan_set_actual', expect.objectContaining({p_metric: 'gmv_marketplace', p_amount: 86300, p_expected: null}));
+      expect(await savePlanLineAction({...ok, metric: 'gmv_events', amountPhp: null, expected: 55100})).toEqual({ok: true});
+      expect(rpc).toHaveBeenLastCalledWith('plan_set_actual', expect.objectContaining({p_metric: 'gmv_events', p_amount: null, p_expected: 55100}));
+      expect(revalidatePath).toHaveBeenCalledWith('/health-report');
+    });
+    it('a negative override and any computed line are refused before the RPC', async () => {
+      rpc.mockClear();
+      expect(await savePlanLineAction({...ok, metric: 'gmv_website', amountPhp: -1})).toEqual({ok: false, error: "This line can't be below zero."});
+      for (const metric of ['gmv_total', 'cogs', 'cm1', 'cm2', 'ads', 'cm3', 'overhead', 'ebitda']) expect(await savePlanLineAction({...ok, metric, amountPhp: 1}), metric).toEqual({ok: false, error: 'Unknown line.'});
+      expect(rpc).not.toHaveBeenCalled();
+    });
+    it('a reader cannot save an override', async () => {
+      memberships.rows = [{companyId: 'zoomy', role: 'analyst'}];
+      expect((await savePlanLineAction({...ok, metric: 'gmv_marketplace', amountPhp: 1})).ok).toBe(false);
+      expect(rpc).not.toHaveBeenCalled();
+    });
+    it('the refusals use the override words: closed month (named), stale value', async () => {
+      rpc.mockResolvedValue({error: {message: 'month_closed'}});
+      expect(await savePlanLineAction({...ok, month: '2026-10-01', metric: 'gmv_marketplace', amountPhp: 1})).toEqual({ok: false, error: "Oct'26 is closed. Unlock it to change this number."});
+      rpc.mockResolvedValue({error: {message: 'stale_value'}});
+      expect(await savePlanLineAction({...ok, metric: 'gmv_marketplace', amountPhp: 1, expected: 5})).toEqual({ok: false, error: 'Someone changed this number while you were typing. It now shows their value; type yours again to replace it.'});
+      expect(revalidatePath).toHaveBeenCalledWith('/health-report');
+    });
   });
 });
 

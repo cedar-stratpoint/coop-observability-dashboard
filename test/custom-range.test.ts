@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {periodDays, resolveCustomRange, websiteRangeMetrics, inRange, dailyRangeMetrics} from '../src/custom-range';
+import {periodDays, resolveCustomRange, websiteRangeMetrics, inRange, dailyRangeMetrics, dailyGross} from '../src/custom-range';
 
 // A period on PHT midnights (how the scheduled digest writes windows) and one on
 // UTC midnights (how older archive rows were written — starts 08:00 PHT).
@@ -67,8 +67,21 @@ describe('websiteRangeMetrics (mirrors the batch sales.js formulas)', () => {
 
   it('computes revenue, orders, AOV = revenue ÷ orders, units', () => {
     expect(websiteRangeMetrics(orders, range).metrics).toEqual({
-      revenue: 515.5, orders: 2, aov: 257.75, units: 4, adSpend: null, roas: null,
+      revenue: 515.5, orders: 2, aov: 257.75, units: 4, adSpend: null, roas: null, gross: 550.5,
     });
+  });
+
+  it('gross = line price x quantity before discounts; revenue (net) stays the summed totalPrice', () => {
+    const m = websiteRangeMetrics(orders, range).metrics!;
+    expect(m.gross).toBe(550.5); // 2x150 + 1x100 + 1x150.50
+    expect(m.revenue).toBe(515.5);
+  });
+
+  it('gross is unknown (null), never a silent 0, when an order in range has no readable line items', () => {
+    const noLines = [...orders, {createdAt: '2026-09-22T05:00:00Z', totalPrice: '200', lineItems: 'not json'}];
+    const m = websiteRangeMetrics(noLines, range).metrics!;
+    expect(m.gross).toBeNull();
+    expect(m.revenue).toBe(715.5);
   });
 
   it('ranks top products by net (discount-aware) revenue', () => {
@@ -107,5 +120,15 @@ describe('dailyRangeMetrics', () => {
   it('null when no sales fall in the range; undefined when the period has no series', () => {
     expect(dailyRangeMetrics([{day: '2026-09-26', revenue: 149, orders: 1, units: 1}], {fromDay: '2026-09-22', toDay: '2026-09-23'})).toBeNull();
     expect(dailyRangeMetrics(undefined, {fromDay: '2026-09-22', toDay: '2026-09-23'})).toBeUndefined();
+  });
+});
+
+describe('dailyGross: a marketplace week gross from its per-day rows', () => {
+  it('sums each day gross, falling back to revenue on days without one (older digests: revenue is price)', () => {
+    expect(dailyGross([{day: '2026-12-07', revenue: 285.2, gross: 310, orders: 1, units: 2}, {day: '2026-12-08', revenue: 100, orders: 1, units: 1}])).toBe(410);
+  });
+  it('is null when there are no per-day rows', () => {
+    expect(dailyGross(undefined)).toBeNull();
+    expect(dailyGross([])).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {buckets, dayRuns, rollupChannels, type RollupChannel, type RollupInput} from '../src/period-rollup';
+import {buckets, dayRuns, grossGapNotes, revenueFor, rollupChannels, type RollupChannel, type RollupInput} from '../src/period-rollup';
 import {line, mkOrder} from './support/skill-eval-fixtures';
 import {cmp, digestRow, phMidnight, series, SEPTEMBER_EXPECTED, SEPTEMBER_ROWS} from './support/channel-report-fixture';
 
@@ -19,7 +19,7 @@ describe('F.6 test 1: overlapping digests, newest wins per channel and day, noth
     expect(one({fromDay: '2026-09-21', toDay: '2026-09-27', digests}, 'lazada')).toMatchObject({revenue: 11200, orders: 28});
   });
   it('a covered day with no sales is a zero, not a gap', () => {
-    expect(one({fromDay: '2026-09-15', toDay: '2026-09-15'}, 'shopee')).toEqual({channel: 'shopee', revenue: 0, orders: 0, units: 0, aov: null, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 1 to Sep 27, 2026 (every day covered).']});
+    expect(one({fromDay: '2026-09-15', toDay: '2026-09-15'}, 'shopee')).toEqual({channel: 'shopee', revenue: 0, orders: 0, units: 0, aov: null, gross: 0, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 1 to Sep 27, 2026 (every day covered).']});
   });
 });
 
@@ -75,7 +75,7 @@ describe('F.6 test 4: gaps and windows from before `daily` existed', () => {
       digestRow(phMidnight('2026-09-08'), phMidnight('2026-09-15'), '2026-09-15T01:00:00.000Z', {daily: {shopee: []}}),
       digestRow(phMidnight('2026-09-05'), phMidnight('2026-09-12'), '2026-09-12T01:00:00.000Z', {comparison: {shopee: cmp(2000, 4, 6)}}),
     ];
-    expect(one({fromDay: '2026-09-08', toDay: '2026-09-14', digests, channels: ['shopee']}, 'shopee')).toEqual({channel: 'shopee', revenue: 0, orders: 0, units: 0, aov: null, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 8 to Sep 14, 2026 (every day covered).']});
+    expect(one({fromDay: '2026-09-08', toDay: '2026-09-14', digests, channels: ['shopee']}, 'shopee')).toEqual({channel: 'shopee', revenue: 0, orders: 0, units: 0, aov: null, gross: 0, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 8 to Sep 14, 2026 (every day covered).']});
   });
   it('overlapping pre-daily windows are never summed', () => {
     const digests = [
@@ -93,8 +93,8 @@ describe('F.6 test 5: a month-boundary order at 23:59 PH', () => {
     const [sep, oct] = rollupChannels(input({fromDay: '2026-09-01', toDay: '2026-10-31', channels: ['website', 'offline'], granularity: 'month', website, offline}));
     expect([sep.label, oct.label]).toEqual(['Sep 1 to Sep 30, 2026', 'Oct 1 to Oct 31, 2026']);
     expect(sep.channels).toEqual([
-      {channel: 'website', revenue: 300, orders: 1, units: null, aov: 300, status: 'ok', notes: ['Website: live CRM orders as of Oct 7, 2026 14:05 (PH time).', 'Website: units unknown (CRM orders carry no line items).']},
-      {channel: 'offline', revenue: 100, orders: 1, units: 1, aov: 100, status: 'ok', notes: []},
+      {channel: 'website', revenue: 300, orders: 1, units: null, aov: 300, gross: null, status: 'ok', notes: ['Website: live CRM orders as of Oct 7, 2026 14:05 (PH time).', 'Website: units unknown (CRM orders carry no line items).']},
+      {channel: 'offline', revenue: 100, orders: 1, units: 1, aov: 100, gross: 100, status: 'ok', notes: []},
     ]);
     expect(oct.channels.map((c) => c.revenue)).toEqual([400, 200]);
   });
@@ -104,8 +104,8 @@ describe('F.6 test 6: one month against a hand-computed total (the golden "Septe
   it('September 2026 per channel from the PROD-shaped digests', () => {
     const [b] = rollupChannels(input({}));
     expect(b.channels).toEqual([
-      {channel: 'shopee', ...SEPTEMBER_EXPECTED.shopee, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
-      {channel: 'lazada', ...SEPTEMBER_EXPECTED.lazada, status: 'ok', notes: ['Lazada: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
+      {channel: 'shopee', ...SEPTEMBER_EXPECTED.shopee, gross: SEPTEMBER_EXPECTED.shopee.revenue, status: 'ok', notes: ['Shopee: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
+      {channel: 'lazada', ...SEPTEMBER_EXPECTED.lazada, gross: SEPTEMBER_EXPECTED.lazada.revenue, status: 'ok', notes: ['Lazada: per-day sales from digests Sep 1 to Sep 27, 2026; Sep 21 to Sep 27, 2026; Sep 28 to Oct 4, 2026 (every day covered).']},
     ]);
   });
 });
@@ -124,5 +124,65 @@ describe('edges', () => {
     expect(buckets('2026-09-15', '2026-11-10', 'month')).toEqual([['2026-09-15', '2026-09-30'], ['2026-10-01', '2026-10-31'], ['2026-11-01', '2026-11-10']]);
     expect(buckets('2026-08-31', '2026-09-13', 'week')).toEqual([['2026-08-31', '2026-09-06'], ['2026-09-07', '2026-09-13']]);
     expect(dayRuns(['2026-09-03', '2026-09-01', '2026-09-02', '2026-09-05'])).toBe('Sep 1 to Sep 3, 2026; Sep 5, 2026');
+  });
+});
+
+describe('SALES-GN-01: gross next to net (revenue)', () => {
+  const disc = (id: string, at: string, subtotal: number, discount: number, status = 'completed') => ({...mkOrder(id, at, [line('P1', 'A', 1, subtotal)], {status}), subtotal, discount, total: subtotal - discount});
+  const offline = {orders: [disc('a', '2026-09-02T02:00:00Z', 500, 50), disc('b', '2026-09-03T02:00:00Z', 300, 0), disc('v', '2026-09-04T02:00:00Z', 900, 100, 'voided')], dataFrom: '2026-09-01', dataTo: '2026-09-30'};
+  const lines = (arr: object[]) => JSON.stringify(arr);
+  const website = {orders: [
+    {createdAt: '2026-09-02T02:00:00Z', totalPrice: '380', lineItems: lines([{title: 'Beef', quantity: 2, price: '150', total_discount: '20'}, {title: 'Grass', quantity: 1, price: '100'}])},
+    {createdAt: '2026-09-09T02:00:00Z', totalPrice: '135.5', lineItems: lines([{title: 'Grass', quantity: 1, price: '150.50', discount_allocations: [{amount: '15'}]}])},
+  ], asOf: '2026-10-07T06:05:00Z'};
+  const all = (over: Partial<RollupInput> = {}) => rollupChannels(input({channels: ['shopee', 'lazada', 'website', 'offline'], website, offline, ...over}));
+
+  it('Offline gross = summed POS subtotal of non-voided orders; Website gross = line price x quantity', () => {
+    const [b] = all();
+    const by = Object.fromEntries(b.channels.map((c) => [c.channel, c]));
+    expect(by.offline).toMatchObject({revenue: 750, gross: 800});
+    expect(by.website).toMatchObject({revenue: 515.5, gross: 550.5});
+  });
+  it('Shopee and Lazada gross is their stored revenue (their own sales totals; owner 2026-12-04 / 12-07)', () => {
+    for (const granularity of ['total', 'week', 'month'] as const)
+      for (const b of all({granularity}))
+        for (const ch of ['shopee', 'lazada'] as const) {
+          const c = b.channels.find((x) => x.channel === ch)!;
+          expect(c.gross).toBe(c.revenue);
+        }
+    expect(all()[0].channels.find((c) => c.channel === 'lazada')!.gross).toBe(SEPTEMBER_EXPECTED.lazada.revenue);
+  });
+  it('negative: Net equals today\'s revenue for every channel, in every bucket and granularity', () => {
+    for (const granularity of ['total', 'week', 'month'] as const) {
+      const withGross = all({granularity});
+      for (const b of withGross) for (const c of b.channels) expect(revenueFor(c, 'net')).toBe(c.revenue);
+    }
+    // and today's figures themselves did not move: the golden September numbers still hold
+    const [b] = all();
+    expect(b.channels.find((c) => c.channel === 'shopee')!.revenue).toBe(SEPTEMBER_EXPECTED.shopee.revenue);
+    expect(b.channels.find((c) => c.channel === 'lazada')!.revenue).toBe(SEPTEMBER_EXPECTED.lazada.revenue);
+  });
+  it('gross buckets add up to the gross total (weeks and months)', () => {
+    const total = all()[0].channels;
+    for (const granularity of ['week', 'month'] as const) {
+      const bs = all({granularity});
+      for (const ch of ['website', 'offline'] as const) {
+        const sum = bs.reduce((s, b) => s + (b.channels.find((c) => c.channel === ch)!.gross ?? 0), 0);
+        expect(Math.round(sum * 100) / 100).toBe(total.find((c) => c.channel === ch)!.gross);
+      }
+    }
+  });
+  it('a website order without readable lines makes that bucket\'s gross unknown, not a smaller number', () => {
+    const w = {...website, orders: [...website.orders, {createdAt: '2026-09-03T02:00:00Z', totalPrice: '99'}]};
+    const weeks = all({website: w, granularity: 'week'});
+    const gross = weeks.map((b) => b.channels.find((c) => c.channel === 'website')!.gross);
+    expect(gross[0]).toBeNull(); // Sep 1 to Sep 6 has the unreadable order
+    expect(gross[1]).toBe(150.5); // Sep 7 to Sep 13 is fine
+  });
+  it('gap notes: only a channel with revenue but no gross says so; a channel with revenue but no gross says so', () => {
+    const [b] = all({website: {...website, orders: [{createdAt: '2026-09-03T02:00:00Z', totalPrice: '99'}]}});
+    expect(grossGapNotes(b.channels)).toEqual(['Website gross: not available for these dates (some orders have no line items).']);
+    expect(grossGapNotes(b.channels.filter((c) => c.channel === 'offline'))).toEqual([]);
+    expect(grossGapNotes([{channel: 'lazada', revenue: 1, gross: 1}])).toEqual([]);
   });
 });
