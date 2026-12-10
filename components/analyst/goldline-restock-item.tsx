@@ -296,7 +296,7 @@ export function GoldlineRestockItem({ data }: { data: RestockItemViewData }) {
 
           <div
             className={cn(
-              "grid gap-6",
+              "grid items-start gap-6",
               !store && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]",
             )}
           >
