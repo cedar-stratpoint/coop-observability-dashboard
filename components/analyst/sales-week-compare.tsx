@@ -9,7 +9,7 @@ import {useState, type ReactNode} from 'react';
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
 import {GROSS_HINT, NET_HINT_WEEK} from './revenue-basis-switch';
-import {LazadaRevenueTip} from './lazada-revenue-breakdown';
+import {LazadaGrossTip, LazadaNetTip} from './lazada-revenue-breakdown';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {CHANNEL_META, peso} from './sales-channel-meta';
 import {barHeightPct, COMPARE_MEASURES, compareGroups, missingNotes, type CompareBar, type CompareMeasure, type RevenueView} from '../../src/sales-week-compare';
@@ -109,11 +109,13 @@ export function SalesWeekCompare({series, selected, notes: extra = [], period = 
   const netHint = hintExtra ?? NET_HINT_WEEK;
   const hint = isRevenue ? (view === 'gross' ? GROSS_HINT : view === 'net' ? netHint : `${GROSS_HINT} ${netHint}`) : HINTS[measure];
 
-  /** The ⓘ beside a value: Lazada's gross-to-net breakdown, Offline's net after event costs. */
+  /** The ⓘ beside a value: Lazada's gross and its net (payout) breakdowns, Offline's net after event costs. */
   const tipFor = (c: WeekChannel, bar: CompareBar) => {
     if (!isRevenue || bar.value == null) return null;
-    if (c === 'lazada' && lazada?.revenue != null && lazada.gross != null && (view !== 'both' || bar.kind === 'net'))
-      return <LazadaRevenueTip gross={lazada.gross} net={lazada.revenue} basis={bar.kind === 'gross' ? 'gross' : 'net'} />;
+    // Lazada: Gross and Net each get their own ⓘ (owner 2026-12-10), on whichever bar shows that basis.
+    if (c === 'lazada' && lazada?.revenue != null && lazada.gross != null) {
+      return bar.kind === 'gross' ? <LazadaGrossTip gross={lazada.gross} listPrice={lazada.listPrice} /> : <LazadaNetTip gross={lazada.gross} net={lazada.revenue} fees={lazada.fees} />;
+    }
     if (c === 'offline' && bar.kind === 'net' && offline?.revenue != null && offline.eventCosts) return <OfflineNetTip posNet={offline.revenue} costs={offline.eventCosts} />;
     return null;
   };
