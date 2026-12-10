@@ -5,7 +5,8 @@
 // Revenue has Both (default: gross light + net solid, side by side) | Gross | Net, one scale for every bar. Each group shows its change
 // vs the week before. The channel filter dims the other groups instead of removing them. Every figure comes from the same 5-week series
 // as the KPI tiles (src/sales-week.ts), so Σ Net here = the Net tile.
-import {useState} from 'react';
+import {useState, type ReactNode} from 'react';
+import {SegmentedControl} from './segmented-control';
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
 import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
@@ -26,32 +27,57 @@ const HINTS: Record<Exclude<CompareMeasure, 'revenue'>, string> = {
 const fmt = (m: CompareMeasure, n: number) => (m === 'roas' ? `${n.toFixed(2)}×` : m === 'revenue' || m === 'aov' || m === 'adSpend' ? peso(n) : n.toLocaleString('en-PH'));
 
 /** "▲ 12%" in the status colour, or a blank line of the same height. */
-function Change({pct}: {pct: number | null}) {
+function Change({pct, before}: {pct: number | null; before: string}) {
   if (pct == null) return <span aria-hidden>&nbsp;</span>;
   const flat = Math.abs(pct) < 0.5;
   const up = pct > 0;
   return (
     <span className="font-semibold tabular-nums" style={{color: flat ? undefined : up ? 'var(--status-good)' : 'var(--status-crit)'}}>
-      <span className="sr-only">{flat ? 'No change' : up ? 'Up' : 'Down'} vs the week before: </span>
+      <span className="sr-only">{flat ? 'No change' : up ? 'Up' : 'Down'} vs {before}: </span>
       <span aria-hidden>{flat ? '±' : up ? '▲' : '▼'} </span>
       {Math.abs(pct).toFixed(0)}%
     </span>
   );
 }
 
-export function SalesWeekCompare({series, selected}: {series: WeekSlot[]; /** The channel filter: the other channels' groups dim. */ selected: readonly WeekChannel[]}) {
+/** The range view's "Over time" chart (SALES-WEEK-01 W6): Revenue, Orders or AOV per week or month inside the dates. */
+export type OverTime = (measure: TimeMeasure, basis: 'gross' | 'net') => ReactNode;
+type TimeMeasure = 'revenue' | 'orders' | 'aov';
+const TIME_MEASURES: readonly CompareMeasure[] = ['revenue', 'orders', 'aov'];
+
+export function SalesWeekCompare({series, selected, notes: extra = [], period = 'week', hint: hintExtra, overTime}: {
+  series: WeekSlot[];
+  /** The channel filter: the other channels' groups dim. */
+  selected: readonly WeekChannel[];
+  /** Extra muted lines under the chart (e.g. Shopee's daily report vs the digest, ad windows used). */
+  notes?: readonly string[];
+  /** What the chart covers: one week, or the picked dates (words in the notes and the screen-reader change). */
+  period?: 'week' | 'span';
+  /** Replaces the Net hint (the range view's own wording). */
+  hint?: string;
+  /** When given, a By channel | Over time switch shows this instead of the bars. */
+  overTime?: OverTime;
+}) {
   const [measure, setMeasure] = useState<CompareMeasure>('revenue');
   const [view, setView] = useState<RevenueView>('both');
+  const [mode, setMode] = useState<'channel' | 'time'>('channel');
+  const timeMode = Boolean(overTime) && mode === 'time';
+  const measures = timeMode ? COMPARE_MEASURES.filter((m) => TIME_MEASURES.includes(m.key)) : COMPARE_MEASURES;
+  // Over time draws one bar per week: Both reads as Net there, and an ad measure as Revenue (ads come per export window, not per week).
+  const shownMeasure: CompareMeasure = timeMode && !TIME_MEASURES.includes(measure) ? 'revenue' : measure;
+  const timeBasis: 'gross' | 'net' = view === 'gross' ? 'gross' : 'net';
   const {groups, max} = compareGroups(series, measure, view);
+  const words = period === 'week' ? {now: 'this week', before: 'the week before'} : {now: 'in these dates', before: 'the span before'};
   const cur = series[series.length - 1]?.metrics ?? null;
   const isRevenue = measure === 'revenue';
   const showLabels = isRevenue && view === 'both';
-  const notes = missingNotes(groups, measure, {websiteGross: 'could not read the week’s website orders'});
+  const notes = missingNotes(groups, measure, {websiteGross: period === 'week' ? 'could not read the week’s website orders' : 'could not read the website orders', period: words.now});
   // BHR-15: Offline's Net is after event costs; its breakdown ⓘ and the "not in yet" note go with a Net bar.
   const offline = cur?.channels.offline ?? null;
   const offlineCosts = isRevenue && view !== 'gross' && selected.includes('offline') && offline?.revenue != null ? (offline.eventCosts ?? null) : null;
   const lazada = cur?.channels.lazada ?? null;
-  const hint = isRevenue ? (view === 'gross' ? GROSS_HINT : view === 'net' ? NET_HINT_WEEK : `${GROSS_HINT} ${NET_HINT_WEEK}`) : HINTS[measure];
+  const netHint = hintExtra ?? NET_HINT_WEEK;
+  const hint = isRevenue ? (view === 'gross' ? GROSS_HINT : view === 'net' ? netHint : `${GROSS_HINT} ${netHint}`) : HINTS[measure];
 
   /** The ⓘ beside a value: Lazada's gross-to-net breakdown, Offline's net after event costs. */
   const tipFor = (c: WeekChannel, bar: CompareBar) => {
@@ -71,25 +97,41 @@ export function SalesWeekCompare({series, selected}: {series: WeekSlot[]; /** Th
         <div className="flex max-w-full flex-wrap items-center gap-2 md:ml-auto">
           {/* Measure tabs: scroll inside the card on a phone rather than wrapping or widening the page. */}
           <div role="group" aria-label="Measure" className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {COMPARE_MEASURES.map((m) => (
+            {measures.map((m) => (
               <button
                 key={m.key}
                 type="button"
-                aria-pressed={measure === m.key}
+                aria-pressed={shownMeasure === m.key}
                 onClick={() => setMeasure(m.key)}
                 className={cn(
                   'h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] max-md:h-11',
-                  measure === m.key ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
+                  shownMeasure === m.key ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {m.label}
               </button>
             ))}
           </div>
-          {isRevenue && <RevenueBasisSwitch value={view} onChange={setView} notes={[]} withBoth />}
+          {shownMeasure === 'revenue' && (timeMode ? <RevenueBasisSwitch value={timeBasis} onChange={setView} notes={[]} /> : <RevenueBasisSwitch value={view} onChange={setView} notes={[]} withBoth />)}
+          {overTime && (
+            <SegmentedControl
+              options={[
+                {value: 'channel', label: 'By channel'},
+                {value: 'time', label: 'Over time'},
+              ]}
+              value={mode}
+              onChange={setMode}
+              ariaLabel="View"
+              touch
+            />
+          )}
         </div>
       </div>
 
+      {timeMode && overTime ? (
+        overTime(shownMeasure as TimeMeasure, timeBasis)
+      ) : (
+      <>
       <div className="grid grid-cols-4 gap-6 max-md:grid-cols-2 max-md:gap-x-4 max-md:gap-y-6">
         {groups.map((g) => {
           const meta = CHANNEL_META[g.channel];
@@ -136,15 +178,17 @@ export function SalesWeekCompare({series, selected}: {series: WeekSlot[]; /** Th
                 <span className="truncate">{meta.label}</span>
               </div>
               <p className="mt-0.5 min-h-5 text-center text-[13px]">
-                <Change pct={g.change} />
+                <Change pct={g.change} before={words.before} />
               </p>
             </div>
           );
         })}
       </div>
 
-      {notes.length > 0 && <p className="mt-4 text-[12px] leading-snug text-muted-foreground">{notes.join(' ')}</p>}
+      {(notes.length > 0 || extra.length > 0) && <p className="mt-4 text-[12px] leading-snug text-muted-foreground">{[...notes, ...extra].join(' ')}</p>}
       <OfflineNetNote costs={offlineCosts} />
+      </>
+      )}
     </section>
   );
 }

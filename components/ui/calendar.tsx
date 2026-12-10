@@ -3,6 +3,7 @@
 import {useState} from 'react';
 import {ChevronDown, ChevronLeft, ChevronRight} from 'lucide-react';
 import {cn} from '@/lib/utils';
+import {openingMonth} from '@/src/calendar-month';
 
 export interface DateRange {
   start: string | null; // YYYY-MM-DD
@@ -45,8 +46,8 @@ function monthGrid(year: number, month: number, weekStartsOn: WeekStart): {leadi
  */
 export function Calendar({value, onChange, min, max, allowFuture = false, weekStartsOn = 0, onMonthChange}: {value: DateRange; onChange: (next: DateRange) => void; min?: string; max?: string; allowFuture?: boolean; weekStartsOn?: WeekStart; /** The month on screen (0-based month), when it changes. */ onMonthChange?: (year: number, month: number) => void}) {
   const today = todayYmd();
-  const anchor = value.end ?? value.start ?? min ?? today;
-  const [ay, am] = anchor.split('-').map(Number);
+  // Opens on the picked range's end, else today's month (inside min..max), never on the first month with data (src/calendar-month.ts).
+  const [ay, am] = openingMonth(value, {today, min, max}).split('-').map(Number);
   const [view, setViewState] = useState<{y: number; m: number}>({y: ay, m: am - 1});
   const [mode, setMode] = useState<'days' | 'months' | 'years'>('days');
   const [ty] = today.split('-').map(Number);

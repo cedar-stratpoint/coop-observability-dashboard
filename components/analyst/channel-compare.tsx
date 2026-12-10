@@ -57,7 +57,7 @@ function ChannelDetail({channel, row}: {channel: Channel; row: DigestArchiveRow}
 }
 
 // ── the unified overview ─────────────────────────────────────────────────────────
-export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; /** The selected week and the 4 before it, oldest first (src/sales-week.ts): one source for the tiles and the chart. */ series: WeekSlot[]; initialChannels: Channel[]; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
+export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync, shopeeNote = null, bounds}: {brief: AnalystBrief; /** First day with data and today, for the Period menu's "Custom range…" calendar. */ bounds?: {min: string; max: string}; /** Shopee's daily report vs the published digest, when they differ: a muted note under Compare channels. */ shopeeNote?: string | null; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; /** The selected week and the 4 before it, oldest first (src/sales-week.ts): one source for the tiles and the chart. */ series: WeekSlot[]; initialChannels: Channel[]; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   // The card is about the data as a whole (every missing day), not the week on screen.
   const syncView = sync.status;
@@ -79,6 +79,7 @@ export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync
       channel={choiceFor(selected)}
       onChannel={chooseChannel}
       shopeeBehind={Boolean(behindTag(syncView))}
+      bounds={bounds}
     />
   );
 
@@ -106,7 +107,7 @@ export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync
       <SalesWeekTiles series={series} channels={selected} channelLabel={single ? CHANNEL_META[single].label : null} />
 
       {/* Compare channels, full width under the tiles: a vertical bar chart, other channels dimmed (SALES-WEEK-01 W4) */}
-      <SalesWeekCompare series={series} selected={selected} />
+      <SalesWeekCompare series={series} selected={selected} notes={shopeeNote && selected.includes('shopee') ? [shopeeNote] : []} />
 
       {/* Sales per ₱1 of ads · Top products · Actions (SALES-WEEK-01 W5) */}
       <SalesWeekLower row={row} series={series} selected={selected} />
