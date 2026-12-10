@@ -186,7 +186,7 @@ export function SalesWeekBar({weeks, current, currentLabel, channel, onChannel, 
             render={<button type="button" />}
             className={cn(
               PRESS,
-              'inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium text-muted-foreground hover:text-foreground data-checked:bg-foreground data-checked:text-background data-checked:hover:text-background',
+              'inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium text-muted-foreground hover:text-foreground data-checked:bg-accent data-checked:font-semibold data-checked:text-accent-foreground data-checked:ring-[1.5px] data-checked:ring-inset data-checked:ring-primary data-checked:hover:text-accent-foreground',
             )}
           >
             {c.label}
