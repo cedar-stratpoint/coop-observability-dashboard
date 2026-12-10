@@ -685,7 +685,8 @@ function StockLine({r, all}: {r: BoardRow; all: boolean}) {
   const lasts = lastsLabel(r.coverDays);
   const at = all && r.storesNeeding > 0 && r.storesCounted > 0 ? ` at ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store' : 'stores'}` : '';
   const stores = '';
-  const transit = r.inTransit ? <span className="font-normal text-muted-foreground" title={`${r.inTransit.qty} on the way, arriving ${fmtDay(r.inTransit.arrivesOn)}`}> · +{r.inTransit.qty} by {fmtDay(r.inTransit.arrivesOn)}</span> : null;
+  // No arrival estimate (Dec 10): what's on the way counts until the store's next count records it.
+  const transit = r.inTransit ? <span className="font-normal text-muted-foreground" title={`${r.inTransit.qty} on the way, until the store's next count records it`}> · +{r.inTransit.qty} on the way</span> : null;
   switch (r.status) {
     case 'out':
       return <Exception tone="var(--status-crit)">{at ? `Out${at}` : 'Out of stock'}{transit}</Exception>;

@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Purchase-order lines lock only once received; "on the way" without a date (Dec 10)
+
+Found while porting the placeholder-supply removal to prod. With no arrival estimate a shipment's arrival is its sent day,
+so a PO line would have locked the moment it was sent (it locked at its estimated arrival). It now locks only once what
+arrived is recorded. An Inventory row's "+5 by Dec 4" (an arrival date) reads "+5 on the way".
+
 ## Unreleased — Product chart: hover the bar or the line for just its value (Dec 10)
 
 Owner: "the hover isn't saying whether it's the bar or the line's. Keep this hover for both but allow individual hover on
