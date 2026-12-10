@@ -15,6 +15,7 @@ import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {channelsFor, choiceFor, type ChannelChoice, type WeekOption} from '../../src/sales-week-nav';
 import {SalesWeekBar} from './sales-week-bar';
+import {SalesPendingArea} from './sales-nav-pending';
 import {SalesWeekTiles} from './sales-week-tiles';
 import {SalesWeekCompare} from './sales-week-compare';
 import {SalesWeekLower} from './sales-week-lower';
@@ -90,7 +91,9 @@ export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync
     return (
       <div className="w-full px-6 py-8 md:px-10 lg:px-12 max-md:px-4 max-md:py-6">
         {weekBar}
-        <p className="text-muted-foreground">No data for this window — check the batch job.</p>
+        <SalesPendingArea>
+          <p className="text-muted-foreground">No data for this window — check the batch job.</p>
+        </SalesPendingArea>
       </div>
     );
   }
@@ -100,6 +103,7 @@ export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync
       {/* sticky filter bar — ‹ Week › · one channel (SALES-WEEK-01 W1); it names the week, so the old heading and back arrow went */}
       {weekBar}
 
+      <SalesPendingArea>
       {/* one-line Shopee sync strip: loaded through · steps · Sync now (SALES-WEEK-01 W2) */}
       {selected.includes('shopee') && syncView && cardVisible(syncView, sync.now) && <ShopeeSyncStrip status={syncView} now={sync.now} refresh={sync.refresh} />}
 
@@ -118,6 +122,7 @@ export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync
           <ChannelDetail channel={single} row={row} />
         </div>
       )}
+      </SalesPendingArea>
     </div>
   );
 }

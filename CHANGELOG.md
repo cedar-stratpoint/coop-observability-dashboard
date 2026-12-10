@@ -8,6 +8,26 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.43.2 (2026-12-10): Sales shows when new dates load; Custom range under All time; week view's Lazada Gross / Net live (prod release)
+
+Ships the two entries below (loading fix: !339 develop, !340 staging; Lazada live on the week view: !342 develop, !343 staging).
+
+## Unreleased — Sales week view: Lazada Gross / Net live from the API, like custom dates (Dec 10)
+
+Owner 2026-12-10: "ung nov 30 to dec 6 same ung gross and net ng lazada pero pag custom day sa picker lumalabas ung totoong gross and net".
+The week view took Lazada from the weekly digest; digests built before the backend formula change (coop-pipeline #54/#55) carry the old
+revenue (= price) and no per-day gross, so Gross fell back to revenue and equalled Net, while custom dates read Lazada live. The week view
+now reads Lazada live for its 5 weeks (one `getLazadaLive` call, the custom-dates reader) and uses it for any week the live days cover;
+the digest stays the fallback, and ads/ROAS stay from the digest. Plan: `knowledge/tasks/2026-12-10-week-view-lazada-live-plan.md`.
+
+## Unreleased — Sales: loading indicator on every period change; Custom range under All time (Dec 10)
+
+Owner 2026-12-10: changing the picker loaded new data with "wala man lang icon or indication", and "Custom range" sat at the very bottom of
+the Period menu. Every Period / Week change (menu, ‹ ›, calendar) now runs inside a React transition (`components/analyst/
+sales-nav-pending.tsx`): the Period button's calendar icon becomes a spinner, the page below fades (after 120ms, so fast loads don't
+flicker) and is announced as loading; the old figures stay until the new ones arrive. The menu now reads All time · Custom range… · the
+dates on screen, pinned at the top while the weeks scroll under them; Custom range… uses the normal item colour (it looked disabled).
+
 ## v1.43.1 (2026-12-10): Compare channels switches match the Revenue tabs on PROD (prod release)
 
 Ships the entry below (!335 develop, !336 staging): v1.43.0 looked right on staging only, because the shared SegmentedControl there carries

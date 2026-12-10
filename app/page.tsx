@@ -1,3 +1,5 @@
+import {getLazadaLive} from '@/src/lazada-live-data';
+import {SalesNavProvider} from '@/components/analyst/sales-nav-pending';
 import {getDigests} from '@/src/data';
 import {requireZoomyData} from '@/src/active-context';
 import {getBrief} from '@/src/salesSignals';
@@ -16,7 +18,7 @@ import type {DailyProgress} from '@/src/pos-target-types';
 import {crmConfigured, getCrmOrders} from '@/src/crm-data';
 import {getEventCostRows} from '@/src/plan-data';
 import {firstDigestDay, isRangeRequest} from '@/src/sales-range';
-import {phDay} from '@/src/custom-range';
+import {periodDays, phDay} from '@/src/custom-range';
 import {loadSalesRange} from '@/src/sales-range-load';
 import {SalesRangeView} from '@/components/analyst/sales-range-view';
 import {getMarketplaceDaily} from '@/src/marketplace-daily-data';
@@ -46,15 +48,20 @@ async function offlineKpis(): Promise<SalesKpis | null> {
 
 // The week view's sources, each read ONCE for the 5 weeks it shows (src/sales-week.ts builds every week from them). Fail-soft per source:
 // POS orders null = Offline left out; event costs null = Offline Net is the POS net; CRM null = Website gross "—".
-async function weekSources(): Promise<WeekSources> {
+// Lazada is read live for the 5 weeks shown (fromDay..toDay, clamped to today), the same reader as custom dates, so a week and a custom
+// range of the same days agree (owner 2026-12-10); null (not configured, API down) leaves the digests in charge.
+async function weekSources(lazadaDays: {fromDay: string; toDay: string}): Promise<WeekSources> {
   const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
-  const [daily, posOrders, eventCostRows, websiteOrders] = await Promise.all([
+  const toDay = lazadaDays.toDay < phDay(Date.now()) ? lazadaDays.toDay : phDay(Date.now());
+  const [daily, posOrders, eventCostRows, websiteOrders, lazada] = await Promise.all([
     soft(getMarketplaceDaily()),
     soft(getPosOrders()),
     soft(getEventCostRows()),
     crmConfigured() ? soft(getCrmOrders()) : Promise.resolve(null),
+    soft(getLazadaLive(lazadaDays.fromDay, toDay)),
   ]);
-  return {daily: daily ?? [], posOrders, eventCostRows, websiteOrders};
+  const days = lazada?.digest.daily?.lazada;
+  return {daily: daily ?? [], posOrders, eventCostRows, websiteOrders, lazadaLive: days ? {fromDay: lazadaDays.fromDay, toDay, days} : null};
 }
 
 // Today's revenue (Manila day) vs the owner-set goal, for the landing's compact
@@ -116,9 +123,15 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
     // The same blocks as the week view (SALES-WEEK-01 W6); Actions come from the newest weekly digest.
     const weeks = salesWeeks(digests);
     const latest = weeks[0] ? (digests.find((d) => d.window_from === weeks[0].from) ?? null) : null;
-    return <SalesRangeView view={view} weeks={weeks} latest={latest} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />;
+    return (
+      <SalesNavProvider>
+        <SalesRangeView view={view} weeks={weeks} latest={latest} initialChannels={initial} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
+      </SalesNavProvider>
+    );
   }
-  const [sources, syncStatus] = await Promise.all([weekSources(), shopeeSyncStatus()]);
+  // The 5 weeks the view shows end with this week; Lazada is read live for all of them at once.
+  const fiveWeeks = {fromDay: periodDays(new Date(Date.parse(row.window_from) - 28 * 86_400_000).toISOString(), row.window_to).min, toDay: periodDays(row.window_from, row.window_to).max};
+  const [sources, syncStatus] = await Promise.all([weekSources(fiveWeeks), shopeeSyncStatus()]);
   // Shopee figures come from the imported daily facts when every day of the week has one, so this view agrees with the date-range view.
   const shopee = overlayShopeeFacts(row, sources.daily);
   // The selected week and the 4 before it, every one built the same way (tiles, their change, the 5 bars and the chart share it).
@@ -127,15 +140,17 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
   // place), never as a line above the page (owner 2026-12-10).
   const shopeeNote = shopee.facts != null && shopee.published != null && shopee.facts !== shopee.published ? `Shopee uses its imported daily report: ₱${shopee.facts.toLocaleString('en-PH')} (the weekly digest said ₱${shopee.published.toLocaleString('en-PH')}).` : null;
   return (
-    <ChannelOverview
-      brief={getBrief()}
-      row={shopee.row}
-      initialChannels={initial}
-      weeks={salesWeeks(digests)}
-      series={series}
-      shopeeSync={{status: syncStatus, at: new Date().toISOString()}}
-      shopeeNote={shopeeNote}
-      bounds={{min: firstDigestDay(digests) ?? phDay(Date.now()), max: phDay(Date.now())}}
-    />
+    <SalesNavProvider>
+      <ChannelOverview
+        brief={getBrief()}
+        row={shopee.row}
+        initialChannels={initial}
+        weeks={salesWeeks(digests)}
+        series={series}
+        shopeeSync={{status: syncStatus, at: new Date().toISOString()}}
+        shopeeNote={shopeeNote}
+        bounds={{min: firstDigestDay(digests) ?? phDay(Date.now()), max: phDay(Date.now())}}
+      />
+    </SalesNavProvider>
   );
 }
