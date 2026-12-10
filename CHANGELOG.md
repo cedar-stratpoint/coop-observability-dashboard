@@ -29,6 +29,9 @@ and ROAS KPI tiles and the Exact/Partial tags (ads live in Compare channels' Ad 
 coverage note shows under the chart; coverage notes still say what is partial), the multi-select channel chips (one-select, as the week
 view), the page title/back arrow (the Period trigger names the dates). Tests: `test/sales-range-week.test.ts` (tile Net = Σ chart Net,
 fair change, bars, ads points, products, steps) and `recentWeeks` in `test/sales-range.test.ts`.
+Also (own commit): the Custom range calendar opened on July (the first month with data). It now opens on the picked range's end month,
+or today's month when nothing is picked, kept inside the data's first day to today (`src/calendar-month.ts` `openingMonth`, used by the shared
+`components/ui/calendar.tsx`, so other calendars with no range also open on today's month).
 Also (own commit): the "Shopee sales use the imported daily report (₱…). The digest published ₱…" line no longer sits above the week
 page; it is one muted line in Compare channels' notes while Shopee is selected (owner 2026-12-10).
 
