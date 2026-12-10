@@ -607,3 +607,6 @@ table { font-variant-numeric: tabular-nums; }
   [data-working] .signin-ring { animation: signin-ring-breathe 0.9s ease-in-out infinite alternate; }
   [data-working] .signin-label { animation: none; }
 }
+
+/* Sales week sync strip (SALES-WEEK-01 W2): the step in progress breathes a soft ring; off under reduced motion (the dot's colour still says "now"). */
+@keyframes sync-step-pulse { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 40%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent); } }
