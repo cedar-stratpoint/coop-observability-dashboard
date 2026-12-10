@@ -9,10 +9,11 @@
 import {useEffect, useId, useState} from 'react';
 import Link from 'next/link';
 import {Tooltip} from '@base-ui/react/tooltip';
-import {AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronRight, Info, Star} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronRight, Star} from 'lucide-react';
 import type {ItemMovement} from '@/src/goldline-movement';
 import type {CountLine, ProductViewData, SoldSource} from '@/src/goldline-product';
 import {GoldlineComboChart, Hint, YearToggle, type RunsOutMark} from '@/components/analyst/goldline-combo-chart';
+import {EmptySoldChart} from '@/components/analyst/empty-sold-chart';
 import {Card, CardContent} from '@/components/ui/card';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker} from '@/components/analyst/goldline-ops-shared';
 import {TodoChip} from '@/components/analyst/table-parts';
@@ -105,7 +106,13 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
                   Sold and on the shelf{single ? '' : ' · all stores'}
                   {hasSales && <ChartLegendTip partialMonth={data.soldTable[0]?.partial ? data.soldTable[0].label.split(' ')[0] : null} allStores={!single} lastYear={data.hasLastYear} />}
                 </h2>
-                {hasSales && <Legend lastYear={vsLastYear && data.hasLastYear} />}
+                {hasSales ? (
+                  <Legend lastYear={vsLastYear && data.hasLastYear} />
+                ) : (
+                  <div aria-hidden className="opacity-45">
+                    <Legend lastYear={false} />
+                  </div>
+                )}
                 {hasSales && (
                   <div className="md:ml-auto">
                     <YearToggle value={vsLastYear} onChange={setVsLastYear} enabled={data.hasLastYear} />
@@ -118,17 +125,16 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
                   {single && <RegisterNote check={single.registerCheck} linked={item.skuLinked} source={single.source} />}
                 </>
               ) : (
-                <div className="flex items-start gap-3 rounded-lg border border-dashed px-4 py-4">
-                  <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <div className="flex flex-col gap-1">
-                    <p className="text-sm font-medium">Not enough history yet</p>
-                    <p className="max-w-prose text-sm text-muted-foreground">
+                <EmptySoldChart
+                  months={chart}
+                  title="Not enough history yet"
+                  body={
+                    <>
                       Pieces sold come from comparing one count with the next, so the chart starts after this product&apos;s second count
-                      {single ? ` at ${storeLabel(data.store as string, single.storeName)}` : ''}.
-                      {single?.onHand != null ? ` On the shelf now: ${single.onHand}.` : ''}
-                    </p>
-                  </div>
-                </div>
+                      {single ? ` at ${storeLabel(data.store as string, single.storeName)}` : ''}.{single?.onHand != null ? ` On the shelf now: ${single.onHand}.` : ''}
+                    </>
+                  }
+                />
               )}
             </CardContent>
           </Card>
