@@ -1,10 +1,7 @@
 'use client';
 
-// Unified channel Overview — merges Shopee / Lazada / Website into one view with a
-// channel filter, an apples-to-apples comparison chart, combined KPIs, and merged
-// (channel-tagged) recommendations. Single-channel selection drills into that
-// channel's full detail. Comparison numbers are read from each channel's existing
-// figures (label-matched) — interim until the batch emits a normalized summary.
+// The Sales week view (SALES-WEEK-01, the owner's v9 mock): filter bar → sync strip → KPI tiles → Compare channels (full width) → the
+// lower row. Every number comes from one 5-week series (src/sales-week.ts). A single channel also shows its own detail at the end.
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
 import {Check, Globe, Search, Store} from 'lucide-react';
@@ -20,15 +17,12 @@ import {behindTag, cardVisible} from '../../src/shopee-sync/card-model';
 import type {ShopeeSyncStatus} from '../../src/shopee-sync/status';
 import {usePlaybook, usePlaybookProgress, recAction, recSteps, recIsComplete} from './playbook';
 import {InfoTip} from './info-tip';
-import {GROSS_HINT, NET_HINT_WEEK, RevenueBasisSwitch} from './revenue-basis-switch';
-import {grossGapNotes, revenueFor, type RevenueBasis} from '../../src/period-rollup';
-import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
-import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 import {fmtRange, hasNoSalesData} from '../../src/week';
 import {channelsFor, choiceFor, type ChannelChoice, type WeekOption} from '../../src/sales-week-nav';
 import {SalesWeekBar} from './sales-week-bar';
 import {SalesWeekTiles} from './sales-week-tiles';
-import type {ChannelWeek, WeekSlot} from '../../src/sales-week-totals';
+import {SalesWeekCompare} from './sales-week-compare';
+import type {WeekSlot} from '../../src/sales-week-totals';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
 export type Channel = 'shopee' | 'lazada' | 'website' | 'offline';
@@ -40,217 +34,9 @@ const CHANNELS: {key: Channel; label: string; icon: React.ComponentType<{classNa
 ];
 const CH = Object.fromEntries(CHANNELS.map((c) => [c.key, c])) as Record<Channel, (typeof CHANNELS)[number]>;
 
-// ── metric extraction (interim: read from each channel's existing figures) ───────
-type Metric = 'revenue' | 'orders' | 'aov' | 'units' | 'adSpend' | 'roas';
-const METRICS: {key: Metric; label: string; money?: boolean; ratio?: boolean}[] = [
-  {key: 'adSpend', label: 'Ad spend', money: true},
-  {key: 'roas', label: 'ROAS', ratio: true},
-  {key: 'revenue', label: 'Revenue', money: true},
-  {key: 'orders', label: 'Orders'},
-  {key: 'aov', label: 'AOV', money: true},
-  {key: 'units', label: 'Units'},
-];
-// Per-metric "where this comes from" copy for the ⓘ tooltip.
-const METRIC_HINTS: Record<Metric, string> = {
-  adSpend: 'Ad spend per channel. Shopee & Lazada from their on-platform ad reports; Website (Meta) isn’t connected, so it reads 0.',
-  roas: 'Return on ad spend = ad revenue ÷ ad spend. Higher is better; channels with no ad spend show 0.',
-  revenue: 'Net revenue per channel for this period. Website keeps cancelled orders in, as its weekly digest counts them.',
-  orders: 'Orders per channel for this period.',
-  aov: 'Average order value = each channel’s revenue ÷ its orders.',
-  units: 'Units sold per channel. Shopee doesn’t report units in its sales export, so it’s omitted.',
-};
-
-// gross (SALES-GN-01): before discounts; only Offline (POS subtotal) and Website (CRM line items, passed in for the week) carry it.
-// Shopee and Lazada: their stored sales totals are already gross (Shopee confirmed-order sales, Lazada order.price before vouchers).
-type ChannelMetrics = ChannelWeek;
-
-/** A custom date range inside the period, resolved server-side (app/page.tsx). */
-// shopee/lazada: summed from the digest's per-day series; undefined when the row
-// has none (then they're full-period only), null when no sales fall in the range.
-export type CustomView = {
-  label: string;
-  metrics: ChannelMetrics | null;
-  topProducts: {title: string; revenue: number; units?: number}[];
-  shopee?: ChannelMetrics | null;
-  lazada?: ChannelMetrics | null;
-};
-// Marketplaces whose top products are whole-period digest lists (no per-day products).
-const FULL_PERIOD_ONLY: Channel[] = ['shopee', 'lazada'];
-/** Marketplaces that can't follow this custom range (the row has no per-day series). */
-const fullPeriodOnly = (custom?: CustomView | null): Channel[] =>
-  custom ? FULL_PERIOD_ONLY.filter((c) => custom[c as 'shopee' | 'lazada'] === undefined) : [];
-// A custom range with no sales is an empty stretch of days, not missing data.
-const noSalesOnDays = (cs: Channel[], custom?: CustomView | null) => {
-  const names = cs.filter((c) => !fullPeriodOnly(custom).includes(c)).map((c) => CH[c].label);
-  return names.length ? `No ${names.join(' or ')} sales on these days.` : 'No sales on these days.';
-};
-const fullOnlyNote = (cs: Channel[]) => `${cs.map((c) => CH[c].label).join(' and ')} only report full-period totals, so they're left out for custom dates.`;
-
-// A marketplace's gross is the one its source gives (Lazada: the digest's per-day `gross`, price before vouchers), else its revenue.
-const withMarketplaceGross = (m: Record<Channel, ChannelMetrics | null>): Record<Channel, ChannelMetrics | null> => ({
-  ...m,
-  shopee: m.shopee && {...m.shopee, gross: m.shopee.gross ?? m.shopee.revenue},
-  lazada: m.lazada && {...m.lazada, gross: m.lazada.gross ?? m.lazada.revenue},
-});
-
 // A minus before the ₱ (BHR-15: Offline net after event costs can be below zero).
 const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString(undefined, {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0})}`;
-const fmt = (m: Metric, n: number) => {
-  const meta = METRICS.find((x) => x.key === m);
-  if (meta?.ratio) return `${n.toFixed(2)}×`;
-  return meta?.money ? money(n) : n.toLocaleString();
-};
 
-// ── comparison chart ─────────────────────────────────────────────────────────────
-function ComparisonChart({metrics, channels, metric, setMetric, custom}: {metrics: Record<Channel, ChannelMetrics | null>; channels: Channel[]; metric: Metric; setMetric: (m: Metric) => void; custom?: CustomView | null}) {
-  // Revenue's Gross | Net switch (SALES-GN-01): Net is today's number and the default.
-  const [basis, setBasis] = useState<RevenueBasis>('gross'); // owner 2026-12-07: Gross is the default
-  const isGross = metric === 'revenue' && basis === 'gross';
-  // Ad-spend / ROAS: show every channel with a value of 0 when it has no spend
-  // (rather than dropping it), so the comparison reads at a glance. Not under a
-  // custom range: no channel has per-day ad data, so a 0 there would be false.
-  const isAdMetric = metric === 'adSpend' || metric === 'roas';
-  const net = (c: Channel) => metrics[c]?.revenue ?? null;
-  const rows = channels
-    .map((c) => {
-      const m = metrics[c];
-      const raw = metric === 'revenue' ? (m ? revenueFor(m, basis) : null) : (m?.[metric] ?? null);
-      return {c, value: raw == null && isAdMetric && !custom ? 0 : raw};
-    })
-    // In Gross a channel with sales but no gross keeps its column and reads "—".
-    .filter((r): r is {c: Channel; value: number | null} => r.value != null || (isGross && net(r.c) != null));
-  const max = Math.max(1, ...rows.map((r) => r.value ?? 0));
-  // BHR-15: Offline's Net is after event costs; its breakdown and the "not in yet" note show only on Revenue · Net.
-  const offlineNet = metric === 'revenue' && basis === 'net' && channels.includes('offline') && metrics.offline?.revenue != null ? metrics.offline.eventCosts ?? null : null;
-  const grossNotes = grossGapNotes(
-    channels.filter((c) => net(c) != null).map((c) => ({channel: c, revenue: net(c), gross: metrics[c]?.gross})),
-    custom ? {} : {website: 'could not read the week’s website orders'},
-  );
-
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
-            Compare channels <InfoTip text={isGross ? GROSS_HINT : metric === 'revenue' ? NET_HINT_WEEK : METRIC_HINTS[metric]} />
-          </div>
-          <div className="max-md:-mx-1 max-md:overflow-x-auto max-md:px-1">
-          <div
-            className="relative grid rounded-xl border border-border bg-muted/40 p-1 max-md:min-w-[468px]"
-            style={{gridTemplateColumns: `repeat(${METRICS.length}, minmax(0, 1fr))`}}
-          >
-            {/* liquid-glass sliding indicator — springs to the active metric */}
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-y-1 left-1 rounded-lg bg-primary shadow-sm"
-              style={{
-                width: `calc((100% - 0.5rem) / ${METRICS.length})`,
-                transform: `translateX(${Math.max(0, METRICS.findIndex((m) => m.key === metric)) * 100}%)`,
-                transition: 'transform 600ms cubic-bezier(0.34, 1.56, 0.64, 1)',
-              }}
-            />
-            {METRICS.map((m) => (
-              <button
-                key={m.key}
-                onClick={() => setMetric(m.key)}
-                className={cn(
-                  'relative z-10 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition-colors duration-300',
-                  metric === m.key ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-          </div>
-        </div>
-        {metric === 'revenue' && (
-          <div className="mb-3 flex justify-end">
-            <RevenueBasisSwitch value={basis} onChange={setBasis} notes={grossNotes} />
-          </div>
-        )}
-        {rows.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            {custom ? (isAdMetric ? 'Ad spend and ROAS are only reported for the full period.' : noSalesOnDays(channels, custom)) : 'No data for this metric in the selected channels.'}
-          </p>
-        ) : (
-          <>
-          {/* Columns flex to share the panel width (min-w-0 so they can shrink),
-              so 2–4 channels always fit at any zoom; the bar itself is capped so
-              it never balloons when only a couple of channels are selected. */}
-          <div
-            className="flex items-end gap-3 border-b border-border pt-1 sm:gap-6"
-            style={{
-              height: 168,
-              // faint horizontal gridlines for a sense of scale
-              backgroundImage:
-                'repeating-linear-gradient(to top, transparent 0, transparent 41px, color-mix(in oklab, var(--border) 55%, transparent) 41px, color-mix(in oklab, var(--border) 55%, transparent) 42px)',
-            }}
-          >
-            {rows.map(({c, value}) => {
-              const meta = CH[c];
-              return (
-                <div key={c} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
-                  {value === null ? (
-                    <div className="text-[15px] font-semibold text-muted-foreground" aria-label={`${meta.label}: no gross figure`}>—</div>
-                  ) : (
-                    <>
-                      <div className="flex max-w-full items-center text-[15px] font-semibold tabular-nums text-foreground">
-                        <span className="truncate">{fmt(metric, value)}</span>
-                        {offlineNet && c === 'offline' && <OfflineNetTip posNet={metrics.offline?.revenue as number} costs={offlineNet} />}
-                        {metric === 'revenue' && c === 'lazada' && metrics.lazada?.revenue != null && metrics.lazada.gross != null && <LazadaRevenueTip gross={metrics.lazada.gross} net={metrics.lazada.revenue} basis={basis} />}
-                      </div>
-                      <div
-                        className="w-full max-w-[112px] rounded-t-xl shadow-sm transition-all"
-                        style={{
-                          height: Math.max(6, (value / max) * 130),
-                          backgroundImage: `linear-gradient(180deg, ${meta.accent} 0%, color-mix(in oklab, ${meta.accent} 72%, white) 100%)`,
-                        }}
-                      />
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex gap-3 pt-2.5 sm:gap-6">
-            {rows.map(({c}) => {
-              const meta = CH[c];
-              const Icon = meta.icon;
-              return (
-                <div key={c} className="flex min-w-0 flex-1 items-center justify-center gap-1.5 text-[13px] font-medium text-foreground">
-                  <Icon className="size-4 shrink-0" style={{color: meta.accent}} /> <span className="truncate">{meta.label}</span>
-                </div>
-              );
-            })}
-          </div>
-          </>
-        )}
-        {(() => {
-          // Under a custom range, Lazada/Shopee are omitted because they only have
-          // whole-period totals — say that instead of "no data".
-          const fullOnly = channels.filter((c) => fullPeriodOnly(custom).includes(c));
-          // Ad spend / ROAS under custom dates: the centred message already explains.
-          if (custom && isAdMetric) return null;
-          const omitted = channels.filter((c) => !rows.some((r) => r.c === c) && !fullOnly.includes(c));
-          if (fullOnly.length && !omitted.length)
-            return <p className="mt-3 text-[11px] text-muted-foreground">{fullOnlyNote(fullOnly)}</p>;
-          if (!omitted.length) return null;
-          // Custom range, nothing to chart: the centred message already says the days were empty.
-          if (custom && !rows.length) return fullOnly.length ? <p className="mt-3 text-[11px] text-muted-foreground">{fullOnlyNote(fullOnly)}</p> : null;
-          const names = omitted.map((c) => CH[c].label).join(', ');
-          const why = custom
-            ? noSalesOnDays(omitted, custom)
-            : metric === 'units'
-              ? `Shopee doesn’t report units in its sales export, so it’s omitted here.`
-              : `No ${METRICS.find((m) => m.key === metric)?.label.toLowerCase()} data for ${names} in this window.`;
-          return <p className="mt-3 text-[11px] text-muted-foreground">{why}{fullOnly.length ? ` ${fullOnlyNote(fullOnly)}` : ''}</p>;
-        })()}
-        <OfflineNetNote costs={offlineNet} />
-      </CardContent>
-    </Card>
-  );
-}
 
 // ── merged, channel-tagged recommendations (left column) ─────────────────────────
 function collectRecs(row: DigestArchiveRow, channels: Channel[]): {channel: Channel; rec: DigestRec}[] {
@@ -265,26 +51,6 @@ function collectRecs(row: DigestArchiveRow, channels: Channel[]): {channel: Chan
     add('website', d.recommendations);
   }
   return out;
-}
-
-// Keywords that mark a recommendation as relevant to the metric currently on the
-// chart — used to float the related actions to the top (regardless of channel).
-const METRIC_KEYWORDS: Record<Metric, RegExp> = {
-  revenue: /revenue|sales|gmv|turnover|top-?line|growth|traffic|visitor|acquisition|discover/i,
-  orders: /order|conversion|convert|checkout|cart|placed|click-to-order|visit-to-placed|bounce|funnel|abandon/i,
-  aov: /basket|sales-?per-?buyer|per buyer|aov|order value|bundle|voucher|upsell|cross-?sell|add-?on|minimum spend/i,
-  units: /unit|stock|inventory|quantity|sku|restock|out of stock|sell-?through/i,
-  adSpend: /ad|ads|spend|budget|campaign|acos|cpc|cpm|bid|keyword|sponsored/i,
-  roas: /roas|acos|return on ad|ad spend|ads|campaign|bid|budget|margin/i,
-};
-
-/** Stable-sort recs so those matching the active metric come first (channel-agnostic). */
-function orderRecsByMetric(items: {channel: Channel; rec: DigestRec}[], metric: Metric): {channel: Channel; rec: DigestRec}[] {
-  const re = METRIC_KEYWORDS[metric];
-  return items
-    .map((it, i) => ({it, i, hit: re.test(recAction(it.rec)) ? 0 : 1}))
-    .sort((a, b) => a.hit - b.hit || a.i - b.i)
-    .map((x) => x.it);
 }
 
 function MergedActionCard({channel, rec}: {channel: Channel; rec: DigestRec}) {
@@ -343,9 +109,8 @@ function MergedActions({items}: {items: {channel: Channel; rec: DigestRec}[]}) {
 type SkuRow = {title: string; revenue: number; units?: number};
 
 /** Per-SKU ranking for a channel, or [] when that channel has no per-product data. */
-function productsFor(row: DigestArchiveRow, c: Channel, custom?: CustomView | null): SkuRow[] {
+function productsFor(row: DigestArchiveRow, c: Channel): SkuRow[] {
   if (c === 'offline') return []; // offline's top products live on the Offline Sales page, not the digest
-  if (c === 'website' && custom) return custom.topProducts;
   const d = row.digest;
   const raw =
     c === 'shopee'
@@ -356,12 +121,11 @@ function productsFor(row: DigestArchiveRow, c: Channel, custom?: CustomView | nu
   return [...(raw ?? [])].sort((a, b) => b.revenue - a.revenue).slice(0, 6);
 }
 
-function TopProducts({row, channels, custom}: {row: DigestArchiveRow; channels: Channel[]; custom?: CustomView | null}) {
-  const sources = channels.map((c) => ({channel: c, meta: CH[c], items: productsFor(row, c, custom)})).filter((s) => s.items.length);
+function TopProducts({row, channels}: {row: DigestArchiveRow; channels: Channel[]}) {
+  const sources = channels.map((c) => ({channel: c, meta: CH[c], items: productsFor(row, c)})).filter((s) => s.items.length);
   const [tab, setTab] = useState<Channel | null>(null);
   if (!sources.length) return null;
-  // Under custom dates, open on Website — the list that actually follows the range.
-  const active = sources.find((s) => s.channel === tab) ?? (custom && sources.find((s) => s.channel === 'website')) ?? sources[0];
+  const active = sources.find((s) => s.channel === tab) ?? sources[0];
   const max = Math.max(1, ...active.items.map((p) => p.revenue));
   // channels selected but without any per-SKU feed yet (e.g. Shopee before its export).
   // Offline is excluded — its per-SKU breakdown lives on the Offline Sales page, not here.
@@ -424,9 +188,6 @@ function TopProducts({row, channels, custom}: {row: DigestArchiveRow; channels: 
           ))}
         </ol>
 
-        {custom && FULL_PERIOD_ONLY.includes(active.channel) && (
-          <p className="mt-3.5 text-[11px] text-muted-foreground">{active.meta.label} covers the full period, not {custom.label}.</p>
-        )}
         {missing.length > 0 && (
           <p className="mt-3.5 text-[11px] text-muted-foreground">
             No per-SKU feed yet for {missing.map((c) => CH[c].label).join(', ')}.
@@ -470,26 +231,12 @@ function ChannelDetail({channel, row}: {channel: Channel; row: DigestArchiveRow}
 }
 
 // ── the unified overview ─────────────────────────────────────────────────────────
-export function ChannelOverview({row, initialChannels, weeks, series, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; /** The selected week and the 4 before it, oldest first (src/sales-week.ts): one source for the tiles and the chart. */ series: WeekSlot[]; initialChannels: Channel[]; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
+export function ChannelOverview({row, initialChannels, weeks, series, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; /** The selected week and the 4 before it, oldest first (src/sales-week.ts): one source for the tiles and the chart. */ series: WeekSlot[]; initialChannels: Channel[]; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   // The card is about the data as a whole (every missing day), not the week on screen.
   const syncView = sync.status;
   const [selected, setSelected] = useState<Channel[]>(initialChannels.length ? initialChannels : ['shopee', 'lazada', 'website']);
-  // Default to Revenue (not Ad spend) so every channel — including offline, which
-  // has no ad spend — shows a bar on first paint.
-  const [metric, setMetric] = useState<Metric>('revenue');
-  // The week's channels come from the same builder as the tiles (src/sales-week.ts), so Σ chart Net = the Net tile. Offline has no ad
-  // spend / ROAS, so those metric views show it as N-A. A custom range (kept for the range drill-in) recomputes every channel server-side.
-  const current = series[series.length - 1]?.metrics ?? null;
-  const metrics = useMemo(
-    () =>
-      custom
-        ? withMarketplaceGross({shopee: custom.shopee ?? null, lazada: custom.lazada ?? null, website: custom.metrics, offline: null})
-        : (current?.channels ?? {shopee: null, lazada: null, website: null, offline: null}),
-    [current, custom],
-  );
-  // Merged recs, reordered so those relevant to the metric on the chart come first.
-  const recs = useMemo(() => orderRecsByMetric(collectRecs(row, selected), metric), [row, selected, metric]);
+  const recs = useMemo(() => collectRecs(row, selected), [row, selected]);
   // Action toolbar: text filter · channel narrow · hide-completed.
   const [recQuery, setRecQuery] = useState('');
   const [recChannel, setRecChannel] = useState<Channel | 'all'>('all');
@@ -545,36 +292,22 @@ export function ChannelOverview({row, initialChannels, weeks, series, custom, sh
       {/* one-line Shopee sync strip: loaded through · steps · Sync now (SALES-WEEK-01 W2) */}
       {selected.includes('shopee') && syncView && cardVisible(syncView, sync.now) && <ShopeeSyncStrip status={syncView} now={sync.now} refresh={sync.refresh} />}
 
-      {custom ? (
-        <div className="mb-7">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/[0.08] px-3 py-1 text-[12px] font-medium text-foreground">
-            Showing {custom.label}
-            <InfoTip
-              text={
-                fullPeriodOnly(custom).length
-                  ? `Website and Offline are recalculated for these dates. ${fullPeriodOnly(custom).map((c) => CH[c].label).join(' and ')} only have full-period totals for this period, so they're left out of the totals and chart. Ad spend, ROAS and recommended actions are from the full period.`
-                  : 'Sales, orders, AOV and units are recalculated for these dates across every channel. Ad spend, ROAS, marketplace top products and recommended actions are from the full period.'
-              }
-            />
-          </span>
-        </div>
-      ) : (
-        /* Net revenue · Orders · Avg order value: value, change vs the week before, 5 weekly bars (SALES-WEEK-01 W3) */
-        <SalesWeekTiles series={series} channels={selected} channelLabel={single ? CH[single].label : null} />
-      )}
+      {/* Net revenue · Orders · Avg order value: value, change vs the week before, 5 weekly bars (SALES-WEEK-01 W3) */}
+      <SalesWeekTiles series={series} channels={selected} channelLabel={single ? CH[single].label : null} />
+
+      {/* Compare channels, full width under the tiles: a vertical bar chart, other channels dimmed (SALES-WEEK-01 W4) */}
+      <SalesWeekCompare series={series} selected={selected} />
 
       {single ? (
-        /* single channel — full-width detail, no compact comparison layout */
+        /* single channel: its own detail under the chart */
         <ChannelDetail channel={single} row={row} />
       ) : (
-        /* comparing 2+ channels — merged recs (2-col) beside the comparison chart */
-        /* the columns pin below the shell bar (3.5rem) and the sticky week bar (0.75rem gap + ~4.75rem tall) */
+        /* every channel: merged recs beside the top products */
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-          <section className="flex min-w-0 flex-col lg:sticky lg:top-[calc(3.5rem+0.75rem+4.75rem+1rem)] lg:max-h-[calc(100vh-11rem)]">
+          <section className="flex min-w-0 flex-col">
             <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
               <Sparkles className="size-3.5 text-primary" /> Recommended actions
-              <InfoTip text="AI-generated actions from this period's digest, grounded in the numbers. Reordered so those relevant to the chart metric come first." />
-              <span className="font-medium normal-case tracking-normal text-muted-foreground/70">· {METRICS.find((m) => m.key === metric)?.label} first{custom ? ' · based on the full period' : ''}</span>
+              <InfoTip text="AI-generated actions from this period's digest, grounded in the numbers." />
               <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[10.5px] tabular-nums text-muted-foreground">{filteredRecs.length}</span>
             </div>
 
@@ -617,7 +350,7 @@ export function ChannelOverview({row, initialChannels, weeks, series, custom, sh
 
             {/* fills the column height and scrolls; px/py + matching -mx give the
                 card borders, shadows and hover-lift room so overflow doesn't crop them */}
-            <div className="lg:-mx-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-2 lg:py-1.5">
+            <div>
               {filteredRecs.length ? (
                 <MergedActions items={filteredRecs} />
               ) : (
@@ -626,10 +359,9 @@ export function ChannelOverview({row, initialChannels, weeks, series, custom, sh
             </div>
           </section>
 
-          <main className="min-w-0 space-y-6 lg:sticky lg:top-[calc(3.5rem+0.75rem+4.75rem+1rem)] lg:self-start">
-            <ComparisonChart metrics={metrics} channels={selected} metric={metric} setMetric={setMetric} custom={custom} />
-            <TopProducts row={row} channels={selected} custom={custom} />
-          </main>
+          <div className="min-w-0">
+            <TopProducts row={row} channels={selected} />
+          </div>
         </div>
       )}
     </div>
