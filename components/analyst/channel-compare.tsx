@@ -7,7 +7,7 @@
 // figures (label-matched) — interim until the batch emits a normalized summary.
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
-import {AlertTriangle, ArrowLeft, Check, Globe, Search, Store} from 'lucide-react';
+import {Check, Globe, Search, Store} from 'lucide-react';
 import type {DigestArchiveRow, DigestFigure, DigestRec} from '../../src/types';
 import type {AnalystBrief} from '../../src/salesSignals';
 import {cn} from '@/lib/utils';
@@ -28,6 +28,8 @@ import type {OfflineEventCosts} from '../../src/offline-event-costs';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {LazadaRevenueTip} from './lazada-revenue-breakdown';
 import {fmtRange, hasNoSalesData} from '../../src/week';
+import {channelsFor, choiceFor, type ChannelChoice, type WeekOption} from '../../src/sales-week-nav';
+import {SalesWeekBar} from './sales-week-bar';
 import {ShopeeSection, LazadaSection, SalesSection, CustomersSection, ConversationsSection} from './sections';
 
 export type Channel = 'shopee' | 'lazada' | 'website' | 'offline';
@@ -589,7 +591,7 @@ function ChannelDetail({channel, row}: {channel: Channel; row: DigestArchiveRow}
 }
 
 // ── the unified overview ─────────────────────────────────────────────────────────
-export function ChannelOverview({row, priorRow, initialChannels, offline, websiteGross, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; /** The week's Website gross from CRM orders (the digest has none). */ websiteGross?: number | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
+export function ChannelOverview({row, priorRow, initialChannels, weeks, offline, websiteGross, custom, shopeeSync}: {brief: AnalystBrief; row: DigestArchiveRow; /** The archived weeks for the Week menu, newest first. */ weeks: WeekOption[]; priorRow?: DigestArchiveRow | null; initialChannels: Channel[]; offline?: ChannelMetrics | null; /** The week's Website gross from CRM orders (the digest has none). */ websiteGross?: number | null; custom?: CustomView | null; shopeeSync?: {status: ShopeeSyncStatus | null; at: string}}) {
   const sync = useShopeeSyncStatus(shopeeSync?.status ?? null, shopeeSync?.at ?? new Date(0).toISOString());
   // The card is about the data as a whole (every missing day), not the week on screen.
   const syncView = sync.status;
@@ -631,34 +633,46 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, websit
       return true;
     });
   }, [recs, recQuery, recChannel, hideDone, selected]);
-  const backHref = row.window_from ? `/?week=${encodeURIComponent(row.window_from)}` : '/';
 
+  // One channel or all (the W1 select-one control). The link follows with replaceState: no server round trip, and the week arrows,
+  // a reload or a shared link keep the channel.
+  const chooseChannel = (c: ChannelChoice) => {
+    setSelected(channelsFor(c));
+    const params = new URLSearchParams(window.location.search);
+    params.set('channel', c);
+    window.history.replaceState(null, '', `?${params.toString()}`);
+  };
+
+  const weekBar = (
+    <SalesWeekBar
+      weeks={weeks}
+      current={row.window_from}
+      currentLabel={fmtRange(row.window_from, row.window_to, row.digest.window.label)}
+      channel={choiceFor(selected)}
+      onChannel={chooseChannel}
+      shopeeBehind={Boolean(behindTag(syncView))}
+    />
+  );
+
+  // An empty week keeps the bar, so ‹ › and the Week menu still lead out of it.
   if (hasNoSalesData(row)) {
-    return <div className="mx-auto max-w-6xl px-6 py-8 md:px-10 text-muted-foreground max-md:px-4">No data for this window — check the batch job.</div>;
+    return (
+      <div className="w-full px-6 py-8 md:px-10 lg:px-12 max-md:px-4 max-md:py-6">
+        {weekBar}
+        <p className="text-muted-foreground">No data for this window — check the batch job.</p>
+      </div>
+    );
   }
-
-  const toggle = (c: Channel) =>
-    setSelected((prev) => {
-      const next = prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c];
-      return next.length ? next : prev; // never empty
-    });
 
   const single = selected.length === 1 ? selected[0] : null;
 
   return (
     <div className="w-full px-6 py-8 md:px-10 lg:px-12 max-md:px-4 max-md:py-6">
-      {/* header — back · date range · channel filter · compact KPIs (right) */}
+      {/* sticky filter bar — ‹ Week › · one channel (SALES-WEEK-01 W1); it names the week, so the old heading and back arrow went */}
+      {weekBar}
+
+      {/* custom-dates note · compact KPIs (right) */}
       <div className="mb-7 flex flex-wrap items-center gap-x-6 gap-y-4">
-        <Link
-          href={backHref}
-          aria-label="Back to Today"
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
-        <h1 className="font-serif text-[2.6rem] font-normal leading-[1.05] tracking-tight text-foreground max-md:text-[2rem]">
-          {fmtRange(row.window_from, row.window_to, row.digest.window.label)}
-        </h1>
         {custom && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/[0.08] px-3 py-1 text-[12px] font-medium text-foreground">
             Showing {custom.label}
@@ -672,41 +686,6 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, websit
           </span>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {CHANNELS.map((c, i) => {
-            const on = selected.includes(c.key);
-            const Icon = c.icon;
-            return (
-              <button
-                key={c.key}
-                onClick={() => toggle(c.key)}
-                aria-pressed={on}
-                style={{animationDelay: `${1.7 + i * 0.18}s`}}
-                className={cn(
-                  'coop-chip-hint inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-all hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-95',
-                  on
-                    ? 'border-primary bg-primary/[0.1] text-foreground shadow-sm'
-                    : 'border-border bg-card text-muted-foreground opacity-70 hover:opacity-100',
-                )}
-              >
-                <Icon className="size-4" style={{color: on ? c.accent : undefined}} />
-                {c.label}
-                {c.key === 'shopee' && behindTag(syncView) && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--amber-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[color-mix(in_oklab,var(--amber-fg)_55%,var(--foreground))]" title="Shopee is missing finished days. Sync them from the card below.">
-                    <AlertTriangle className="size-2.5" aria-hidden />
-                    Behind
-                  </span>
-                )}
-                {on ? (
-                  <Check className="size-3.5 text-primary" />
-                ) : (
-                  <span className="size-3.5 rounded-full border border-current opacity-40" aria-hidden />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         <div className="ml-auto">
           <CombinedKpis metrics={metrics} priorMetrics={priorMetrics} priorRange={priorRange} channels={selected} />
         </div>
@@ -719,8 +698,9 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, websit
         <ChannelDetail channel={single} row={row} />
       ) : (
         /* comparing 2+ channels — merged recs (2-col) beside the comparison chart */
+        /* the columns pin below the shell bar (3.5rem) and the sticky week bar (0.75rem gap + ~4.75rem tall) */
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-          <section className="flex min-w-0 flex-col lg:sticky lg:top-[calc(3.5rem+1rem)] lg:max-h-[calc(100vh-5.5rem)]">
+          <section className="flex min-w-0 flex-col lg:sticky lg:top-[calc(3.5rem+0.75rem+4.75rem+1rem)] lg:max-h-[calc(100vh-11rem)]">
             <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-foreground/80">
               <Sparkles className="size-3.5 text-primary" /> Recommended actions
               <InfoTip text="AI-generated actions from this period's digest, grounded in the numbers. Reordered so those relevant to the chart metric come first." />
@@ -776,7 +756,7 @@ export function ChannelOverview({row, priorRow, initialChannels, offline, websit
             </div>
           </section>
 
-          <main className="min-w-0 space-y-6 lg:sticky lg:top-[calc(3.5rem+1rem)] lg:self-start">
+          <main className="min-w-0 space-y-6 lg:sticky lg:top-[calc(3.5rem+0.75rem+4.75rem+1rem)] lg:self-start">
             <ComparisonChart metrics={metrics} channels={selected} metric={metric} setMetric={setMetric} custom={custom} />
             <TopProducts row={row} channels={selected} custom={custom} />
           </main>

@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales week view: sticky week + channel filter bar (SALES-WEEK-01 W1, Dec 10)
+
+First slice of the owner's v9 Sales week mock (plan `knowledge/tasks/2026-12-10-sales-week-redesign-plan.md`). The week view
+(`/?channel=…&week=…`) opens on a sticky card: ‹ previous week · a **Week** button ("Nov 30 to Dec 6, 2026", calendar icon) whose
+listbox lists the archived weekly digests newest first ("Latest" on the newest) plus **Custom range…** · next week ›, and a
+**one-select channel control** (All channels, Shopee, Lazada, Website, Offline). **Decisions:** the bar replaces the round back
+arrow, the serif date heading and the multi-select channel chips on this view, and the shell's top-bar period switcher and Custom
+dates are hidden here (they stay on the date-range view); "Custom range…" opens that range view on the week's PH days. Channel
+picks drive the same `selected` state the chips did (one channel still drills into its detail) and update `?channel=` with
+`history.replaceState`, so the arrows, a reload or a shared link keep the channel without a server round trip. Every week link
+names its week (no week in the link = All time, the Dec 9 "This week" bug). ‹ › are disabled at the ends of the archive; an
+empty week keeps the bar so you can step out of it. Phone: stepper full width, channels scroll sideways, 44px targets, no page
+sideways scroll. Built on Base UI Select + RadioGroup (keyboard, Esc, outside click). Monthly digests stay reachable from the
+range view. Pure logic in `src/sales-week-nav.ts` (tested in `test/sales-week-nav.test.ts`); UI in
+`components/analyst/sales-week-bar.tsx`, wired in `channel-compare.tsx`, `app/page.tsx`, `dashboard-shell.tsx`.
+
 ## Unreleased — Ask Coop fully hidden in the Nichido (non-Zoomy) view (Dec 9)
 
 Owner ask: hide Ask Coop for now when a user switches to the Nichido view. The rail pill and `/api/chat` (403) were already
