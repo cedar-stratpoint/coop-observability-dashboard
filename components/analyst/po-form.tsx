@@ -60,15 +60,24 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
   );
   const changes = products.filter(changed);
 
+  // A product switched while a filter is on stays where it is until the filter or search changes (Dec 10 motion pass,
+  // part 3): it used to vanish from "On the form" under the pointer the moment it was switched off, so a mis-tap
+  // couldn't be put back. The counts still move at once.
+  const [kept, setKept] = useState<Set<string>>(new Set());
+  const [keptFor, setKeptFor] = useState(`${filter}|${q}`);
+  if (keptFor !== `${filter}|${q}`) {
+    setKeptFor(`${filter}|${q}`);
+    setKept(new Set());
+  }
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return products.filter(
       (p) =>
-        (filter === 'all' || (filter === 'on' && p.onForm) || (filter === 'off' && !p.onForm) || (filter === 'changes' && changed(p))) &&
+        (filter === 'all' || kept.has(p.item_code) || (filter === 'on' && p.onForm) || (filter === 'off' && !p.onForm) || (filter === 'changes' && changed(p))) &&
         (!needle || p.name.toLowerCase().includes(needle) || p.item_code.toLowerCase().includes(needle) || p.line.toLowerCase().includes(needle)),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products, filter, q, isDraft]);
+  }, [products, filter, q, isDraft, kept]);
   const groups = useMemo(() => {
     const m = new Map<string, PoFormProduct[]>();
     for (const p of visible) m.set(p.line, [...(m.get(p.line) ?? []), p]);
@@ -93,6 +102,7 @@ export function PoFormPage({data, company, canEdit}: {data: PoFormView; company:
   const toggle = (p: PoFormProduct, on: boolean) => {
     if (!current) return;
     setOverrides((o) => ({...o, [p.item_code]: on}));
+    if (filter !== 'all') setKept((k) => new Set([...k, p.item_code]));
     setError(null);
     start(async () => {
       const res = await setPoFormItemAction({company, form: current.id, item: p.item_code, on});

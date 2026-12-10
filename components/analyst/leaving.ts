@@ -141,6 +141,38 @@ export function useSlideUp(ref: RefObject<HTMLElement | null>, ms = 220) {
   return arm;
 }
 
+/** Like useSlideUp, but the glide runs when `dep` changes (fresh data from the server), not on the next render
+ *  (Dec 10: Undo brings a row back after a refresh, and pending renders in between would spend the arm too early).
+ *  Arm it right before the action that will change `dep`; the returning row fades in and the rest make room. */
+export function useSlideOnChange(ref: RefObject<HTMLElement | null>, dep: unknown, ms = 260) {
+  const before = useRef<Map<string, number> | null>(null);
+  const arm = useCallback(() => {
+    if (reducedMotion() || !ref.current) return;
+    const m = new Map<string, number>();
+    for (const el of ref.current.querySelectorAll<HTMLElement>('[data-flip-key]')) {
+      if (el.offsetParent !== null) m.set(el.dataset.flipKey!, el.getBoundingClientRect().top);
+    }
+    before.current = m;
+  }, [ref]);
+  useLayoutEffect(() => {
+    const was = before.current;
+    if (!was || !ref.current) return;
+    before.current = null;
+    for (const el of ref.current.querySelectorAll<HTMLElement>('[data-flip-key]')) {
+      if (el.offsetParent === null) continue;
+      const top = was.get(el.dataset.flipKey!);
+      if (top == null) {
+        el.animate([{opacity: 0}, {opacity: 1}], {duration: ms, easing: LEAVE_EASE});
+        continue;
+      }
+      const dy = top - el.getBoundingClientRect().top;
+      if (Math.abs(dy) >= 1) el.animate([{transform: `translateY(${dy}px)`}, {transform: 'none'}], {duration: ms, easing: LEAVE_EASE});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dep]);
+  return arm;
+}
+
 type VTDocument = Document & {startViewTransition?: (update: () => void) => unknown};
 
 /** Run a state update inside a View Transition (instant where unsupported or reduced motion). */
