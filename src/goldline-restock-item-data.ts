@@ -8,7 +8,7 @@ import {onHandOf, type InventoryRowIn} from './goldline-inventory';
 import {SHIPMENT_COLS, SHIPMENT_OPEN, shipmentOf, type Shipment, type ShipmentRow} from './goldline-supply';
 import {forecastWindow, HOLD_REASONS, salesYear, type ForecastWindow, type MonthStatus} from './goldline-forecast';
 import {forecastItemHistory, forecastMonths} from './goldline-forecast-data';
-import {runCycle, type Decision, type StoreCount} from './goldline-restock';
+import {runCycle, warehouseLimits, type Decision, type StoreCount} from './goldline-restock';
 import {itemProjection, itemStoreLines, itemTotals, itemYear, sendOf, type ItemStoreLine, type ItemTotals, type ProjectionMonth, type SavedLine, type YearMonth} from './goldline-restock-item';
 
 // Server-only reads behind the Restock product page (/stock/restock/<item>): the product's
@@ -144,7 +144,7 @@ export async function getRestockItem(companyId: string, itemCode: string, runDat
     openFlagStores: new Set(flags.map((f) => f.store_code)),
     counts: countMap,
     shipments: shipments.map(shipmentOf).filter((s): s is Shipment => s != null),
-    warehouse: supply.warehouse.find((w) => w.item_code === itemCode)?.on_hand ?? null,
+    warehouse: warehouseLimits(supply.warehouse.filter((w) => w.item_code === itemCode))[itemCode] ?? null,
     saved,
   });
 
