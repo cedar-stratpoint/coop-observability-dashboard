@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Steps, filters and figures told apart (Dec 10)
+
+Owner: "the buttons here look identically the same. Yet some are not really pressable… Keep the look right now but only
+change its color/opacity." Same shapes, three surfaces:
+- **Steps** (Count › Check › Decide › Ship › Receive, go to a page): tinted in each step's own colour at rest.
+- **Filters** (Uploads' to review / committed / failed, Inventory's Send today…, Orders' statuses, linked Restock pills):
+  a raised card with a border and shadow (a brighter border in dark mode).
+- **Figures that do nothing** (last upload, units to send, stores counted, the product page's pills, Stores and Health
+  figures, empty Inventory jobs): flat grey, no border, no shadow.
+Rule added to the coop-design skill.
 ## Unreleased — Sales: "Data notes" modal instead of the coverage bar; readable Shopee option (Dec 10)
 
 Owner 2026-12-10: the full-width amber "Coverage notes (11)" bar was in the way ("modal na lang ito or simpleng icon … properly displayed").
