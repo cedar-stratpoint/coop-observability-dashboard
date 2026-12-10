@@ -13,6 +13,7 @@ import {SalesWeekCompare} from './sales-week-compare';
 import {SalesWeekLower} from './sales-week-lower';
 import {SalesRangeOverTime} from './sales-range-over-time';
 import {SalesRangeAsk} from './sales-range-ask';
+import {DataNotesButton} from './data-notes';
 import {ShopeeSyncStrip} from './shopee-sync-strip';
 import {useShopeeSyncStatus} from './use-shopee-sync-status';
 import {CHANNEL_META} from './sales-channel-meta';
@@ -86,15 +87,10 @@ export function SalesRangeView({view, weeks, latest, initialChannels = ['shopee'
       {/* Why there is no change (or why a percent is not defined), once for the three tiles rather than in each. */}
       {view.previous && fair.reason && <p className="-mt-3 mb-6 text-[12px] leading-snug text-muted-foreground">{fair.reason}</p>}
 
-      {view.notes.length > 0 && (
-        <details open={view.notes.length <= 2} className="mb-6 rounded-xl border px-4 py-3 text-sm" style={{background: 'var(--amber-bg)', color: 'var(--amber-fg)', borderColor: 'color-mix(in oklab, var(--amber-fg) 30%, transparent)'}}>
-          <summary className="flex min-h-11 cursor-pointer items-center font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:min-h-0">Coverage notes ({view.notes.length})</summary>
-          <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-[13px] leading-snug">
-            {view.notes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        </details>
+      {(view.notes.length > 0 || view.sources.length > 0) && (
+        <div className="-mt-2 mb-4 flex justify-end">
+          <DataNotesButton notes={view.notes} sources={view.sources} />
+        </div>
       )}
 
       <SalesWeekCompare
@@ -121,16 +117,6 @@ export function SalesRangeView({view, weeks, latest, initialChannels = ['shopee'
         <SalesRangeAsk label={view.all ? 'all time' : view.label} hasPrevious={view.previous !== null} />
       </div>
 
-      {view.sources.length > 0 && (
-        <details className="mt-6 text-xs text-muted-foreground">
-          <summary className="flex min-h-11 w-fit cursor-pointer items-center rounded font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">Where these numbers come from ({view.sources.length})</summary>
-          <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 leading-snug">
-            {view.sources.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
   );
 }
