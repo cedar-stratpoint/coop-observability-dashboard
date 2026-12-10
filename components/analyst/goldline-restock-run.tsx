@@ -318,7 +318,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 // "approved as suggested" is the Accuracy tab's; both went. Stores reads as N of all stores.
                 {key: 'units', dot: 'var(--muted-foreground)', value: num(sendUnits), label: 'units to send'},
                 {key: 'stores', dot: 'var(--muted-foreground)', value: `${num(data.stores.length)} of ${num(data.stores.length + (skipped?.no_count.stores ?? 0))}`, label: 'stores counted', title: notInRunTitle},
-                ...(data.warehouseSample ? [{key: 'sample', dot: 'var(--status-warn)', value: '', label: 'Warehouse counts are sample data', tone: 'warn' as const, title: "Warehouse stock is still sample data, so the cap on suggestions isn't real yet. Enter real counts on the Inventory board."}] : []),
+                ...(data.warehouseSample ? [{key: 'sample', dot: 'var(--status-warn)', value: '', label: 'Warehouse counts are sample data', tone: 'warn' as const, title: "Nobody has entered warehouse counts yet, so suggestions aren't limited by the warehouse: each store gets what it needs. Enter real counts on the Inventory board and Coop caps that product to what the warehouse has."}] : []),
               ]}
             />
           </div>
