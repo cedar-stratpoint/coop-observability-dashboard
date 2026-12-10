@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.45.2 — Inventory rows breathe (Dec 10)
+
+Owner: "add more vertical padding so the first column doesn't feel too cramped." Inventory's table cells go from 8px
+to 14px top and bottom, and the code line sits 2px under the product name. Group headers and the phone cards are
+unchanged. Nichido only; no database change.
+
 ## v1.45.1 — Send today reads as a job, apart from Out of stock (Dec 10)
 
 Owner: "Send today and Out of stock seem similar" (both red dots on Inventory's pills). Send today is the job, the
