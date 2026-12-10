@@ -1,5 +1,6 @@
 import 'server-only';
 import {nichidoDb} from './nichido-client';
+import {poNumber} from './goldline-po';
 
 // Server-only writes for purchase orders (F12): make a run's POs (each approved line
 // ships through record_shipment; the owner's decision on the Restock run is the only
@@ -28,11 +29,24 @@ function toPoError(message: string | undefined): PoError | null {
 }
 
 /** Put a run's approved lines on each store's PO and ship them. */
-export async function makePurchaseOrders(companyId: string, runId: string, scope: string[] | null, by: string | null, today: string): Promise<{pos: number; lines: number}> {
+export async function makePurchaseOrders(
+  companyId: string,
+  runId: string,
+  scope: string[] | null,
+  by: string | null,
+  today: string,
+): Promise<{pos: number; lines: number; orders: Array<{id: string; number: string; storeCode: string}>}> {
   const {data, error} = await db().rpc('make_purchase_orders', {p_company: companyId, p_run: runId, p_by: by, p_stores: scope, p_today: today});
   if (error) throw toPoError(error.message) ?? new Error(`make_purchase_orders failed: ${error.message}`);
   const out = (data ?? {}) as {pos?: number; lines?: number};
-  return {pos: Number(out.pos) || 0, lines: Number(out.lines) || 0};
+  // Today's orders for this run in the stores asked for (Dec 10): the confirmation names them and Orders marks them new.
+  let q = db().from('purchase_orders').select('id,po_no,store_code').eq('company_id', companyId).eq('run_id', runId).eq('po_date', today);
+  if (scope) q = q.in('store_code', scope);
+  // pagination-ok: one run's orders for one day, at most one per store.
+  const pos = await q.order('po_no');
+  if (pos.error) throw new Error(`purchase_orders read failed: ${pos.error.message}`);
+  const orders = ((pos.data ?? []) as Array<{id: string; po_no: number; store_code: string}>).map((p) => ({id: p.id, number: poNumber(p.po_no), storeCode: p.store_code}));
+  return {pos: Number(out.pos) || 0, lines: Number(out.lines) || 0, orders};
 }
 
 /** Save the received section: qty and date per line (qty null clears a receipt). */
