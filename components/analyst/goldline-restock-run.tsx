@@ -14,7 +14,7 @@ import {Fragment, useMemo, useState, useTransition} from 'react';
 import {DateField} from '@/components/analyst/date-field';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {AlertTriangle, ArrowLeft, CalendarClock, CalendarRange, ChartColumn, Check, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, X} from 'lucide-react';
+import {AlertTriangle, ArrowLeft, CalendarClock, CalendarRange, ChartColumn, Check, ChevronRight, ClipboardList, Info, Loader2, PackageCheck, Pencil, RotateCcw, Store, X} from 'lucide-react';
 import type {RestockRunData, RunLine} from '@/src/goldline-restock-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref} from '@/src/goldline-restock-item';
@@ -542,6 +542,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         // the name on every row). Lines come ordered by store.
                         const newStore = !store && (idx === 0 || pageRows[idx - 1].storeCode !== l.storeCode);
                         const storeLines = newStore ? rows.filter((x) => x.storeCode === l.storeCode).length : 0;
+                        const storeUnits = newStore && filter === 'ready' ? rows.filter((x) => x.storeCode === l.storeCode).reduce((a, x) => a + (x.finalQty ?? x.suggested ?? 0), 0) : 0;
                         const leaving = leavingIds.has(l.id);
                         // The Ready to send list names each store and its lines, nothing to decide there.
                         const sq = newStore && filter !== 'ready' ? byStore.get(l.storeCode) : undefined;
@@ -550,10 +551,14 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                         return (
                           <Fragment key={l.id}>
                             {newStore && (
-                              <tr className="border-b border-border/50 bg-muted/30">
-                                <th scope="colgroup" colSpan={7} className="py-2 pr-6 pl-6 text-left text-xs font-medium">
+                              // Dec 10 (owner: "make the line breaks (stores) more distinguishable"): each store opens
+                              // with a band of page background above it, a store icon and its name in full ink, so the
+                              // groups read apart at a glance.
+                              <tr className={cn('border-b border-border/60 bg-[color-mix(in_oklab,var(--muted)_70%,var(--card))]', idx > 0 && 'border-t-[10px] border-t-background')}>
+                                <th scope="colgroup" colSpan={7} className={cn('py-3 pr-6 pl-6 text-left text-sm font-semibold', idx > 0 && 'shadow-[inset_0_1px_0_var(--border)]')}>
                                   <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-                                    <span>
+                                    <span className="inline-flex flex-wrap items-center gap-x-2">
+                                      <Store className="size-4 text-muted-foreground" aria-hidden />
                                       {store ? (
                                         storeName
                                       ) : (
@@ -561,8 +566,9 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                                           {storeName}
                                         </button>
                                       )}
-                                      <span className="font-normal text-muted-foreground">
-                                        {' '}· {l.storeCode} · {num(storeLines)} {storeLines === 1 ? 'line' : 'lines'}
+                                      <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                                        {l.storeCode} · {num(storeLines)} {storeLines === 1 ? 'line' : 'lines'}
+                                        {filter === 'ready' && ` · ${num(storeUnits)} ${storeUnits === 1 ? 'unit' : 'units'}`}
                                         {sq && (sq.quiet.length > 0 || sq.check > 0) && (
                                           <>
                                             {' '}· {sq.quiet.length > 0 && `${num(sq.quiet.length)} as suggested`}
