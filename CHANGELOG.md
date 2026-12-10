@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Product page: the empty sales chart still looks like the chart (Dec 10)
+
+Owner: QA went looking for the forecast graph on a product with too little history and found only a dashed note. "Can we
+update the empty state so that it will still look like a graph but an empty one." `EmptySoldChart` keeps the chart's own
+frame: gridlines, the months with the last count marked, the forecast divider, faint dashed bars where sales will land,
+the legend faded in the header, and the "Not enough history yet" note over the middle. Static (no motion on arrival).
+
 ## Unreleased — Placeholder warehouse counts no longer cap Restock (Dec 10)
 
 Owner 2026-12-10, on "capped from 16": "Where did that 89 from the warehouse come from?… I don't remember having
