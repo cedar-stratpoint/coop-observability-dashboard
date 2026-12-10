@@ -2,7 +2,7 @@
 
 import {TabPanel, UnderlineTabs} from '@/components/analyst/underline-tabs';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useRef, useState, useTransition} from 'react';
+import {useEffect, useRef, useState, useTransition} from 'react';
 import {useSlideOnChange} from '@/components/analyst/leaving';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useRouter} from 'next/navigation';
@@ -50,7 +50,8 @@ const initials = (name: string) => {
   return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[w.length - 1][0]).toUpperCase();
 };
 
-export function GoldlineBas({company, data, scorecard, canEdit}: {company: string; data: BaDirectory; scorecard: BaScorecard; canEdit: boolean}) {
+// canRename: the roster is shared by every store, so only roles that see every store can fix a spelling (renameBaAction).
+export function GoldlineBas({company, data, scorecard, canEdit, canRename = canEdit}: {company: string; data: BaDirectory; scorecard: BaScorecard; canEdit: boolean; canRename?: boolean}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [notice, setNotice] = useState<{kind: 'ok' | 'err'; text: string} | null>(null);
@@ -139,7 +140,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
         ]}
       />
 
-      {notice && (
+      {notice && !adding && (
         <p role="status" className={cn('-my-2 text-sm', notice.kind === 'ok' ? 'text-muted-foreground' : 'text-destructive')}>
           {notice.text}
         </p>
@@ -232,7 +233,7 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
               </div>
               <ul ref={listRef} className="divide-y">
                 {rows.map((s) => (
-                  <StoreLine key={s.code} s={s} company={company} canEdit={canEdit} pending={pending} act={act} />
+                  <StoreLine key={s.code} s={s} company={company} canEdit={canEdit} canRename={canRename} pending={pending} act={act} />
                 ))}
               </ul>
             </div>
@@ -259,7 +260,11 @@ export function GoldlineBas({company, data, scorecard, canEdit}: {company: strin
           stores={data.stores}
           bas={data.bas}
           pending={pending}
-          onClose={() => setAdding(false)}
+          error={notice?.kind === 'err' ? notice.text : null}
+          onClose={() => {
+            setAdding(false);
+            setNotice(null);
+          }}
           onSave={(v) => act(() => assignBaAction({company, store: v.store, name: v.name, from: v.from}), () => setAdding(false))}
         />
       )}
@@ -305,7 +310,7 @@ function Avatar({name, round = true, muted = false}: {name: string; round?: bool
 
 type Act = (fn: () => Promise<BaActionResult>, after?: () => void) => void;
 
-function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company: string; canEdit: boolean; pending: boolean; act: Act}) {
+function StoreLine({s, company, canEdit, canRename, pending, act}: {s: BaStoreRow; company: string; canEdit: boolean; canRename: boolean; pending: boolean; act: Act}) {
   // 'change': give the store another BA from a date. 'spell': fix how this BA's name is spelled everywhere.
   const [mode, setMode] = useState<null | 'change' | 'spell'>(null);
   const editing = mode !== null;
@@ -362,7 +367,7 @@ function StoreLine({s, company, canEdit, pending, act}: {s: BaStoreRow; company:
         <div className="md:text-right">
           {canEdit && !editing && (
             <span className="inline-flex flex-wrap gap-2 md:justify-end">
-              {s.ba && (
+              {s.ba && canRename && (
                 <Button size="sm" variant="ghost" onClick={() => { setSpelling(s.ba ?? ''); setMode('spell'); }}>
                   Fix spelling
                 </Button>
@@ -601,8 +606,16 @@ function Scorecard({data}: {data: BaScorecard}) {
 
 /** Add BA (Dec 10): a person, the store they cover and the day they started. Saves the same way a store's
  *  "Set BA" does, so a new name becomes a BA and that store's saved forms from that day count against them. */
-function AddBaDialog({stores, bas, pending, onClose, onSave}: {stores: BaStoreRow[]; bas: string[]; pending: boolean; onClose: () => void; onSave: (v: {name: string; store: string; from: string}) => void}) {
+function AddBaDialog({stores, bas, pending, error, onClose, onSave}: {stores: BaStoreRow[]; bas: string[]; pending: boolean; error: string | null; onClose: () => void; onSave: (v: {name: string; store: string; from: string}) => void}) {
   const {closing, close} = useModalExit(onClose);
+  // Esc closes, like the other dialogs (a picker's own Esc is caught first and only closes the picker).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !pending) close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pending, close]);
   // Start on a store that needs a BA, if any: the likely reason to add one.
   const firstMissing = stores.find((s) => !s.ba && s.formsNoBa > 0)?.code ?? '';
   // Started on: the first of the month of the store's latest form, so its saved forms with no BA name
@@ -665,6 +678,12 @@ function AddBaDialog({stores, bas, pending, onClose, onSave}: {stores: BaStoreRo
           <DateField labelId="add-ba-from" value={from} onChange={setFrom} allowFuture={false} />
         </div>
       </div>
+      {/* A refused save says why here, not on the page behind the dialog (Dec 10 QA stories). */}
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="outline" onClick={close}>
           Cancel

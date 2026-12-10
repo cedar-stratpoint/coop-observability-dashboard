@@ -8,7 +8,7 @@ import {nichidoDb} from './nichido-client';
 const db = nichidoDb;
 
 export class SupplyError extends Error {
-  constructor(public code: 'not_enough_stock' | 'not_in_transit' | 'already_arrived' | 'item_not_found' | 'store_not_found', public detail?: number) {
+  constructor(public code: 'not_enough_stock' | 'not_in_transit' | 'already_arrived' | 'on_po' | 'item_not_found' | 'store_not_found', public detail?: number) {
     super(code);
   }
 }
@@ -29,6 +29,7 @@ export async function cancelShipment(companyId: string, id: string, by: string |
   const {error} = await db().rpc('cancel_shipment', {p_company: companyId, p_id: id, p_by: by, p_today: today});
   if (error) {
     if ((error.message ?? '').includes('not_in_transit')) throw new SupplyError('not_in_transit');
+    if ((error.message ?? '').includes('on_po')) throw new SupplyError('on_po'); // p20: a PO's shipment is undone on Restock
     if ((error.message ?? '').includes('already_arrived')) throw new SupplyError('already_arrived');
     throw new Error(`cancel_shipment failed: ${error.message}`);
   }

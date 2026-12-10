@@ -222,7 +222,7 @@ function NeedsYou({jobs}: {jobs: NavBadges}) {
       hint: 'Opens Restock. Approve, change or reject what Coop suggests sending this half month.',
     });
   if (st.readyToSend > 0)
-    stock.push({key: 'ship', n: st.readyToSend, text: `approved ${st.readyToSend === 1 ? 'line' : 'lines'} not sent yet`, label: 'Make orders', tone: 'var(--status-warn)', href: '/stock/restock?show=ready', hint: 'Opens the approved lines on Restock. Make purchase orders sends them from the warehouse.'});
+    stock.push({key: 'ship', n: st.readyToSend, text: `approved ${st.readyToSend === 1 ? 'line' : 'lines'} not sent yet`, label: 'Make orders', tone: 'var(--status-warn)', href: '/stock/restock?show=ready', hint: 'Opens the approved lines on Restock. Make purchase orders puts them on one order per store and sends them.'});
   if (st.toRecord > 0)
     stock.push({
       key: 'receive',

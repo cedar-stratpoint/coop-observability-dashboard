@@ -19,5 +19,5 @@ export default async function Page() {
   }
   const scope = Array.isArray(ctx.storeScope) ? ctx.storeScope : null;
   const [data, scorecard] = await Promise.all([getBaDirectory(ctx.companyId, scope), getBaScorecard(ctx.companyId, scope)]);
-  return <GoldlineBas company={ctx.companyId} data={data} scorecard={scorecard} canEdit={canEditData(ctx.role)} />;
+  return <GoldlineBas company={ctx.companyId} data={data} scorecard={scorecard} canEdit={canEditData(ctx.role)} canRename={canEditData(ctx.role) && !scope} />;
 }

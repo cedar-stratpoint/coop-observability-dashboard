@@ -25,7 +25,7 @@ import {cn} from '@/lib/utils';
 import {GL_PAGE, titleName} from '@/src/goldline-ui';
 import type {StockJobs} from '@/src/goldline-steps';
 
-export type OrdersViewData = {configured: boolean; rows: OrderRow[]; jobs: StockJobs; today: string};
+export type OrdersViewData = {configured: boolean; rows: OrderRow[]; jobs: StockJobs; today: string; canEdit?: boolean};
 
 type View = 'all' | 'to_record' | 'partly' | 'received';
 const VIEW_KEYS: Record<View, true> = {all: true, to_record: true, partly: true, received: true};
@@ -222,6 +222,9 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                           {v === 'received' ? (
                             // Nothing left to do: the Received column already says "All received" (Dec 10 simplify pass).
                             <span className="text-muted-foreground">—</span>
+                          ) : data.canEdit === false ? (
+                            // Read-only roles see the state, not a job they can't do (Dec 10 QA stories); the PO number opens it.
+                            <span className="text-xs font-medium text-[var(--status-warn)]">To record</span>
                           ) : (
                             <TodoChip
                               label="Record received"

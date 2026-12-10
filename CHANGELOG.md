@@ -8,6 +8,58 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.45.3 — Thirteen bugs from the QA user stories (Dec 10)
+
+Nichido only. Released together: the eight fixes below (PR #1079, SQL p20 applied on Nichido Staging and prod before
+the code) and these five (PR #1081, no SQL). Store-limited managers seeing company-wide sales on Stores and Overview
+is intended (owner).
+
+### Five more bugs from the QA user stories
+
+Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".
+
+- **Restock: deciding a store's last line lands on "All N lines decided".** The store's opening filter was worked out
+  again after every decision, so the last Approve flipped the view to All, brought back the rows that had just faded
+  out, and the card never showed. It is now judged when the store opens.
+- **The step strip leaves Restock's Data check and Accuracy tabs.** Ship (or Decide) only changed the address there,
+  because those tabs are drawn on the server; it now navigates, keeping the store.
+- **Fix spelling only shows to roles that see every store.** A store-limited manager got the button, then "Only roles
+  that see every store can rename a BA." on save.
+- **Orders: read-only roles see "To record", not a Record received job** they can't do. The PO number still opens it.
+- **Restock store view counts only that store.** Its pill read "3 to decide of 150", the 150 being the whole company;
+  it now reads "3 to decide of 15" (this store's lines). The "All N lines decided" card says this store's units and
+  offers "Make {Store}'s order" (it named the company's store count and ordered every store). Found in the click-through.
+
+Checked and left as is: the product page's "Inventory says" uses the form's Delivery column, while the Inventory board
+and the form vs. sales check use what was recorded as received on a PO (as the PO page's ⓘ says). Latent on Staging (no
+receipt falls inside a counted period yet); a decision for the owner. Store-limited managers seeing company-wide sales on
+Stores and Overview is intended (owner, Dec 10).
+
+### Eight bugs found while writing the QA user stories
+
+Writing the Dec 10 QA user stories (`docs/scoping/Nichido-USAC-2026-12-10.pdf`) turned up eight bugs, each checked
+against the code and the Staging database first. Owner: "fix those bugs".
+
+- **Approve from a stale tab no longer takes a line off its purchase order** (p20). `decide_recommendations` pulled the
+  PO line and cancelled its shipment for any decision, so Approve on a line another tab had already approved and
+  ordered removed it from the order behind a normal toast. A line already in the asked-for state is now left alone;
+  when all of them are, it says "Already decided, in another tab or by someone else." Undo, Edit to a new number and
+  Reject still take an ordered line back off its PO.
+- **Inventory can't cancel a purchase order's shipment** (p20). Cancel… left the PO line on Orders "to record". The On
+  the way list now shows "On a PO" (ⓘ: undo it on Restock) instead, and `cancel_shipment` refuses with `on_po`.
+- **Make purchase orders names only the orders it made or added to.** The confirmation and Orders' "Just made" mark
+  also listed orders made earlier the same day for the run. It now compares each order's `updated_at` before and after.
+- **Inventory says Ship, not Send, for a product approved on Restock** whose order isn't made yet (it said "Restock has
+  no suggestion", inviting a second shipment). Ship opens Restock's approved lines for that store.
+- **"Next: Decide" is step 3 in Decide green again.** It read `STEPS[1]`, which became Check when Check got its own step.
+- **Add BA says why a save was refused inside the dialog**, not on the page behind it, and Esc closes it.
+- **A Stores search with no match says "No store matches"** instead of "No stores yet".
+- **Overview's Make orders hint no longer mentions a warehouse** (Nichido has none since Dec 10).
+
+SQL: `supabase/nichido/p20_po_line_guards.sql` (function bodies only). Tested on Nichido Staging inside a rolled-back
+transaction: Approve again → `already_decided` with the PO line kept; Cancel → `on_po`; Undo → line off the PO and its
+shipment cancelled. Applied on Nichido Staging (Dec 10) and Nichido prod (Dec 10, before v1.45.3 went live).
+
 ## v1.45.2 — Inventory rows breathe (Dec 10)
 
 Owner: "add more vertical padding so the first column doesn't feel too cramped." Inventory's table cells go from 8px
