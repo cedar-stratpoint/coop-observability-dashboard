@@ -2,6 +2,7 @@ import {getDigests} from '@/src/data';
 import {requireZoomyData} from '@/src/active-context';
 import {getBrief} from '@/src/salesSignals';
 import {pickIndex} from '@/src/week';
+import {salesWeeks} from '@/src/sales-week-nav';
 import {ChannelOverview, type Channel} from '@/components/analyst/channel-compare';
 import {HomeLanding} from '@/components/analyst/home-landing';
 import {OfflineChannelCard} from '@/components/analyst/offline-channel-card';
@@ -140,7 +141,7 @@ export default async function Page(props: {searchParams: Promise<{week?: string;
           Shopee sales use the imported daily report (₱{shopee.facts!.toLocaleString()}). The digest published ₱{shopee.published!.toLocaleString()}.
         </p>
       )}
-      <ChannelOverview brief={getBrief()} row={shopee.row} priorRow={priorRow} initialChannels={initial} offline={offline} websiteGross={websiteGross} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
+      <ChannelOverview brief={getBrief()} row={shopee.row} priorRow={priorRow} initialChannels={initial} weeks={salesWeeks(digests)} offline={offline} websiteGross={websiteGross} shopeeSync={{status: syncStatus, at: new Date().toISOString()}} />
     </>
   );
 }
