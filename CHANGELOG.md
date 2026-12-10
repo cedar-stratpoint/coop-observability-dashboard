@@ -8,6 +8,11 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.43.1 (2026-12-10): Compare channels switches match the Revenue tabs on PROD (prod release)
+
+Ships the entry below (!335 develop, !336 staging): v1.43.0 looked right on staging only, because the shared SegmentedControl there carries
+the unreleased Goldline restyle.
+
 ## Unreleased — Sales: Both | Gross | Net and By channel | Over time match the Revenue tabs on PROD (Dec 10)
 
 Owner 2026-12-10 on PROD: "bat ganito ung nasa prod?" The two switches used the shared SegmentedControl, which is a pill on staging (the
