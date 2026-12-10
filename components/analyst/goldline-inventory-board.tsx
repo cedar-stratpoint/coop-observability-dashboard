@@ -1,31 +1,40 @@
 'use client';
 
-// Goldline Inventory — counts and forecast in one board (like Zoomy's Inventory), plus
-// how many each store needs and when it runs out. One store, or all stores added up.
-// Row → product page; ⋯ → ship / price / hide. Dec 10 (owner): no warehouse stock, production
-// days or delivery days; they were placeholders nobody filled in.
+// Goldline Inventory: counts and forecast in one board (like Zoomy's Inventory): how many each store needs and
+// when it runs out. One store, or all stores added up. Row → product page; ⋯ → ship / price / hide.
+// Dec 10 (owner): no warehouse stock, production days or delivery days. They were placeholders nobody filled in, and
+// Coop only tracks whether each store has enough to sustain itself.
 
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
-import {useMemo, useRef, useState, useTransition} from 'react';
+import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
+import {LAND_MS, reducedMotion, useSlideUp, workMinimum} from '@/components/analyst/leaving';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useListParams, useReturnTrip} from '@/components/analyst/back-nav';
 import Link from 'next/link';
+import {StepStrip} from '@/components/analyst/step-strip';
+import {restockItemHref} from '@/src/goldline-restock-item';
+import {PageHeader} from '@/components/analyst/page-header';
+import type {StockJobs} from '@/src/goldline-steps';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, CalendarRange, ArrowUp, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, PackageX, Pencil, RefreshCw, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
+import {Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
 import type {BoardFocus, BoardRow, BoardSummary, Shipment} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {Card, CardContent} from '@/components/ui/card';
+import {Hint} from '@/components/analyst/goldline-combo-chart';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {NumberDialog, priceSubmit, ShipmentDialog, type ShipTarget} from '@/components/analyst/goldline-supply-dialogs';
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
+import {ResultChip, SavingChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 import {InfoTip} from '@/components/analyst/info-tip';
-import {GL_PAGE, GL_SCROLL_ROW_MOBILE} from '@/src/goldline-ui';
-import {Exception, TableScroll, TodoChip} from '@/components/analyst/table-parts';
+import {stockPeso, GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
+import {CODE, Exception, Figure, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 export type BoardViewData = {
   company: string | null;
@@ -47,6 +56,10 @@ export type BoardViewData = {
     missingPages: number[];
   } | null;
   pendingReview: number;
+  /** Count › Decide › Ship › Receive counts (the strip under the title). */
+  jobs: StockJobs;
+  /** Products with a Restock suggestion waiting for a decision (this store, or any store when all): their row says Decide. */
+  decideItems: string[];
 };
 
 type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'shipBy';
@@ -74,12 +87,27 @@ const monthName = (key: string, d = 0) => {
 };
 const needsAction = (r: BoardRow) => r.status === 'out' || r.status === 'reorder' || (r.shipBy?.kind === 'now' && r.need > 0);
 const shipRank = (r: BoardRow) => (r.shipBy == null ? '9999' : r.shipBy.kind === 'now' ? '0000' : r.shipBy.date);
+// The row's job, as its To do cell shows it (same rule as TodoCell). The To do sort groups rows by it
+// (stock tables audit, Dec 9): Ship now first, then a ship-by date, then nothing to ship.
+// "Ship now" with an amount to send is the Ship now tile (inFocus 'shipNow'), so the first group's
+// count matches the tile; an out-of-stock product with no amount worked out also reads Ship now in its
+// To do cell, and gets its own group so the two counts never disagree on screen.
+type Job = 'now' | 'out' | 'by' | 'none';
+const jobOf = (r: BoardRow): Job =>
+  r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out')) ? 'none' : r.shipBy.kind !== 'now' ? 'by' : r.need > 0 ? 'now' : 'out';
+const JOB_RANK: Record<Job, number> = {now: 0, out: 1, by: 2, none: 3};
+const JOB_GROUP: Record<Job, {label: string; why: string; tone: string}> = {
+  now: {label: 'Send today', why: 'out, or running out today', tone: 'var(--status-crit)'},
+  out: {label: 'Out of stock, send today', why: 'no amount to send worked out yet', tone: 'var(--status-crit)'},
+  by: {label: 'Send by a date', why: 'earliest first', tone: 'var(--status-warn)'},
+  none: {label: 'Nothing to send', why: 'enough stock, or not enough data yet', tone: 'var(--muted-foreground)'},
+};
 
 function sortRows(rows: BoardRow[], key: SortKey, dir: 1 | -1): BoardRow[] {
   const val = (r: BoardRow): number | string => {
     switch (key) {
       case 'urgency':
-        return `${sortRank(r.status)}|${shipRank(r)}`;
+        return `${JOB_RANK[jobOf(r)]}|${sortRank(r.status)}|${shipRank(r)}`;
       case 'product':
         return `${r.productLine ?? ''} ${r.name}`.toLowerCase();
       case 'price':
@@ -130,6 +158,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const [, startHide] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
   const companyWide = data.canEdit && !data.storeScoped;
+  const decideSet = useMemo(() => new Set(data.decideItems), [data.decideItems]);
 
   const hiddenCount = rows.filter((r) => r.hidden).length;
   const visible = useMemo(() => rows.filter((r) => showHidden || !r.hidden), [rows, showHidden]);
@@ -160,14 +189,45 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   }, [visible, filter, focus, line, query, sort, today]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  // Hide / Retire (Dec 10 motion pass): the row shows it's working, lands with what happened, and, when hiding takes it
+  // off the board, fades while the rows below glide up. A toast says so, with Undo. (Was an inline note and a jump.)
+  const add = (set: (f: (s: Set<string>) => Set<string>) => void, k: string) => set((s) => new Set([...s, k]));
+  const drop = (set: (f: (s: Set<string>) => Set<string>) => void, k: string) => set((s) => new Set([...s].filter((x) => x !== k)));
+  const [rowWorking, setRowWorking] = useState<Set<string>>(new Set());
+  const [rowLanded, setRowLanded] = useState<Map<string, string>>(new Map());
+  const [rowFading, setRowFading] = useState<Set<string>>(new Set());
+  const [rowGone, setRowGone] = useState<Set<string>>(new Set());
+  const [rowsSeen, setRowsSeen] = useState(rows);
+  if (rowsSeen !== rows) {
+    setRowsSeen(rows);
+    setRowGone(new Set());
+  }
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const cardsRef = useRef<HTMLUListElement>(null);
+  const armBody = useSlideUp(bodyRef, 260);
+  const armCards = useSlideUp(cardsRef, 260);
+  const {toasts, push: toast, dismiss} = useToasts();
+  const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize).filter((r) => !rowGone.has(r.itemCode));
+  // Under the To do sort, a header row opens each job's run of rows, and again at the top of a page
+  // that continues one, so the reason is said once instead of a red button on every row.
+  const grouped = sort.key === 'urgency' && sort.dir === 1;
+  const jobCounts = useMemo(() => {
+    const c: Record<Job, number> = {now: 0, out: 0, by: 0, none: 0};
+    for (const r of filtered) c[jobOf(r)]++;
+    return c;
+  }, [filtered]);
+  const groupAt = (i: number): Job | null => {
+    if (!grouped) return null;
+    const j = jobOf(pageRows[i]);
+    return i === 0 || jobOf(pageRows[i - 1]) !== j ? j : null;
+  };
+  const continued = (i: number) => i === 0 && safePage > 1 && jobOf(filtered[(safePage - 1) * pageSize - 1]) === jobOf(pageRows[0]);
 
   function pickFocus(f: BoardFocus) {
     const next = focus === f ? null : f;
     setLp({focus: next ?? '', filter: 'all', page: '1'});
     if (next) tableRef.current?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
   }
-  const tile = (f: BoardFocus) => ({active: focus === f, onClick: () => pickFocus(f)});
 
   const setSortKey = (key: SortKey) => {
     const dir = sort.key === key ? sort.dir * -1 : key === 'product' || key === 'shipBy' || key === 'lasts' || key === 'urgency' ? 1 : -1;
@@ -184,19 +244,50 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   );
   const storeName = (code: string) => data.stores.find((s) => s.code === code)?.name ?? null;
 
-  function toggleHidden(r: BoardRow) {
+
+  function rowAction(r: BoardRow, run: () => Promise<{ok: true} | {ok: false; error: string}>, outcome: {chip: string; leaves: boolean; text: string; undo: () => void}) {
+    const k = r.itemCode;
+    add(setRowWorking, k);
+    const t0 = performance.now();
     startHide(async () => {
-      const res = await setHiddenAction({company: data.company, item: r.itemCode, hidden: !r.hidden});
-      setNotice(res.ok ? (r.hidden ? `${r.name} is back on the board.` : `${r.name} is hidden. Turn on “Show hidden” to see it.`) : res.error);
+      const res = await run();
+      await workMinimum(t0);
+      drop(setRowWorking, k);
+      if (!res.ok) return setNotice(res.error);
+      setNotice(null);
+      setRowLanded((m) => new Map([...m, [k, outcome.chip]]));
+      if (!reducedMotion()) await new Promise((x) => setTimeout(x, LAND_MS));
+      if (outcome.leaves) {
+        add(setRowFading, k);
+        if (!reducedMotion()) await new Promise((x) => setTimeout(x, 200));
+        armBody();
+        armCards();
+        add(setRowGone, k);
+      }
+      setRowLanded((m) => new Map([...m].filter(([x]) => x !== k)));
+      drop(setRowFading, k);
+      toast({kind: 'ok', text: outcome.text, action: {label: 'Undo', onClick: outcome.undo}});
       router.refresh();
     });
   }
 
+  function toggleHidden(r: BoardRow) {
+    const hiding = !r.hidden;
+    rowAction(r, () => setHiddenAction({company: data.company, item: r.itemCode, hidden: hiding}), {
+      chip: hiding ? 'Hidden' : 'Back on the board',
+      leaves: hiding && !showHidden,
+      text: hiding ? `${r.name} hidden. "Show hidden" brings it back into view.` : `${r.name} is back on the board.`,
+      undo: () => startHide(async () => void (await setHiddenAction({company: data.company, item: r.itemCode, hidden: !hiding}), router.refresh())),
+    });
+  }
+
   function toggleRetired(r: BoardRow) {
-    startHide(async () => {
-      const res = await setRetiredAction({company: data.company, item: r.itemCode, retired: !r.retired});
-      setNotice(res.ok ? (r.retired ? `${r.name} is back in matching and restock.` : `${r.name} is retired: left out of SKU matching and restock.`) : res.error);
-      router.refresh();
+    const retiring = !r.retired;
+    rowAction(r, () => setRetiredAction({company: data.company, item: r.itemCode, retired: retiring}), {
+      chip: retiring ? 'Retired' : 'Back in use',
+      leaves: false,
+      text: retiring ? `${r.name} retired: left out of SKU matching and restock.` : `${r.name} is back in matching and restock.`,
+      undo: () => startHide(async () => void (await setRetiredAction({company: data.company, item: r.itemCode, retired: !retiring}), router.refresh())),
     });
   }
 
@@ -204,49 +295,39 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
 
   return (
     <div className={GL_PAGE}>
-      <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold tracking-tight">
-              Inventory
-              <InfoTip
-                text="Each store's latest committed count, how fast it sells, and when it runs out."
-              />
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              {data.count?.latestEnd
-                ? [`Latest count ${fmtDay(data.count.latestEnd)}`, data.count.consultant && `by ${data.count.consultant}`].filter(Boolean).join(' · ')
-                : store
-                  ? 'No count yet for this store'
-                  : `${data.stores.length} stores · each store's latest count`}
-              {/* Scans not in yet: half a line, one amber phrase, instead of a tinted banner (Dec 3 UI/UX laws audit, 06 · Miller, Von Restorff). */}
-              {data.pendingReview > 0 && (
-                <>
-                  {' · '}
-                  <Link
-                    href="/uploads?status=needs_review"
-                    title="The numbers here update once these scans are reviewed and committed."
-                    className="font-medium text-[color-mix(in_oklab,var(--status-warn)_85%,var(--foreground))] underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
-                  >
-                    {data.pendingReview.toLocaleString('en-US')} {data.pendingReview === 1 ? 'scan' : 'scans'} not in yet
-                  </Link>
-                </>
-              )}
-            </p>
-          </div>
-          {data.stores.length > 0 && <StorePicker stores={data.stores} value={store} allLabel={data.stores.length > 1 ? `All stores (${data.stores.length})` : undefined} />}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={store ? `/stock/restock?store=${encodeURIComponent(store)}` : '/stock/restock'} className={buttonVariants({variant: 'outline', size: 'sm'})}>
-            <CalendarRange className="size-4" /> Restock
-          </Link>
-          {data.canEdit && (
-            <Button size="sm" onClick={() => setShip({store, item: null})} disabled={empty}>
-              <Truck className="size-4" /> Record shipment
-            </Button>
-          )}
-        </div>
-      </header>
+      {/* The shared page header (Dec 9 first-glance plan, P2): icon, title, one line, then the store
+          picker and Record shipment as the one main button. */}
+      <PageHeader
+        icon={Package}
+        title={
+          <span className="inline-flex items-center gap-2">
+            Inventory
+            <InfoTip
+              text="Each store's latest committed count, how fast it sells, and when it runs out."
+            />
+          </span>
+        }
+        subtitle={
+          <>
+            {data.count?.latestEnd
+              ? [`Latest count ${fmtDay(data.count.latestEnd)}`, data.count.consultant && `by ${data.count.consultant}`].filter(Boolean).join(' · ')
+              : store
+                ? 'No count yet for this store'
+                : `What every store holds, from its latest count · ${data.stores.length} stores`}
+          </>
+        }
+        actions={
+          <>
+            {data.stores.length > 0 && <StorePicker stores={data.stores} value={store} allLabel={data.stores.length > 1 ? `All stores (${data.stores.length})` : undefined} />}
+            {data.canEdit && (
+              <Button onClick={() => setShip({store, item: null})} disabled={empty}>
+                <Truck className="size-4" /> Record shipment
+              </Button>
+            )}
+          </>
+        }
+      />
+      <StepStrip page="inventory" jobs={data.jobs} />
 
       {empty ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center">
@@ -265,43 +346,23 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
         </div>
       ) : (
         <>
-          <section aria-label="Summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryTile Icon={RefreshCw} tone="warn" value={summary.reorder} label="Reorder now" sub={`${summary.out} out, the rest under ~10 days`} {...tile('reorder')} />
-            <SummaryTile Icon={Truck} tone="crit" value={summary.shipNow} label="Ship now" sub="Out, or running out today" {...tile('shipNow')} />
-                <SummaryTile Icon={PackageX} tone="crit" value={summary.out} label="Out of stock" sub="Deliver first" {...tile('out')} />
-                <SummaryTile Icon={Truck} tone="info" value={data.shipments.length} label="On the way" sub="Shipments not yet counted" onClick={() => document.getElementById('on-the-way')?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'})} />
-          </section>
+          {/* Pills, not tiles (Dec 9 first-glance plan, P2): the same four numbers in one row, about 150px less
+              height, each explaining itself with a real product; the stock value is one quiet line beside them. */}
+          <JobPills
+            pills={[
+              {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'Out, or running out today, and the store needs more.'},
+              {focus: 'reorder', value: summary.reorder, tone: 'warn', why: `${num(summary.out)} out, the rest under about 10 days left.`},
+              {focus: 'out', value: summary.out, tone: 'crit', why: 'Counted at zero in the latest count. Send these first.'},
+            ]}
+            rows={visible}
+            today={today}
+            focus={focus}
+            onPick={pickFocus}
+            all={!store}
+          >
+            <ValueLine rows={visible} summary={summary} />
+          </JobPills>
 
-          <dl className="flex flex-wrap gap-x-10 gap-y-3 rounded-xl bg-muted/40 px-5 py-4">
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-xs text-muted-foreground">Stock on hand</dt>
-              <dd className="font-heading text-lg font-semibold tabular-nums">₱{Math.round(summary.stockValue).toLocaleString('en-US')}</dd>
-              {/* The note sits under the figure it qualifies (Dec 3 UI/UX laws audit, 06 · Proximity). */}
-              <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  At selling price
-                  {summary.unpriced ? ` · ${summary.unpriced} ${summary.unpriced === 1 ? 'item' : 'items'} without a price left out` : ''}
-                </span>
-                {summary.formPriced > 0 && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
-                    style={{color: 'var(--status-warn)', background: 'color-mix(in oklab, var(--status-warn) 14%, transparent)'}}
-                    title="A form picked a different price for these items (“Use ₱150” on the page review). Those stores' stock is valued at the form's price."
-                  >
-                    <Tag className="size-3" aria-hidden />
-                    {summary.formPriced} {summary.formPriced === 1 ? 'item' : 'items'} at a form price
-                  </span>
-                )}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-0.5">
-              <dt className="text-xs text-muted-foreground">Delivered in the latest count</dt>
-              <dd className="font-heading text-lg font-semibold tabular-nums">
-                ₱{Math.round(summary.deliveredValue).toLocaleString('en-US')}{' '}
-                <span className="font-sans text-sm font-normal text-muted-foreground">{summary.deliveredUnits.toLocaleString('en-US')} units</span>
-              </dd>
-            </div>
-          </dl>
 
           {data.count && (data.count.sources.length > 0 || data.count.missingPages.length > 0) && (
             <section aria-label="Source scans" className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
@@ -344,7 +405,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
               )}
               <div className="flex flex-wrap items-center gap-2 px-4">
 <div className={GL_SCROLL_ROW_MOBILE}>
-                <SegmentedControl<Filter>
+                <SegmentedControl<Filter> pill
                   ariaLabel="Filter by status"
                   value={filter}
                   onChange={(v) => {
@@ -431,21 +492,25 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <Th k="product" sort={sort} onSort={setSortKey} className="pl-4">Product</Th>
                           <Th k="price" sort={sort} onSort={setSortKey} right>Price</Th>
                           <Th k="onHand" sort={sort} onSort={setSortKey} right title="Back room (stockroom + drawer) · on display">On hand</Th>
-                          <Th k="threeMonths" sort={sort} onSort={setSortKey} right title={`Sold in ${monthName(data.currentMonth)}, in ${monthName(data.currentMonth, -1)}, and over the last 3 months`}>
-                            Sold {monthName(data.currentMonth)} · {monthName(data.currentMonth, -1)} · 3 mo
+                          <Th k="threeMonths" sort={sort} onSort={setSortKey} right title="Sold over the last 3 months. Hover a row for each month.">
+                            Sold, 3 months
                           </Th>
                           <Th k="urgency" sort={sort} onSort={setSortKey} title="What to do next, most urgent first">To do</Th>
                           <th scope="col" className="w-10 py-2 pr-3"><span className="sr-only">More actions</span></th>
                         </tr>
                       </thead>
-                      <tbody>
-                        {pageRows.map((r) => (
+                      <tbody ref={bodyRef}>
+                        {pageRows.map((r, i) => (
+                          <Fragment key={r.itemCode}>
+                          {groupAt(i) && <GroupRow flipKey={`g-${groupAt(i)}`} job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} colSpan={6} />}
                           <tr
-                            key={r.itemCode}
                             data-kept-id={r.itemCode}
+                            data-flip-key={r.itemCode}
                             className={cn(
-                              'relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40',
+                              'group/row relative border-b border-border/60 transition-[background-color,opacity] duration-200 last:border-b-0 hover:bg-muted/40 has-[a[data-row]:focus-visible]:bg-muted/40 motion-reduce:transition-none',
                               r.hidden && 'opacity-55',
+                              rowWorking.has(r.itemCode) && 'pointer-events-none opacity-60',
+                              rowFading.has(r.itemCode) && 'pointer-events-none opacity-0',
                             )}
                           >
                             <th scope="row" className="max-w-[20rem] py-2 pr-3 pl-4 text-left font-normal">
@@ -469,36 +534,32 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                   </span>
                                 )}
                               </span>
-                              <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                                {r.itemCode}
+                              <span className="block truncate text-xs text-muted-foreground">
+                                <span className={CODE}>{r.itemCode}</span>
                                 {r.productLine ? ` · ${r.productLine}` : ''}
                                 {r.hidden ? ' · hidden' : ''}
                                 {r.retired ? ' · retired' : ''}
                               </span>
                               <StockLine r={r} all={!store} />
                             </th>
-                            <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">
+                            <td className="py-2 pr-3 text-right text-xs tabular-nums">
                               <PriceCell r={r} single={Boolean(store)} />
                             </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                              <span className="block font-mono text-xs font-semibold tabular-nums">{num(r.onHand)}</span>
-                              {r.onHand != null && (
-                                <span className="block font-mono text-[10.5px] text-muted-foreground tabular-nums" title="back room · on display">
-                                  {num(r.backRoom)} · {num(r.display)}
-                                </span>
-                              )}
+                              {/* The split was an unlabelled "80 · —" explained only in the footnote (Dec 9). */}
+                              <Figure className="text-xs" sub={r.onHand != null ? <span title="Back room (stockroom + drawer) · on display">{num(r.backRoom)} back · {num(r.display)} shelf</span> : null}>
+                                {num(r.onHand)}
+                              </Figure>
                             </td>
                             <td className="py-2 pr-3 text-right whitespace-nowrap">
-                              <span className="inline-flex items-center gap-2">
-                                <span className="font-mono text-xs tabular-nums">
-                                  {num(r.thisMonth)} <span className="text-muted-foreground">·</span> <span className="text-muted-foreground">{num(r.lastMonth)}</span>{' '}
-                                  <span className="text-muted-foreground">·</span> <span className="font-semibold">{num(r.threeMonths)}</span>
-                                </span>
+                              {/* The 3-month figure leads (it's what the bars show); the two months sit under it (Dec 9). */}
+                              <span className="inline-flex items-center gap-2 text-xs tabular-nums" title={`${monthName(data.currentMonth)} ${num(r.thisMonth)} · ${monthName(data.currentMonth, -1)} ${num(r.lastMonth)}`}>
+                                {num(r.threeMonths)}
                                 <Trend values={r.trend} />
                               </span>
                             </td>
                             <td className="py-2 pr-3 whitespace-nowrap">
-                              <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} />
+                              {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             </td>
                             <td className="relative z-10 py-2 pr-3">
                               <RowMenu
@@ -513,28 +574,35 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               />
                             </td>
                           </tr>
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
                   </TableScroll>
 
                   {/* Mobile cards */}
-                  <ul className="flex flex-col divide-y divide-border border-y border-border md:hidden">
-                    {pageRows.map((r) => (
-                      <li key={r.itemCode} data-kept-id={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3', r.hidden && 'opacity-55')}>
+                  <ul ref={cardsRef} className="flex flex-col divide-y divide-border border-y border-border md:hidden">
+                    {pageRows.map((r, i) => (
+                      <Fragment key={r.itemCode}>
+                      {groupAt(i) && (
+                        <li className="bg-muted/30 px-4 py-2 text-xs">
+                          <GroupLabel job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} />
+                        </li>
+                      )}
+                      <li data-kept-id={r.itemCode} data-flip-key={r.itemCode} className={cn('relative flex flex-col gap-2 px-4 py-3 transition-opacity duration-200', r.hidden && 'opacity-55', rowWorking.has(r.itemCode) && 'pointer-events-none opacity-60', rowFading.has(r.itemCode) && 'pointer-events-none opacity-0')}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <Link data-row href={productHref(r)} onClick={() => leave(r.itemCode, productHref(r))} className="font-medium outline-none after:absolute after:inset-0 after:content-['']">
                               {r.name}
                             </Link>
-                            <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                            <span className={cn(CODE, 'block truncate')}>
                               {r.itemCode}
                               {r.productLine ? ` · ${r.productLine}` : ''}
                             </span>
                             <StockLine r={r} all={!store} />
                           </div>
                           <div className="relative z-10 flex items-center gap-1">
-                            <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} />
+                            {rowLanded.has(r.itemCode) ? <ResultChip>{rowLanded.get(r.itemCode)}</ResultChip> : rowWorking.has(r.itemCode) ? <SavingChip /> : <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />}
                             <RowMenu
                               r={r}
                               href={productHref(r)}
@@ -547,20 +615,15 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                             />
                           </div>
                         </div>
-                        <dl className="grid grid-cols-4 gap-x-3 gap-y-1.5 text-xs">
+                        {/* Three numbers a card (Dec 9): Need read "—" on every card and Price rarely drives the job;
+                            both, and the month split, stay on the product page. */}
+                        <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs">
                           <Stat k="On hand" v={num(r.onHand)} />
+                          <Stat k="Sold, 3 mo" v={num(r.threeMonths)} />
                           <Stat k={monthName(data.currentMonth)} v={num(r.thisMonth)} />
-                          <Stat k="3 mo" v={num(r.threeMonths)} />
-                          <Stat k="Need" v={r.need ? String(r.need) : '—'} />
-                          <Stat k="Last mo" v={num(r.lastMonth)} />
-                          <div className="flex flex-col">
-                            <dt className="text-[10.5px] text-muted-foreground">Price</dt>
-                            <dd className="font-mono tabular-nums">
-                              <PriceCell r={r} single={Boolean(store)} align="start" />
-                            </dd>
-                          </div>
                         </dl>
                       </li>
+                      </Fragment>
                     ))}
                   </ul>
                 </>
@@ -583,12 +646,22 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           </Card>
           </div>
 
-          {data.shipments.length > 0 && <OnTheWay shipments={data.shipments} rows={rows} storeName={storeName} company={data.company} canEdit={data.canEdit} today={today} />}
+          {data.shipments.length > 0 && (
+            <OnTheWay
+              shipments={data.shipments}
+              rows={rows}
+              storeName={storeName}
+              company={data.company}
+              canEdit={data.canEdit}
+              today={today}
+              onCancelled={(text) => toast({kind: 'ok', text})}
+            />
+          )}
 
           <p className="text-xs leading-relaxed text-muted-foreground">
             On hand is the latest count (back room = stockroom + drawer · on display). Sold per month is estimated from consecutive counts (or the sales
             report once a product&apos;s POS SKU is linked. <span className="font-medium text-foreground">Need</span> tops each store up to two cycles of
-            cover, less anything on the way. <span className="font-medium text-foreground">Ship by</span> is the day the store runs out. Dates use Philippine
+            cover, less anything on the way. <span className="font-medium text-foreground">Send by</span> is the day the store runs out. Dates use Philippine
             time.
           </p>
         </>
@@ -603,8 +676,17 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           initial={ship}
           stores={data.stores}
           items={itemOptions}
+          onDone={(v) => {
+            const name = rows.find((x) => x.itemCode === v.item)?.name ?? v.item;
+            toast({
+              kind: 'ok',
+              text: `${v.qty} × ${name} recorded for ${storeName(v.store) ? titleName(storeName(v.store) as string) : `store ${v.store}`}. On the way until the store's next count.`,
+              action: {label: 'Undo', onClick: () => startHide(async () => void (await cancelShipmentAction({company: data.company, id: v.id}), router.refresh()))},
+            });
+          }}
         />
       )}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
       {priceEdit && (
         <NumberDialog
           open
@@ -637,73 +719,53 @@ function Th({k, sort, onSort, children, right, className, title}: {k: SortKey; s
 }
 
 const FOCUS_META: Record<BoardFocus, {label: string; tone: 'warn' | 'crit'}> = {
-  reorder: {label: 'Reorder now', tone: 'warn'},
+  reorder: {label: 'Running low', tone: 'warn'},
   out: {label: 'Out of stock', tone: 'crit'},
-  shipNow: {label: 'Ship now', tone: 'crit'},
+  shipNow: {label: 'Send today', tone: 'crit'},
 };
-
-// Opaque tint over the card colour, so a hovered or picked tile never goes see-through.
-const onCard = (tone: 'warn' | 'crit' | 'info', pct: number) => `color-mix(in oklab, ${toneVar(tone)} ${pct}%, var(--card))`;
-
-/**
- * A summary tile: tinted icon, big number, plain label. Colour only when there's something to do.
- * Clicking one filters the table below to those products (pressed while it's the filter, click
- * again to clear). A tile at zero stays a plain card, nothing to click.
- */
-function SummaryTile({Icon, tone, value, label, sub, active = false, onClick}: {Icon: typeof Truck; tone: 'warn' | 'crit' | 'info'; value: number; label: string; sub: string; active?: boolean; onClick?: () => void}) {
-  const live = value > 0;
-  const clickable = live && !!onClick;
-  return (
-    <button
-      type="button"
-      onClick={clickable ? onClick : undefined}
-      disabled={!clickable}
-      aria-pressed={clickable ? active : undefined}
-      title={clickable ? (active ? 'Show every product again' : 'Show only these in the table') : undefined}
-      className={cn(
-        'flex items-center gap-4 rounded-xl border bg-card px-5 py-4 text-left outline-none transition-[background-color,border-color,box-shadow,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
-        clickable && 'cursor-pointer hover:border-[var(--tile-b)] hover:bg-[var(--tile-bg)] active:scale-[0.98]',
-      )}
-      style={{
-        ['--tile-b' as string]: tint(tone, 45),
-        ['--tile-bg' as string]: onCard(tone, 5),
-        ...(active ? {borderColor: tint(tone, 65), background: onCard(tone, 9), boxShadow: `0 0 0 1px ${tint(tone, 65)}`} : {}),
-      }}
-    >
-      <span
-        className="grid size-10 shrink-0 place-items-center rounded-full"
-        style={live ? {background: tint(tone, 16), color: toneVar(tone)} : {background: 'var(--muted)', color: 'var(--muted-foreground)'}}
-      >
-        <Icon aria-hidden className="size-5" />
-      </span>
-      <div className="flex min-w-0 flex-col">
-        <p className="flex items-baseline gap-2">
-          <span className="font-heading text-2xl font-semibold tabular-nums" style={live ? {color: toneVar(tone)} : undefined}>
-            {value}
-          </span>
-          <span className="text-sm font-medium">{label}</span>
-        </p>
-        <p className="truncate text-xs text-muted-foreground">{sub}</p>
-      </div>
-    </button>
-  );
-}
 
 /**
  * The row's stock, said once under its name and only when it's unusual (table audit, Dec 3):
  * out, reorder or within a cycle in status ink, "Needs 2 counts" / "Not counted" quietly.
  * Healthy rows get no line. Replaces the Status and Lasts columns, which said "Out" twice.
  */
+/** A job's header in the To do sort: what the rows below have in common, said once. */
+function GroupLabel({job, count, continued}: {job: Job; count: number; continued: boolean}) {
+  const g = JOB_GROUP[job];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <span aria-hidden className="size-1.5 rounded-full" style={{background: g.tone}} />
+      <span className="font-medium">
+        {g.label} · {num(count)}
+      </span>
+      <span className="text-muted-foreground">
+        · {g.why}
+        {continued && ', continued'}
+      </span>
+    </span>
+  );
+}
+function GroupRow({job, count, continued, colSpan, flipKey}: {job: Job; count: number; continued: boolean; colSpan: number; flipKey?: string}) {
+  return (
+    <tr data-flip-key={flipKey} className="border-b border-border/60 bg-muted/30">
+      <th scope="colgroup" colSpan={colSpan} className="py-2 pr-3 pl-4 text-left text-xs font-normal">
+        <GroupLabel job={job} count={count} continued={continued} />
+      </th>
+    </tr>
+  );
+}
+
 function StockLine({r, all}: {r: BoardRow; all: boolean}) {
   const lasts = lastsLabel(r.coverDays);
-  const stores = all && r.storesNeeding > 0 ? ` · ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store' : 'stores'}` : '';
+  const at = all && r.storesNeeding > 0 && r.storesCounted > 0 ? ` at ${r.storesNeeding} of ${r.storesCounted} ${r.storesCounted === 1 ? 'store' : 'stores'}` : '';
+  const stores = '';
   // No arrival estimate (Dec 10): what's on the way counts until the store's next count records it.
   const transit = r.inTransit ? <span className="font-normal text-muted-foreground" title={`${r.inTransit.qty} on the way, until the store's next count records it`}> · +{r.inTransit.qty} on the way</span> : null;
   switch (r.status) {
     case 'out':
-      return <Exception tone="var(--status-crit)">Out of stock{stores}{transit}</Exception>;
+      return <Exception tone="var(--status-crit)">{at ? `Out${at}` : 'Out of stock'}{transit}</Exception>;
     case 'reorder':
-      return <Exception tone="var(--status-warn)">Reorder{lasts && lasts !== 'not selling' ? `, lasts ${lasts}` : ''}{stores}{transit}</Exception>;
+      return <Exception tone="var(--status-warn)">Running low{at}{lasts && lasts !== 'not selling' ? `, lasts ${lasts}` : ''}{transit}</Exception>;
     case 'watch':
       return <Exception tone="var(--status-warn)">Within a cycle{lasts ? `, lasts ${lasts}` : ''}{transit}</Exception>;
     case 'not_moving':
@@ -721,17 +783,20 @@ function StockLine({r, all}: {r: BoardRow; all: boolean}) {
  * The job, at the end of the row (Ship by used to say "Now" in orange on every out row). Ship now
  * when it should leave today and there is a need; a later deadline reads quietly as "Ship by Dec 4".
  */
-function TodoCell({r, canEdit, onShip}: {r: BoardRow; canEdit: boolean; onShip: () => void}) {
+function TodoCell({r, canEdit, onShip, decideHref}: {r: BoardRow; canEdit: boolean; onShip: () => void; decideHref: string | null}) {
   // Same rule the old Ship by column used: "now" shows when there's a need, or when it's already out.
   if (r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out'))) return null;
   if (r.shipBy.kind === 'now') {
-    if (!canEdit) return <span className="text-xs font-medium text-[var(--status-crit)]">Ship now</span>;
-    const hint = r.need
-      ? `Record a shipment of ${r.need}. The store is out or runs out today.`
-      : 'Out of stock. Record a shipment to this store.';
-    return <TodoChip label="Ship now" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
+    if (!canEdit) return <span className="text-xs font-medium text-[var(--status-crit)]">Send today</span>;
+    // Restock already has a suggestion for it (Dec 10, owner: "What does Send differ from Restock's Check?"):
+    // decide it there, so it goes through Ship (a purchase order) and shows up on Orders to receive.
+    if (decideHref)
+      return <TodoChip label="Decide" tone="var(--status-good)" href={decideHref} hint="Restock has a suggestion for this product waiting for your OK. Opens it there, so it ships on a purchase order and shows on Orders." srSuffix={r.name} />;
+    const hint = `${r.need ? `Records a shipment of ${r.need} to this store. ` : 'Out of stock. Records a shipment to this store. '}Restock has no suggestion for it, so this doesn't make a purchase order and won't show on Orders.`;
+    // Quiet (Dec 9): Ship now sat filled on every row of page 1; the group header carries the colour.
+    return <TodoChip quiet label="Send" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
   }
-  return <span className="font-mono text-xs text-muted-foreground tabular-nums">Ship by {fmtDay(r.shipBy.date)}</span>;
+  return <span className="text-xs text-muted-foreground tabular-nums">Send by {fmtDay(r.shipBy.date)}</span>;
 }
 
 function Trend({values}: {values: [number | null, number | null, number | null]}) {
@@ -825,7 +890,7 @@ function RowMenu({
 }) {
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label={`Actions for ${r.name}`} className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground data-[popup-open]:bg-muted">
+      <Menu.Trigger aria-label={`Actions for ${r.name}`} className="rounded-md p-1.5 text-muted-foreground transition-[background-color,color,opacity] hover:bg-muted hover:text-foreground focus-visible:opacity-100 data-[popup-open]:bg-muted data-[popup-open]:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100">
         <MoreHorizontal className="size-4" />
       </Menu.Trigger>
       <Menu.Portal>
@@ -862,82 +927,274 @@ function RowMenu({
   );
 }
 
-function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipments: Shipment[]; rows: BoardRow[]; storeName: (c: string) => string | null; company: string | null; canEdit: boolean; today: string}) {
+// One row per shipment (stock tables audit, Dec 9): the list had a row per product, so a store and its
+// two dates repeated 82 times for what were 3 shipments, each saying "due · awaiting count". A shipment
+// is a store and the day it was sent; it opens to its lines. Normal waits read quietly; one that
+// arrived more than half a month ago with no count since is the thing to see, in amber.
+const STALE_DAYS = 15;
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+type ShipmentGroup = {key: string; storeCode: string; shippedOn: string; firstArrives: string; lastArrives: string; units: number; lines: Shipment[]};
+
+function OnTheWay({shipments, rows, storeName, company, canEdit, today, onCancelled}: {shipments: Shipment[]; rows: BoardRow[]; storeName: (c: string) => string | null; company: string | null; canEdit: boolean; today: string; onCancelled?: (text: string) => void}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const nameOf = new Map(rows.map((r) => [r.itemCode, `${r.productLine ? `${r.productLine} · ` : ''}${r.name}`]));
+  const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('on-the-way');
+  const nameOf = new Map(rows.map((r) => [r.itemCode, {line: r.productLine, name: r.name}]));
+  const groups = useMemo(() => {
+    const m = new Map<string, ShipmentGroup>();
+    for (const s of shipments) {
+      const key = `${s.storeCode}|${s.shippedOn}`;
+      const g = m.get(key) ?? {key, storeCode: s.storeCode, shippedOn: s.shippedOn, firstArrives: s.arrivesOn, lastArrives: s.arrivesOn, units: 0, lines: []};
+      g.units += s.qty;
+      g.lines.push(s);
+      if (s.arrivesOn < g.firstArrives) g.firstArrives = s.arrivesOn;
+      if (s.arrivesOn > g.lastArrives) g.lastArrives = s.arrivesOn;
+      m.set(key, g);
+    }
+    // Oldest first: the ones most likely to be stuck lead.
+    return [...m.values()].sort((x, y) => x.lastArrives.localeCompare(y.lastArrives) || x.storeCode.localeCompare(y.storeCode, undefined, {numeric: true}));
+  }, [shipments]);
+  const units = groups.reduce((a, g) => a + g.units, 0);
+  const pageCount = Math.max(1, Math.ceil(groups.length / pageSize));
+  const at = Math.min(page, pageCount);
+  const pageGroups = groups.slice((at - 1) * pageSize, at * pageSize);
+  const toggle = (k: string) =>
+    setOpenKeys((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const store = (code: string) => {
+    const n = storeName(code);
+    return n ? titleName(n) : `Store ${code}`;
+  };
+
   return (
     <Card id="on-the-way" className="scroll-mt-20 py-0">
       <CardContent className="flex flex-col gap-1 px-0 pt-4 pb-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-4">
-          <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
+          <h2 id="on-the-way-title" className="flex items-center gap-2 font-heading text-base font-semibold">
             <Truck className="size-4 text-muted-foreground" aria-hidden /> On the way
           </h2>
-          <span className="text-xs text-muted-foreground">until the store&apos;s next count records the delivery</span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {num(groups.length)} {groups.length === 1 ? 'shipment' : 'shipments'} · {num(shipments.length)} {shipments.length === 1 ? 'line' : 'lines'} · {num(units)} units, until each store&apos;s next count records them
+          </span>
         </div>
         {error && (
           <p role="alert" className="px-4 text-sm text-destructive">
             {error}
           </p>
         )}
-        <div className="mt-2 overflow-x-auto">
+        <TableScroll labelledBy="on-the-way-title" className="mt-2">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-y border-border bg-muted/40 text-left text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase">
-                <th className="py-2 pr-3 pl-4 font-medium">Product</th>
-                <th className="py-2 pr-3 font-medium">To</th>
-                <th className="py-2 pr-3 text-right font-medium">Units</th>
-                <th className="py-2 pr-3 font-medium">Sent</th>
-                <th className="py-2 pr-4" aria-label="Actions" />
+              <tr className="border-y border-border bg-muted/40 text-left text-xs whitespace-nowrap text-muted-foreground">
+                <th scope="col" className="py-2 pr-3 pl-4 font-medium">Shipment</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Products</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Units</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Sent</th>
               </tr>
             </thead>
             <tbody>
-              {shipments.map((s) => (
-                <tr key={s.id} className="border-b border-border/60 last:border-b-0">
-                  <td className="max-w-[18rem] truncate py-2 pr-3 pl-4">{nameOf.get(s.itemCode) ?? s.itemCode}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{storeName(s.storeCode) ? `${s.storeCode} · ${storeName(s.storeCode)}` : `Store ${s.storeCode}`}</td>
-                  <td className="py-2 pr-3 text-right font-mono text-xs font-semibold tabular-nums">{s.qty}</td>
-                  <td className="py-2 pr-3 font-mono text-xs whitespace-nowrap">{fmtDay(s.shippedOn)}</td>
-                  <td className="py-2 pr-4 text-right whitespace-nowrap">
-                    {s.received ? (
-                      <span className="text-xs text-muted-foreground">received · awaiting count</span>
-                    ) : canEdit &&
-                      (confirm === s.id ? (
-                        <span className="inline-flex items-center gap-1">
-                          <Button
-                            size="xs"
-                            variant="destructive"
-                            disabled={pending}
-                            onClick={() =>
-                              start(async () => {
-                                const res = await cancelShipmentAction({company, id: s.id});
-                                setConfirm(null);
-                                if (!res.ok) return setError(res.error);
-                                setError(null);
-                                router.refresh();
-                              })
-                            }
-                          >
-                            Cancel shipment
-                          </Button>
-                          <Button size="xs" variant="ghost" onClick={() => setConfirm(null)}>
-                            Keep
-                          </Button>
-                        </span>
-                      ) : (
-                        <Button size="xs" variant="ghost" onClick={() => setConfirm(s.id)}>
-                          Cancel…
-                        </Button>
-                      ))}
-                  </td>
-                </tr>
-              ))}
+              {pageGroups.map((g) => {
+                const isOpen = openKeys.has(g.key);
+                // No delivery-time estimate (Dec 10): a shipment waits for the store's next count from the day it's sent.
+                const since = daysBetween(g.shippedOn, today);
+                const stale = since > STALE_DAYS;
+                return (
+                  <Fragment key={g.key}>
+                    <tr className="border-b border-border/60 transition-colors duration-150 hover:bg-muted/35">
+                      <th scope="row" className="py-2.5 pr-3 pl-4 text-left font-normal">
+                        <button type="button" onClick={() => toggle(g.key)} aria-expanded={isOpen} className="group/ship inline-flex items-start gap-1.5 text-left outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
+                          <ChevronRight aria-hidden className={cn('mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none', isOpen && 'rotate-90')} />
+                          <span>
+                            <span className="font-medium underline-offset-4 group-hover/ship:underline">{store(g.storeCode)}</span> <span className="text-xs text-muted-foreground tabular-nums">{g.storeCode}</span>
+                            {stale ? (
+                              <Exception tone="var(--status-warn)">
+                                Sent {num(since)} days ago, no count since
+                              </Exception>
+                            ) : (
+                              <Exception>Counts in the store&apos;s next form</Exception>
+                            )}
+                          </span>
+                        </button>
+                      </th>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{num(g.lines.length)}</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{num(g.units)}</td>
+                      <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">{fmtDay(g.shippedOn)}</td>
+                    </tr>
+                    {isOpen &&
+                      g.lines.map((s) => {
+                        const n = nameOf.get(s.itemCode);
+                        return (
+                          <tr key={s.id} className="border-b border-border/40 bg-muted/20 text-xs">
+                            <th scope="row" className="py-2 pr-3 pl-10 text-left font-normal">
+                              {n ? (
+                                <>
+                                  {n.line && <span className="text-muted-foreground">{n.line} · </span>}
+                                  {n.name}
+                                </>
+                              ) : (
+                                s.itemCode
+                              )}
+                            </th>
+                            <td />
+                            <td className="py-2 pr-3 text-right tabular-nums">{num(s.qty)}</td>
+                            <td className="py-2 pr-4 text-right whitespace-nowrap">
+                              {!s.received &&
+                                canEdit &&
+                                (confirm === s.id ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Button
+                                      size="xs"
+                                      variant="destructive"
+                                      disabled={pending}
+                                      onClick={() =>
+                                        start(async () => {
+                                          const res = await cancelShipmentAction({company, id: s.id});
+                                          setConfirm(null);
+                                          if (!res.ok) return setError(res.error);
+                                          setError(null);
+                                          onCancelled?.(`Shipment of ${s.qty} × ${n?.name ?? s.itemCode} to ${store(s.storeCode)} cancelled.`);
+                                          router.refresh();
+                                        })
+                                      }
+                                    >
+                                      Cancel this line
+                                    </Button>
+                                    <Button size="xs" variant="ghost" onClick={() => setConfirm(null)}>
+                                      Keep
+                                    </Button>
+                                  </span>
+                                ) : (
+                                  <Button size="xs" variant="ghost" onClick={() => setConfirm(s.id)} aria-label={`Cancel the shipment of ${n?.name ?? s.itemCode} to ${store(s.storeCode)}`}>
+                                    Cancel…
+                                  </Button>
+                                ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
+        {groups.length > pageSize && (
+          <PagerBar
+            page={at}
+            pageCount={pageCount}
+            total={groups.length}
+            size={pageSize}
+            onPage={setPage}
+            onSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            noun={groups.length === 1 ? 'shipment' : 'shipments'}
+            label="Shipment pages"
+            className="px-4"
+          />
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+const pesoShort = stockPeso;
+
+/**
+ * What the stock is worth, and how much of it is moving (Dec 9, owner: the value strip "looks flat, and
+ * users won't get much of value by looking at this on first glance"; moved above the job tiles). One
+ * figure, then one bar of the same pesos split by how the stock is doing: selling, running low, not
+ * moving, too new to tell. Each part explains itself on hover; selling and running low filter the table.
+ */
+
+type PillTone = 'warn' | 'crit';
+/**
+ * The board's jobs as one row of pills (Dec 9 first-glance plan, P2), replacing four tiles: a status dot,
+ * the number and the job's plain name. Hover or focus says what it means with a real product from the
+ * list; a click shows only those products (click again to clear). A pill at zero is quiet text.
+ */
+function JobPills({pills, rows, today, focus, onPick, all, children}: {
+  pills: Array<{focus: BoardFocus; value: number; tone: PillTone; why: string; dot?: string}>;
+  rows: BoardRow[];
+  today: string;
+  focus: BoardFocus | null;
+  onPick: (f: BoardFocus) => void;
+  all: boolean;
+  children?: React.ReactNode;
+}) {
+  const example = (f: BoardFocus) => {
+    const r = rows.find((x) => inFocus(x, f, today));
+    if (!r) return null;
+    const where = all && r.storesCounted > 1 && r.storesNeeding > 0 ? ` at ${r.storesNeeding} of ${r.storesCounted} stores` : '';
+    return `Example: ${r.name}${r.status === 'out' ? ` is out of stock${where}` : where ? ` needs stock${where}` : ''}.`;
+  };
+  return (
+    <Tooltip.Provider delay={250} closeDelay={60}>
+      <section aria-label="What needs doing" className="flex flex-wrap items-center gap-2">
+        {pills.map((p) => {
+          const meta = FOCUS_META[p.focus];
+          const on = focus === p.focus;
+          const live = p.value > 0;
+          const ex = live ? example(p.focus) : null;
+          return (
+            <Hint key={p.focus} side="bottom" hint={<><b>{num(p.value)} {meta.label.toLowerCase()}.</b> {p.why}{ex ? <> {ex}</> : null}{live ? (on ? ' Click to show every product again.' : ' Click to show only these.') : ''}</>}>
+              <button
+                type="button"
+                onClick={live ? () => onPick(p.focus) : undefined}
+                aria-disabled={!live || undefined}
+                aria-pressed={live ? on : undefined}
+                className={cn(
+                  'inline-flex h-8 items-center gap-2 rounded-full border px-3.5 text-sm outline-none transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:ring-ring',
+                  live
+                    ? 'bg-card shadow-[var(--elev-1)] dark:border-[color-mix(in_oklab,var(--foreground)_22%,transparent)] pointer-fine:hover:border-[var(--pill-b)] pointer-fine:hover:bg-[var(--pill-bg)] active:scale-[0.97] motion-reduce:active:scale-100'
+                    : 'cursor-default border-transparent bg-[color-mix(in_oklab,var(--muted)_70%,transparent)] text-muted-foreground',
+                )}
+                style={{
+                  ['--pill-b' as string]: tint(p.tone, 45),
+                  ['--pill-bg' as string]: `color-mix(in oklab, ${toneVar(p.tone)} 6%, var(--card))`,
+                  ...(on ? {borderColor: tint(p.tone, 65), background: `color-mix(in oklab, ${toneVar(p.tone)} 10%, var(--card))`} : {}),
+                }}
+              >
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: live ? (p.dot ?? toneVar(p.tone)) : 'var(--muted-foreground)'}} />
+                <b className="font-semibold tabular-nums">{num(p.value)}</b>
+                <span className={live ? 'text-muted-foreground' : undefined}>{meta.label}</span>
+              </button>
+            </Hint>
+          );
+        })}
+        {children}
+      </section>
+    </Tooltip.Provider>
+  );
+}
+
+/** The stock value as one quiet line beside the pills (Dec 9 plan, P2): what is on hand, and how much of it is running low. */
+function ValueLine({rows, summary}: {rows: BoardRow[]; summary: BoardSummary}) {
+  const live = rows.filter((r) => !r.hidden);
+  const low = live.filter((r) => r.status === 'reorder').reduce((a, r) => a + r.stockValue, 0);
+  const still = live.filter((r) => r.status === 'not_moving').reduce((a, r) => a + r.stockValue, 0);
+  return (
+    <Hint
+      side="bottom"
+      hint={
+        <>
+          <b>{peso(summary.stockValue)}</b> of stock on store shelves, at selling price. {peso(low)} of it is running low and {peso(still)} isn&apos;t selling.
+          {summary.unpriced ? ` ${num(summary.unpriced)} ${summary.unpriced === 1 ? 'item has' : 'items have'} no price yet, so ${summary.unpriced === 1 ? "it isn't" : "they aren't"} counted.` : ''}
+        </>
+      }
+    >
+      <button type="button" className="ml-1 cursor-help rounded-md text-left text-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="font-medium text-foreground tabular-nums">{pesoShort(summary.stockValue)}</span> on hand at selling price · {pesoShort(low)} of it running low
+      </button>
+    </Hint>
   );
 }

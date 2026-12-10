@@ -11,7 +11,7 @@ import type {DecommissionedItem, ItemNote, SkuLinkData, SkuLinkItem, SkuLinkRow}
 import {approveSuggestionAction, linkSkuAction, rejectSuggestionAction, saveItemNoteAction, saveRemarkAction, setDecommissionedAction, undoDecisionAction, unlinkSkuAction} from '@/app/stock/skus/actions';
 import type {DecisionInfo} from '@/src/goldline-sku-undo';
 import {decisionLabel, UndoDialog} from '@/components/analyst/goldline-undo-dialog';
-import {LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
+import {LAND_MS, LEAVE_MS, leaveRow, reducedMotion, rowWorking, useLeaving, workMinimum} from '@/components/analyst/leaving';
 import {RowProgress} from '@/components/analyst/row-progress';
 import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {RecentActivity} from '@/components/analyst/goldline-sku-activity';
@@ -191,6 +191,8 @@ export function GoldlineSkuLinks({
           router.refresh();
           return;
         }
+        // Land first (Dec 10 motion pass): the row's chip shows the saved state at full strength for a beat, then it leaves.
+        if (!reducedMotion()) await new Promise((r) => setTimeout(r, LAND_MS));
         remove([key]);
         const undoId = res.undoId;
         push({

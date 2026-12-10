@@ -67,9 +67,11 @@ describe('categories and blocking', () => {
     expect(categoryOf(line({kind: 'something_new'}))).toBe('other');
     for (const kind of ['note', 'added_row', 'column_changed']) expect(categoryOf(line({kind}))).toBe('fyi');
   });
-  it('blocks a commit on an open price or unreadable mark on a page in review only', () => {
+  it('blocks a commit only on an open band price mark on a page in review', () => {
     expect(blocksCommit(line({kind: 'price', uploadStatus: 'needs_review'}))).toBe(true);
-    expect(blocksCommit(line({source: 'reviewer', kind: 'illegible', uploadStatus: 'needs_review'}))).toBe(true);
+    // Dec 1 (owner, Syl's rule): "Can't read the number" never blocks, as on the review page.
+    expect(blocksCommit(line({source: 'reviewer', kind: 'illegible', uploadStatus: 'needs_review'}))).toBe(false);
+    expect(blocksCommit(line({source: 'reader', kind: 'illegible', uploadStatus: 'needs_review'}))).toBe(false);
     expect(blocksCommit(line({kind: 'price', uploadStatus: 'committed'}))).toBe(false);
     expect(blocksCommit(line({kind: 'price', uploadStatus: 'needs_review', open: false}))).toBe(false);
     expect(blocksCommit(line({source: 'check', kind: 'unreadable', uploadStatus: 'needs_review'}))).toBe(false);
@@ -82,6 +84,10 @@ describe('categories and blocking', () => {
       line({source: 'check', kind: 'sales_gap', uploadStatus: 'committed'}),
     ];
     expect(todoCounts(ls)).toEqual({todo: 2, blocking: 1});
+  });
+  it('leaves an unreadable mark in To do without blocking (Dec 1)', () => {
+    const ls = [line({kind: 'illegible', uploadStatus: 'needs_review'}), line({kind: 'note', uploadStatus: 'needs_review'})];
+    expect(todoCounts(ls)).toEqual({todo: 1, blocking: 0});
   });
 });
 

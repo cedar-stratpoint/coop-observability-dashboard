@@ -47,6 +47,7 @@ import {
   type LucideIcon,
   X,
 } from 'lucide-react';
+import {ResultChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 import {FilterSelect, type FilterOption} from '@/components/ui/filter-select';
 import {Button} from '@/components/ui/button';
@@ -73,6 +74,7 @@ import {
   sampleLine,
   tileKeyOf,
   tileLines,
+  todoCounts,
   type FlagMeta,
   type FlagTone,
   type HubCategory,
@@ -179,6 +181,8 @@ type Toast = {id: number; text: string; undo?: () => void};
 type Act = {
   clear: (l: FlagLine) => void;
   reopen: (l: FlagLine) => void;
+  /** Reopen from the Handled list (Dec 10): the row shows working → "Back in To do" → leaves, with Undo. */
+  reopenRow: (l: FlagLine) => void;
   clearAll: (lines: FlagLine[]) => void;
   price: (l: FlagLine, price: number) => void;
   remark: (l: FlagLine, remark: string) => Promise<string | null>;
@@ -211,7 +215,7 @@ export function FlagsHub({
   const view = parseHubView(params.get('status'));
   const page = Math.max(1, Number(params.get('p')) || 1);
   // Lines on their way out (fading) and gone (removed until the server agrees).
-  const {leaving, gone, working, begin, end, remove, restore, reset: forgetRemovals} = useLeaving();
+  const {leaving, gone, working, landed, begin, end, land, remove, restore, reset: forgetRemovals} = useLeaving();
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -294,6 +298,7 @@ export function FlagsHub({
           end([l.key]);
           return fail(res.error);
         }
+        await land([l.key], 'Cleared');
         remove([l.key]);
         say('Flag cleared, moved to Handled', () => act.reopen(l));
         refreshAfterLeave();
@@ -304,9 +309,48 @@ export function FlagsHub({
       setToast(null);
       restore([l.key]);
       start(async () => {
-        const res = await reopenMarkAction({company, id: l.id as string});
+        // An answered band price: take the pick back too (Dec 1). Clearing the band's price
+        // reopens its mark, so the line returns to To do with Use / Keep, as on the page.
+        const res =
+          l.pickedGroup && l.uploadId
+            ? await setBandPriceAction({company, uploadId: l.uploadId, group: l.pickedGroup, price: null})
+            : await reopenMarkAction({company, id: l.id as string});
         if (!res.ok) return fail(res.error);
         router.refresh();
+      });
+    },
+    reopenRow(l) {
+      if (!l.id) return;
+      setError(null);
+      const t0 = begin([l.key]);
+      start(async () => {
+        const res =
+          l.pickedGroup && l.uploadId
+            ? await setBandPriceAction({company, uploadId: l.uploadId, group: l.pickedGroup, price: null})
+            : await reopenMarkAction({company, id: l.id as string});
+        await workMinimum(t0);
+        if (!res.ok) {
+          end([l.key]);
+          return fail(res.error);
+        }
+        await land([l.key], 'Back in To do');
+        remove([l.key]);
+        // A plain mark can be cleared again; a taken-back price pick is picked again on the page.
+        say(
+          'Moved back to To do',
+          l.pickedGroup
+            ? undefined
+            : () => {
+                setToast(null);
+                restore([l.key]);
+                start(async () => {
+                  const back = await clearMarkAction({company, id: l.id as string});
+                  if (!back.ok) return fail(back.error);
+                  router.refresh();
+                });
+              },
+        );
+        refreshAfterLeave();
       });
     },
     clearAll(all) {
@@ -323,6 +367,7 @@ export function FlagsHub({
           end(keys);
           return fail(res.error);
         }
+        await land(keys, 'Cleared');
         remove(keys);
         say(`${plural(res.count, 'flag')} cleared, moved to Handled`, () => {
           setToast(null);
@@ -348,8 +393,17 @@ export function FlagsHub({
           end([l.key]);
           return fail(res.error);
         }
+        await land([l.key], `${peso(price)} kept`);
         remove([l.key]);
-        say(`${peso(price)} kept for this form. Change it on the page before commit.`);
+        say(`${peso(price)} kept for this form. Change it on the page before commit.`, () => {
+          setToast(null);
+          restore([l.key]);
+          start(async () => {
+            const back = await setBandPriceAction({company, uploadId: l.uploadId as string, group: band.group, price: null});
+            if (!back.ok) return fail(back.error);
+            router.refresh();
+          });
+        });
         refreshAfterLeave();
       });
     },
@@ -372,14 +426,17 @@ export function FlagsHub({
 
   if (!data.configured) return <p className="py-16 text-center text-sm text-muted-foreground">Connect the database to see flags.</p>;
 
-  const blocking = tiles.prices.reduce((s, t) => s + t.blocking, 0) + (view === 'todo' ? tiles.reading.reduce((s, t) => s + t.blocking, 0) : 0);
+  // Same rule as the drawer badge (Dec 1, owner): notes worth knowing need nothing, so neither
+  // number counts them; Worth knowing keeps its own count in its folded section.
+  const counts = todoCounts(filtered);
+  const blocking = view === 'todo' ? counts.blocking : 0;
 
   return (
     <Tooltip.Provider delay={300} closeDelay={60}>
     <div ref={top} className="flex w-full min-w-0 max-w-[80rem] scroll-mt-24 flex-col gap-8 [--flag-info:#3d6a99] dark:[--flag-info:#8eb2d9]">
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <ViewSwitch view={view} counts={{todo: byView.todo.length, handled: byView.handled.length}} onChange={setView} />
+          <ViewSwitch view={view} counts={{todo: counts.todo, handled: byView.handled.length}} onChange={setView} />
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {view === 'todo'
               ? blocking
@@ -411,11 +468,12 @@ export function FlagsHub({
           pending={pending}
           leaving={leaving}
           working={working}
+          landed={landed}
           act={act}
           endMoments={endMoments}
         />
       ) : (
-        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={byView[view === 'todo' ? 'handled' : 'todo'].length} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} endMoments={endMoments} celebrate={clearedNow} />
+        <Overview tiles={tiles} samples={samples} view={view} total={inView.length} other={view === 'todo' ? byView.handled.length : counts.todo} blocking={blocking} filtersOn={filtersOn} reset={reset} onOpen={open} onView={setView} endMoments={endMoments} celebrate={clearedNow} />
       )}
 
       <ToastBar toast={toast} onDone={() => setToast(null)} />
@@ -566,6 +624,7 @@ function Overview({
   reset,
   onOpen,
   onView,
+  blocking,
   endMoments = false,
   celebrate = false,
 }: {
@@ -578,6 +637,8 @@ function Overview({
   reset: () => void;
   onOpen: (key: string) => void;
   onView: (v: HubView) => void;
+  /** Lines in this view that block a commit (unanswered band prices on pages in review). */
+  blocking: number;
   endMoments?: boolean;
   celebrate?: boolean;
 }) {
@@ -639,7 +700,7 @@ function Overview({
           </p>
         </div>
       )}
-      {view === 'todo' && work.length > 0 && tiles.prices.length === 0 && (
+      {view === 'todo' && work.length > 0 && blocking === 0 && (
         <p className="-mb-4 flex items-center gap-2.5 text-sm text-muted-foreground">
           <CircleCheck aria-hidden className="size-4 shrink-0 text-[var(--status-good)]" />
           Nothing blocks a commit. Every band price on pages in review is answered.
@@ -822,7 +883,7 @@ function FlagTip({t, sample, tone, where}: {t: HubTile; sample: FlagLine | null;
 
 // -------------------------------------------------------------------------------- Tile view
 
-type ViewProps = {canEdit: boolean; pending: boolean; leaving: Set<string>; working: Set<string>; act: Act};
+type ViewProps = {canEdit: boolean; pending: boolean; leaving: Set<string>; working: Set<string>; landed: Map<string, string>; act: Act};
 type Leave = (rowId: string | null, href: string, label?: string | null) => void;
 
 function TileView({
@@ -931,7 +992,7 @@ function TileView({
             body={clearedHere ? 'You handled every flag in this group. They are in Handled if you need them again.' : 'Every flag in this group is handled.'}
           >
             <Button size="sm" variant="outline" onClick={onBack}>
-              Back to {VIEW_LABEL[view].toLowerCase()}
+              Back to {VIEW_LABEL[view]}
             </Button>
           </ClearedState>
         </div>
@@ -940,7 +1001,7 @@ function TileView({
           <CircleCheck aria-hidden className="size-5 text-[var(--status-good)]" />
           <p className="text-sm text-muted-foreground">{handled ? 'Nothing here yet.' : 'All done here.'}</p>
           <Button size="sm" variant="outline" onClick={onBack}>
-            Back to {VIEW_LABEL[view].toLowerCase()}
+            Back to {VIEW_LABEL[view]}
           </Button>
         </div>
       ) : (
@@ -1004,7 +1065,7 @@ function openHint(l: FlagLine): string {
   return l.itemCode ? `Opens ${page} and scrolls to ${l.product && l.product !== 'Whole page' ? l.product : l.itemCode}, outlined.` : `Opens ${page}.`;
 }
 
-function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, act}: {l: FlagLine; listTodo: string; onOpen: (href: string) => void} & ViewProps) {
+function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, landed, act}: {l: FlagLine; listTodo: string; onOpen: (href: string) => void} & ViewProps) {
   const [editing, setEditing] = useState(false);
   const out = leaving.has(l.key);
   const busy = working.has(l.key) && !out;
@@ -1053,7 +1114,12 @@ function Row({l, listTodo, onOpen, canEdit, pending, leaving, working, act}: {l:
             {l.month && <p className="text-xs text-muted-foreground tabular-nums">{monthShort(l.month)}</p>}
           </div>
           <div role="cell" className="flex items-center gap-2 md:justify-end">
-            <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
+            {landed.has(l.key) ? (
+              // Landed (Dec 10): what happened, at full strength, for a beat before the row leaves.
+              <ResultChip>{landed.get(l.key)}</ResultChip>
+            ) : (
+              <Actions l={l} canEdit={canEdit} pending={pending} act={act} editing={editing} setEditing={setEditing} />
+            )}
             {l.uploadId && (
               <Hint label={openHint(l)}>
                 <Link
@@ -1088,8 +1154,8 @@ function Actions({l, canEdit, pending, act, editing, setEditing}: {l: FlagLine; 
   }
   if (!l.open) {
     return (
-      <Hint label="Moves this flag back to To do.">
-        <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopen(l)}>
+      <Hint label={l.pickedGroup ? 'Moves this flag back to To do and takes back the price picked, so you can pick again.' : 'Moves this flag back to To do.'}>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => act.reopenRow(l)}>
           Reopen
         </Button>
       </Hint>

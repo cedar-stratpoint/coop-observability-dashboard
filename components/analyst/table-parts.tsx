@@ -9,6 +9,10 @@
 // - RowMenu: the ⋯ menu for rare actions. Destructive items sit last, in red only inside the menu;
 //   their confirmation (ModalShell) names the record. The trigger's name includes the row.
 // - TH: sentence-case header classes, so no table shouts in capitals.
+// - Figure: a number cell's lead figure in semibold ink with its parts or context in a quiet line
+//   under it (owner, Dec 9: "add highlight to 19 and 22"), so the eye lands on the figure first.
+// - CODE: the code line under a record's name, a step quieter than other muted text (owner, Dec 9),
+//   kept at 4.5:1 on cards in both themes.
 
 import Link from 'next/link';
 import {Tooltip} from '@base-ui/react/tooltip';
@@ -17,6 +21,19 @@ import {MoreHorizontal, type LucideIcon} from 'lucide-react';
 import {cn} from '@/lib/utils';
 
 export const TH = 'py-2 pr-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground';
+
+/** The code under a name: 88% muted ink over the card (light #79736B on white, 4.7:1; dark 5.4:1). */
+export const CODE = 'font-mono text-[10.5px] tracking-wide text-[color-mix(in_oklab,var(--muted-foreground)_88%,var(--card))]';
+
+/** A number cell's lead figure, with its parts or context quieter underneath. */
+export function Figure({children, sub, className}: {children: React.ReactNode; sub?: React.ReactNode; className?: string}) {
+  return (
+    <span className={cn('inline-flex flex-col items-end', className)}>
+      <span className="font-semibold text-foreground tabular-nums">{children}</span>
+      {sub != null && sub !== false && <span className="text-[11px] font-normal whitespace-nowrap text-muted-foreground tabular-nums">{sub}</span>}
+    </span>
+  );
+}
 
 export function TableScroll({label, labelledBy, className, children}: {label?: string; labelledBy?: string; className?: string; children: React.ReactNode}) {
   return (

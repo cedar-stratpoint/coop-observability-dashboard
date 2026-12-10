@@ -30,6 +30,9 @@ import {flushSync} from 'react-dom';
 export const LEAVE_MS = 400;
 /** The shortest a row shows "working", so a fast answer still reads as done, not as a blink. */
 export const WORK_MIN_MS = 450;
+/** How long a row shows its result ("Cleared", "Approved") at full strength before it leaves (Dec 10, owner liked it on
+ *  Restock: working → landed → fade → the rows below glide up). */
+export const LAND_MS = 380;
 /** Strong ease-out: the row answers at once, then settles. */
 export const LEAVE_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
 /** Tailwind classes for a block list item that folds away: wrap its content in one
@@ -55,6 +58,8 @@ export function useLeaving(ms = LEAVE_MS) {
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [gone, setGone] = useState<Set<string>>(new Set());
   const [working, setWorking] = useState<Set<string>>(new Set());
+  // key → what happened to it ("Cleared"), shown at full strength for LAND_MS before it leaves.
+  const [landed, setLanded] = useState<Map<string, string>>(new Map());
   /** Show these rows working while their action runs; returns when it started (for workMinimum). */
   const begin = useCallback((keys: string[]) => {
     setWorking((s) => new Set([...s, ...keys]));
@@ -64,27 +69,43 @@ export function useLeaving(ms = LEAVE_MS) {
   const end = useCallback((keys: string[]) => {
     setWorking((s) => new Set([...s].filter((k) => !keys.includes(k))));
   }, []);
+  /** Their action is done: show what happened (`label`) at full strength, then resolve (call remove next). */
+  const land = useCallback((keys: string[], label: string) => {
+    setWorking((s) => new Set([...s].filter((k) => !keys.includes(k))));
+    setLanded((m) => new Map([...m, ...keys.map((k) => [k, label] as const)]));
+    return new Promise<void>((r) => window.setTimeout(r, reducedMotion() ? 0 : LAND_MS));
+  }, []);
   /** Fade these out, then hide them. */
   const remove = useCallback(
     (keys: string[]) => {
       setLeaving((s) => new Set([...s, ...keys]));
-      window.setTimeout(() => setGone((s) => new Set([...s, ...keys])), reducedMotion() ? 0 : ms);
+      window.setTimeout(() => {
+        setGone((s) => new Set([...s, ...keys]));
+        setLanded((m) => new Map([...m].filter(([k]) => !keys.includes(k))));
+      }, reducedMotion() ? 0 : ms);
     },
     [ms],
   );
-  /** Bring them back (Undo, or the server said no). */
+  /** Bring them back (Undo, or the server said no). A row that had left unfolds back into place (Dec 10) instead of
+   *  popping in: it returns collapsed, and opens on the next frame (leaveRow's transition does the rest). */
   const restore = useCallback((keys: string[]) => {
+    const unfold = !reducedMotion();
     setGone((s) => new Set([...s].filter((k) => !keys.includes(k))));
-    setLeaving((s) => new Set([...s].filter((k) => !keys.includes(k))));
     setWorking((s) => new Set([...s].filter((k) => !keys.includes(k))));
+    setLanded((m) => new Map([...m].filter(([k]) => !keys.includes(k))));
+    if (unfold) {
+      setLeaving((s) => new Set([...s, ...keys]));
+      requestAnimationFrame(() => requestAnimationFrame(() => setLeaving((s) => new Set([...s].filter((k) => !keys.includes(k))))));
+    } else setLeaving((s) => new Set([...s].filter((k) => !keys.includes(k))));
   }, []);
   /** Forget every local removal (fresh data from the server). */
   const reset = useCallback(() => {
     setGone(new Set());
     setLeaving(new Set());
     setWorking(new Set());
+    setLanded(new Map());
   }, []);
-  return {leaving, gone, working, begin, end, remove, restore, reset};
+  return {leaving, gone, working, landed, begin, end, land, remove, restore, reset};
 }
 
 /** Glide the `[data-flip-key]` elements inside `ref` from their old spot to their new one
@@ -117,6 +138,38 @@ export function useSlideUp(ref: RefObject<HTMLElement | null>, ms = 220) {
       el.animate([{transform: `translateY(${dy}px)`}, {transform: 'none'}], {duration: ms, easing: LEAVE_EASE});
     }
   });
+  return arm;
+}
+
+/** Like useSlideUp, but the glide runs when `dep` changes (fresh data from the server), not on the next render
+ *  (Dec 10: Undo brings a row back after a refresh, and pending renders in between would spend the arm too early).
+ *  Arm it right before the action that will change `dep`; the returning row fades in and the rest make room. */
+export function useSlideOnChange(ref: RefObject<HTMLElement | null>, dep: unknown, ms = 260) {
+  const before = useRef<Map<string, number> | null>(null);
+  const arm = useCallback(() => {
+    if (reducedMotion() || !ref.current) return;
+    const m = new Map<string, number>();
+    for (const el of ref.current.querySelectorAll<HTMLElement>('[data-flip-key]')) {
+      if (el.offsetParent !== null) m.set(el.dataset.flipKey!, el.getBoundingClientRect().top);
+    }
+    before.current = m;
+  }, [ref]);
+  useLayoutEffect(() => {
+    const was = before.current;
+    if (!was || !ref.current) return;
+    before.current = null;
+    for (const el of ref.current.querySelectorAll<HTMLElement>('[data-flip-key]')) {
+      if (el.offsetParent === null) continue;
+      const top = was.get(el.dataset.flipKey!);
+      if (top == null) {
+        el.animate([{opacity: 0}, {opacity: 1}], {duration: ms, easing: LEAVE_EASE});
+        continue;
+      }
+      const dy = top - el.getBoundingClientRect().top;
+      if (Math.abs(dy) >= 1) el.animate([{transform: `translateY(${dy}px)`}, {transform: 'none'}], {duration: ms, easing: LEAVE_EASE});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dep]);
   return arm;
 }
 

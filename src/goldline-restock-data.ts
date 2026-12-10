@@ -66,6 +66,11 @@ export type RestockRunData = {
   store: string | null; // the store picked, if any
   lines: RunLine[]; // the picked store's lines, or every store's lines with something to send
   toOrder: {lines: number; stores: number}; // approved lines not on a purchase order (not shipped) yet (F12)
+  /** Those lines, every store's (Dec 10): what Make purchase orders' confirmation lists, from any view. */
+  toOrderLines: Array<{id: string; storeCode: string; storeName: string | null; name: string; qty: number}>;
+  /** Stores in the run whose latest committed count is newer than the count their lines used (Dec 9:
+   *  Restock updates itself on the 1st and 16th; between those, this offers Update suggestions). */
+  newerCounts: string[];
 };
 
 type LineRow = {
@@ -96,7 +101,7 @@ const EMPTY_SKIPPED: RunSkipped = {no_count: {stores: 0, lines: 0}, out_of_scope
 
 export async function getRestockRun(companyId: string, runDate: string, store: string | null, storeScope?: string[] | null): Promise<RestockRunData> {
   const cycle = runCycle(runDate);
-  const empty: RestockRunData = {configured: nichidoConfigured(), cycle, run: null, stores: [], score: null, toDecide: 0, store: null, lines: [], toOrder: {lines: 0, stores: 0}};
+  const empty: RestockRunData = {configured: nichidoConfigured(), cycle, run: null, stores: [], score: null, toDecide: 0, store: null, lines: [], toOrder: {lines: 0, stores: 0}, toOrderLines: [], newerCounts: []};
   if (!nichidoConfigured()) return empty;
 
   const supa = db();
@@ -155,6 +160,17 @@ export async function getRestockRun(companyId: string, runDate: string, store: s
       })(),
     };
   });
+  // A newer count than the one a store's lines used: one latest-count read per store in the run.
+  const usedEnd = new Map<string, string>();
+  for (const l of lines) if (l.onHandPeriodEnd && (usedEnd.get(l.storeCode) ?? '') < l.onHandPeriodEnd) usedEnd.set(l.storeCode, l.onHandPeriodEnd);
+  const latest = await Promise.all(
+    [...new Set(lines.map((l) => l.storeCode))].map(async (code) => {
+      // pagination-ok: one store's latest count row, 1 row.
+      const r = await supa.from('inventory').select('period_end').eq('company_id', companyId).eq('store_code', code).order('period_end', {ascending: false}).limit(1);
+      return [code, (r.data?.[0] as {period_end: string} | undefined)?.period_end ?? null] as const;
+    }),
+  );
+  const newerCounts = latest.filter(([code, end]) => end != null && end > (usedEnd.get(code) ?? '')).map(([code]) => code);
   const unordered = lines.filter((l) => (l.decision === 'approved' || l.decision === 'edited') && (l.finalQty ?? 0) > 0 && !l.po);
 
   const scores = storeScores(lines.map((l) => ({storeCode: l.storeCode, decision: l.decision, suggested: l.suggested, holds: l.holds})));
@@ -210,5 +226,7 @@ export async function getRestockRun(companyId: string, runDate: string, store: s
     store: picked,
     lines: picked ? lines.filter((l) => l.storeCode === picked) : lines.filter((l) => l.state === 'send'),
     toOrder: {lines: unordered.length, stores: new Set(unordered.map((l) => l.storeCode)).size},
+    toOrderLines: unordered.map((l) => ({id: l.id, storeCode: l.storeCode, storeName: l.storeName, name: l.name, qty: l.finalQty ?? l.suggested ?? 0})),
+    newerCounts,
   };
 }

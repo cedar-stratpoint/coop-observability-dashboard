@@ -6,6 +6,7 @@
 // value and Net is Σ the Compare channels Net. Respects the channel control: selected channels only.
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
+import {SHOPEE_NET_NOTE} from './revenue-basis-switch';
 import {pctChange, weekTotals, type WeekChannel, type WeekMetrics, type WeekSlot, type WeekTotals} from '../../src/sales-week-totals';
 
 const money = (n: number) => `${n < 0 ? '−' : ''}₱${Math.round(Math.abs(n)).toLocaleString('en-PH')}`;
@@ -92,7 +93,7 @@ export function SalesWeekTiles({series, channels, channelLabel, span}: {series: 
     {
       key: 'net',
       label: pre('Net revenue'),
-      hint: 'Net sales of the selected channels, the same Net as Compare channels: Offline after its event costs, Website with cancelled orders still in (as its weekly digest counts them). Change and bars use the same basis for every week.',
+      hint: `Net sales of the selected channels, the same Net as Compare channels: Offline after its event costs, Website with cancelled orders still in (as its weekly digest counts them)${channels.includes('lazada') ? ', Lazada its payout after Lazada’s fees (where read live)' : ''}.${channels.includes('shopee') ? ` ${SHOPEE_NET_NOTE}` : ''} Change and bars use the same basis for every week.`,
       values: totals.map((t) => t.net),
       fmt: money,
       hero: true,
@@ -101,7 +102,7 @@ export function SalesWeekTiles({series, channels, channelLabel, span}: {series: 
     {
       key: 'aov',
       label: pre('Avg order value'),
-      hint: 'What customers paid per order: order revenue ÷ orders across the selected channels. Offline event costs are not part of an order, so they are not taken out here.',
+      hint: 'What the customer paid ÷ orders, across the selected channels (Lazada: its Gross; the others: their revenue). Lazada fees and Offline event costs are not part of an order, so they are not taken out here.',
       values: totals.map((t) => t.aov),
       fmt: money,
     },

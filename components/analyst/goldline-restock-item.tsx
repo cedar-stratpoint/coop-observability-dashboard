@@ -10,20 +10,28 @@ import Link from 'next/link';
 import {DateField} from '@/components/analyst/date-field';
 import {usePathname, useRouter} from 'next/navigation';
 import {ReturnLink} from '@/components/analyst/back-nav';
-import {ArrowLeft, CalendarClock, ChevronRight, Info} from 'lucide-react';
+import {ArrowLeft, CalendarClock, ChevronRight, Info, Package, PackageSearch, RotateCcw} from 'lucide-react';
+import {useState} from 'react';
+import {PageHeader, type HeaderStat} from '@/components/analyst/page-header';
+import {InfoTip} from '@/components/analyst/info-tip';
+import {RowMenu} from '@/components/analyst/table-parts';
+import {SearchableSelect} from '@/components/analyst/searchable-select';
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import type {RestockItemData} from '@/src/goldline-restock-item-data';
 import type {Decision} from '@/src/goldline-restock';
 import {restockItemHref, type ItemStoreLine} from '@/src/goldline-restock-item';
-import {Metric} from '@/components/analyst/metric';
-import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent} from '@/components/ui/card';
 import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
 import {HOLD_LABEL, monthLabel, num, span} from '@/components/analyst/goldline-restock-inputs';
 import {RestockYearChart} from '@/components/analyst/restock-year-chart';
 import {cn} from '@/lib/utils';
-import {GL_TILES_MOBILE} from '@/src/goldline-ui';
+import {GL_PAGE} from '@/src/goldline-ui';
 
-export type RestockItemViewData = RestockItemData & {runDate: string; today: string; preview: boolean};
+export type RestockItemViewData = RestockItemData & {
+  runDate: string;
+  today: string;
+  preview: boolean;
+};
 
 const DECISION: Record<Decision, {label: string; tone: string | null}> = {
   pending: {label: 'To decide', tone: 'var(--status-warn)'},
@@ -33,6 +41,13 @@ const DECISION: Record<Decision, {label: string; tone: string | null}> = {
 };
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const storeLabel = (code: string, name: string | null) => (name ? `${code} · ${name}` : `Store ${code}`);
+const ALL = '__all';
+/** The line's state in words, for the To send pill's hover. */
+function lineStatusText(l: RestockItemData['lines'][number]): string {
+  if (l.state === 'held') return `No number yet: ${l.holds.map((h) => HOLD_LABEL[h].label.toLowerCase()).join(', ')}.`;
+  if (l.state === 'covered') return 'The store has enough for the window.';
+  return l.decision ? `${DECISION[l.decision].label}${l.decision === 'edited' ? ` to ${num(l.finalQty ?? 0)}` : ''}.` : 'Preview: no saved run yet.';
+}
 
 export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
   const router = useRouter();
@@ -59,51 +74,111 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
   const have = one ? (one.state === 'held' ? null : Math.max(0, one.onHand ?? 0) + one.onTheWay) : totals.ready ? totals.onHand + totals.onTheWay : null;
   const send = one ? one.send : totals.ready ? totals.send : null;
   const anySales = data.year.some((m) => (m.units ?? 0) > 0);
+  const [showDate, setShowDate] = useState(data.preview);
+  const runText = `A run on ${fmtDay(w.runDate)} covers ${span(w.months)}, from last year's ${span(w.lastYear)}${w.safety.length ? `, plus ${list(w.safety.map((m) => monthLabel(m, {month: 'short'})))} as a buffer` : ', with no buffer'}. ${data.runSaved ? 'Numbers come from the saved run.' : 'No run for this half month yet, so these numbers are a preview.'}`;
+  const status = one ? lineStatusText(one) : null;
+  const stats: HeaderStat[] = [
+    {
+      key: 'ly',
+      value: one ? (one.need == null ? '·' : num(one.need)) : num(totals.need),
+      label: 'sold last year',
+      hint: one ? `${span(w.lastYear)}: ${one.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ')}` : `${span(w.lastYear)}, ${totals.stores} ${totals.stores === 1 ? 'store' : 'stores'}`,
+    },
+    {
+      key: 'buffer',
+      value: one ? (one.safety == null ? '·' : num(one.safety)) : num(totals.safety),
+      label: 'buffer',
+      hint: w.safety.length ? `One more month on top: ${list(w.safety.map((m) => monthLabel(m)))}` : 'No buffer month',
+    },
+    {
+      key: 'onhand',
+      value: one ? (one.onHand == null ? 'Blank' : num(one.onHand)) : num(totals.onHand),
+      label: `on hand${(one ? one.onTheWay : totals.onTheWay) ? ` + ${num(one ? one.onTheWay : totals.onTheWay)} on the way` : ''}`,
+      hint: one
+        ? one.onHandPeriodEnd
+          ? `From the store's form counted ${fmtDay(one.onHandPeriodEnd)}`
+          : 'No counted form yet'
+        : `${totals.ready} ${totals.ready === 1 ? 'store' : 'stores'} with a number`,
+    },
+    {
+      key: 'send',
+      value: send == null ? '·' : num(send),
+      label: 'to send',
+      tone: send ? 'var(--status-good)' : undefined,
+      hint: one ? (status ?? '') : `${totals.held} ${totals.held === 1 ? 'store waits' : 'stores wait'} for a data check`,
+    },
+  ];
 
   return (
-    <div className="mx-auto flex max-w-6xl min-w-0 flex-col gap-6 px-4 py-6 *:min-w-0">
-      <header className="flex flex-col gap-3">
-        <ReturnLink listKey="restock" fallback={backHref} className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
-          <ArrowLeft className="size-3.5" aria-hidden /> Restock
-        </ReturnLink>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-balance">{item.name}</h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {data.stores.length > 0 && (
-            <NativeSelect aria-label="Store" value={store ?? ''} onChange={(e) => go({store: e.target.value || null})}>
-              <option value="">All stores ({data.stores.length})</option>
-              {data.stores.map((s) => (
-                <option key={s.code} value={s.code}>
-                  {storeLabel(s.code, s.name)}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <CalendarClock className="size-3.5" aria-hidden />
-            <span id="restock-item-run-date">Run date</span>
-            <DateField labelId="restock-item-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
-          </div>
-          {data.preview && (
-            <button type="button" onClick={() => go({asOf: null})} className="text-xs font-medium underline-offset-4 hover:underline">
-              Back to today
-            </button>
-          )}
-          <span className="font-mono text-xs text-muted-foreground">
-            {item.itemCode}
-            {one?.onHandPeriodEnd ? ` · counted ${fmtDay(one.onHandPeriodEnd)}` : ''}
+    <div className={cn(GL_PAGE, 'min-w-0 *:min-w-0')}>
+      {/* Dec 10 (owner: "fix the UI/UX here"): page anatomy like the stock pages. The run explainer moved into the
+          title's ⓘ, the four big tiles became one row of figure pills, the run date sits under ⋯ as on Restock,
+          and the store picker is searchable. */}
+      <ReturnLink listKey="restock" fallback={backHref} className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+        <ArrowLeft className="size-3.5" aria-hidden /> Restock
+      </ReturnLink>
+      <PageHeader
+        icon={PackageSearch}
+        title={
+          <span className="inline-flex items-center gap-2">
+            {item.name}
+            <InfoTip text={runText} />
           </span>
-          <Link href={`/stock/${encodeURIComponent(item.itemCode)}${store ? `?store=${encodeURIComponent(store)}` : ''}`} className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-            Inventory view
-          </Link>
+        }
+        subtitle={`${item.itemCode}${one?.onHandPeriodEnd ? ` · counted ${fmtDay(one.onHandPeriodEnd)}` : ''}${data.preview ? ` · preview for ${fmtDay(data.runDate)}` : ''}`}
+        actions={
+          <>
+            {data.stores.length > 0 && (
+              <SearchableSelect
+                ariaLabel="Store"
+                value={store ?? ALL}
+                onChange={(v) => go({store: v === ALL ? null : v})}
+                searchPlaceholder="Store or code"
+                className="w-72"
+                options={[
+                  {value: ALL, label: `All stores (${data.stores.length})`},
+                  ...data.stores.map((x) => ({
+                    value: x.code,
+                    label: storeLabel(x.code, x.name),
+                  })),
+                ]}
+              />
+            )}
+            <RowMenu
+              name="Product"
+              items={[
+                {
+                  label: 'Inventory view',
+                  icon: Package,
+                  href: `/stock/${encodeURIComponent(item.itemCode)}${store ? `?store=${encodeURIComponent(store)}` : ''}`,
+                },
+                {
+                  label: showDate ? 'Hide the preview date' : 'Preview another date',
+                  icon: CalendarClock,
+                  onClick: () => setShowDate((v) => !v),
+                },
+                ...(data.preview
+                  ? [
+                      {
+                        label: 'Back to today',
+                        icon: RotateCcw,
+                        onClick: () => go({asOf: null}),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </>
+        }
+        stats={data.stores.length ? stats : undefined}
+      />
+      {showDate && (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <CalendarClock className="size-3.5" aria-hidden />
+          <span id="restock-item-run-date">Preview the suggestions for</span>
+          <DateField labelId="restock-item-run-date" value={data.runDate} onChange={(d) => go({asOf: d})} />
         </div>
-        <p className="max-w-[70ch] text-sm text-muted-foreground text-pretty">
-          A run on <span className="font-medium text-foreground">{fmtDay(w.runDate)}</span> covers <span className="font-medium text-foreground">{span(w.months)}</span>, from last year&apos;s{' '}
-          {span(w.lastYear)}
-          {w.safety.length ? `, plus ${list(w.safety.map((m) => monthLabel(m, {month: 'short'})))} as safety` : ', with no safety stock'}.{' '}
-          {data.runSaved ? 'Numbers come from the saved run.' : 'No run for this half month yet, so these numbers are a preview.'}
-        </p>
-        <div className="h-0.5 w-24 rounded-full bg-gradient-to-r from-primary to-transparent" aria-hidden />
-      </header>
+      )}
 
       {data.stores.length === 0 ? (
         <Card>
@@ -119,36 +194,18 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
         </Card>
       ) : (
         <>
-          <section aria-label="Summary" className={cn('grid grid-cols-2 gap-4 lg:grid-cols-4', GL_TILES_MOBILE)}>
-            <Metric
-              label="Last year"
-              value={one ? (one.need == null ? '·' : num(one.need)) : num(totals.need)}
-              sub={one ? one.lyUnits.map((u) => (u == null ? '?' : num(u))).join(' · ') : `${span(w.lastYear)}, ${totals.stores} ${totals.stores === 1 ? 'store' : 'stores'}`}
-            />
-            <Metric label="Safety" value={one ? (one.safety == null ? '·' : num(one.safety)) : num(totals.safety)} sub={w.safety.length ? list(w.safety.map((m) => monthLabel(m))) : 'none'} />
-            <Metric
-              label="On hand"
-              value={one ? (one.onHand == null ? 'Blank' : num(one.onHand)) : num(totals.onHand)}
-              sub={one ? `+ ${num(one.onTheWay)} on the way` : `+ ${num(totals.onTheWay)} on the way · ${totals.ready} ${totals.ready === 1 ? 'store' : 'stores'} with a number`}
-            />
-            <Metric
-              label="Send"
-              value={send == null ? '·' : num(send)}
-              sub={one ? <LineStatus line={one} /> : `${totals.held} ${totals.held === 1 ? 'store waits' : 'stores wait'} for a data check`}
-              valueClassName={send ? 'text-[var(--status-good)]' : undefined}
-            />
-          </section>
-
           <Card>
             <CardContent className="flex flex-col gap-3">
-              <h2 className="font-heading text-base font-semibold">A year of sales, then this run{store ? '' : ' · all stores'}</h2>
+              <h2 className="inline-flex items-center gap-2 font-heading text-base font-semibold">
+                A year of sales, then this run{store ? '' : ' · all stores'}
+                {anySales && (
+                  <InfoTip
+                    text={`Bars are pieces sold from the POS Sales Data. Last year's window is solid; the run's months (dashed) sell what the same months sold last year. The blue line is stock with the send landing at the start of the run; the dotted line is without it.${store ? '' : ` Bars add up every store; the stock line follows the ${totals.ready} ${totals.ready === 1 ? 'store' : 'stores'} with a number.`}`}
+                  />
+                )}
+              </h2>
               {anySales ? (
                 <>
-                  <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
-                    Bars are pieces sold from the POS Sales Data. Last year&apos;s window is solid; the run&apos;s months (dashed) sell what the same months sold last year. The blue line is
-                    stock with the send landing at the start of the run; the dotted line is without it.
-                    {!store && ` Bars add up every store; the stock line follows the ${totals.ready} ${totals.ready === 1 ? 'store' : 'stores'} with a number (the rest wait for a data check).`}
-                  </p>
                   <div className="-mx-1 overflow-x-auto px-1">
                     <div className="min-w-[40rem]">
                       <RestockYearChart year={data.year} projection={data.projection} have={have} send={send} />
@@ -164,7 +221,7 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
             </CardContent>
           </Card>
 
-          <div className={cn('grid gap-6', !store && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]')}>
+          <div className={cn('grid items-start gap-6', !store && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]')}>
             <MonthsCard data={data} />
             {!store && <StoresCard lines={data.lines} itemCode={item.itemCode} asOf={asOf} />}
           </div>
@@ -185,8 +242,7 @@ function LineStatus({line: l}: {line: RestockItemData['lines'][number]}) {
         ))}
       </span>
     );
-  if (l.state === 'covered')
-    return <>Good for the window</>;
+  if (l.state === 'covered') return <>Good for the window</>;
   return (
     <span className="flex flex-wrap items-center gap-1">
       {l.decision ? <ToneChip tone={DECISION[l.decision].tone}>{DECISION[l.decision].label}</ToneChip> : <ToneChip tone={null}>Preview</ToneChip>}
@@ -203,8 +259,7 @@ function Working({line: l, lastYear}: {line: ItemStoreLine; lastYear: string[]})
   return (
     <p className={box}>
       Why {num(raw)}: {lastYear.map((m, i) => `${monthLabel(m, {month: 'short'})} ${num(l.lyUnits[i] ?? 0)}`).join(' + ')} = {num(need)}, minus {num(l.onHand ?? 0)} on hand
-      {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''}, plus {num(safety)} safety ={' '}
-      <span className="font-semibold text-foreground">{num(raw)}</span>
+      {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''}, plus {num(safety)} safety = <span className="font-semibold text-foreground">{num(raw)}</span>
       {raw === 0 && ', so the store is good for the window'}.
       {(l.decision === 'edited' || l.decision === 'rejected') && ` The owner ${l.decision === 'edited' ? `changed it to ${num(l.finalQty ?? 0)}` : 'rejected it'}${l.remark ? `: "${l.remark}"` : ''}.`}
     </p>
@@ -212,13 +267,52 @@ function Working({line: l, lastYear}: {line: ItemStoreLine; lastYear: string[]})
 }
 
 const TH = 'py-2 pr-3 font-medium';
+/** PagerBar paging for a card's rows (Dec 10: same pager as every other list). */
+function usePaged<T>(rows: T[], key: string) {
+  const [size, setSize] = usePageSize(key);
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
+  const safe = Math.min(page, pageCount);
+  return {
+    pageRows: rows.slice((safe - 1) * size, safe * size),
+    bar: (noun: string) =>
+      rows.length > 0 && (
+        <PagerBar
+          page={safe}
+          pageCount={pageCount}
+          total={rows.length}
+          size={size}
+          onPage={setPage}
+          onSize={(n) => {
+            setSize(n);
+            setPage(1);
+          }}
+          noun={noun}
+          inset
+        />
+      ),
+  };
+}
 const TD = 'py-2 pr-3';
 
 function MonthsCard({data}: {data: RestockItemViewData}) {
   const rows = [
-    ...data.year.map((m) => ({key: m.month, label: monthLabel(m.month), units: m.units, use: m.safety ? 'Window and safety' : m.inWindow ? "Last year's window" : null, forecast: false})),
-    ...data.projection.map((m) => ({key: m.month, label: monthLabel(m.month), units: m.units, use: `Forecast, from ${monthLabel(m.lastYear)}`, forecast: true})),
+    ...data.year.map((m) => ({
+      key: m.month,
+      label: monthLabel(m.month),
+      units: m.units,
+      use: m.safety ? 'Window and safety' : m.inWindow ? "Last year's window" : null,
+      forecast: false,
+    })),
+    ...data.projection.map((m) => ({
+      key: m.month,
+      label: monthLabel(m.month),
+      units: m.units,
+      use: `Forecast, from ${monthLabel(m.lastYear)}`,
+      forecast: true,
+    })),
   ];
+  const {pageRows, bar} = usePaged(rows, 'restock-item-months');
   return (
     <Card className="py-0">
       <CardContent className="flex flex-col gap-1 px-0 pt-4 pb-2">
@@ -236,18 +330,19 @@ function MonthsCard({data}: {data: RestockItemViewData}) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {pageRows.map((r) => (
                 <tr key={r.key} className={cn('border-b border-border/60 last:border-b-0', r.forecast && 'bg-muted/30')}>
                   <td className={cn(TD, 'pl-4 whitespace-nowrap')}>{r.label}</td>
-                  <td className={cn(TD, 'text-right font-mono text-xs font-semibold tabular-nums')}>
+                  <td className={cn(TD, 'text-right font-semibold tabular-nums')}>
                     {r.units == null ? <span className="font-normal text-[var(--status-warn)]">Not loaded</span> : `${r.forecast ? '~' : ''}${num(r.units)}`}
                   </td>
-                  <td className={cn(TD, 'pr-4 text-xs', r.use ? 'text-foreground' : 'text-muted-foreground')}>{r.use ?? 'Shown only'}</td>
+                  <td className={cn(TD, 'pr-4 text-xs', r.use ? 'text-foreground' : 'text-muted-foreground')}>{r.use ?? 'Not used'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {bar(rows.length === 1 ? 'month' : 'months')}
       </CardContent>
     </Card>
   );
@@ -256,6 +351,7 @@ function MonthsCard({data}: {data: RestockItemViewData}) {
 function StoresCard({lines, itemCode, asOf}: {lines: RestockItemData['lines']; itemCode: string; asOf: string | null}) {
   const rank = (l: RestockItemData['lines'][number]) => (l.state === 'send' ? 0 : l.state === 'covered' ? 1 : 2);
   const sorted = [...lines].sort((a, b) => rank(a) - rank(b) || (b.send ?? 0) - (a.send ?? 0) || a.storeCode.localeCompare(b.storeCode, undefined, {numeric: true}));
+  const {pageRows, bar} = usePaged(sorted, 'restock-item-stores');
   return (
     <Card className="py-0">
       <CardContent className="flex flex-col gap-1 px-0 pt-4 pb-2">
@@ -269,7 +365,7 @@ function StoresCard({lines, itemCode, asOf}: {lines: RestockItemData['lines']; i
               <tr className="border-y border-border bg-muted/40 text-left text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
                 <th className={cn(TH, 'pl-4')}>Store</th>
                 <th className={cn(TH, 'text-right')}>Last year</th>
-                <th className={cn(TH, 'text-right')}>Safety</th>
+                <th className={cn(TH, 'text-right')}>Buffer</th>
                 <th className={cn(TH, 'text-right')}>On hand</th>
                 <th className={cn(TH, 'text-right')}>Send</th>
                 <th className={TH}>Status</th>
@@ -277,7 +373,7 @@ function StoresCard({lines, itemCode, asOf}: {lines: RestockItemData['lines']; i
               </tr>
             </thead>
             <tbody>
-              {sorted.map((l) => (
+              {pageRows.map((l) => (
                 <tr key={l.storeCode} className="group relative border-b border-border/60 transition-colors duration-150 last:border-b-0 hover:bg-muted/40 has-[a:focus-visible]:bg-muted/40">
                   <td className={cn(TD, 'pl-4')}>
                     <Link
@@ -287,13 +383,13 @@ function StoresCard({lines, itemCode, asOf}: {lines: RestockItemData['lines']; i
                       {storeLabel(l.storeCode, l.name)}
                     </Link>
                   </td>
-                  <td className={cn(TD, 'text-right font-mono text-xs tabular-nums')}>{l.need == null ? '·' : num(l.need)}</td>
-                  <td className={cn(TD, 'text-right font-mono text-xs tabular-nums')}>{l.safety == null ? '·' : num(l.safety)}</td>
-                  <td className={cn(TD, 'text-right font-mono text-xs whitespace-nowrap tabular-nums')}>
+                  <td className={cn(TD, 'text-right tabular-nums')}>{l.need == null ? '·' : num(l.need)}</td>
+                  <td className={cn(TD, 'text-right tabular-nums')}>{l.safety == null ? '·' : num(l.safety)}</td>
+                  <td className={cn(TD, 'text-right whitespace-nowrap tabular-nums')}>
                     {l.onHand == null ? <span className="text-muted-foreground">·</span> : num(l.onHand)}
                     {l.onTheWay > 0 && <span className="text-muted-foreground"> + {num(l.onTheWay)}</span>}
                   </td>
-                  <td className={cn(TD, 'text-right font-mono text-xs font-semibold tabular-nums')}>{l.send == null ? <span className="font-normal text-muted-foreground">·</span> : num(l.send)}</td>
+                  <td className={cn(TD, 'text-right font-semibold tabular-nums')}>{l.send == null ? <span className="font-normal text-muted-foreground">·</span> : num(l.send)}</td>
                   <td className={TD}>
                     <LineStatus line={l} />
                   </td>
@@ -305,6 +401,7 @@ function StoresCard({lines, itemCode, asOf}: {lines: RestockItemData['lines']; i
             </tbody>
           </table>
         </div>
+        {bar(sorted.length === 1 ? 'store' : 'stores')}
       </CardContent>
     </Card>
   );

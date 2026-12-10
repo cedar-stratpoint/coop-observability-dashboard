@@ -96,6 +96,8 @@ export default async function Page(props: {searchParams: Promise<{store?: string
         currentMonth: '2026-10',
         count: store ? {latestEnd: '2026-10-15', consultant: 'M. Santos', committedAt: null, sources: [1, 2, 3, 4].map((n) => ({uploadId: `u${n}`, filename: `${n}.pdf`, page: n})), missingPages: [5]} : null,
         pendingReview: 2,
+        decideItems: [],
+        jobs: {scans: 2, sendToday: 0, toDecide: 0, decideStores: 0, readyToSend: 0, onTheWay: 0, toRecord: 0, toRecordLines: 0},
       }}
     />
   );
