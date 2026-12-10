@@ -126,7 +126,8 @@ export function stepCounts(input: {scans: number; recs: Rec[]; poLines: PoLineLi
   const pending = input.recs.filter((r) => r.state === 'send' && r.decision === 'pending');
   const ready = input.recs.filter((r) => (r.decision === 'approved' || r.decision === 'edited') && (r.finalQty ?? 0) > 0 && !onPo.has(r.id));
   const open = input.poLines.filter((l) => !l.received);
-  const arrived = open.filter((l) => l.arrivesOn != null && l.arrivesOn <= input.today);
+  // No delivery-time estimate (Dec 10): every line sent and not received is one to record.
+  const arrived = open;
   const arrivedPos = new Set(arrived.map((l) => l.poId));
   return {
     scans: input.scans,

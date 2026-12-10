@@ -494,7 +494,7 @@ function LineRow(props: LineProps) {
         <td className={cn(CELL, 'whitespace-nowrap')}>
           {/* Only a line that differs from Coop's number is marked (Dec 9: "Approved" sat on all 12). */}
           {l.decision !== 'approved' && (
-            <span className="inline-flex items-center gap-1.5" title={l.shippedOn ? `Sent ${fmtDay(l.shippedOn)}, due ${fmtDay(l.arrivesOn)}` : undefined}>
+            <span className="inline-flex items-center gap-1.5" title={l.shippedOn ? `Sent ${fmtDay(l.shippedOn)}` : undefined}>
               <ToneChip tone={d.tone}>{d.label}</ToneChip>
               {l.decision === 'edited' && l.suggested != null && <span className="text-xs text-muted-foreground line-through">{l.suggested}</span>}
             </span>

@@ -24,7 +24,7 @@ describe('stepCounts', () => {
     expect(j.readyToSend).toBe(1);
   });
 
-  it('on the way = unreceived PO lines; to record = POs with an unreceived line that has arrived', () => {
+  it('on the way = unreceived PO lines; to record = POs with any unreceived line (no arrival estimate, Dec 10)', () => {
     const poLines = [
       {poId: 'p1', recommendationId: null, received: false, arrivesOn: '2026-12-04'},
       {poId: 'p1', recommendationId: null, received: false, arrivesOn: '2026-12-04'},
@@ -33,8 +33,8 @@ describe('stepCounts', () => {
     ];
     const j = stepCounts({scans: 0, recs: [], poLines, today: '2026-12-09'});
     expect(j.onTheWay).toBe(3);
-    expect(j.toRecord).toBe(1);
-    expect(j.toRecordLines).toBe(2);
+    expect(j.toRecord).toBe(2);
+    expect(j.toRecordLines).toBe(3);
   });
 });
 

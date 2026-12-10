@@ -1,20 +1,20 @@
 import 'server-only';
 import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {getForecastSettings, getGlCatalog, getGlStores, getGlSupplyRef, getStoreScope} from './goldline-ref-data';
+import {getForecastSettings, getGlCatalog, getGlStores, getStoreScope} from './goldline-ref-data';
 import {itemDisplayName} from './goldline-item-name';
 import {getActivePoSet} from './goldline-po-form-data';
 import {onHandOf, type InventoryRowIn} from './goldline-inventory';
 import {SHIPMENT_COLS, SHIPMENT_OPEN, shipmentOf, type Shipment, type ShipmentRow} from './goldline-supply';
 import {forecastWindow, HOLD_REASONS, salesYear, type ForecastWindow, type MonthStatus} from './goldline-forecast';
 import {forecastItemHistory, forecastMonths} from './goldline-forecast-data';
-import {runCycle, warehouseLimits, type Decision, type StoreCount} from './goldline-restock';
+import {runCycle, type Decision, type StoreCount} from './goldline-restock';
 import {itemProjection, itemStoreLines, itemTotals, itemYear, sendOf, type ItemStoreLine, type ItemTotals, type ProjectionMonth, type SavedLine, type YearMonth} from './goldline-restock-item';
 
 // Server-only reads behind the Restock product page (/stock/restock/<item>): the product's
 // year of POS Sales Data (forecast_item_history), each store's latest count, holds, stock on
-// the way, the warehouse, and the half month's saved run. Every store is read so the
-// warehouse cap matches the run; what's shown is narrowed to a store-scoped role's stores.
+// the way, and the half month's saved run. Every store is read so the numbers match the run;
+// what's shown is narrowed to a store-scoped role's stores.
 // Company-fenced on every query.
 
 const db = nichidoDb;
@@ -31,7 +31,6 @@ export type RestockItemData = {
   projection: ProjectionMonth[];
   lines: Array<ItemStoreLine & {name: string | null; send: number | null}>; // the picked store's line, or every store in view
   totals: ItemTotals;
-  warehouse: {onHand: number | null; sample: boolean};
 };
 
 export async function getRestockItem(companyId: string, itemCode: string, runDate: string, store: string | null, storeScope?: string[] | null): Promise<RestockItemData | null> {
@@ -43,13 +42,12 @@ export async function getRestockItem(companyId: string, itemCode: string, runDat
   const yearMonths = salesYear(runDate);
   const cycle = runCycle(runDate);
 
-  const [months, hist, catalog, storeRows, scopeRows, supply, counts, snaps, flags, shipments, run] = await Promise.all([
+  const [months, hist, catalog, storeRows, scopeRows, counts, snaps, flags, shipments, run] = await Promise.all([
     forecastMonths(companyId, yearMonths.map(firstOf)),
     forecastItemHistory(companyId, itemCode, yearMonths.map(firstOf)),
     getGlCatalog(companyId),
     getGlStores(companyId),
     getStoreScope(companyId),
-    getGlSupplyRef(companyId),
     fetchAllRows('inventory', (from, to) =>
       supa
         .from('inventory') // pagination-ok: paged by fetchAllRows (.range below)
@@ -144,7 +142,6 @@ export async function getRestockItem(companyId: string, itemCode: string, runDat
     openFlagStores: new Set(flags.map((f) => f.store_code)),
     counts: countMap,
     shipments: shipments.map(shipmentOf).filter((s): s is Shipment => s != null),
-    warehouse: warehouseLimits(supply.warehouse.filter((w) => w.item_code === itemCode))[itemCode] ?? null,
     saved,
   });
 
@@ -162,7 +159,6 @@ export async function getRestockItem(companyId: string, itemCode: string, runDat
   const one = picked ? shown[0] : null;
   const have = one ? (one.state === 'held' ? null : Math.max(0, one.onHand ?? 0) + one.onTheWay) : totals.ready ? totals.onHand + totals.onTheWay : null;
   const send = one ? sendOf(one) : totals.ready ? totals.send : null;
-  const w = supply.warehouse.find((x) => x.item_code === itemCode);
 
   return {
     item: {
@@ -182,6 +178,5 @@ export async function getRestockItem(companyId: string, itemCode: string, runDat
     projection: itemProjection({window, lastYearUnits: one ? one.lyUnits : totals.lyUnits, have, send}).map((m, i) => ({...m, units: yearUnitsAt(window.lastYear[i])})),
     lines: shown.map((l) => ({...l, name: nameOf.get(l.storeCode) ?? null, send: sendOf(l)})),
     totals,
-    warehouse: {onHand: w?.on_hand ?? null, sample: Boolean(w?.is_sample)},
   };
 }

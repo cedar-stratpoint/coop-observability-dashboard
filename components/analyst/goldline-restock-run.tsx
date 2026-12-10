@@ -66,7 +66,6 @@ const DECISION: Record<Exclude<Decision, 'pending'>, {label: string; tone: strin
 // store's header approves them all at once (Fitts).
 export function lookReason(l: RunLine): string | null {
   if (l.state !== 'send') return null;
-  if (l.warehouseShort) return 'Capped: the warehouse is short';
   if (l.onHand == null) return 'Not counted on the form';
   if (l.lyUnits.length > 0 && l.lyUnits.every((u) => !u)) return 'No sales last year';
   return null;
@@ -75,7 +74,6 @@ export function lookReason(l: RunLine): string | null {
 export function noteOf(l: RunLine): string | null {
   const r = lookReason(l);
   if (!r) return null;
-  if (l.warehouseShort) return `capped from ${num(l.rawSend ?? 0)}`;
   if (l.onHand == null) return 'shelf not counted';
   return 'no sales last year';
 }
@@ -318,7 +316,6 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
                 // "approved as suggested" is the Accuracy tab's; both went. Stores reads as N of all stores.
                 {key: 'units', dot: 'var(--muted-foreground)', value: num(sendUnits), label: 'units to send'},
                 {key: 'stores', dot: 'var(--muted-foreground)', value: `${num(data.stores.length)} of ${num(data.stores.length + (skipped?.no_count.stores ?? 0))}`, label: 'stores counted', title: notInRunTitle},
-                ...(data.warehouseSample ? [{key: 'sample', dot: 'var(--status-warn)', value: '', label: 'Warehouse counts are sample data', tone: 'warn' as const, title: "Nobody has entered warehouse counts yet, so suggestions aren't limited by the warehouse: each store gets what it needs. Enter real counts on the Inventory board and Coop caps that product to what the warehouse has."}] : []),
               ]}
             />
           </div>
@@ -441,7 +438,7 @@ export function GoldlineRestockRun({data}: {data: RestockRunViewData}) {
               <h2 className="font-heading text-xl font-semibold tracking-tight">
                 Ready to send <span className="font-sans text-sm font-normal text-muted-foreground">· {num(counts.ready)} {counts.ready === 1 ? 'line' : 'lines'}{data.toOrder.stores ? ` at ${num(data.toOrder.stores)} ${data.toOrder.stores === 1 ? 'store' : 'stores'}` : ''}</span>
               </h2>
-              {counts.ready > 0 && <p className="text-sm text-muted-foreground">Approved, with no purchase order yet. Make purchase orders sends them from the warehouse.</p>}
+              {counts.ready > 0 && <p className="text-sm text-muted-foreground">Approved, with no purchase order yet. Make purchase orders sends them to the stores.</p>}
             </div>
           )}
 
@@ -892,9 +889,8 @@ function DecisionCell({
   }
   if (l.state === 'covered') {
     return (
-      <span className="flex justify-end whitespace-nowrap" title={l.warehouseShort ? 'The store needs some, but the warehouse has none to spare.' : 'Nothing to send.'}>
-        {/* Capped to 0: the store needs some, but the warehouse has none left (not covered). */}
-        {l.warehouseShort ? <ToneChip tone="var(--status-warn)">Warehouse short</ToneChip> : <ToneChip tone={null}>Has enough</ToneChip>}
+      <span className="flex justify-end whitespace-nowrap" title="Nothing to send.">
+        <ToneChip tone={null}>Has enough</ToneChip>
       </span>
     );
   }
@@ -1064,7 +1060,6 @@ function Working({line: l, months, lastYear}: {line: RunLine; months: string[]; 
       {l.onTheWay ? ` and ${num(l.onTheWay)} on the way` : ''} = {num(need - have)}. Plus a buffer ({num(safety)}) ={' '}
       <span className="font-medium text-foreground">{num(Math.max(0, need - have + safety))}</span>
       {need - have + safety <= 0 && ', so the store is good for the window'}.
-      {l.warehouseShort && ` The warehouse can't cover every store, so this store's share is ${num(l.suggested ?? 0)}.`}
       {l.decidedBy && ` Decided by ${l.decidedBy}${l.decidedAt ? ` on ${stamp(l.decidedAt)}` : ''}.`}
     </span>
   );

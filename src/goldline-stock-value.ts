@@ -14,7 +14,7 @@ export async function stockOnHand(companyId: string, scope: string[] | null): Pr
   return unstable_cache(
     async (): Promise<StockOnHand> => {
       const b = await getBoardData(companyId, scope);
-      const rows = buildBoard({stores: b.stores, catalog: b.catalog, warehouse: b.warehouse, config: b.config, shipments: b.shipments, currentMonth: b.currentMonth, today: b.today, store: null});
+      const rows = buildBoard({stores: b.stores, catalog: b.catalog, shipments: b.shipments, currentMonth: b.currentMonth, today: b.today, store: null});
       const s = boardSummary(rows, b.today);
       const live = rows.filter((r) => !r.hidden);
       return {value: s.stockValue, runningLow: live.filter((r) => r.status === 'reorder').reduce((a, r) => a + r.stockValue, 0), lowCount: s.reorder, sendToday: s.shipNow, unpriced: s.unpriced};
