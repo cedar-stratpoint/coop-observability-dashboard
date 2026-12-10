@@ -1,23 +1,19 @@
-// Goldline supply planning (pure, unit-tested) — the numbers behind the combined
-// Inventory board. Builds on storeMovement (status, cover, stock-out date, suggested
-// order) and adds the warehouse side the business asked for:
+// Goldline supply planning (pure, unit-tested): the numbers behind the combined Inventory board.
+// Builds on storeMovement (status, cover, stock-out date, suggested order):
 //
 //   Benta per month              → perMonth: recent pace per day × 30.4
 //   How many months will it last → monthsLeft: on hand ÷ perMonth
 //   Ilan ung need ng <store>     → need: the suggested top-up, less what's already on the way
-//   Ilan pa ung nasa warehouse   → warehouse on hand (sample data until real figures arrive)
-//   Gano katagal umabot sa store → transit days per store → ship by / arrives
-//   Gano katagal gumawa          → production days per product line → produce by
+//
+// Dec 10 (owner): Coop tracks whether each store has enough to sustain itself, nothing more. The warehouse stock,
+// production days and delivery days the Oct 7 build seeded were placeholders nobody ever filled in, so they were
+// removed: no warehouse column, no "produce by", and "ship by" is simply the store's run-out date.
 //
 // Rules:
-// • Ship by = the store's stock-out date − its transit days ("Now" once that's today or
-//   past, or the item is already out). Arrives = today + transit days, if sent today.
-// • A shipment is in transit until the store's latest count covers its arrival date
-//   (that count's "Delivery" column records it), so it's never counted twice. Once
-//   received on a PO (F12), its arrival is the received date and its qty what arrived.
-// • Warehouse, per item, across every store loaded: after covering all stores' needs,
-//   what's left lasts (left ÷ total daily pace) days → produce by = that date − the
-//   line's production days ("Now" when that's past, or the needs already exceed stock).
+// • Ship by = the store's stock-out date ("Now" once that's today or past, or the item is already out).
+// • A shipment is on the way until the store's latest count covers the day it was sent (that count's
+//   "Delivery" column records it), so it's never counted twice. Once received on a PO (F12), its day is the
+//   received date and its qty what arrived.
 
 import {addDays, daysBetween, type ItemMovement} from './goldline-movement';
 import type {InventoryRowIn} from './goldline-inventory';
@@ -27,15 +23,7 @@ export const DAYS_PER_MONTH = 30.4;
 /** Today's date in the Philippines (the business's day), not the server's UTC date. */
 export const manilaDate = (d: Date = new Date()) => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Manila'}).format(d);
 
-export type SupplyConfig = {
-  defaultProductionDays: number;
-  defaultTransitDays: number;
-  lineProductionDays: Record<string, number>; // product line → days
-  storeTransitDays: Record<string, number>; // store code → days
-  isSample: boolean; // any value still a seeded sample
-};
-
-export type Shipment = {id: string; storeCode: string; itemCode: string; qty: number; shippedOn: string; arrivesOn: string};
+export type Shipment = {id: string; storeCode: string; itemCode: string; qty: number; shippedOn: string; arrivesOn: string; received?: boolean};
 
 /** Shipment columns the planners read; status in SHIPMENT_OPEN (received ones too, F12). */
 export const SHIPMENT_COLS = 'id,store_code,item_code,qty,shipped_on,arrives_on,status,received_qty,received_on';
@@ -61,7 +49,7 @@ export function shipmentOf(r: ShipmentRow): Shipment | null {
   const received = r.status === 'received' && r.received_qty != null && r.received_on != null;
   const qty = received ? (r.received_qty as number) : r.qty;
   if (qty <= 0) return null;
-  return {id: r.id, storeCode: r.store_code, itemCode: r.item_code, qty, shippedOn: r.shipped_on, arrivesOn: received ? (r.received_on as string) : r.arrives_on};
+  return {id: r.id, storeCode: r.store_code, itemCode: r.item_code, qty, shippedOn: r.shipped_on, arrivesOn: received ? (r.received_on as string) : r.arrives_on, received};
 }
 
 export type StoreBlock = {
@@ -116,14 +104,7 @@ export type BoardRow = {
   suggested: number; // top-up to target cover (before what's in transit)
   inTransit: {qty: number; arrivesOn: string} | null;
   need: number; // suggested − in transit
-  transitDays: number | null; // single store only
-  shipBy: DateOrNow;
-  arrivesIfSentToday: string | null; // single store only
-  warehouse: number | null;
-  warehouseAfterNeeds: number | null; // warehouse − every store's need
-  warehouseShort: boolean;
-  productionDays: number;
-  produceBy: DateOrNow;
+  shipBy: DateOrNow; // the store's run-out date ("Now" when out or past)
 };
 
 export type BoardSummary = {
@@ -131,8 +112,6 @@ export type BoardSummary = {
   reorder: number; // out or reorder
   out: number;
   shipNow: number;
-  warehouseShort: number;
-  produceSoon: number; // produce by within PRODUCE_SOON_DAYS (or now)
   // F9 · peso value at selling price (the catalog price, or a form's picked price; no cost or margin in v1).
   stockValue: number; // on hand × price, counted and priced rows
   deliveredValue: number; // latest count's delivery × price
@@ -141,11 +120,7 @@ export type BoardSummary = {
   unpriced: number; // counted rows with no price (left out of the values)
 };
 
-export const PRODUCE_SOON_DAYS = 14;
 const STATUS_RANK: Record<BoardRow['status'], number> = {out: 0, reorder: 1, watch: 2, healthy: 3, not_moving: 4, no_history: 5, not_counted: 6};
-
-export const transitDaysFor = (cfg: SupplyConfig, store: string) => cfg.storeTransitDays[store] ?? cfg.defaultTransitDays;
-export const productionDaysFor = (cfg: SupplyConfig, line: string | null) => (line != null ? cfg.lineProductionDays[line] : undefined) ?? cfg.defaultProductionDays;
 
 const perDayOf = (mv: ItemMovement, cycleDays: number | null) => (mv.velocity != null && cycleDays ? mv.velocity / cycleDays : null);
 const dateOrNow = (date: string | null, today: string): DateOrNow => (date == null ? null : date <= today ? {kind: 'now'} : {kind: 'date', date});
@@ -179,21 +154,16 @@ type Cell = {
   status: BoardRow['status'];
 };
 
-/**
- * The board: one row per item. `store` picks one store's view (null = all stores added
- * up). Warehouse figures always weigh every store in `stores` (the warehouse serves them all).
- */
+/** The board: one row per item. `store` picks one store's view (null = all stores added up). */
 export function buildBoard(input: {
   stores: StoreBlock[];
   catalog: Record<string, CatalogItem>;
-  warehouse: Record<string, number>;
-  config: SupplyConfig;
   shipments: Shipment[];
   currentMonth: string; // YYYY-MM
   today: string; // YYYY-MM-DD
   store: string | null;
 }): BoardRow[] {
-  const {stores, catalog, warehouse, config, shipments, currentMonth, today} = input;
+  const {stores, catalog, shipments, currentMonth, today} = input;
   const months = [addMonthKey(currentMonth, -2), addMonthKey(currentMonth, -1), currentMonth];
 
   // Every store × item cell.
@@ -203,7 +173,6 @@ export function buildBoard(input: {
       const perDay = perDayOf(it.movement, st.cycleDays);
       const inTransit = inTransitFor(shipments, st.storeCode, it.itemCode, st.latestEnd);
       const need = Math.max(0, it.movement.suggestedOrder - (inTransit?.qty ?? 0));
-      const transit = transitDaysFor(config, st.storeCode);
       // Nothing left to send once what's on the way covers the need.
       const covered = inTransit != null && need === 0;
       const shipBy: DateOrNow = covered
@@ -211,7 +180,7 @@ export function buildBoard(input: {
         : it.movement.status === 'out'
           ? {kind: 'now'}
           : it.movement.stockOutDate && it.movement.status !== 'not_counted'
-            ? dateOrNow(addDays(it.movement.stockOutDate, -transit), today)
+            ? dateOrNow(it.movement.stockOutDate, today)
             : null;
       const status: BoardRow['status'] = it.movement.deadStock ? 'not_moving' : it.movement.status;
       const cells = byItem.get(it.itemCode) ?? [];
@@ -225,18 +194,6 @@ export function buildBoard(input: {
     const c = catalog[itemCode] ?? {name: itemCode, productLine: null, price: null, bestseller: false, hidden: false, retired: false};
     const cells = input.store ? all.filter((x) => x.store.storeCode === input.store) : all;
     if (!cells.length) continue;
-
-    // Warehouse — across every store it serves.
-    const wh = warehouse[itemCode] ?? null;
-    const totalNeed = all.reduce((a, x) => a + x.need, 0);
-    const totalPerDay = all.reduce((a, x) => a + (x.perDay ?? 0), 0);
-    const productionDays = productionDaysFor(config, c.productLine);
-    const after = wh == null ? null : wh - totalNeed;
-    let produceBy: DateOrNow = null;
-    if (after != null) {
-      if (after < 0) produceBy = {kind: 'now'};
-      else if (totalPerDay > 0) produceBy = dateOrNow(addDays(addDays(today, after / totalPerDay), -productionDays), today);
-    }
 
     const counted = cells.filter((x) => x.mv.onHand != null);
     const onHand = sum(counted.map((x) => x.mv.onHand));
@@ -301,21 +258,14 @@ export function buildBoard(input: {
       suggested: cells.reduce((a, x) => a + x.mv.suggestedOrder, 0),
       inTransit: inTransitQty ? {qty: inTransitQty, arrivesOn: cells.map((x) => x.inTransit?.arrivesOn).filter((d): d is string => !!d).sort()[0]} : null,
       need: cells.reduce((a, x) => a + x.need, 0),
-      transitDays: single ? transitDaysFor(config, single.store.storeCode) : null,
       shipBy: earliest(cells.map((x) => x.shipBy)),
-      arrivesIfSentToday: single ? addDays(today, transitDaysFor(config, single.store.storeCode)) : null,
-      warehouse: wh,
-      warehouseAfterNeeds: after,
-      warehouseShort: after != null && after < 0,
-      productionDays,
-      produceBy,
     });
   }
   return rows;
 }
 
 /** The summary tiles double as table filters; one predicate per tile keeps a tile's count and its filtered rows in step. */
-export type BoardFocus = 'reorder' | 'out' | 'shipNow' | 'warehouseShort' | 'produceSoon';
+export type BoardFocus = 'reorder' | 'out' | 'shipNow';
 
 export function inFocus(r: BoardRow, focus: BoardFocus, today: string): boolean {
   switch (focus) {
@@ -325,10 +275,6 @@ export function inFocus(r: BoardRow, focus: BoardFocus, today: string): boolean 
       return r.status === 'out';
     case 'shipNow':
       return r.shipBy?.kind === 'now' && r.need > 0;
-    case 'warehouseShort':
-      return r.warehouseShort;
-    case 'produceSoon':
-      return r.produceBy?.kind === 'now' || (r.produceBy?.kind === 'date' && r.produceBy.date <= addDays(today, PRODUCE_SOON_DAYS));
   }
 }
 
@@ -340,8 +286,6 @@ export function boardSummary(rows: BoardRow[], today: string): BoardSummary {
     reorder: count('reorder'),
     out: count('out'),
     shipNow: count('shipNow'),
-    warehouseShort: count('warehouseShort'),
-    produceSoon: count('produceSoon'),
     stockValue: visible.reduce((a, r) => a + r.stockValue, 0),
     deliveredValue: visible.reduce((a, r) => a + r.deliveredValue, 0),
     formPriced: visible.filter((r) => r.formPrices.length > 0).length,

@@ -26,26 +26,26 @@ import type {StockJobs} from '@/src/goldline-steps';
 
 export type OrdersViewData = {configured: boolean; rows: OrderRow[]; jobs: StockJobs; today: string};
 
-type View = 'all' | 'to_record' | 'on_the_way' | 'partly' | 'received';
-const VIEW_KEYS: Record<View, true> = {all: true, to_record: true, on_the_way: true, partly: true, received: true};
+type View = 'all' | 'to_record' | 'partly' | 'received';
+const VIEW_KEYS: Record<View, true> = {all: true, to_record: true, partly: true, received: true};
 const LIST = {show: '', q: '', page: '1'};
 
 const day = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}) : '—');
 const half = (c: string) =>
   c ? `the ${c.endsWith('a') ? 'first' : 'second'} ${new Date(`${c.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'})} half` : null;
 
-/** Which list an order belongs to. */
-function viewOf(r: OrderRow, today: string): Exclude<View, 'all'> {
+/** Which list an order belongs to. No delivery-time estimate (Dec 10): a sent order is to record until it is. */
+function viewOf(r: OrderRow, _today: string): Exclude<View, 'all'> {
   if (r.status === 'received') return 'received';
   if (r.status === 'partly_received') return 'partly';
-  return r.arrivesOn != null && r.arrivesOn <= today ? 'to_record' : 'on_the_way';
+  return 'to_record';
 }
 
 const TH = 'border-b border-border/70 text-left text-xs font-medium whitespace-nowrap text-muted-foreground';
 const ROW = 'group/row relative border-b border-border/50 transition-colors duration-150 last:border-0 pointer-fine:hover:bg-muted/35';
 const ROW_LINK = 'font-medium after:absolute after:inset-0 focus-visible:underline focus-visible:outline-none';
 const HOW_IT_WORKS =
-  'Approved lines on Restock become a purchase order per store and leave the warehouse. When stock arrives, open the order and record what came; it then counts as delivered in the next form vs. sales check.';
+  'Approved lines on Restock become a purchase order per store. When stock arrives, open the order and record what came; it then counts as delivered in the next form vs. sales check.';
 
 function ReceivedMeter({received, lines}: {received: number; lines: number}) {
   const done = lines > 0 && received === lines;
@@ -65,7 +65,7 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
   const {leave} = useReturnTrip('orders');
   const [pageSize, setPageSize] = usePageSize('orders');
   const counts = useMemo(() => {
-    const c: Record<View, number> = {all: data.rows.length, to_record: 0, on_the_way: 0, partly: 0, received: 0};
+    const c: Record<View, number> = {all: data.rows.length, to_record: 0, partly: 0, received: 0};
     for (const r of data.rows) c[viewOf(r, data.today)]++;
     return c;
   }, [data.rows, data.today]);
@@ -127,8 +127,7 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
           <ul aria-label="Show orders" className="flex flex-wrap items-center gap-2">
             {(
               [
-                ['to_record', 'arrived, to record', 'var(--status-warn)', 'Their arrival date has passed and nobody has recorded what came. Open one to record it.'],
-                ['on_the_way', 'on the way', 'var(--sheet-2)', 'Sent from the warehouse and not due yet.'],
+                ['to_record', 'to record', 'var(--status-warn)', 'Sent, and nobody has recorded what arrived yet. Open one to record it.'],
                 ['partly', 'partly received', 'var(--muted-foreground)', 'Some lines recorded, some still to record.'],
                 ['received', 'received', 'var(--status-good)', 'Every line recorded.'],
               ] as const
@@ -162,7 +161,7 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                 <thead>
                   <tr className={TH}>
                     <th className="py-3 pr-4 pl-6 font-medium">Store · PO</th>
-                    <th className="py-3 pr-4 font-medium">Arrival</th>
+                    <th className="py-3 pr-4 font-medium">Sent</th>
                     <th className="py-3 pr-4 text-right font-medium">Products</th>
                     <th className="py-3 pr-6 text-right font-medium">Value</th>
                     <th className="py-3 pr-4 font-medium">Received</th>
@@ -187,7 +186,7 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                           </div>
                         </td>
                         <td className="py-4 pr-4 whitespace-nowrap tabular-nums">
-                          {day(r.arrivesOn)}
+                          {day(r.shippedOn ?? r.date)}
                         </td>
                         <td className="py-4 pr-4 text-right font-medium tabular-nums">{r.lines}</td>
                         <td className="py-4 pr-6 text-right tabular-nums">{peso(r.approvedTotal)}</td>
@@ -198,10 +197,6 @@ export function GoldlineOrders({data}: {data: OrdersViewData}) {
                           {v === 'received' ? (
                             // Nothing left to do: the Received column already says "All received" (Dec 10 simplify pass).
                             <span className="text-muted-foreground">—</span>
-                          ) : v === 'on_the_way' ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <Truck className="size-3.5" aria-hidden /> Due {day(r.arrivesOn)}
-                            </span>
                           ) : (
                             <TodoChip
                               label="Record received"

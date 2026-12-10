@@ -1,9 +1,9 @@
 'use client';
 
-// Goldline Inventory — counts and forecast in one board (like Zoomy's Inventory), plus
-// the warehouse side: how many each store needs, what's in the warehouse, when to ship
-// so it arrives in time, and when to produce more. One store, or all stores added up.
-// Row → product page; ⋯ → ship / warehouse stock / price / hide.
+// Goldline Inventory: counts and forecast in one board (like Zoomy's Inventory): how many each store needs and
+// when it runs out. One store, or all stores added up. Row → product page; ⋯ → ship / price / hide.
+// Dec 10 (owner): no warehouse stock, production days or delivery days. They were placeholders nobody filled in, and
+// Coop only tracks whether each store has enough to sustain itself.
 
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import {Fragment, useMemo, useRef, useState, useTransition} from 'react';
@@ -15,8 +15,8 @@ import {PageHeader} from '@/components/analyst/page-header';
 import type {StockJobs} from '@/src/goldline-steps';
 import {useRouter} from 'next/navigation';
 import {Menu} from '@base-ui/react/menu';
-import {Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Settings2, Star, Tag, Truck, Upload, Warehouse, X} from 'lucide-react';
-import type {BoardFocus, BoardRow, BoardSummary, Shipment, SupplyConfig} from '@/src/goldline-supply';
+import {Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Eye, EyeOff, FileText, MoreHorizontal, Package, PackageMinus, Pencil, Search, Star, Tag, Truck, Upload, X} from 'lucide-react';
+import type {BoardFocus, BoardRow, BoardSummary, Shipment} from '@/src/goldline-supply';
 import {inFocus, lastsLabel, sortRank} from '@/src/goldline-supply';
 import {tint, toneVar} from '@/components/analyst/goldline-flags';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
@@ -26,12 +26,12 @@ import {Hint} from '@/components/analyst/goldline-combo-chart';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker, ToneChip} from '@/components/analyst/goldline-ops-shared';
-import {NumberDialog, priceSubmit, ShipmentDialog, SupplySettingsDialog, warehouseSubmit, type ShipTarget} from '@/components/analyst/goldline-supply-dialogs';
+import {NumberDialog, priceSubmit, ShipmentDialog, type ShipTarget} from '@/components/analyst/goldline-supply-dialogs';
 import {cancelShipmentAction, setHiddenAction, setRetiredAction} from '@/app/stock/actions';
 import {cn} from '@/lib/utils';
 import {InfoTip} from '@/components/analyst/info-tip';
 import {stockPeso, GL_PAGE, GL_SCROLL_ROW_MOBILE, titleName} from '@/src/goldline-ui';
-import {CODE, Exception, Figure, RowMenu as PageMenu, TableScroll, TodoChip} from '@/components/analyst/table-parts';
+import {CODE, Exception, Figure, TableScroll, TodoChip} from '@/components/analyst/table-parts';
 
 export type BoardViewData = {
   company: string | null;
@@ -41,9 +41,7 @@ export type BoardViewData = {
   store: string | null; // null = all stores
   rows: BoardRow[];
   summary: BoardSummary;
-  config: SupplyConfig;
   productLines: string[];
-  warehouse: Record<string, number>;
   shipments: Shipment[]; // in transit, for the stores in view
   today: string;
   currentMonth: string;
@@ -61,10 +59,10 @@ export type BoardViewData = {
   decideItems: string[];
 };
 
-type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'warehouse' | 'shipBy';
+type SortKey = 'urgency' | 'product' | 'price' | 'onHand' | 'thisMonth' | 'lastMonth' | 'threeMonths' | 'lasts' | 'need' | 'shipBy';
 type Filter = 'all' | 'action' | 'out' | 'healthy' | 'not_counted';
 const FILTERS: readonly Filter[] = ['all', 'action', 'out', 'healthy', 'not_counted'];
-const SORT_KEYS: readonly SortKey[] = ['urgency', 'product', 'price', 'onHand', 'thisMonth', 'lastMonth', 'threeMonths', 'lasts', 'need', 'warehouse', 'shipBy'];
+const SORT_KEYS: readonly SortKey[] = ['urgency', 'product', 'price', 'onHand', 'thisMonth', 'lastMonth', 'threeMonths', 'lasts', 'need', 'shipBy'];
 // The board's filters live in the URL (replaceState, so not Back steps): opening a product and
 // coming back returns to the same filter, sort, search and page. Values at default stay out.
 const BOARD_LIST = {filter: 'all', focus: '', line: '', q: '', hidden: '0', sort: 'urgency', dir: '1', page: '1'};
@@ -79,14 +77,12 @@ const MENU_POPUP =
 const MENU_ITEM =
   'flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-muted';
 
-const addDaysIso = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const num = (v: number | null) => (v == null ? '—' : v.toLocaleString('en-US'));
 const monthName = (key: string, d = 0) => {
   const [y, m] = key.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1 + d, 1)).toLocaleDateString('en-US', {month: 'short', timeZone: 'UTC'});
 };
-const needsAction = (r: BoardRow, warehouse: boolean) =>
-  r.status === 'out' || r.status === 'reorder' || (r.shipBy?.kind === 'now' && r.need > 0) || (warehouse && (r.warehouseShort || r.produceBy?.kind === 'now'));
+const needsAction = (r: BoardRow) => r.status === 'out' || r.status === 'reorder' || (r.shipBy?.kind === 'now' && r.need > 0);
 const shipRank = (r: BoardRow) => (r.shipBy == null ? '9999' : r.shipBy.kind === 'now' ? '0000' : r.shipBy.date);
 // The row's job, as its To do cell shows it (same rule as TodoCell). The To do sort groups rows by it
 // (stock tables audit, Dec 9): Ship now first, then a ship-by date, then nothing to ship.
@@ -98,7 +94,7 @@ const jobOf = (r: BoardRow): Job =>
   r.shipBy == null || (!r.need && !(r.shipBy.kind === 'now' && r.status === 'out')) ? 'none' : r.shipBy.kind !== 'now' ? 'by' : r.need > 0 ? 'now' : 'out';
 const JOB_RANK: Record<Job, number> = {now: 0, out: 1, by: 2, none: 3};
 const JOB_GROUP: Record<Job, {label: string; why: string; tone: string}> = {
-  now: {label: 'Send today', why: "they won't arrive in time if sent later", tone: 'var(--status-crit)'},
+  now: {label: 'Send today', why: 'out, or running out today', tone: 'var(--status-crit)'},
   out: {label: 'Out of stock, send today', why: 'no amount to send worked out yet', tone: 'var(--status-crit)'},
   by: {label: 'Send by a date', why: 'earliest first', tone: 'var(--status-warn)'},
   none: {label: 'Nothing to send', why: 'enough stock, or not enough data yet', tone: 'var(--muted-foreground)'},
@@ -125,8 +121,6 @@ function sortRows(rows: BoardRow[], key: SortKey, dir: 1 | -1): BoardRow[] {
         return r.coverDays == null ? Number.MAX_VALUE : Number.isFinite(r.coverDays) ? r.coverDays : Number.MAX_VALUE / 2;
       case 'need':
         return r.need;
-      case 'warehouse':
-        return r.warehouse ?? -1;
       case 'shipBy':
         return shipRank(r);
     }
@@ -141,7 +135,7 @@ function sortRows(rows: BoardRow[], key: SortKey, dir: 1 | -1): BoardRow[] {
 
 export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const router = useRouter();
-  const {rows, summary, store, config, today} = data;
+  const {rows, summary, store, today} = data;
   const [lp, setLp] = useListParams(BOARD_LIST);
   const {leave} = useReturnTrip('stock');
   const filter: Filter = FILTERS.find((f) => f === lp.filter) ?? 'all';
@@ -157,23 +151,17 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   const setPage = (n: number) => setLp({page: String(n)});
   const [pageSize, setPageSize] = usePageSize('inventory-board');
   const [ship, setShip] = useState<ShipTarget | null>(null);
-  const [whEdit, setWhEdit] = useState<BoardRow | null>(null);
   const [priceEdit, setPriceEdit] = useState<BoardRow | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [, startHide] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
   const companyWide = data.canEdit && !data.storeScoped;
-  // The warehouse serves every store; a store-scoped role only sees its own stores' needs,
-  // so warehouse-wide flags (short, produce by) would be wrong for it — not shown.
   const decideSet = useMemo(() => new Set(data.decideItems), [data.decideItems]);
-  const showWarehouse = !data.storeScoped;
-  const transitDays = store ? (config.storeTransitDays[store] ?? config.defaultTransitDays) : 0;
 
   const hiddenCount = rows.filter((r) => r.hidden).length;
   const visible = useMemo(() => rows.filter((r) => showHidden || !r.hidden), [rows, showHidden]);
   const counts = {
     all: visible.length,
-    action: visible.filter((r) => needsAction(r, showWarehouse)).length,
+    action: visible.filter((r) => needsAction(r)).length,
     out: visible.filter((r) => r.status === 'out').length,
     healthy: visible.filter((r) => r.status === 'healthy').length,
     not_counted: visible.filter((r) => r.status === 'not_counted' || r.status === 'no_history').length,
@@ -184,7 +172,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
       visible.filter(
         (r) =>
           (filter === 'all' ||
-            (filter === 'action' && needsAction(r, showWarehouse)) ||
+            (filter === 'action' && needsAction(r)) ||
             (filter === 'out' && r.status === 'out') ||
             (filter === 'healthy' && r.status === 'healthy') ||
             (filter === 'not_counted' && (r.status === 'not_counted' || r.status === 'no_history'))) &&
@@ -195,7 +183,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
       sort.key,
       sort.dir,
     );
-  }, [visible, filter, focus, line, query, sort, showWarehouse, today]);
+  }, [visible, filter, focus, line, query, sort, today]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount);
   const pageRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -256,14 +244,14 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
   return (
     <div className={GL_PAGE}>
       {/* The shared page header (Dec 9 first-glance plan, P2): icon, title, one line, then the store
-          picker, Supply settings as a quiet icon, and Record shipment as the one main button. */}
+          picker and Record shipment as the one main button. */}
       <PageHeader
         icon={Package}
         title={
           <span className="inline-flex items-center gap-2">
             Inventory
             <InfoTip
-              text={`Each store's latest committed count, how fast it sells, and when to send more or make more.${config.isSample ? " Warehouse stock and lead times are sample values until the real figures are gathered: edit them in Supply settings or a product's ⋯ menu." : ''}`}
+              text="Each store's latest committed count, how fast it sells, and when it runs out."
             />
           </span>
         }
@@ -274,18 +262,11 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
               : store
                 ? 'No count yet for this store'
                 : `What every store holds, from its latest count · ${data.stores.length} stores`}
-            {store && (
-              <span>
-                {' · '}
-                {transitDays} {transitDays === 1 ? 'day' : 'days'} from the warehouse, sent today arrives ~{fmtDay(addDaysIso(today, transitDays))}
-              </span>
-            )}
           </>
         }
         actions={
           <>
             {data.stores.length > 0 && <StorePicker stores={data.stores} value={store} allLabel={data.stores.length > 1 ? `All stores (${data.stores.length})` : undefined} />}
-            <PageMenu name="Inventory" items={[{label: 'Supply settings…', icon: Settings2, onClick: () => setSettingsOpen(true), disabled: !data.canEdit}]} />
             {data.canEdit && (
               <Button onClick={() => setShip({store, item: null})} disabled={empty}>
                 <Truck className="size-4" /> Record shipment
@@ -316,20 +297,11 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           {/* Pills, not tiles (Dec 9 first-glance plan, P2): the same four numbers in one row, about 150px less
               height, each explaining itself with a real product; the stock value is one quiet line beside them. */}
           <JobPills
-            pills={
-              showWarehouse
-                ? [
-                    {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'If they leave later, they arrive after the store runs out.'},
-                    {focus: 'reorder', value: summary.reorder, tone: 'warn', why: `${num(summary.out)} out, the rest under about 10 days left.`},
-                    {focus: 'warehouseShort', value: summary.warehouseShort, tone: 'crit', why: 'Stores need more than the warehouse holds.'},
-                    {focus: 'produceSoon', value: summary.produceSoon, tone: 'warn', dot: 'var(--sheet-2)', why: 'Start within 2 weeks to keep up with what stores sell.'},
-                  ]
-                : [
-                    {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'If they leave later, they arrive after the store runs out.'},
-                    {focus: 'reorder', value: summary.reorder, tone: 'warn', why: `${num(summary.out)} out, the rest under about 10 days left.`},
-                    {focus: 'out', value: summary.out, tone: 'crit', why: 'Counted at zero in the latest count. Send these first.'},
-                  ]
-            }
+            pills={[
+              {focus: 'shipNow', value: summary.shipNow, tone: 'crit', why: 'Out, or running out today, and the store needs more.'},
+              {focus: 'reorder', value: summary.reorder, tone: 'warn', why: `${num(summary.out)} out, the rest under about 10 days left.`},
+              {focus: 'out', value: summary.out, tone: 'crit', why: 'Counted at zero in the latest count. Send these first.'},
+            ]}
             rows={visible}
             today={today}
             focus={focus}
@@ -471,11 +443,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                           <Th k="threeMonths" sort={sort} onSort={setSortKey} right title="Sold over the last 3 months. Hover a row for each month.">
                             Sold, 3 months
                           </Th>
-                          {showWarehouse && (
-                            <Th k="warehouse" sort={sort} onSort={setSortKey} right title="Units in the warehouse · when to start producing">
-                              Warehouse
-                            </Th>
-                          )}
                           <Th k="urgency" sort={sort} onSort={setSortKey} title="What to do next, most urgent first">To do</Th>
                           <th scope="col" className="w-10 py-2 pr-3"><span className="sr-only">More actions</span></th>
                         </tr>
@@ -483,7 +450,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                       <tbody>
                         {pageRows.map((r, i) => (
                           <Fragment key={r.itemCode}>
-                          {groupAt(i) && <GroupRow job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} colSpan={showWarehouse ? 7 : 6} />}
+                          {groupAt(i) && <GroupRow job={groupAt(i) as Job} count={jobCounts[groupAt(i) as Job]} continued={continued(i)} colSpan={6} />}
                           <tr
                             data-kept-id={r.itemCode}
                             className={cn(
@@ -536,11 +503,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                 <Trend values={r.trend} />
                               </span>
                             </td>
-                            {showWarehouse && (
-                              <td className="py-2 pr-3 text-right whitespace-nowrap">
-                                <WarehouseCell r={r} />
-                              </td>
-                            )}
                             <td className="py-2 pr-3 whitespace-nowrap">
                               <TodoCell r={r} canEdit={data.canEdit} onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})} decideHref={decideSet.has(r.itemCode) ? restockItemHref(r.itemCode, store) : null} />
                             </td>
@@ -551,7 +513,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                                 canEdit={data.canEdit}
                                 companyWide={companyWide}
                                 onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})}
-                                onWarehouse={() => setWhEdit(r)}
                                 onPrice={() => setPriceEdit(r)}
                                 onHide={() => toggleHidden(r)}
                                 onRetire={() => toggleRetired(r)}
@@ -593,7 +554,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                               canEdit={data.canEdit}
                               companyWide={companyWide}
                               onShip={() => setShip({store, item: r.itemCode, need: r.need || undefined})}
-                              onWarehouse={() => setWhEdit(r)}
                               onPrice={() => setPriceEdit(r)}
                               onHide={() => toggleHidden(r)}
                               onRetire={() => toggleRetired(r)}
@@ -605,7 +565,7 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
                         <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 text-xs">
                           <Stat k="On hand" v={num(r.onHand)} />
                           <Stat k="Sold, 3 mo" v={num(r.threeMonths)} />
-                          {showWarehouse ? <Stat k="Warehouse" v={num(r.warehouse)} warn={r.warehouseShort} /> : <Stat k={monthName(data.currentMonth)} v={num(r.thisMonth)} />}
+                          <Stat k={monthName(data.currentMonth)} v={num(r.thisMonth)} />
                         </dl>
                       </li>
                       </Fragment>
@@ -636,9 +596,8 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           <p className="text-xs leading-relaxed text-muted-foreground">
             On hand is the latest count (back room = stockroom + drawer · on display). Sold per month is estimated from consecutive counts (or the sales
             report once a product&apos;s POS SKU is linked. <span className="font-medium text-foreground">Need</span> tops each store up to two cycles of
-            cover, less anything on the way. <span className="font-medium text-foreground">Ship by</span> is the run-out date minus the store&apos;s delivery
-            time. <span className="font-medium text-foreground">Warehouse</span> covers every store&apos;s need; the date under it is when to start producing
-            (the line&apos;s production time before the warehouse runs dry). Dates use Philippine time.
+            cover, less anything on the way. <span className="font-medium text-foreground">Send by</span> is the day the store runs out. Dates use Philippine
+            time.
           </p>
         </>
       )}
@@ -652,21 +611,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           initial={ship}
           stores={data.stores}
           items={itemOptions}
-          warehouse={data.warehouse}
-          config={config}
-          today={today}
-        />
-      )}
-      {whEdit && (
-        <NumberDialog
-          open
-          onClose={() => setWhEdit(null)}
-          title="Warehouse stock"
-          description={`${whEdit.productLine ? `${whEdit.productLine} · ` : ''}${whEdit.name}: units in the warehouse now.`}
-          label="Units in the warehouse"
-          initial={whEdit.warehouse}
-          submitLabel="Save"
-          onSubmit={warehouseSubmit(data.company, whEdit.itemCode)}
         />
       )}
       {priceEdit && (
@@ -681,17 +625,6 @@ export function GoldlineInventoryBoard({data}: {data: BoardViewData}) {
           initial={priceEdit.price}
           submitLabel="Change price"
           onSubmit={priceSubmit(data.company, priceEdit.itemCode)}
-        />
-      )}
-      {settingsOpen && (
-        <SupplySettingsDialog
-          company={data.company}
-          open
-          onClose={() => setSettingsOpen(false)}
-          config={config}
-          stores={data.stores}
-          productLines={data.productLines}
-          storeScoped={data.storeScoped}
         />
       )}
     </div>
@@ -715,8 +648,6 @@ const FOCUS_META: Record<BoardFocus, {label: string; tone: 'warn' | 'crit'}> = {
   reorder: {label: 'Running low', tone: 'warn'},
   out: {label: 'Out of stock', tone: 'crit'},
   shipNow: {label: 'Send today', tone: 'crit'},
-  warehouseShort: {label: 'Warehouse short', tone: 'crit'},
-  produceSoon: {label: 'Make more soon', tone: 'warn'},
 };
 
 /**
@@ -786,7 +717,7 @@ function TodoCell({r, canEdit, onShip, decideHref}: {r: BoardRow; canEdit: boole
     // decide it there, so it goes through Ship (a purchase order) and shows up on Orders to receive.
     if (decideHref)
       return <TodoChip label="Decide" tone="var(--status-good)" href={decideHref} hint="Restock has a suggestion for this product waiting for your OK. Opens it there, so it ships on a purchase order and shows on Orders." srSuffix={r.name} />;
-    const hint = `${r.need ? `Records a shipment of ${r.need} straight from the warehouse. ` : 'Out of stock. Records a shipment straight from the warehouse. '}Restock has no suggestion for it, so this doesn't make a purchase order and won't show on Orders.`;
+    const hint = `${r.need ? `Records a shipment of ${r.need} to this store. ` : 'Out of stock. Records a shipment to this store. '}Restock has no suggestion for it, so this doesn't make a purchase order and won't show on Orders.`;
     // Quiet (Dec 9): Ship now sat filled on every row of page 1; the group header carries the colour.
     return <TodoChip quiet label="Send" tone="var(--status-crit)" hint={hint} onClick={onShip} srSuffix={r.name} />;
   }
@@ -809,21 +740,6 @@ function Trend({values}: {values: [number | null, number | null, number | null]}
   );
 }
 
-function WarehouseCell({r}: {r: BoardRow}) {
-  if (r.warehouse == null) return <span className="text-xs text-muted-foreground">—</span>;
-  return (
-    <span className="flex flex-col items-end">
-      <span className={cn('text-xs font-semibold tabular-nums', r.warehouseShort && 'text-[var(--status-crit)]')} title={r.warehouseShort ? `Stores need ${-(r.warehouseAfterNeeds ?? 0)} more than the warehouse holds` : undefined}>
-        {num(r.warehouse)}
-      </span>
-      {r.produceBy && (
-        <span className={cn('text-[10.5px]', r.produceBy.kind === 'now' ? 'font-semibold text-[var(--status-crit)]' : 'text-muted-foreground')} title={`${r.productionDays} days to produce`}>
-          {r.produceBy.kind === 'now' ? 'make more now' : `make more by ${fmtDay(r.produceBy.date)}`}
-        </span>
-      )}
-    </span>
-  );
-}
 
 /**
  * The price cell (Nov 29). Normally the catalog price. When a store's latest form was committed at a
@@ -884,7 +800,6 @@ function RowMenu({
   canEdit,
   companyWide,
   onShip,
-  onWarehouse,
   onPrice,
   onHide,
   onRetire,
@@ -894,7 +809,6 @@ function RowMenu({
   canEdit: boolean;
   companyWide: boolean;
   onShip: () => void;
-  onWarehouse: () => void;
   onPrice: () => void;
   onHide: () => void;
   onRetire: () => void;
@@ -917,9 +831,6 @@ function RowMenu({
             )}
             {companyWide && (
               <>
-                <Menu.Item className={MENU_ITEM} onClick={onWarehouse}>
-                  <Warehouse className="size-4 text-muted-foreground" /> Edit warehouse stock
-                </Menu.Item>
                 <Menu.Item className={MENU_ITEM} onClick={onPrice}>
                   <Pencil className="size-4 text-muted-foreground" /> Change price
                 </Menu.Item>
@@ -987,7 +898,6 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
     const n = storeName(code);
     return n ? titleName(n) : `Store ${code}`;
   };
-  const dates = (a: string, b: string) => (a === b ? fmtDay(a) : `${fmtDay(a)} to ${fmtDay(b)}`);
 
   return (
     <Card id="on-the-way" className="scroll-mt-20 py-0">
@@ -1012,16 +922,15 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
                 <th scope="col" className="py-2 pr-3 pl-4 font-medium">Shipment</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Products</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Units</th>
-                <th scope="col" className="py-2 pr-3 font-medium">Sent</th>
-                <th scope="col" className="py-2 pr-4 font-medium">Arrives</th>
+                <th scope="col" className="py-2 pr-4 font-medium">Sent</th>
               </tr>
             </thead>
             <tbody>
               {pageGroups.map((g) => {
                 const isOpen = openKeys.has(g.key);
-                const arrived = g.lastArrives <= today;
-                const since = arrived ? daysBetween(g.lastArrives, today) : 0;
-                const stale = arrived && since > STALE_DAYS;
+                // No delivery-time estimate (Dec 10): a shipment waits for the store's next count from the day it's sent.
+                const since = daysBetween(g.shippedOn, today);
+                const stale = since > STALE_DAYS;
                 return (
                   <Fragment key={g.key}>
                     <tr className="border-b border-border/60 transition-colors duration-150 hover:bg-muted/35">
@@ -1032,18 +941,17 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
                             <span className="font-medium underline-offset-4 group-hover/ship:underline">{store(g.storeCode)}</span> <span className="text-xs text-muted-foreground tabular-nums">{g.storeCode}</span>
                             {stale ? (
                               <Exception tone="var(--status-warn)">
-                                Arrived {num(since)} days ago, no count since
+                                Sent {num(since)} days ago, no count since
                               </Exception>
                             ) : (
-                              <Exception>{arrived ? `Arrived ${fmtDay(g.lastArrives)}, waiting for the next count` : 'In transit'}</Exception>
+                              <Exception>Counts in the store&apos;s next form</Exception>
                             )}
                           </span>
                         </button>
                       </th>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{num(g.lines.length)}</td>
                       <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{num(g.units)}</td>
-                      <td className="py-2.5 pr-3 whitespace-nowrap tabular-nums">{fmtDay(g.shippedOn)}</td>
-                      <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">{dates(g.firstArrives, g.lastArrives)}</td>
+                      <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">{fmtDay(g.shippedOn)}</td>
                     </tr>
                     {isOpen &&
                       g.lines.map((s) => {
@@ -1062,8 +970,8 @@ function OnTheWay({shipments, rows, storeName, company, canEdit, today}: {shipme
                             </th>
                             <td />
                             <td className="py-2 pr-3 text-right tabular-nums">{num(s.qty)}</td>
-                            <td colSpan={2} className="py-2 pr-4 text-right whitespace-nowrap">
-                              {s.arrivesOn > today &&
+                            <td className="py-2 pr-4 text-right whitespace-nowrap">
+                              {!s.received &&
                                 canEdit &&
                                 (confirm === s.id ? (
                                   <span className="inline-flex items-center gap-1">

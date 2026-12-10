@@ -8,9 +8,9 @@
 //   so does a product whose row on the latest form is blank or missing (blank_on_form,
 //   decided Oct 28). A negative count counts as 0 (the checks flag it; an open flag
 //   already holds the line).
-// • Never more than the warehouse: when an item's lines want more than the warehouse holds
-//   (less what this run already approved), each is scaled down in proportion, remainders to
-//   the largest share, and marked warehouse_short.
+// • No warehouse cap (Dec 10, owner): Coop tracks whether each store has enough to sustain itself.
+//   The warehouse counts were placeholders nobody filled in, so suggestions are each store's need;
+//   warehouse_short stays false on new lines.
 // • Score per store = approved as is ÷ decided (approved, edited or rejected).
 
 import {inTransitFor, type Shipment} from './goldline-supply';
@@ -50,8 +50,6 @@ export function buildRecommendations(input: {
   lines: ForecastLine[]; // F10's lines, holds included
   counts: Map<string, StoreCount>; // store → its latest count
   shipments: Shipment[]; // in transit
-  warehouse: Record<string, number>; // item → warehouse on hand
-  reserved?: Record<string, number>; // item → units this run already approved
 }): Recommendation[] {
   const recs: Recommendation[] = input.lines.map((l) => {
     const count = input.counts.get(l.storeCode) ?? null;
@@ -75,49 +73,6 @@ export function buildRecommendations(input: {
       holds,
     };
   });
-  return capToWarehouse(recs, input.warehouse, input.reserved ?? {});
-}
-
-/**
- * Scale each item's sends down to what the warehouse can spare (on hand − reserved), in
- * proportion to each store's raw send. Floors first, then the units left over go one each
- * to the largest remainders (ties: larger raw send, then store code). An item with no
- * warehouse row has nothing to spare.
- */
-/** Unlimited, for an item whose warehouse count is still a placeholder (p18). */
-export const NO_LIMIT = Number.MAX_SAFE_INTEGER;
-/**
- * The warehouse limit per item for the cap (owner, 2026-12-10): only counts a person entered. A row still marked
- * is_sample is the seeded placeholder, so it limits nothing; an item with no row has nothing to spare.
- */
-export function warehouseLimits(rows: Array<{item_code: string; on_hand: number; is_sample: boolean}>): Record<string, number> {
-  return Object.fromEntries(rows.map((w) => [w.item_code, w.is_sample ? NO_LIMIT : w.on_hand]));
-}
-
-export function capToWarehouse(recs: Recommendation[], warehouse: Record<string, number>, reserved: Record<string, number> = {}): Recommendation[] {
-  const byItem = new Map<string, Recommendation[]>();
-  for (const r of recs) {
-    if (!r.rawSend) continue;
-    const xs = byItem.get(r.itemCode) ?? [];
-    xs.push(r);
-    byItem.set(r.itemCode, xs);
-  }
-  for (const [item, xs] of byItem) {
-    const spare = Math.max(0, (warehouse[item] ?? 0) - (reserved[item] ?? 0));
-    const want = xs.reduce((a, r) => a + r.rawSend!, 0);
-    if (want <= spare) continue;
-    const shares = xs.map((r) => {
-      const exact = (r.rawSend! * spare) / want;
-      return {r, floor: Math.floor(exact), rest: exact - Math.floor(exact)};
-    });
-    let left = spare - shares.reduce((a, s) => a + s.floor, 0);
-    shares.sort((a, b) => b.rest - a.rest || b.r.rawSend! - a.r.rawSend! || a.r.storeCode.localeCompare(b.r.storeCode, undefined, {numeric: true}));
-    for (const s of shares) {
-      s.r.suggested = s.floor + (left > 0 ? 1 : 0);
-      if (left > 0) left--;
-      s.r.warehouseShort = true;
-    }
-  }
   return recs;
 }
 
