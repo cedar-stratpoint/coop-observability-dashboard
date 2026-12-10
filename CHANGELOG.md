@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Motion pass, part 3: Restock, store picking, BAs, Stores, PO form (Dec 10)
+
+Last part of the audit of where Coop Nichido rows jump or save silently.
+- **Shared:** `useSlideOnChange(ref, dep)` glides rows when fresh server data arrives (a row coming back after Undo
+  fades in and the rest make room). `useSlideUp` arms for the next render, which a refresh in flight would spend early.
+- **Restock:** Undo back to To decide brings the row back into place with the others making room (it popped in).
+  **Edit** and **Reject** say so in a toast with Undo ("Matte Beige: rejected"); it was a grey "Saved." line.
+  **Phone cards** show the landed chip too.
+- **Uploads, store picking:** only the store you picked shows it's saving (every option spun), then the picker lands on
+  "✓ <store>" for a beat before the form moves on.
+- **BAs:** Add BA, Change BA and Fix spelling confirm in a toast (was grey text above the tabs), and the store list
+  glides when a store leaves "Needs a BA" or moves.
+- **Stores:** a Restock scope change confirms in a toast with **Undo**, and rows glide when the store leaves the filter.
+- **PO form:** a product switched on or off while a filter is on stays in place until the filter or search changes; it
+  used to vanish from "On the form" under the pointer, so a mis-tap couldn't be switched back. Counts still move at once.
+
 ## Unreleased — Motion pass, part 2: Inventory and SKU linking (Dec 10)
 
 - **Inventory:** **Record shipment** now confirms ("12 × Classic Mint recorded for DS Sta Rosa 2. On the way until the
