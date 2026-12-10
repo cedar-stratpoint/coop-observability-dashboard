@@ -35,6 +35,8 @@ export interface WeekSlot {
   to: string;
   label: string;
   metrics: WeekMetrics | null;
+  /** The range view's last bar when the dates or today cut the week short (drawn hatched). */
+  partial?: boolean;
 }
 
 /** The tiles' figures for the selected channels. Null when none of them has a figure that week. */
