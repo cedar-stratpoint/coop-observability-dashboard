@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Four more bugs from the QA user stories (Dec 10)
+## Unreleased — Five more bugs from the QA user stories (Dec 10)
 
 Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".
 
@@ -20,6 +20,9 @@ Second pass over the candidates the QA user stories turned up, each checked agai
 - **Fix spelling only shows to roles that see every store.** A store-limited manager got the button, then "Only roles
   that see every store can rename a BA." on save.
 - **Orders: read-only roles see "To record", not a Record received job** they can't do. The PO number still opens it.
+- **Restock store view counts only that store.** Its pill read "3 to decide of 150", the 150 being the whole company;
+  it now reads "3 to decide of 15" (this store's lines). The "All N lines decided" card says this store's units and
+  offers "Make {Store}'s order" (it named the company's store count and ordered every store). Found in the click-through.
 
 Checked and left as is: the product page's "Inventory says" uses the form's Delivery column, while the Inventory board
 and the form vs. sales check use what was recorded as received on a PO (as the PO page's ⓘ says). Latent on Staging (no
