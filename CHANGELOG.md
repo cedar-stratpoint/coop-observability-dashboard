@@ -8,6 +8,11 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Steps are filled colour blocks (Dec 10)
+
+Owner: "It still looks quite the same even on light mode." The 7% tint was too faint. Steps (Count › Check › Decide › Ship
+› Receive) are now filled blocks in their own colour with no outline (16% light, 24% dark), and the step you're on is solid
+in its colour. Filters stay white outlined pills; plain figures stay flat grey.
 ## Unreleased — Sales: Both | Gross | Net and By channel | Over time match the Revenue tabs on PROD (Dec 10)
 
 Owner 2026-12-10 on PROD: "bat ganito ung nasa prod?" The two switches used the shared SegmentedControl, which is a pill on staging (the
