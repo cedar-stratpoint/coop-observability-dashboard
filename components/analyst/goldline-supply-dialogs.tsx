@@ -90,6 +90,7 @@ export function ShipmentDialog({
   initial,
   stores,
   items,
+  onDone,
 }: {
   company: string | null;
   open: boolean;
@@ -97,6 +98,8 @@ export function ShipmentDialog({
   initial: ShipTarget;
   stores: Array<{code: string; name: string | null}>;
   items: Array<{code: string; label: string}>;
+  /** Recorded (Dec 10): the board says so in a toast, with Undo. */
+  onDone?: (v: {id: string; store: string; item: string; qty: number}) => void;
 }) {
   const router = useRouter();
   // From "All stores" the store must be picked — never silently the first one.
@@ -119,6 +122,7 @@ export function ShipmentDialog({
           start(async () => {
             const res = await recordShipmentAction({company, store, item, qty: n});
             if (!res.ok) return setError(res.error);
+            onDone?.({id: res.id, store, item, qty: n});
             router.refresh();
             onClose();
           });

@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Motion pass, part 2: Inventory and SKU linking (Dec 10)
+
+- **Inventory:** **Record shipment** now confirms ("12 × Classic Mint recorded for DS Sta Rosa 2. On the way until the
+  store's next count.") with **Undo** (cancels the shipment); it used to close silently. **Hide** and **Retire** show the
+  row working, land ("✓ Hidden", "✓ Retired"), and a hidden row fades while the rows below and their group headers glide
+  up; a toast says so with Undo (was an inline note and a jump). Cancelling an **On the way** line says so in a toast.
+  `recordShipmentAction` returns the shipment id.
+- **SKU linking:** decisions hold their saved chip for a beat before the row leaves (they landed and faded at once).
+  **Written in** products (Link, Not a product, Back to waiting) work → land ("✓ Linked") → fold out of their tab, then
+  move; Not a product and Back to waiting offer Undo. They used to drop out of the tab at once.
 ## Unreleased — Lazada Gross = order price (business report figure); Seller Center Revenue moves into the ⓘ (Dec 10)
 
 Owner 2026-12-10: "mas maganda na ung order price na lang ipakita pero retain lang natin ung tooltip, kasi un ung ginagamit sa business
