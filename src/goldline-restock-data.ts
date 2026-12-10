@@ -66,6 +66,8 @@ export type RestockRunData = {
   store: string | null; // the store picked, if any
   lines: RunLine[]; // the picked store's lines, or every store's lines with something to send
   toOrder: {lines: number; stores: number}; // approved lines not on a purchase order (not shipped) yet (F12)
+  /** Those lines, every store's (Dec 10): what Make purchase orders' confirmation lists, from any view. */
+  toOrderLines: Array<{id: string; storeCode: string; storeName: string | null; name: string; qty: number}>;
   /** Stores in the run whose latest committed count is newer than the count their lines used (Dec 9:
    *  Restock updates itself on the 1st and 16th; between those, this offers Update suggestions). */
   newerCounts: string[];
@@ -99,7 +101,7 @@ const EMPTY_SKIPPED: RunSkipped = {no_count: {stores: 0, lines: 0}, out_of_scope
 
 export async function getRestockRun(companyId: string, runDate: string, store: string | null, storeScope?: string[] | null): Promise<RestockRunData> {
   const cycle = runCycle(runDate);
-  const empty: RestockRunData = {configured: nichidoConfigured(), cycle, run: null, stores: [], score: null, toDecide: 0, store: null, lines: [], toOrder: {lines: 0, stores: 0}, newerCounts: []};
+  const empty: RestockRunData = {configured: nichidoConfigured(), cycle, run: null, stores: [], score: null, toDecide: 0, store: null, lines: [], toOrder: {lines: 0, stores: 0}, toOrderLines: [], newerCounts: []};
   if (!nichidoConfigured()) return empty;
 
   const supa = db();
@@ -224,6 +226,7 @@ export async function getRestockRun(companyId: string, runDate: string, store: s
     store: picked,
     lines: picked ? lines.filter((l) => l.storeCode === picked) : lines.filter((l) => l.state === 'send'),
     toOrder: {lines: unordered.length, stores: new Set(unordered.map((l) => l.storeCode)).size},
+    toOrderLines: unordered.map((l) => ({id: l.id, storeCode: l.storeCode, storeName: l.storeName, name: l.name, qty: l.finalQty ?? l.suggested ?? 0})),
     newerCounts,
   };
 }
