@@ -4,7 +4,7 @@ import {addDaysKey, dayKeysBetween, isRealDay, mondayOf, rangeLabel} from './cha
 import {phDayStart, websiteRangeMetrics, type RangeOrder} from './custom-range';
 import {fullDays, windowOf} from './digest-windows';
 import {manilaDayKey} from './pos-sales-compute';
-import {rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RollupDigest} from './period-rollup';
+import {orderValue, rollupChannels, ROLLUP_CHANNELS, type ChannelPeriod, type RollupDigest} from './period-rollup';
 import type {PosOrder} from './pos-sales-types';
 import {buildSeries, type Series, type SeriesBucket} from './sales-range-series';
 import {spanAds, spanTopProducts, type ChannelAds, type ChannelProducts, type UsedWindow, type WindowDigest} from './span-windows';
@@ -166,13 +166,14 @@ export function adsTotals(selected: readonly ChannelAds[], fromDay: string, toDa
   return {spend, roas, tag: {kind: every ? 'ex' : 'wk', text}};
 }
 
-/** Totals over the given channels: only channels that have revenue and orders count; AOV is revenue / orders. */
+/** Totals over the given channels: only channels that have revenue and orders count; AOV is Σ gross (else revenue) / orders (2026-12-10). */
 export function sumTotals(channels: readonly ChannelPeriod[]): SalesRangeView['totals'] {
   const live = channels.filter((c) => c.revenue !== null && c.orders !== null);
   const revenue = live.length ? round2(live.reduce((s, c) => s + (c.revenue as number), 0)) : null;
   const orders = live.length ? live.reduce((s, c) => s + (c.orders as number), 0) : null;
   const unitsKnown = live.length > 0 && live.every((c) => c.units !== null);
-  return {revenue, orders, aov: revenue !== null && orders ? round2(revenue / orders) : null, units: unitsKnown ? live.reduce((s, c) => s + (c.units as number), 0) : null};
+  const value = live.reduce((s, c) => s + (orderValue(c) as number), 0);
+  return {revenue, orders, aov: revenue !== null && orders ? round2(value / orders) : null, units: unitsKnown ? live.reduce((s, c) => s + (c.units as number), 0) : null};
 }
 
 /** What the rollup needs from POS orders: the orders and the first and last PH day that has one. */

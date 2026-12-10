@@ -3,7 +3,7 @@
 // Compare channels and the lower row are the same components on every period and read one basis: the tile Net is Σ the chart's Net.
 // Pure and client-safe.
 import {addDaysKey, dayKeysBetween, rangeLabel} from './chat/range';
-import type {ChannelPeriod} from './period-rollup';
+import {orderValue, type ChannelPeriod} from './period-rollup';
 import type {ProductRow, SalesRangeView} from './sales-range';
 import {compareSpans} from './sales-range-compare';
 import type {SeriesBucket} from './sales-range-series';
@@ -22,7 +22,7 @@ export function rangeChannelWeek(c: ChannelPeriod, ads?: ChannelAds | null): Cha
     revenue: c.revenue,
     gross: c.gross ?? null,
     orders: c.orders,
-    aov: c.revenue != null && c.orders ? round2(c.revenue / c.orders) : null,
+    aov: orderValue(c) != null && c.orders ? round2((orderValue(c) as number) / c.orders) : null,
     units: c.units,
     adSpend: ads?.spend ?? null,
     roas: ads?.roas ?? null,
