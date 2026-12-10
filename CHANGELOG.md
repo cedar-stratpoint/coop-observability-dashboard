@@ -8,6 +8,14 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Sales: "Data notes" modal instead of the coverage bar; readable Shopee option (Dec 10)
+
+Owner 2026-12-10: the full-width amber "Coverage notes (11)" bar was in the way ("modal na lang ito or simpleng icon … properly displayed").
+Now one small "Data notes N" button opens a modal: coverage notes grouped by channel (a note sits under the first channel it names; the
+channel name is dropped when a colon follows it) and "Where these numbers come from" in the same place (`src/data-notes.ts`,
+`components/analyst/data-notes.tsx`). Also: the selected channel's label turned dark on its black pill while hovered, which hid "Shopee"
+behind the "Behind" tag ("panget"); the label now stays light, and "Behind" is a small amber dot (the sync strip says how many days).
+
 ## Unreleased — Sales: All time and custom dates look like the week view (SALES-WEEK-01 W6, Dec 10)
 
 Owner 2026-12-10: "hindi ba dapat pati ung ALL nagbago din". The range view (All time, `?from&to`, `?span=all`) now renders the week
