@@ -8,6 +8,7 @@ import {AlertDialog} from '@base-ui/react/alert-dialog';
 import {AlertTriangle, CalendarDays, Check, ChevronRight, Loader2, MapPin, Pencil, Search, Store, User} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent} from '@/components/ui/card';
+import {ResultChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 import {toneText} from '@/src/review-confidence';
 import {GL_PAGE} from '@/src/goldline-ui';
@@ -175,9 +176,9 @@ function StorePicker({company, form, stores, loud}: {company: string; form: Tria
 
   if (landedAs) {
     return (
-      <span role="status" className="inline-flex h-9 items-center gap-1.5 self-start rounded-xl px-3 text-sm font-medium text-[var(--status-good)] duration-200 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none" style={{background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}>
-        <Check className="size-4" aria-hidden /> {landedAs}
-      </span>
+      <ResultChip size="md" className="self-start">
+        {landedAs}
+      </ResultChip>
     );
   }
 
