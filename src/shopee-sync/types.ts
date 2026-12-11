@@ -28,11 +28,27 @@ export interface Heartbeat {
 export type DayState = 'loaded' | 'review' | 'failed' | 'skipped';
 /** What the worker reports for one file of one window (progress key `<from>..<to>/<type>`); `unchanged` = the import found nothing new in it. */
 export type FileState = DayState | 'unchanged';
+/** The FINAL file states: once a file key holds one, a live state never overwrites it. */
 export const FILE_STATES: readonly FileState[] = ['loaded', 'unchanged', 'review', 'failed', 'skipped'];
+/**
+ * Transient file states (plan 2026-12-11, sync progress strip), on file keys only, never on day keys: `pending` = in the worker's plan, not
+ * started; `exporting` / `importing` = the worker is on it now. The server stamps `at` when an item moves to exporting or importing.
+ */
+export const LIVE_FILE_STATES = ['pending', 'exporting', 'importing'] as const;
+export type LiveFileState = (typeof LIVE_FILE_STATES)[number];
+export const isLiveState = (s: string): s is LiveFileState => (LIVE_FILE_STATES as readonly string[]).includes(s);
 export interface DayResult {
-  state: FileState;
+  state: FileState | LiveFileState;
   importId?: string;
   note?: string;
+  /** Server time the item last moved to exporting or importing (kept when it settles). Never taken from the worker. */
+  at?: string;
+}
+/** One progress entry as the browser gets it: the state, the server time, and a short phrase from a fixed list. Never the worker's note. */
+export interface ProgressView {
+  state: FileState | LiveFileState;
+  at?: string;
+  reason?: string;
 }
 export interface Job {
   id: string;

@@ -8,6 +8,8 @@ import {requestSync, type SyncDeps} from '../src/shopee-sync/service';
 import {workerAuthFor} from '../src/shopee-sync/worker-auth';
 import {handleApply, handlePlan} from '../src/shopee-import/api';
 import type {SyncJobView} from '../src/shopee-sync/status';
+import {activityModel, progressView} from '../src/shopee-sync/activity-model';
+import type {Job} from '../src/shopee-sync/types';
 import {FakeSyncStore} from './support/shopee-sync-fake-store';
 import {FakeStore} from './support/shopee-fake-store';
 import {exactReports} from './support/shopee-sync-reports';
@@ -214,3 +216,129 @@ describe('import routes: a worker may load an orders file only for a stored piec
     expect((await handlePlan(planReq(WORKER, 'Order.all.20261019_20261025.xlsx', await file()), deps)).status).toBe(403);
   });
 });
+
+describe('progress: live item states pending / exporting / importing (plan 2026-12-11, sync progress strip)', () => {
+  const ORD = '2026-10-19..2026-10-25/orders';
+  it('accepts the plan call (every item pending) on window files and orders pieces, storing no time', async () => {
+    const job = await claimed();
+    const fileKeys = job.windows.flatMap((w) => w.files.map((t) => `${w.from}..${w.to}/${t}`));
+    const pieceKeys = (job.orders ?? []).map((p) => `${p.from}..${p.to}/orders`);
+    const files = Object.fromEntries([...fileKeys, ...pieceKeys].map((k) => [k, {state: 'pending'}]));
+    expect((await prog({jobId: job.id, status: 'running', files})).status).toBe(200);
+    const j = (await store.getJob(job.id))!;
+    for (const k of [...fileKeys, ...pieceKeys]) expect(j.progress[k]).toEqual({state: 'pending'});
+  });
+  it('stamps the server time when an item starts exporting, and again when it moves to importing', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, files: {[ORD]: {state: 'pending'}}});
+    await prog({jobId: job.id, files: {[ORD]: {state: 'exporting', at: '1999-01-01T00:00:00Z', note: 'secret buyer text', importId: 'x-1'}}});
+    expect((await store.getJob(job.id))!.progress[ORD]).toEqual({state: 'exporting', at: clock.toISOString()});
+    const started = clock.toISOString();
+    clock = new Date(clock.getTime() + 90_000);
+    await prog({jobId: job.id, files: {[ORD]: {state: 'exporting'}}}); // a replayed start keeps the first time
+    expect((await store.getJob(job.id))!.progress[ORD].at).toBe(started);
+    await prog({jobId: job.id, status: 'importing', files: {[ORD]: {state: 'importing'}}});
+    expect((await store.getJob(job.id))!.progress[ORD]).toEqual({state: 'importing', at: clock.toISOString()});
+  });
+  it('a final state keeps the start time, so the strip knows the job sent a plan', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, files: {[ORD]: {state: 'exporting'}}});
+    const started = clock.toISOString();
+    clock = new Date(clock.getTime() + 60_000);
+    await prog({jobId: job.id, files: {[ORD]: {state: 'loaded', importId: 'ord-1'}}});
+    expect((await store.getJob(job.id))!.progress[ORD]).toEqual({state: 'loaded', importId: 'ord-1', at: started});
+  });
+  it('Negative: a late or replayed start never undoes a finished item, and pending never resets a started one', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, files: {[ORD]: {state: 'loaded', importId: 'ord-1'}}});
+    for (const state of ['pending', 'exporting', 'importing']) expect((await prog({jobId: job.id, files: {[ORD]: {state}}})).status).toBe(200);
+    expect((await store.getJob(job.id))!.progress[ORD]).toEqual({state: 'loaded', importId: 'ord-1'});
+    const other = '2026-10-12..2026-10-18/orders';
+    await prog({jobId: job.id, files: {[other]: {state: 'exporting'}}});
+    await prog({jobId: job.id, files: {[other]: {state: 'pending'}}});
+    expect((await store.getJob(job.id))!.progress[other].state).toBe('exporting');
+  });
+  it('Negative: a live state on a day key, or on a key that is not an issued file / stored piece, is refused and stores nothing', async () => {
+    const job = await claimed();
+    for (const body of [
+      {days: {[job.days[0]]: {state: 'exporting'}}},
+      {days: {[job.days[0]]: {state: 'pending'}}},
+      {files: {[job.days[0]]: {state: 'pending'}}},
+      {files: {'2026-10-13..2026-10-26/orders': {state: 'exporting'}}},
+      {files: {'2026-10-05..2026-10-11/traffic': {state: 'pending'}}},
+      {files: {[ORD]: {state: 'started'}}},
+    ]) expect((await prog({jobId: job.id, ...body})).status).toBe(400);
+    expect((await store.getJob(job.id))!.progress).toEqual({});
+  });
+  it('a job ended while items were still pending: the progress readers ignore live states (Done still means no day missing)', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, files: {[ORD]: {state: 'pending'}}});
+    expect((await (await prog({jobId: job.id, status: 'done'})).json()).job.status).toBe('done');
+    expect(ordersFailedNote({progress: (await store.getJob(job.id))!.progress})).toBe('');
+  });
+});
+
+describe('the worker\'s exact call sequence (coop-shopee-worker efc4bed) through the API into the strip model', () => {
+  it('plan → exporting → heartbeat → importing → final; a block leaves items pending (stopped at the end) or "not attempted"', async () => {
+    const job = await claimed();
+    const reportKeys = job.windows.flatMap((w) => w.files.map((t) => `${w.from}..${w.to}/${t}`));
+    const pieceKeys = (job.orders ?? []).map((p) => `${p.from}..${p.to}/orders`);
+    expect(pieceKeys.length).toBeGreaterThan(1);
+    const [first, ...restReports] = reportKeys;
+    const t0 = clock.getTime();
+    const tick = (s: number) => (clock = new Date(clock.getTime() + s * 1000));
+    const ok = async (body: Record<string, unknown>) => expect((await prog({jobId: job.id, ...body})).status).toBe(200);
+
+    // 1. the plan: report files first, then orders pieces oldest first, each {state:'pending'} only
+    await ok({status: 'running', files: Object.fromEntries([...reportKeys, ...pieceKeys].map((k) => [k, {state: 'pending'}]))});
+    // 2. before the item
+    tick(2);
+    await ok({status: 'running', files: {[first]: {state: 'exporting'}}});
+    const exportedAt = clock.toISOString();
+    // 5. heartbeats during the item's wait: no files, the item's clock keeps running from its exporting call
+    tick(60);
+    await ok({status: 'running'});
+    const mid = (await store.getJob(job.id))!;
+    expect(mid.progress[first]).toEqual({state: 'exporting', at: exportedAt});
+    const midView = activityModel(viewOf(mid), clock, true)!;
+    expect(midView.line?.text).toMatch(/^Exporting sales report · .+ · 1:00$/);
+    expect(midView.phases.reports).toEqual({done: 0, total: reportKeys.length});
+    // 3. import
+    tick(5);
+    await ok({status: 'importing', files: {[first]: {state: 'importing'}}});
+    expect((await store.getJob(job.id))!.status).toBe('importing');
+    // 4. end of the item: as today (+ days on sales)
+    tick(3);
+    await ok({status: 'running', days: {[job.days[0]]: {state: 'loaded', importId: 'imp-1'}}, files: {[first]: {state: 'loaded', importId: 'imp-1'}}});
+
+    // orders piece 1: exporting, then failed with a raw worker note
+    const [p1, p2, ...pRest] = pieceKeys;
+    await ok({status: 'running', files: {[p1]: {state: 'exporting'}}});
+    tick(600);
+    await ok({status: 'running', files: {[p1]: {state: 'failed', note: 'My Orders report did not appear within 10 minutes'}}});
+    // a block inside the orders step: the next piece is "not attempted" (sent as `reason`, an alias of note)
+    await ok({status: 'running', files: {[p2]: {state: 'failed', reason: 'not attempted (captcha)'}}});
+    // the other report files and pieces stay pending (window step blocked); the job ends
+    await ok({status: 'done', error: 'orders: failed'});
+
+    const end = (await store.getJob(job.id))!;
+    expect(end.status).toBe('done');
+    const v = viewOf(end);
+    expect(JSON.stringify(v.progress)).not.toMatch(/My Orders report|within 10 minutes|imp-1/);
+    const a = activityModel(v, new Date(clock.getTime() + 60_000), false)!;
+    expect(a.phases.reports).toEqual({done: 1, total: reportKeys.length});
+    expect(a.phases.orders).toEqual({done: 2, total: pieceKeys.length});
+    const byKey = Object.fromEntries(a.items.map((i) => [i.key, i]));
+    expect(byKey[first]).toMatchObject({mark: 'done', reason: 'loaded'});
+    expect(byKey[p1]).toMatchObject({mark: 'bad', reason: 'Shopee took too long'});
+    expect(byKey[p2]).toMatchObject({mark: 'bad', reason: 'not tried: Shopee blocked'});
+    for (const k of [...restReports, ...pRest]) expect(byKey[k]).toMatchObject({mark: 'stopped', reason: 'stopped'});
+    expect(a.line).toBeNull();
+    expect(a.end).toMatch(/^Done · 1 of \d+ report files and 0 of \d+ order weeks loaded · .+ orders: Shopee took too long; .+ orders: not tried: Shopee blocked, the next Sync retries them\.$/);
+    expect(clock.getTime() - t0).toBeGreaterThan(0);
+  });
+});
+
+function viewOf(j: Job): SyncJobView {
+  return {id: j.id, requestedBy: j.requestedBy, mine: true, days: j.days, status: j.status, error: j.error, progress: progressView(j.progress), createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince, ordersPeriods: j.ordersPeriods};
+}
