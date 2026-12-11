@@ -220,7 +220,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Hover hint on a control | `Hint` (base-ui Tooltip) | `components/analyst/goldline-combo-chart.tsx` |
 | Hand-drawn chart hover | `ChartHoverCard`, `ChartColumnBand` | `components/analyst/chart-hover-card.tsx` |
 | Pagination | `PagerBar`, `usePageSize` | `components/analyst/pager-bar.tsx` |
-| Dialog | `ModalShell`, `useModalExit` | `components/analyst/modal-shell.tsx` |
+| Dialog | `ModalShell`, `useModalExit`; base-ui `Dialog` when it needs a focus trap (Sync items, Goldline supply) | `components/analyst/modal-shell.tsx`, `@base-ui/react/dialog` |
 | Toast (with Undo) | `useToasts`, `ToastStack` | `components/analyst/toast-stack.tsx` |
 | Action result | `ResultChip`, `SavingChip` | `components/analyst/result-chip.tsx` |
 | Row working / landing / leaving / Undo | `useLeaving` (`begin`, `land`, `remove`, `restore`), `leaveRow`, `rowWorking`, `workMinimum`, `RowProgress` | `components/analyst/leaving.ts`, `row-progress.tsx` |
@@ -271,6 +271,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Row: leave | fade 180ms, fold 300ms from 100ms (`LEAVE_MS` 400); rows below glide 260ms |
 | Undo return | the row unfolds or fades in; the rest make room (260ms) |
 | Skeleton | appears after 180ms, sweep every 1.8s |
+| Work in progress on a line | the current item's slice of the bar: a green band sweeps left to right, 1.8s ease-in-out (`.sync-line-*`); a brighter still slice under reduced motion |
 
 Reduced motion: no movement, fades stay, Undo stays. The few attention loops (Ask Coop shine, "Happening now" ping)
 stay by owner choice.
