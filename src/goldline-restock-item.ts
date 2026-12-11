@@ -4,8 +4,8 @@
 //
 // Decided Oct 28: "a year" = the 12 months before the run (salesYear, the Inputs month
 // strip), then the run's window. Each store's line is worked out by the same F10 and F11
-// code the run uses (buildForecastLines, buildRecommendations), for this product only; the
-// warehouse cap is per product, so it stays exact. When the half month's run is saved, its
+// code the run uses (buildForecastLines, buildRecommendations), for this product only. When
+// the half month's run is saved, its
 // line (and the owner's decision) wins over the live numbers.
 
 import {buildForecastLines, type ForecastWindow, type HoldReason, type MonthStatus} from './goldline-forecast';
@@ -74,8 +74,7 @@ export const sendOf = (l: Pick<ItemStoreLine, 'state' | 'decision' | 'finalQty' 
 
 /**
  * Every store's line for one product. Mirrors makeRestockRun: lines the owner already
- * decided keep their numbers and take their units off the warehouse first; the rest are
- * worked out live and capped. A saved line then replaces the live one.
+ * decided keep their numbers; the rest are worked out live. A saved line then replaces the live one.
  */
 export function itemStoreLines(input: {
   itemCode: string;
@@ -84,10 +83,10 @@ export function itemStoreLines(input: {
   history: Array<{storeCode: string; units: number[]}>; // aligned with window.lastYear
   inScope: Set<string>;
   retired: boolean;
+  notOnPo?: boolean; // the product isn't on the active PO form
   openFlagStores: Set<string>;
   counts: Map<string, StoreCount>; // each store's latest count (onHand holds this item only)
   shipments: Shipment[];
-  warehouse: number | null; // this item's warehouse on hand (null = no row)
   saved: Map<string, SavedLine>; // store → its line in the saved run
 }): ItemStoreLine[] {
   const {itemCode, window, saved} = input;
@@ -98,6 +97,7 @@ export function itemStoreLines(input: {
     history: input.history.map((h) => ({...h, itemCode})),
     inScope: input.inScope,
     retired: input.retired ? new Set([itemCode]) : new Set(),
+    notOnPo: input.notOnPo ? new Set([itemCode]) : undefined,
     openFlags: new Set([...input.openFlagStores].map((s) => `${s}|${itemCode}`)),
     counted,
   });
@@ -105,18 +105,11 @@ export function itemStoreLines(input: {
     const d = saved.get(s)?.decision;
     return d != null && d !== 'pending';
   };
-  const reserved = [...saved.values()].reduce((a, l) => a + (l.decision === 'approved' || l.decision === 'edited' ? (l.finalQty ?? 0) : 0), 0);
-  const live = buildRecommendations({
-    lines: lines.filter((l) => !decided(l.storeCode)),
-    counts: input.counts,
-    shipments: input.shipments,
-    warehouse: input.warehouse == null ? {} : {[itemCode]: input.warehouse},
-    reserved: {[itemCode]: reserved},
-  });
+  const live = buildRecommendations({lines: lines.filter((l) => !decided(l.storeCode)), counts: input.counts, shipments: input.shipments});
   const liveBy = new Map(live.map((r) => [r.storeCode, r]));
   // Decided lines skipped the live math; give them their inputs back for display.
   const inputsOnly = new Map(
-    buildRecommendations({lines: lines.filter((l) => decided(l.storeCode)), counts: input.counts, shipments: input.shipments, warehouse: {[itemCode]: Number.MAX_SAFE_INTEGER}}).map((r) => [r.storeCode, r]),
+    buildRecommendations({lines: lines.filter((l) => decided(l.storeCode)), counts: input.counts, shipments: input.shipments}).map((r) => [r.storeCode, r]),
   );
 
   return lines.map((l) => {

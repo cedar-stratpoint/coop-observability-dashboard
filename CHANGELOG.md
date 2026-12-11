@@ -8,7 +8,193 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Lazada Gross = order price (business report figure); Seller Center Revenue moves into the ⓘ (Dec 10)
+## v1.47.2 — Shopee My Orders: a partial return no longer rejects the whole file (Dec 11)
+
+The week Oct 19–25 kept failing on Sync with "file failed checks": one order had two items and only one was returned, so the rows of that order
+had different "Return / Refund Status" values and the reader refused the file. Return / Refund Status is now read per item. A refunded item
+leaves Gross and units, and the order still counts. If every item is refunded, the order is left out, as before. Vouchers, Service Fee and shipping stay
+order-level. The real Oct 19–25 file now reads: 31 orders, Gross ₱15,853, Net ₱13,169. November is unchanged (₱111,391 / ₱94,624).
+## v1.47.1 — Sync strip: the running line moves, Show items opens a dialog (Dec 11)
+
+### Sync strip: the running line moves, and "Show items" opens a dialog (Dec 11)
+
+- **Owner's words** (on the live PROD strip): "I imagined the green on the line moving while syncing, and Show items even just a modal;
+  the accordion is ugly." At "Reports 0 of 1" the connector sat empty and still, and "Show items" opened an accordion under the strip.
+- **Decision, motion:** the connector keeps its real fill (finished items, solid green, easing forward 300 ms when one finishes) and the
+  slice for the item in progress gets a green band travelling left to right (1.8 s ease-in-out, CSS transform only, no JS timers). Before
+  the size is known the whole line pulses. Finished lines are solid and still, future ones grey and still. Nothing moves while waiting
+  on a sign-in. Reduced motion: no sweep, a brighter still slice. The progressbar numbers stay the finished items: the pulse never fakes
+  progress (`pulses` in `src/shopee-sync/strip-model.ts`).
+- **Decision, dialog:** "Show items (N)" opens **Sync items** (base-ui `Dialog`, already used by the Goldline supply dialogs, for the
+  focus trap, Esc and focus back to the trigger; `ModalShell` has no trap). Subtitle is the job state and time ("Running · started
+  2:41 PM", Manila time). Same two groups as before, updating live while open; items not started now say "waiting". On a phone it is a
+  near-full-screen sheet from the bottom. The inline accordion and its remembered open state are gone.
+
+## v1.47.0 — Sync strip shows what it is doing: Reports / Orders progress bars, activity line, item list (Dec 11)
+
+### Shopee Sync strip: shows what the worker is doing, and the line is a progress bar (Dec 11)
+
+- **Owner's ask:** "I don't see progress going to the next step and I don't see what is happening behind it, I just see a timer", then
+  "I'd like the line to be a progress bar kinda thing." Plan: `knowledge/tasks/2026-12-11-sync-progress-card-plan.md`.
+- **Decision:** the stepper's middle steps are now **Reports** and **Orders** (owner approved), because Exporting and Importing happen per
+  file and could never advance in order. Each phase shows "n of N"; the connector after it fills as its items finish (a failed item
+  counts as finished; `role="progressbar"`, "3 of 8 order weeks"). A job with no orders shows 3 steps, an orders-only job too.
+- Under the stepper: the item the worker is on with its own clock ("Exporting orders · Mon 11 Aug to Sun 17 Aug · 1:42"), "no update for
+  12:30" in warn tone after 12 minutes, and for 30 minutes after a Done job the end line with real counts and each failed orders week.
+  "Show items (N)" lists every item in two groups (Sales reports, Shopee orders), collapsed by default and remembered for the session.
+- **Dropped:** the "of 1 to 4 min" estimate (an orders run takes 10 to 40 minutes, so it was wrong).
+- **Contract:** `/api/shopee/sync/progress` accepts `pending` / `exporting` / `importing` on file keys only; the server stamps the start
+  time and a final state always wins over a live one. No schema change (progress is jsonb). Ship the dashboard before the worker.
+- **PII:** the worker's note no longer reaches the browser at all: the status view maps it to a fixed phrase ("Shopee took too long",
+  "file failed checks", "not tried: Shopee blocked", ...), unknown text shows "failed", and import ids are dropped.
+- **Compat:** a job from today's worker (no live states) keeps Requested, Exporting, Importing, Done; the line after the step in progress
+  is now a slow shimmer (the amount is not known), never a made-up fill. Reduced motion: fills jump, the shimmer is a faint still line.
+
+## v1.46.1 — Shopee orders pieces by week, missing weeks retried (Dec 11)
+
+- **Decision:** My Orders pieces are now one week (`MAX_PIECE_DAYS` 30 → 7, owner: "split by weeks"), and a Sync asks for the last
+  two weeks plus every week (up to 180 days back) that still has a day no accepted My Orders import covers. The claim reads the
+  covered days (`ordersCoveredDays()`, union of accepted `orders` `import_runs` periods) instead of a yes/no "any orders data".
+- **Why:** the first PROD Sync (2026-12-11) failed two pieces, Oct 4–Nov 2 (the 11.11 month was too big and timed out) and
+  Dec 3–10. Because orders data then existed, every later Sync asked only for the last 14 days, so those gaps would never be
+  retried. Weeks keep each export small, and a failed week comes back on the next Sync until it is covered.
+- `src/shopee-sync/orders-periods.ts` (`ordersPeriodsFor(job, {coveredDays, earliestShopeeDay})`), `src/shopee-sync/api.ts`,
+  `src/shopee-import/store-supabase.ts`. The worker gate (`isOrdersPiece`) and the stored `orders_periods` are unchanged.
+
+## v1.46.0 — Shopee Gross and Net from My Orders on every Sync (Dec 11)
+
+Plan `knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md` (owner GO, "ok go, i want to finish it all"). Dashboard half; the
+worker's export step ships separately.
+
+**Decision (owner, 2026-12-10).** Shopee Gross = Σ Product Subtotal (the order price); Net = Gross − Zoomy's vouchers (seller
+voucher, coin cashback by seller, seller bundle discount) − Shopee's Service Fee − the shipping Zoomy pays (per order, never below 0);
+cancelled, unpaid and completed-return orders left out; the day is the Order Creation Date (PH). AOV = Gross ÷ orders, as Lazada.
+The data comes from Shopee's My Orders export on every Sync, by itself; a manual upload is only the fallback. Defaults accepted:
+the Health Report's Marketplace GMV uses this Gross (Nov: ₱111,391, 1.7% under the Business Insights ₱113,275, which keeps
+cancelled orders), never Net; Ask Coop keeps today's Shopee figure (one follow-up for Shopee and Lazada); a day with no order file
+keeps the Business Insights figure as Gross with Net = Gross, and the ⓘ says so.
+
+- **Importer:** `Order.all.<from>_<to>.xlsx` is a new report type `orders` (`src/shopee-import/orders.ts`): the first worksheet,
+  by header, only the ID, status, date, money and Quantity columns; buyer columns are never read and the file is never kept. Every
+  day of the file's period gets a row (zeros too); days outside it or from today on are dropped. No dedupe by file hash for orders:
+  Shopee's export has no real timestamp, so an unchanged range re-exports byte-identical; every file is accepted as a new import and
+  the newest wins per day (a day that changes and changes back ends right). The real November file adds up to
+  250 orders · Gross ₱111,391.00 · vouchers ₱3,850.00 · Service Fee ₱12,917.00 · shipping ₱0 · Net ₱94,624.00 (checked locally,
+  not committed).
+- **SQL** `supabase/shopee_orders.sql` (apply by hand, local → staging → PROD): `marketplace_order_day_observations`, view
+  `marketplace_orders_daily` (newest accepted import per day), `import_runs` accepts `orders`, `shopee_sync_jobs.orders_periods`.
+  Apply it before deploying this change: the Sync job reader selects `orders_periods`.
+- **Sync contract:** the first claim fixes the job's My Orders pieces (≤ 30 days; the day before the job was created back 14 days,
+  or to the job's oldest day; the first Sync backfills up to 180 days) and sends them as `orders`; the worker may load an orders file
+  only for exactly a stored piece; progress `<from>..<to>/orders`; the import cap grows by the pieces. A failed piece never fails the
+  Sync: the Done card names it.
+- **Sales:** Compare channels, the week view, the range view and the tiles read the order days (they win over the Business Insights
+  copy of the same day). Shopee's Gross and Net each have an ⓘ like Lazada's (same component; Lazada's content is pinned by a
+  test and unchanged); a mixed span says "Gross/Net from order files for N of M days". `marketplace_daily_sales` is untouched.
+
+## v1.45.3 — Thirteen bugs from the QA user stories (Dec 10)
+
+Nichido only. Released together: the eight fixes below (PR #1079, SQL p20 applied on Nichido Staging and prod before
+the code) and these five (PR #1081, no SQL). Store-limited managers seeing company-wide sales on Stores and Overview
+is intended (owner).
+
+### Five more bugs from the QA user stories
+
+Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".
+
+- **Restock: deciding a store's last line lands on "All N lines decided".** The store's opening filter was worked out
+  again after every decision, so the last Approve flipped the view to All, brought back the rows that had just faded
+  out, and the card never showed. It is now judged when the store opens.
+- **The step strip leaves Restock's Data check and Accuracy tabs.** Ship (or Decide) only changed the address there,
+  because those tabs are drawn on the server; it now navigates, keeping the store.
+- **Fix spelling only shows to roles that see every store.** A store-limited manager got the button, then "Only roles
+  that see every store can rename a BA." on save.
+- **Orders: read-only roles see "To record", not a Record received job** they can't do. The PO number still opens it.
+- **Restock store view counts only that store.** Its pill read "3 to decide of 150", the 150 being the whole company;
+  it now reads "3 to decide of 15" (this store's lines). The "All N lines decided" card says this store's units and
+  offers "Make {Store}'s order" (it named the company's store count and ordered every store). Found in the click-through.
+
+Checked and left as is: the product page's "Inventory says" uses the form's Delivery column, while the Inventory board
+and the form vs. sales check use what was recorded as received on a PO (as the PO page's ⓘ says). Latent on Staging (no
+receipt falls inside a counted period yet); a decision for the owner. Store-limited managers seeing company-wide sales on
+Stores and Overview is intended (owner, Dec 10).
+
+### Eight bugs found while writing the QA user stories
+
+Writing the Dec 10 QA user stories (`docs/scoping/Nichido-USAC-2026-12-10.pdf`) turned up eight bugs, each checked
+against the code and the Staging database first. Owner: "fix those bugs".
+
+- **Approve from a stale tab no longer takes a line off its purchase order** (p20). `decide_recommendations` pulled the
+  PO line and cancelled its shipment for any decision, so Approve on a line another tab had already approved and
+  ordered removed it from the order behind a normal toast. A line already in the asked-for state is now left alone;
+  when all of them are, it says "Already decided, in another tab or by someone else." Undo, Edit to a new number and
+  Reject still take an ordered line back off its PO.
+- **Inventory can't cancel a purchase order's shipment** (p20). Cancel… left the PO line on Orders "to record". The On
+  the way list now shows "On a PO" (ⓘ: undo it on Restock) instead, and `cancel_shipment` refuses with `on_po`.
+- **Make purchase orders names only the orders it made or added to.** The confirmation and Orders' "Just made" mark
+  also listed orders made earlier the same day for the run. It now compares each order's `updated_at` before and after.
+- **Inventory says Ship, not Send, for a product approved on Restock** whose order isn't made yet (it said "Restock has
+  no suggestion", inviting a second shipment). Ship opens Restock's approved lines for that store.
+- **"Next: Decide" is step 3 in Decide green again.** It read `STEPS[1]`, which became Check when Check got its own step.
+- **Add BA says why a save was refused inside the dialog**, not on the page behind it, and Esc closes it.
+- **A Stores search with no match says "No store matches"** instead of "No stores yet".
+- **Overview's Make orders hint no longer mentions a warehouse** (Nichido has none since Dec 10).
+
+SQL: `supabase/nichido/p20_po_line_guards.sql` (function bodies only). Tested on Nichido Staging inside a rolled-back
+transaction: Approve again → `already_decided` with the PO line kept; Cancel → `on_po`; Undo → line off the PO and its
+shipment cancelled. Applied on Nichido Staging (Dec 10) and Nichido prod (Dec 10, before v1.45.3 went live).
+
+## v1.45.2 — Inventory rows breathe (Dec 10)
+
+Owner: "add more vertical padding so the first column doesn't feel too cramped." Inventory's table cells go from 8px
+to 14px top and bottom, and the code line sits 2px under the product name. Group headers and the phone cards are
+unchanged. Nichido only; no database change.
+
+## v1.45.1 — Send today reads as a job, apart from Out of stock (Dec 10)
+
+Owner: "Send today and Out of stock seem similar" (both red dots on Inventory's pills). Send today is the job, the
+other two are states, so Send today is now forest (the action colour) with a truck icon; Running low stays an amber
+dot and Out of stock a red one. Its "Showing only" chip and To-do group header match, and the Action feed's Send
+today group dot is forest too (it matched Counts missing). Rows' own Send chips stay red. DESIGN.md: jobs vs states
+in figure pills. Nichido only; no database change.
+
+## v1.45.0 — Nichido stock pages, Restock without Make run, motion and the design system (Dec 10)
+
+Nichido-only release (owner, Dec 10: "on Nichido Coop only"). Zoomy pages are unchanged. Built from GitLab staging,
+holding back everything that isn't Nichido: per-event stock and profiles (need the Zoomy DB, and the POS app for
+per-event), the Zoomy Inventory header/filter redesign, and teammates' unreleased Ask Coop, Shopee and Sales changes.
+The shared filter control's new sliding-pill look is turned on for Nichido pages only.
+
+**Stock pages, first glance (Dec 9 plan, approved mockups)**
+- One set of stock counts behind a Count › Check › Decide › Ship › Receive strip on every stock page; one size,
+  optimistic, filled colour blocks with the current step solid. PageHeader (icon, title, subtitle, figure pills) on
+  Uploads, Inventory, Restock, Orders, BAs and Stores. Steps, filters and plain figures look different.
+- **Restock suggestions update themselves** on the 1st and 16th (needs `p17_restock_schedule.sql` on the Nichido DB);
+  Make run is gone. Opens on By store; a store's lines when picked; decides in one click; Undo and Approve land,
+  fade, and let rows glide; three pills; the Ship view without filters; store groups read apart.
+- **Make purchase orders** asks first with the product list, can order one store, then leads to Orders.
+- Orders as one list with Record received; PO lines lock only once received.
+- Inventory pills, plain names, rows as words; stock value card; sends through the flow.
+- Overview drawn like the mockup with stock jobs in Needs you; Action feed matches Inventory.
+- Product page redesign (the answer first, Inventory says vs Watsons says with the math); an empty sales chart still
+  looks like a chart; chart hover cards sit beside the month and show only the hovered bar or point.
+- Restock Inputs and Hit or miss redesign; Restock product page layout with pagination and the Send highlighted.
+- BAs page reads top to bottom with Add BA; Stores and Store health use the same page anatomy.
+- Table fixes for Restock, PO form and Inventory; placeholder supply (warehouse, production, delivery days) removed
+  in full.
+
+**Motion (Dec 10)**: every action works, lands ("✓ Cleared"), leaves while the rows below glide up, and confirms in a
+toast with Undo where honest: Flags, Uploads, Inventory, SKU linking, Restock, BAs, Stores, PO form.
+
+**Flags (Dec 1)**: one blocking rule, To do without notes, BA links, reopening takes back a price.
+
+**Design system**: `DESIGN.md` (mandatory for UI work), shared `ChartHoverCard` and `ResultChip`, and
+`test/design-system-guard.test.ts` (a ratchet against dashes, native controls, bare tooltips, `transition-all`, side
+stripes and chart cards that cover the data).
+
+**Database**: Nichido prod gets `supabase/nichido/p17_restock_schedule.sql`. No change to the Coop (Zoomy) database.
+
+## v1.44.1 (Dec 10): Lazada Gross = order price (business report figure); Seller Center Revenue moves into the ⓘ (prod release)
 
 Owner 2026-12-10: "mas maganda na ung order price na lang ipakita pero retain lang natin ung tooltip, kasi un ung ginagamit sa business
 report". Supersedes the Gross half of the entry below. Where Lazada is read live, **Gross** = Σ `price` (order price before vouchers,
@@ -22,7 +208,7 @@ revenue, so it shows the same Gross a custom range of those days does). **Lazada
 (every other channel unchanged). `listPrice` / `listPriceOf` / `DaySales.price` are renamed `scRevenue` / `scRevenueOf` /
 `DaySales.scRevenue`; cache key `lazada-live-orders-v4`. Shopee, Website and Offline unchanged.
 
-## Unreleased — Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (Dec 10)
+## v1.44.0 (Dec 10): Lazada: Gross = Seller Center Revenue, Net = payout after Lazada's fees, each with its own ⓘ (prod release)
 
 Owner 2026-12-10: "ung Gross sa lazada may tooltip (Lazada Revenue Data) — eto ung current na computation natin ng net, ililipat sa
 gross; tas ung net tlga ng lazada ung tapyas na pati fees" + "pero may tooltip pa rin". Where Lazada is read live (custom dates, All time,
@@ -42,6 +228,26 @@ picked option A): what the customer paid ÷ orders. Only Lazada changes basis: i
 as before instead of halving to payout ÷ orders. Every other channel keeps revenue ÷ orders (their gross is before discounts, a
 list-price figure, so it is not what the customer paid). Plan: `knowledge/tasks/2026-12-10-lazada-net-payout-plan.md`.
 
+## v1.43.3 (Dec 10): placeholder supply removed: warehouse stock, production and delivery days (prod release)
+
+Owner 2026-12-10: "They don't have warehouse stock… we would only want to track if a store has enough product stock to
+sustain it." Every supply figure on prod was still the Oct 7 placeholder (263 warehouse counts, 56 production lines, 5
+store delivery times and the defaults, `is_sample`, never edited), and Restock was capping 72 suggestions to them. Only
+this removal is released; the stock-page redesign on staging stays there.
+- **Inventory:** no Warehouse short or Produce soon tiles, no Warehouse column, no Supply settings or "Edit warehouse
+  stock". **Ship by** is the store's run-out date; Ship now = out or running out today. On the way has no arrival date and
+  a shipment can be cancelled until it's received.
+- **Record shipment:** no warehouse figure, no limit on units, no arrival estimate.
+- **Restock:** no warehouse cap, no "warehouse short" marks or sample-data banner; each store is suggested what it needs.
+- **Purchase orders:** a line stays changeable until what arrived is recorded (it used to lock at its estimated arrival).
+- **SQL:** p18 (already applied on prod) and **p19** (`supabase/nichido/p19_remove_placeholder_supply.sql`):
+  `record_shipment` has no warehouse check or decrement and sets arrival = sent day, `cancel_shipment` works while in
+  transit, `decide_recommendations` has no over_warehouse check. The tables stay, unused.
+
+## v1.43.2 (2026-12-10): Sales shows when new dates load; Custom range under All time; week view's Lazada Gross / Net live (prod release)
+
+Ships the two entries below (loading fix: !339 develop, !340 staging; Lazada live on the week view: !342 develop, !343 staging).
+
 ## Unreleased — Sales week view: Lazada Gross / Net live from the API, like custom dates (Dec 10)
 
 Owner 2026-12-10: "ung nov 30 to dec 6 same ung gross and net ng lazada pero pag custom day sa picker lumalabas ung totoong gross and net".
@@ -58,6 +264,11 @@ sales-nav-pending.tsx`): the Period button's calendar icon becomes a spinner, th
 flicker) and is announced as loading; the old figures stay until the new ones arrive. The menu now reads All time · Custom range… · the
 dates on screen, pinned at the top while the weeks scroll under them; Custom range… uses the normal item colour (it looked disabled).
 
+## v1.43.1 (2026-12-10): Compare channels switches match the Revenue tabs on PROD (prod release)
+
+Ships the entry below (!335 develop, !336 staging): v1.43.0 looked right on staging only, because the shared SegmentedControl there carries
+the unreleased Goldline restyle.
+
 ## Unreleased — Sales: Both | Gross | Net and By channel | Over time match the Revenue tabs on PROD (Dec 10)
 
 Owner 2026-12-10 on PROD: "bat ganito ung nasa prod?" The two switches used the shared SegmentedControl, which is a pill on staging (the
@@ -65,10 +276,18 @@ Dec 9 Goldline restyle, not released yet) but the old bordered box on main, so v
 All three tab groups in Compare channels now use one local `PillTabs` (the Revenue tabs' look), so Sales looks the same on both, without
 touching the shared component the Goldline release will bring.
 
+## v1.43.0 (2026-12-10): Sales page redesign: week, All time and custom dates in one look (prod release)
+
+Ships the eight "Sales" entries below (SALES-WEEK-01 W1–W6 plus the owner's Dec 10 fixes): sticky Week/Period + channel filter bar, one-line
+Shopee sync strip, Net / Orders / AOV tiles on one basis with 5-week bars, Compare channels with Both | Gross | Net side by side, ads
+payback, top products and top 3 actions, the same blocks on All time and custom dates, a "Data notes" modal, a calendar that opens on this
+month, and a green selected channel. develop !324 !327 !329 !332, staging !325 !328 !330 !333. Owner checked staging and said release.
+
 ## Unreleased — Sales: the selected channel is green like the Period button (Dec 10)
 
 Owner 2026-12-10: "the black button can you make that green like the background color". The selected option of the channel control was
 a black pill; it now uses the Period button's look (accent fill, 1.5px primary ring, accent text), so the filter bar reads as one piece.
+
 
 ## Unreleased — Sales: "Data notes" modal instead of the coverage bar; readable Shopee option (Dec 10)
 
@@ -194,7 +413,7 @@ sideways scroll. Built on Base UI Select + RadioGroup (keyboard, Esc, outside cl
 range view. Pure logic in `src/sales-week-nav.ts` (tested in `test/sales-week-nav.test.ts`); UI in
 `components/analyst/sales-week-bar.tsx`, wired in `channel-compare.tsx`, `app/page.tsx`, `dashboard-shell.tsx`.
 
-## Unreleased — Ask Coop fully hidden in the Nichido (non-Zoomy) view (Dec 9)
+## v1.42.1 (Dec 10): Ask Coop fully hidden in the Nichido (non-Zoomy) view (prod release)
 
 Owner ask: hide Ask Coop for now when a user switches to the Nichido view. The rail pill and `/api/chat` (403) were already
 fenced to Zoomy, but two entry points leaked into non-Zoomy views: the floating ✨ "Ask coop" FAB (bottom-left, desktop) and the
@@ -204,6 +423,10 @@ and binds no ⌘K. Covers the Goldline/Nichido view and the data-blind Coop Admi
 pass `enabled` for that view, but the chat reads only Zoomy digests, so it needs a Nichido data source first. Checked locally
 as `DEV_AUTH_AS=goldline:company_admin` (no FAB, ⌘K does nothing) and as Zoomy (FAB + ⌘K open the chat). Code:
 `components/analyst/coop-chat.tsx`, `components/analyst/dashboard-shell.tsx`.
+## v1.42.0 (2026-12-09): P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (prod release)
+
+Ships the "P&L Marketplace GMV on Gross; Shopee/Lazada split" entry below (!298 develop, !299 staging). The GMV fix lands before the first
+digest that keeps Lazada revenue as Net (Dec 7-13, built on the first Sync on/after Dec 14).
 
 ## Unreleased — P&L Marketplace GMV on Gross; Shopee/Lazada split in the Marketplace breakdown (Dec 9)
 
@@ -221,12 +444,21 @@ as `mpSplit` and passed page → `HealthReportView` → `ChannelCmPanel` like `w
 `src/plan-cm3.ts` (`splitThatAddsUp`), `components/analyst/channel-cm-panel.tsx`, `components/analyst/health-report-view.tsx`,
 `app/health-report/page.tsx`; tests in `test/plan-gmv.test.ts`, `test/channel-cm-panel-render.test.tsx`.
 
+## v1.41.2 (2026-12-09): Lazada bar shows how its revenue is worked out (prod release)
+
+Ships the "Lazada bar shows how its revenue is worked out" entry below (!295 develop, !296 staging).
+
 ## Unreleased — Lazada bar shows how its revenue is worked out (Dec 9)
 
 Owner 2026-12-09, pointing at the Lazada bar in Compare channels: "dito dapat may tooltip". An ⓘ beside Lazada's value (Revenue, both
 the date-range and weekly views, Gross or Net) now opens the working: Gross (order price before vouchers) − Zoomy's vouchers & LazCoins =
 Net (Lazada Seller Center's Revenue), the row on screen in bold. Same pattern as Offline's event-cost breakdown (`OfflineNetTip`). Older
 weekly digests with no voucher split say Gross and Net are the same. Code: `components/analyst/lazada-revenue-breakdown.tsx`.
+
+## v1.41.1 (2026-12-09): Weekly view reads Lazada Gross from the digest's per-day gross (prod release)
+
+Ships the "Weekly view: Lazada Gross from the digest's per-day gross" entry below (!292 develop, !293 staging), released with the backend
+coop-pipeline #54/#55 (digests keep Lazada revenue = Net and add per-day gross).
 
 ## Unreleased — Weekly view: Lazada Gross from the digest's per-day gross (Dec 9)
 
@@ -236,6 +468,12 @@ Without this, the WEEKLY view's Lazada "Gross" would have shown the Net figure, 
 `channelMetrics` sums `digest.daily.lazada[].gross` (`dailyGross`, falling back to revenue for older digests, whose revenue is already
 price), and `NET_HINT_WEEK` says Lazada Net is after Zoomy's vouchers for weeks built from Dec 2026. Code: `src/custom-range.ts`
 (`dailyGross`, tested), `components/analyst/channel-compare.tsx`, `components/analyst/revenue-basis-switch.tsx`.
+
+## v1.41.0 (2026-12-09): Lazada Gross vs Net, Net tooltip, compare uses live for both spans (prod release)
+
+Ships the "Lazada Gross vs Net; compare uses live for both spans" entry below (!289 develop, !290 staging). Lazada Gross = order price
+before vouchers, Net = after Zoomy's own vouchers and LazCoins (Seller Center Revenue). Backend companion: coop-pipeline #55. Staging has
+no Lazada token (owner skipped staging checks for this feature 2026-12-09); verified on PROD.
 
 ## Unreleased — Lazada Gross vs Net; compare uses live for both spans (Dec 9)
 
@@ -255,6 +493,12 @@ Gross ₱41,902.77, Net ₱39,187.78. Payout after all fees (≈ ₱18,698) is a
   (Offline after discounts minus event costs; Website what customers paid; Lazada after Zoomy's own vouchers and LazCoins; Shopee has no
   voucher split, so Net equals Gross). The weekly view says Shopee and Lazada Net equal Gross there (the digest has no voucher split).
 
+## v1.40.0 (2026-12-09): Lazada live on the Sales page, matching Seller Center (prod release)
+
+Ships the "Lazada live on the Sales range view, matching Seller Center" entry below (!286 develop, !287 staging). Needs
+`LAZADA_APP_KEY` / `LAZADA_APP_SECRET` on Vercel Production (added by the owner 2026-12-09) and reads the PROD `marketplace_tokens`
+Lazada token. The staging browser check was skipped by the owner's call (staging has no Lazada token and no digests); verified on PROD.
+
 ## Unreleased — Lazada live on the Sales range view, matching Seller Center (Dec 9)
 
 Two gaps: Lazada only arrived with the weekly digest (the open week, Dec 7-13, was empty), and Coop's Lazada revenue was Σ `order.price`
@@ -269,6 +513,21 @@ rollup's marketplace gross = revenue). Only numeric/status/date fields are read;
 date range; env unset, token missing/expired, 429 or any API error falls back to the stored digests (a failure is not cached). Not in
 scope: the weekly picker's digest cards, Ask Coop's Lazada numbers. Plan: `knowledge/tasks/2026-12-09-lazada-live-sales-plan.md`.
 Code: `src/lazada-live.ts` (pure, `test/lazada-live.test.ts`), `src/lazada-live-data.ts`, `src/sales-range-load.ts`.
+
+## v1.39.0 (2026-12-07): Health Report P&L work (BHR-10 to BHR-15), Ask Coop P&L, Sales gross for every channel (prod release)
+
+Catch-up version: these went to main Dec 3 to 7 as `release/<topic>-main` merges without a version bump or tag (see
+`knowledge/lessons/2026-12-07-a-release-is-semver-tag-and-template.md`). v1.39.0 names everything shipped since v1.38.0:
+- BHR-10 every P&L field editable or explained, History, CM3 by channel (!248)
+- BHR-12 channel net and margin + Sales Gross | Net switch, SALES-GN-01 (!255)
+- BHR-11 every P&L field editable through its breakdown (!264)
+- BHR-13 CM1 to CM3 per channel on the cards, click a month for its breakdown (!267)
+- BHR-14 Ask Coop answers P&L questions with get_plan_pnl (!270)
+- BHR-15 Event costs in 4 lines, Offline net after event costs (!273); "Drivers" reads "Transport" (!276)
+- Website gross on the weekly Sales view (!279)
+- Shopee and Lazada gross; Gross is the default basis (!284)
+
+The "Unreleased" entries below for these items are what this version ships.
 
 ## Unreleased — Shopee gross too, and Gross is the default (Dec 7)
 
@@ -564,6 +823,100 @@ Owner 2026-12-03: "make all fields sa P&L editable", one item at a time, this on
   plan_target_changes`; idempotent). Until it is applied, saving an override is refused as "Unknown line.", a target edit as
   "That target is calculated by the workbook…" and History lists no target edits.
 
+## Unreleased — Scan review: the table's column headings stay pinned while you scroll (Dec 3)
+
+Client ask (via the owner): freeze the columns like Excel, so deep in a long page you can still tell a 5 sits
+under Drawer. The review table's heading row (Item, Delivery, Stockroom, Drawer, Selling area, Ending, Conf.) now
+pins at the top while rows scroll under it, flush under the pinned confidence bar when that shows (the bar
+publishes its height as `--review-pin`), else under the app header. The table's box clips instead of scrolling
+sideways, and its card clips instead of hiding overflow, since either a scroll box or a hidden box would trap the
+pinned row. The Decision column's heading is a real cell now (its label screen-reader only), so the pinned row
+spans the whole table. Phones keep the card list (no columns to freeze).
+
+## Unreleased — Orders: the empty page draws the trip an order takes (Dec 3)
+
+Owner asked to make the "No purchase orders yet" card more aesthetic, with graphics if needed, keeping Go to
+Restock. The icon and plain numbered list became three small pictures in Coop's own UI language, joined by a
+dashed path: a Restock run card with two lines approved, the white purchase order those two lines become
+(fixed inks, like every document in Coop), and the parcel counted as received. Each keeps its numbered step and
+the same copy underneath; a faint dot grid and a soft green glow sit behind (as on sign-in). Illustrative only,
+no tenant data. Static on arrival. Phones stack the three steps. `components/analyst/orders-empty.tsx`.
+
+## Unreleased — Sign-in button shows it is working (Dec 3)
+
+Owner asked for a loading animation on "Continue with Google". The server action and the hop to Google
+take a second or more, and a still button reads as a missed click. On press the label becomes
+"Opening Google…", a thin ring turns around the G, and the button locks so a second press sends nothing
+(`app/signin/google-button.tsx`, `useFormStatus`). It gives itself back if the action returns without
+leaving, and on Back from Google (bfcache `pageshow`), so it never sticks on "Opening Google…". Reduced
+motion: the ring fades in and out instead of turning. Screen readers hear "Opening Google sign-in".
+
+## Unreleased — Nichido UI/UX laws pass (Dec 3)
+
+Owner asked to apply the nine UI/UX laws (Hick, Miller, Von Restorff, Fitts, Jakob, Proximity, Doherty,
+Peak-end, Aesthetic) across Nichido; a side-by-side audit (artifact 8sN4EVF3MLAstZYZ3T5pbR) ranked 14 fixes and
+the owner ticked 9. Not built (not ticked): Uploads drop bar, Reconcile chip row, Flags side stripes, PO form drop
+zone, Review page numbers.
+
+- **SKU linking: written-in products are a tile, not a list on top** (false floor, Dec 3 owner ask). The full
+  "Written on forms, not in our catalog" list sat above the page's tiles and filled a 1440×900 screen, so the page
+  read as only that list and the Watsons SKU work went unseen. It is now a fifth tile, "Written on forms" (amber,
+  waiting count), whose list opens below the tiles like the others; the page opens on it only when no Watsons SKU
+  is waiting. The tiles now add up to the drawer count, and the subtitle points at the tiles.
+- **Overview leads with "Needs you"** (Von Restorff, Miller): the three queues, named with the drawer's own
+  counts (flags that block a commit, pages to review, products to link) and one job each. Only the blocking one
+  is tinted. With nothing waiting it is one quiet line.
+- **Needs you cards hover as a whole** (owner ask, Dec 3; Fitts): hovering anywhere on a card lifts it 2px,
+  deepens its border and fill in the job's colour and lights its chip as if hovered; pressing settles it. The
+  whole card opens the job (a pointer-only cover link); the chip stays the one focusable link, and keyboard focus
+  on it gives the card the same state. Touch devices skip the hover; reduced motion drops the lift.
+- **Restock run** (Von Restorff, Fitts, Peak-end): a row's Approve is now a quiet outline; a line that needs a
+  look (capped by the warehouse, not counted, no sales last year) gets a filled Check that opens Coop's working,
+  with its reason under the name and Approve in its ⋯ menu. Each store's header row approves its ordinary lines at
+  once ("Approve 26"). Deciding the last line lands on an end card with the units and stores ready, and Make
+  purchase orders. This changes the same-day ask (filled Approve on every row); the owner approved it in the audit.
+  "A big jump" was proposed as a reason too but isn't computable from the run, so it is left out.
+- **Inventory** (Miller, Von Restorff, Proximity): the scans banner is half a line under the title with one
+  amber phrase; the sample-values notice moved into the title's ?; "At selling price" sits under the figure it
+  qualifies. The first product row starts about 110px higher.
+- **All forms** (Von Restorff): the Needs a store group says why once; cards drop the repeated pink badge. A
+  card with a read store gets a quiet Confirm store; one with no store read, or a real second problem (Dates
+  disagree, duplicates), gets the filled Pick the store. FYI flags (Year auto-corrected) don't count.
+- **Store health** (Von Restorff): the tinted card names the stores that sent no form, with Upload forms; the
+  score is an ordinary card that says how many stores it covers; "Forms on time" dropped; the scoring rule moved
+  into the ?.
+- **Same frame on every page** (Jakob, Aesthetic): Store health, Restock (Run, Inputs, Hit or miss), Orders, a
+  PO and the product page use `GL_PAGE`, so the title starts at the same place as the rest of Nichido; sentence
+  case headers and stat labels (`Metric sentenceCase`); the odd "Restock Inventory" / "Orders Restock" subtitles
+  and the gradient rule are gone. The PO paper form keeps its printed capitals.
+- **Product page** (Proximity): the chart names its marks (Pieces sold, Stock on hand, if nothing is ordered);
+  the paragraph explaining it moved into the ?.
+- **Scan page list** (Jakob): pages show the same Review job and green Committed as the Uploads list
+  (`UploadTodo`, now shared).
+- **Skeletons** (Doherty): own `loading.tsx` for All forms, Orders, a PO and SKU activity (they flashed a parent
+  page's skeleton), and a Store health skeleton drawn from the page; Overview, Inventory, Restock and Product
+  skeletons follow their new layouts.
+- `TodoChip` gains `quiet` (outline in the job's ink) for a job that repeats on most rows.
+
+## Unreleased — Nichido tables say less, and only what's unusual (Dec 3)
+
+Owner asked for a UI/UX audit of the Nichido tables with the table-fixes skill (gadirlabs/table-fixes, installed with a Coop overlay). The audit artifact (Bvc6GrW7BfkjCmYmGsnJxH) ranked 12 tables; the owner ticked 10 to build (Scan review rows and Reconcile by store were left out). Decision: change how each table shows its data, never the data. The common fault was the same chip, score or button on every row.
+- **Shared pieces** (`components/analyst/table-parts.tsx`): `TableScroll` (named, keyboard-scrollable box), `TodoChip` (a verb-first job with a dot and a hint), `Exception` (the unusual thing, once, under the name), `RowMenu` (the ⋯ menu; destructive items last and red only inside it; the trigger names the row). Headers get `scope`, each record's name is the row header, headers are sentence case.
+- **Inventory:** 13 columns to 7. Status and Lasts (which said "Out" twice) become one line under the name, only when out, low, not selling or uncounted; Oct, Sep, 3 mo and Trend merge into one Sold cell; Ship by "Now" becomes a **Ship now** chip in To do (opens Record shipment); Need's "+5 by Dec 4" moves under the name.
+- **Uploads · All files:** the file-type badge and Type column merge into the File cell; Uploaded and By merge; "Needs review" is a **Review** chip, Committed a quiet word; the trash on every row moves into ⋯ (same confirm dialog, still no Undo, per the earlier owner decision); rows are real links, not `tr role=button`.
+- **Action feed (Table):** item and reason share one cell, the job is the chip at the end, "Urgent" is a small word; 20 a page with PagerBar and a search (was 133 rows on one page).
+- **Restock run:** a store header row replaces the Store column on every line; Approve stays, Change the number and Reject move into ⋯; the Send number itself opens the change dialog; the year-of-sales icon shows on hover or focus (always on touch).
+- **Stores:** Region (empty for 321 of 326) and Restock ("On · Follow sales" on 301) columns go; a paused or hand-set store gets one line under its name; the restock setting moves into ⋯.
+- **Flags list:** the "Pick the price" chip no longer repeats on rows under a list that already says it; the list is a table to screen readers (ARIA roles, so the leave and fold motion still works); the page shows without the long scan name (in the hover title).
+- **Reconcile by product:** the PO column ("Active" on every row) goes; only a product not on the PO is marked.
+- **Store health:** a store with no count says so once and leaves its cells blank; Missing becomes an **Upload form** job; Late moves under the name.
+- **Hit or miss:** product lines that hit every time fold into one line with Show them; units off shows only where Coop missed.
+- **BA scorecard:** the tag shows only for At risk or Delinquent; no "No flags" line; names in name case.
+- **Jobs are filled buttons, coloured by job** (owner, Dec 3: "make the whole button have a color, not just a small dot", Von Restorff). Every To do chip and Flags to-do pill is now solid in its job's colour with text in the page background colour (over 4.5:1 in both themes): Action feed Upload red, Order amber, Review blue, Plan grey; Ship now and Upload form red; Uploads Review amber; Restock Approve green (was an outline button); Flags keep their kind colours. Flags' Handled stays a quiet green tint, since it is done, not a job.
+- **Job buttons answer the pointer** (owner: "change color on hover, label slightly bolder, aesthetic and smooth"). On hover or keyboard focus the fill moves a step toward the text colour (deeper on light, brighter on dark), a soft halo in the same hue grows around it, and the label goes medium to semibold. Inter is loaded at fixed weights, so the two weights cross-fade in one grid cell (staggered 70ms so the text never dims mid-way) and the button is always the semibold width: nothing shifts. One 220ms strong ease-out; touch skips the hover and keeps the press scale.
+- **Uploads · All files, owner follow-up:** Committed is a green tinted pill again (the quiet grey word read as nothing), and the PDF / XLS tag is back beside each file name (the merge had dropped it; it tells a scan from a sales file at a glance).
+- Not built (owner did not tick): Scan review rows, Reconcile by store. Phone widths were not rendered (checked in code only).
+
 ## Unreleased — PawSport photo + pet card (RET-20)
 
 Owner 2026-12-03: Syl should recognise the customer's pet without opening Shopify. Story
@@ -592,14 +945,626 @@ PROD chat failed after moving to an org-scoped key, and nobody could see what re
 The chat route now logs one `chat_anthropic_config` line per request: a key fingerprint (first 10 + last 6 chars,
 never the key), its length, and the `anthropic-workspace-id` it sends (or null). The workspace id is not a secret.
 
+## Unreleased — Production and staging build on our GitLab runner, not on Vercel (Dec 3)
+
+Cloud Cost Audit follow-up, and a step to retiring GitHub. Main was still built by Vercel's GitHub integration (it had no `.gitlab-ci.yml`), and every build cost Vercel build time (~$0.036 each, ~24 a day across staging and production).
+- **Main now deploys from GitLab only.** `vercel.json` sets `"deploymentEnabled": false` (as staging already does), so a merge to main no longer builds on Vercel. Push main to GitLab and the `deploy:production` job builds on Lance's Mac (`lance-macbook-stratty`), uploads only `.vercel/output` (`vercel deploy --prebuilt --prod`) and checks `/api/health` on coop-cedar. A release waits if that Mac is offline. Vercel time per deploy drops from ~145 s of building to ~17 s of uploading.
+- **`scripts/ci/add-linux-natives.mjs`**: the Mac builds darwin-arm64 binaries; after `vercel build` this adds the linux x64 builds of `@napi-rs/canvas` (PDF renderer, both versions) and `sharp` from the lockfile's tarballs (integrity-checked), swaps them into every function and sets `x86_64`. Fails the job if a function would ship a native package without its linux build.
+- Proven on staging Dec 3 (#968 to #971, 57928fe): a 4-page scan read with 5 bands per page and 43 to 67 row boxes (the renderer works), no runtime errors.
+- `vercel pull` has no `--prod`, so `VERCEL_ENV` names the environment to pull. `.vercel/` is gitignored and removed after every job (pulled env secrets never stay on the runner).
+- **Rollback:** set `PREBUILT: '0'` on `deploy:production` (Vercel builds it, still from GitLab), or restore the old `vercel.json` to go back to GitHub builds.
+
+## Unreleased — Stop Vercel preview builds on release branches (Dec 2)
+
+- `vercel.json` on `main` now sets `git.deploymentEnabled: { "release/**": false }`, so pushing a `release/*` branch no longer starts a Vercel build. About 100 unused builds a month (Cloud Cost Audit, Dec 1, fix 1; ~$10/mo of build CPU).
+- `main` still builds and ships production on merge. `staging` and `develop` already had Git builds off (GitLab CI deploys staging), so nothing changes there.
+- Trade-off: release PRs into `main` no longer get a Vercel preview or build check. Run `npm run build` on the release branch before opening the PR.
+
+## Unreleased — RET-19 Event leads outreach: bulk log, Liked / Wrong IG, fix handle, add lead, Website CRM bulk (Dec 1)
+
+What Syl gets: she logs a whole batch of DMs in one go, records what came back (liked the post, wrong / can't-find IG, replied), fixes a lead's Instagram handle, adds a lead she met by hand, and asks Ask Coop about all of it ("Liked but no reply", "Wrong IG leads"). Nothing sends from Coop; it only records what the team did.
+- **One Result field** in Log contact replaces the "They replied" tick: No reply yet, Liked (no reply), Replied, Wrong / can't find IG. `customer_contacts.outcome` stores it (null = no reply yet); `replied` stays as `outcome = 'replied'`. **Best result wins** when a person has several logs: replied > liked > wrong IG > contacted > not contacted. Status chips Liked and Wrong IG with counts on Event leads.
+- **Fix Instagram handle**: the fix is kept beside the original (`spin_wheel_leads.instagram_fixed`, `fixed_by`, `fixed_at`), never over it. Contacts match both handles, and a wrong-IG log on the old handle stops counting once fixed.
+- **Add a lead by hand** lives in Event leads (`added_by` set, prize "None", campaign `added-by-hand` unless an event is picked, no voucher), with an Added by hand chip and a Source filter and a duplicate warning.
+- **Bulk log contact** on both the Event leads table and the Website CRM Customers table: max 500 rows per save, one all-or-nothing insert, deduped by email / Instagram, rows with no key skipped and counted.
+- **Ask Coop** reads all of it: contact_status gains liked and invalid_handle with a `result` column; list_leads shows the handle in use, `was` (the original when fixed) and `source` (booth / added by hand), matching leads exactly like the Event leads page; Explore SQL gets `instagram_fixed`, `fixed_by`, `fixed_at`, `added_by` (example E19; the handle is `coalesce(l.instagram_fixed, l.instagram)`); two quick chips. Data catalog (`knowledge/data-catalog/tables.md`, `pages.md`) updated.
+- **Wrong IG filter and one-click tag (Task 9):** a "Wrong IG (N)" toggle beside "Not contacted yet" (same count as the Status filter), a small "Wrong IG" button on rows that have a handle, and "Mark wrong IG" in the Event leads bulk bar. One `logContacts` call logs Instagram + invalid_handle with no dialog, then the usual "N logged · Undo" toast; leads without a handle are skipped and counted; a database without the Result column answers "not set up yet ... Nothing was saved."
+- **Wrong IG needs a handle (fix wave):** the server refuses it on a person with no Instagram (it would sit on their email and strike through nobody's handle); bulk skips and counts them ("K skipped: no Instagram"); the Result choice is hidden in the Log dialog and Add lead without a handle, and on the Website CRM entirely.
+- **Hand-added leads** no longer block the booth import of the same person (the Update button leaves them out of the "already have it" set) and no longer count as booth leads of an event running that day (event analytics, Ask Coop), unless an event was picked for them.
+- **Undo stays until dismissed** (a toast with an action no longer auto-dismisses). After a handle fix, the old Wrong IG log stays in the lead's history marked "(old handle)" and only drops out of the status. The "not set up yet" message names the SQL file of the column that is really missing; the Log dialog now traps focus, closes on Escape and returns focus to its opener; the bulk dialog title says customers on the Website CRM; Add lead errors are tied to the inputs.
+- **Rollout, per environment (Staging first):** `supabase/customer_contacts_outcome.sql` + `supabase/spin_wheel_leads_fixes.sql` -> re-run `supabase/coop_chat_explore.sql` (the Explore view copies its column list when built) -> `select coop_explore_admin.reapply_all();` -> deploy. Until the SQL runs the dashboard still loads and writes that need the new columns say "not set up yet ... Nothing was saved."
+- Event leads with no lead yet (or no lead in the chosen dates) still show the leads toolbar, so "+ Add lead" is always reachable.
+
+## Unreleased — Reconcile: headline counts checked lines; "Can't tell yet" reasons restyled and explained on hover (Dec 1)
+
+Owner QA (Dec 1, prod, All stores · Sep 2026): "What does pairs mean? Why is it 33k+?" The headline read "179 of 33,867 pairs need a step", as if 33k lines were checked. Prod breakdown: 4 of 299 stores have a scanned form (4 × 286 products = 1,144 pairs); the other 295 stores only list what they sold (32,723 pairs), all "Can't tell yet". Only 568 pairs could be checked (179 need a step, 389 Keep).
+- **Headline is out of checked lines**: "179 of 568 checked pairs need a step" (one store: "52 of 175 checked products"). Checked = Watsons sales, form count and PO form all known (`total − unknown`).
+- **Hover card on the headline**: what a pair is, what "checked" means, a to-scale bar and legend (Need a step · Keep · Can't tell yet · all pairs), and "Only 4 of 299 stores have a scanned form" when that's why. By product gets its own card ("a product counts when at least one store's line needs a step").
+- **Reason chips redesigned**: each reason is one rounded group (icon, name, count badge, then its fix behind a hairline with an ↗ that nudges on hover); the lead "Can't tell yet" has a count badge. Every chip and fix explains itself on hover (what the reason means, how many lines, what the fix opens), one provider per row so moving along swaps cards at once. Labels truncate on a phone so the fix stays visible.
+
+## Unreleased — Duplicate check: pages 2 to 5 follow their form's page 1 (Dec 1)
+
+Follow-up to #923, owner decision Dec 1: a store-less page 2 to 5 had no duplicate check at all after the false-match fix.
+- `duplicateMatchFor`: a page with no store key finds its physical form (the scan drop's run of rising page numbers, `formRunOf`), takes the form's page that has a store key (page 1, else the lowest; `formAnchor`), finds the latest other upload of that page, and matches the same page number of THAT upload's form. The banner says it was "matched through page 1 of this form, which has the store".
+- No guessing: a form whose pages read two different stores matches nothing; a re-upload under the same scan name is its own drop (batch family), so the two copies never merge into one form. Pages with their own store key keep the direct match.
+- Checked on Nichido Staging: 300 store-less pages, 47 matched (all re-uploads of the same scan, same page number, identical counts), none cross-page or self. Prod has no re-uploaded page 1 yet, so no banner appears there until one comes in.
+- No SQL.
+
+## Unreleased — Products written in that aren't in the catalog: kept, valued, and linked on SKU Linking; "Pulled out" mark (Dec 1)
+
+Owner QA (Nov 30, Nov 20 scan, Gaisano Capital Luna 1759): "Liquid Eyebrow Duo" (93 pieces, "for pull out, won't be included for the next cut off", ₱27,632) couldn't be added, "still it's important inventory and revenue data". Found: the commit dropped every row without an item code, so every written-in product the reader found (Caramel, Sugar Rush, ...) never reached Inventory and nothing recorded it.
+- **Add product** offers "Add “…” as a product not in the catalog" when nothing (or not the right thing) matches, with the price written beside it (optional). The row says "Not in the catalog · ₱298 written · goes to SKU Linking on commit". Drafts keep it.
+- **Kept on commit** (single page, form, Commit all): code-less rows go to `written_in_counts` (p13, additive; saved before the commit so a failed commit can't lose them). Earlier decisions survive a reopen and re-commit (a linked one goes back into the counts).
+- **SKU Linking: "Written on forms, not in our catalog"** (Waiting · Linked · Not a product, with hints): store, period, page, BA, counts and value per entry. **Link** to a product moves its count into Inventory for that store and period; if the product already has a count there it asks "Add 27 to it, or keep 12?" (decided Nov 30). **Not a product** for a note read as a row; Back to waiting. Roles that see every store, like SKU links.
+- **Pulled out** (decided Nov 30): a toggle on any review row (on hover, like Flag). Stored as `inventory.extra.pulled_out`; still counted and valued; Inventory shows a "Pull out" badge (tooltip names the stores); the Restock run treats it as leaving (on hand 0 for its suggestion).
+- **Totals check** values a written-in row at its written price (93 × ₱298 = ₱27,714 joins "Coop counted").
+- **Recovered** (p13b): written-in rows dropped by earlier commits, from committed pages' saved reads (2 on staging: Raspberry Float, PRESSED POWDER AMBER, store 2166, Sep 1 to 15). Counts are the read's.
+- Verified on Nichido Staging: add + price + pull out + totals on the Nov 20 page 15 (not committed); SKU Linking Not a product, Back to waiting, Link new (Inventory row created) and Link with an existing count (asked, Keep); all test changes undone.
+- SQL: p13 + p13b applied on Nichido Staging; prod needs both before this ships. 10 new tests. coop-design skill: rule + correction.
+
+## Unreleased — Scan: the paper-TOTAL pointer says so, and a product row always takes over from it (Dec 1)
+
+Owner QA (Nov 30): a pointer on the TOTAL line under the last row looked like a wrong product pointer. Hovering the Totals check (or typing the paper TOTAL) points the scan at the paper's TOTAL, by design since Nov 29; nothing said so, and it could stay on while a product row was pointed at by keyboard. Now the scan toolbar reads "Pointing at the paper TOTAL" while it shows, and pointing at any row (hover or focus) turns it off. Checked on the Nov 20 page 15: TOTAL field focused → TOTAL line with the note; a Caramel Swirl cell focused → Caramel Swirl.
+
+## Unreleased — Fix: scan pointers never jump to another row (Nov 30)
+
+Owner QA (Nov 30, v1.34.12 on the Nov 20 scan, pages 32 and 33): Honey Waffle pointed at Caramel Swirl, Tweezer at Twissor, Black at its heading. "A user might make mistakes because of this bad pointer."
+- **Cause:** on scans whose row rules are faint and broken, the trace misses many lines, and snapping then guessed rows by spacing; where the reader's box sat half a row high (or straddled two rows), it snapped a full row off.
+- **Fix (`rowBand`):** the reader's box keeps its place. The pointer snaps to the printed lines only when they agree with it (one row tall, the box's middle near the row's middle); otherwise it is the box's own top and bottom, bent like the lines around it. A pointer may tighten onto its row, never move to another (checked on pages 32, 33, 28 and the Oct 30 page 14: largest move 28% of a row). The missed-rule split is removed.
+- **Still open:** on some pages the reader's own row boxes drift upward down the page (page 33: Tweezer's box sits mostly on Twissor), which also misplaced the old straight pointer. Plan: correct boxes against the heading bars, which trace reliably.
+- Tests: the invariant over every box position; a two-row box keeps its extent. coop-design skill: rule and correction.
+
+## Unreleased — Scan pointers follow the paper's printed lines (arcs too); handwritten rows sit where they're written (Nov 30)
+
+Owner QA (Nov 30): an added handwritten row ("Caramel", written under Electric Pink) pointed at the bottom of the page, and pointers didn't line up on curled scans: "those are straight diagonals, these ones are arcs".
+- **Pointers follow the printed lines.** The scan's printed horizontal lines are traced across the table and smoothed locally, so a sag, a curl or a knee is followed (`src/goldline-ruled-lines.ts`). A row snaps to the two printed lines around it and the pointer is drawn as the curved band between them, from the item code to the Ending column; the mouse guide bends with the nearest lines too. A missed rule is split at the page's row pitch; with no clean pair the band is one row tall around the row's middle, bent like its neighbours. Each page calibrates where its row positions were measured (`measuredAt`), since on a hard bend the same height is a row apart at the two ends.
+- **Traced on demand, cached.** `/api/goldline/page-lines` renders the stored scan once, turns it upright, traces it and caches the result (`TRACE_VERSION` in the key), so pages read before this get it too, with no AI cost. The review fetches it after the page shows; until then, the straight pointer.
+- **Handwritten rows (write-ins).** The reader now says which printed row each write-in is written under (`after`), and Coop places it there (`placeWriteIns`), so it's listed inside its family and its pointer lands on its line. Verified with a real read of the Oct 30 page 14: Caramel under Electric Pink, Sugar Rush under Malibu. A write-in Coop can't place gets no pointer and the scan toolbar says "Handwritten row: its spot on the page isn't known" (no more guess at the bottom of the page).
+- **Measured on the 12 most skewed staging sheets (629 rows):** the old straight pointer sat on a different row at the Ending column than at the item code for 131 rows (21%; page 25's slant was -1.79 degrees on a straight sheet); the new pointer is one printed row tall for 623 (99%).
+- No SQL, no flag, no added AI cost (one small field per write-in on the read). New tests: tracing a synthetic arced form, snapping, missed rules, calibration, write-in placement through the reader mapping. The `coop-design` skill gains the rule ("follow the paper's lines; never point at a guess") and the corrections.
+
+## Unreleased — Page review: leaving asks only after real edits; answered band prices stay in Needs review (Nov 30)
+
+Owner QA (Nov 30): "Leave without committing?" should show only when the reviewer has changed the page and tries to leave it, and a band price answered with "Use ₱150" disappeared from Needs review; it should stay so the page's flags are still visible.
+- **Leave guard:** it asks only when something exists only in this browser: a count that differs from the read, an added product, or a store, period or BA the reviewer changed (`pageEdited` in `src/review-draft.ts`). Picking a band price (saved on the server at once) or ticking "Looks right" (kept in the draft) no longer counts as a change. Reload or closing the tab still gets the browser's prompt under the same rule.
+- **Answered band flags stay listed:** Needs review lists every band flag, answered or not (`bandFlagRows(…, {answered: true})`, `flaggedRowIndexes(…, {answered: true})`). A priced band shows resolved, with its "This band is valued at ₱X on this form · Change" line, on the page and batch reviews, including on a later visit (`answeredBandRows`). Counts elsewhere (Uploads "N flagged", Flags To do) still count open flags only.
+- Verified on Nichido Staging (Oct 30 scan, page 44; the pick was undone afterwards): Needs review 7 stays 7 after the pick (1 of 7 resolved), leaving after a pick or a tick goes straight through, and editing a count still asks.
+- Logged in the `coop-design` skill (two rules plus corrections).
+
+## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
+
+Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
+- Cause: the duplicate key is store · half-month · version · page. Pages 2 to 5 never print the store, so every store-less page got `unknown-store|…|pN` and matched every other store's same page. On Nichido prod all 12 duplicate warnings were this; no page with a real store was flagged.
+- Decision: no store means we can't tell, not "same store". The read no longer saves a duplicate key for a store-less page (`duplicateCheckKey`), and the review banner ignores the `unknown-store|` keys older reads saved (`isMatchablePageKey`), so existing false banners clear with no re-read or data change.
+- Unchanged: page 1 (store printed) re-uploads still warn with the count diff; the triage board's in-memory grouping (`formKey` / `pageKey`) is untouched. Trade-off: a re-scan of pages 2 to 5 isn't flagged until duplicates use the store inherited from page 1 (follow-up). A second commit still replaces the first's counts, so nothing double-counts.
+- No SQL.
+
+## Unreleased — Scan progress strip: every page is a link, and the strip magnifies like the Mac dock (Nov 30)
+
+Owner QA (Nov 30): the page indicators under "Page n of N" should be clickable and take you to that page, and hovering should enlarge the tile under the cursor, smoothly, with its neighbours a bit enlarged too, like the Mac dock.
+- **Each tile opens its page** (same list filter, `replace` like the ‹ › arrows; prefetched when hovered). The current page stays a non-link ink tick. Each link is the strip's full height with no gaps, so a 2px page is easy to hit and moving along never drops the hover.
+- **Dock magnification** (`.dock` in `globals.css`, pure CSS): the hovered tile grows to about 3x wide and 18px tall, its neighbours to 2x and 13px, the next ones a touch, with the bar a step brighter. 260ms strong ease-out on flex-grow and height, so it follows the pointer and retargets mid-move. Keyboard focus magnifies too. Pointer devices only; reduced motion changes sizes without the glide. The strip keeps its old footprint (no layout shift).
+- **Styled tooltip** instead of the browser's: a state dot, "Page 46 · Committed"; moving along the strip swaps it at once.
+- Logged in the `coop-design` skill (rule plus correction).
+
+## Unreleased — Fix: false "This page was already uploaded" on pages 2 to 5 (Nov 30)
+
+Owner QA (Nov 30): a Metro Alabang page 2 and an SM San Fernando page 2 both said "already uploaded" with 54 / 58 items differing, though they were different stores.
+- Cause: the duplicate key is store · half-month · version · page. Pages 2 to 5 never print the store, so every store-less page got `unknown-store|…|pN` and matched every other store's same page. On Nichido prod all 12 duplicate warnings were this; no page with a real store was flagged.
+- Decision: no store means we can't tell, not "same store". The read no longer saves a duplicate key for a store-less page (`duplicateCheckKey`), and the review banner ignores the `unknown-store|` keys older reads saved (`isMatchablePageKey`), so existing false banners clear with no re-read or data change.
+- Unchanged: page 1 (store printed) re-uploads still warn with the count diff; the triage board's in-memory grouping (`formKey` / `pageKey`) is untouched. Trade-off: a re-scan of pages 2 to 5 isn't flagged until duplicates use the store inherited from page 1 (follow-up). A second commit still replaces the first's counts, so nothing double-counts.
+- No SQL.
+
+## Unreleased — `coop-design` skill: the house UI rules from owner QA, shared with the team (Nov 30)
+
+Owner: turn the UI/UX and design work so far into a skill so future UI follows it, alongside the general design skills (Emil Kowalski, Impeccable), and note where the owner had to prompt so it isn't repeated.
+- `.claude/skills/coop-design/SKILL.md`: rules the owner had to ask for (explain and colour every choice, clickable things look clickable, never the browser's own controls, chrome that doesn't move across sibling views, a working state then a landing, lists, back trips, readable data, both themes and sizes, copy), a table of the shared components to reuse with paths, the motion values in use, ZoomyPOS rules, and a pre-ship checklist.
+- `references/owner-corrections.md`: nine patterns behind the misses, then a dated log (what shipped, what the owner flagged, the rule). Append to it whenever the owner corrects a UI.
+- Docs only; no app change. A copy also lives in the owner's `~/.claude/skills/coop-design/` (covers zoomy-pos); the two are kept identical.
+
+## Unreleased — PO form: a Clean view that reads like a product list (Nov 30)
+
+Owner QA (Nov 30): the PO form is an Excel sheet laid out for print, so drawn as printed it looked scattered (keywords in side columns, shades indented with spaces, lash codes printed as '86619).
+- The form panel now opens on **Clean**: the same read lines grouped into product families, a card each. The family name has its abbreviations spelled out (TWC → Two Way Cake, TCC → True Colors, TSP, E/S, L/S, w/); the printed heading shows on hover. Shades are chips, long names a list, and one-line products printed together (the eyeshadow palettes) share a card. Selling notes are left out. Each card says how much of it is on ("3 of 5 on", "1 no match").
+- Same marks and the same picking both ways: a chip picks its product in the list, and "Show on form" scrolls to its chip. **As printed** is one click away (the zoom controls live there), and the choice is remembered per viewer.
+- Grouping is a pure function (`src/goldline-po-form-families.ts`), tested on the real form: shades under their family, a bare heading ("Icy Pout Serum Lip Stain") collecting the flavours under it, every marked line shown once. The paper data now carries each line's heading and shade (cache key bumped, no schema change).
+- Fix: with a product picked, turning to the other page snapped back to the product's page. The form now only follows a pick, not a page turn.
+
+## Unreleased — PO form: rows that point at the form say so on hover (Nov 30)
+
+Owner QA (Nov 30): nothing showed that a product row could be clicked.
+- A row printed on the form lifts to a soft fill on hover, its page pin underlines, and a "← Show on form" chip slides in from the right (200ms, strong ease-out), pointing at the form beside it. A slight press on click. Keyboard focus shows the same chip.
+- Hovering the switch doesn't light the row (that's a different action). Rows not printed stay still. Touch devices keep the green pin as the cue; reduced motion: no slide.
+- The rows drop their bottom rules: with rounded hover fills, the rules curved at the ends.
+
+## Unreleased — PO form: View PO form, and a side-by-side review (Nov 30)
+
+Owner QA (Nov 30): let reviewers see the actual PO form, and review its products side by side with it (like the inventory form review), keeping the filters and search.
+- **The form as printed.** The stored workbook is drawn page by page the way it prints: its own column widths, row heights, bold headings, the two QTY / DESCRIPTION pairs, text spilling over empty cells. It stays white in dark mode (it's a document). Page tabs, zoom (fit to width, 60% to 250%) and a link to download the original file. A PDF form shows the PDF itself (no line marks: a PDF is read by the model, not by cell).
+- **Every read line is marked:** green when its product is on the form, struck through in red when it was switched off, amber when nothing in the catalog matched.
+- **Side by side:** the tile grid is replaced by the form (left, sticky) and the product list (right). Pick a highlighted line and its product opens and scrolls into view in the list, with a bar under the form showing it and its switch. Pick a product's "Page 1" pin and the form turns to that page and brings the line to the middle (it rings once). A line with two products cycles through them. Filters (now the colour-coded control with hints) and search are kept; picking a line hidden by a filter clears it.
+- **View PO form** on the Current PO form card opens the form large in a dialog.
+- **How lines point at products:** phrases now carry the column and row they were read from (`PoPhrase.column/row`, pure). On view, the stored file is re-read (cached per form, the file never changes) and each line is tied to the product stored for it (its source text), else the matcher's pick, so a line whose product was switched off still points at it. Products added by hand show "Added by hand"; ones not printed show "Not printed". No schema change.
+- Test: every line read from the real sample lands on a drawn description cell, and the paper reader returns the same cells as the upload.
+
+## Unreleased — Reconcile keeps one header; the view switcher slides (Nov 30)
+
+Owner QA (Nov 30): the By store / By product / PO form switcher sat lower on the PO form, and each switch flickered and seemed to reload the whole page.
+- **Cause:** the three views are separate routes and each drew its own header (the PO form had a taller one with an eyebrow and a paragraph), so the whole page, switcher included, was replaced on every switch. Going to the PO form even showed the Inventory skeleton, since it had no loading state of its own and fell back to /stock's.
+- **Fix:** a route group `app/stock/(reconcile)/` with one layout (`ReconFrame`) that keeps the title, its ? explainer (per view) and the switcher mounted across all three. URLs are unchanged. Only the view below changes, fading up, with its own skeleton (new By product and PO form skeletons; the By store one no longer draws a header).
+- **Switcher:** one highlight pill that slides (transform + width, 320ms strong ease-out) to the picked tab the moment you click, before the view loads. A CSS transition, so a second click mid-slide retargets from where it is; a quick By product then PO form doesn't bounce back. The month carries between By store and By product as before. Reduced motion: no slide.
+- The PO form's description moved into the ? next to the title, like the other two views.
+
+## Unreleased — Inventory filter colour-coded with explanations; Stores page refreshed (Nov 30)
+
+Owner QA (Nov 30): the Inventory status filter was plain text, users didn't know what each filter showed, and the Stores restock note was too long to read.
+- **Shared `SegmentedControl`** takes optional `dot` (status colour), `count` (tabular, separate from the label) and `hint` (a tooltip on hover or focus; after the first, moving along the row swaps them at once). Existing call sites are unchanged.
+- **Inventory status filter**: Needs action amber, Out red, Healthy green, Not enough data grey, each with a one-line hint (e.g. Needs action = "Out of stock, under 10 days of stock left, or due to ship now. Start here.").
+- **Stores**: the 3-line restock paragraph is now one line inside the leaderboard ("Coop restocks stores with a sale in the last 3 months (Jul to Sep 2026). The rest are paused. Override any store in the Restock column."; the override sentence only for admins). Its counts moved into the Stores tile as an on/paused bar.
+- **Stores tiles** match Overview: icon chip, compact headline (₱382.8M; exact value on hover and for screen readers) and a sub-line (per-store average, % of gross).
+- **Leaderboard**: restock filter is the colour-coded segmented control with hints, rounded search field (full width on phones), top-3 ranks get a badge. Skeleton updated to the new tiles.
+- Decision: the tooltip hints live in the shared control, not per page, so any filter row can explain itself the same way.
+
+## Unreleased — Light mode balanced with dark: readable secondary text, AA status inks, cards that lift (Nov 30)
+
+Owner QA (Nov 30): light mode looked off next to dark. Measured both palettes (WCAG contrast, the bar the owner's dark/light guide sets: 4.5:1 for text). Dark mode was fine; light mode was not:
+- **Secondary text** (labels, hints, sub-lines) was 3.1 to 3.7:1 in light vs 6.3 to 7.3:1 in dark: the washed-out look. `--muted-foreground` #8A857A → **#67625A**: 5.4:1 on the canvas, 6.0:1 on cards, 5.1:1 on muted fills.
+- **Status inks as text**: amber 3.4 to 3.7:1 (failed AA) → **#8F5E0B** (5.0 to 5.6:1); green → **#336C4F** (5.5 to 6.2:1); red → **#A8412B** (5.5 to 6.1:1, also `--destructive`). Same hues, darker. Amber note text `--amber-fg` → #7F6420 (5.2:1 on its tint).
+- **Elevation**: dark mode lifts surfaces with lighter fills; light mode had white cards on a near-white canvas (1.09) with a faint hairline (1.19). Canvas → **#F6F2EC** (a touch deeper), hairline `--border` → **#DAD2C5** (1.5:1 on cards), and a soft shadow (`--elev-1`) on the shared Card and every `border bg-card` surface, light mode only (dark sets it to an empty shadow). In the base layer and through `--tw-shadow`, so card rings, hover lifts and the return ring still work.
+- Dark mode is unchanged.
+
+## Unreleased — Every dropdown is Coop's own, not the browser's (Nov 30)
+
+Owner QA (Nov 30): the Stores month picker opened the browser's own menu; every dropdown should use the styled one.
+- **`NativeSelect` is now the app's styled select** (Base UI) with the same API as a `<select>` (`value`, `onChange(e)` with `e.target.value`, `<option>` children), so all its call sites switched at once: Stores month and the restock column, Restock store pickers (Run, Inputs, a product), Hit or miss filters, BAs month, the BA scorecard filters and forms, Orders month, a scan's Type / Status / Version, flag filters, user admin. The list is Coop's popover (scales in from the field, check on the chosen row, tabular numbers, scrolls when long), with keyboard and typeahead. The field keeps the width of its longest option, so it doesn't resize as the choice changes.
+- **Every raw `<select>` moved to it too** (Zoomy: cohort builder, contacts, CRM, health report unlock, inventory line, Lazada city, spin leads, POS order editing, product controls, preferences, the admin filter select).
+- No `<select>` is left in the app. Checked on Nichido Staging: Stores, Restock (Run, Inputs, Hit or miss), BAs, BA scorecard, Orders, Inventory, a scan board have no native select and no page errors; picking a month on Stores updates the page and the field keeps its width.
+
+## Unreleased — Tabs glide: one tab bar for Restock, Flags and BAs, with a sliding indicator and a soft fade (Nov 30)
+
+Owner QA (Nov 30): make the tabs more modern, and animate them so switching doesn't snap.
+- **`UnderlineTabs`** (`components/analyst/underline-tabs.tsx`): one bar for a page's views. A single green indicator glides to the tab you pick (300ms, strong ease-out), at once on click, before a linked view has loaded, and it carries on from where it was when the new view mounts (kept a few seconds per bar), so it never jumps. A soft pill marks the tab under the pointer; every tab keeps the same weight, so labels don't shift; counts sit in tabular chips, tinted on the current tab.
+- **Content fades up** a touch on each switch (`TabPanel` / `.tab-page`, 280ms; opacity only under reduced motion).
+- **Restock:** Run, Inputs and Hit or miss now share one container and header (title size, spacing, tab bar position), so switching no longer shifts the title or the tabs (measured: the title stays at the same spot on all three).
+- **Flags** (All flags, BA scorecard) and **BAs** (Scorecard, BA list) use the same bar.
+
+## Unreleased — One pagination bar everywhere: page numbers on the right, a per-page picker, tabular numbers (Nov 30)
+
+Owner QA (Nov 30): pagers sat left, centre or right depending on the page; every list should page the same way, with a 10 / 20 per page option (the Uploads tiles keep 12); numbers tabular so nothing jumps.
+- **`PagerBar`** (`components/analyst/pager-bar.tsx`): on the left what you're seeing ("1 to 20 of 148 flags") and Per page (10, 20, 50, 100; 20 by default, remembered per list in this browser via `usePageSize`); on the right the page numbers (the segmented pager), always in the same place. Replaces Reconcile's own `Pager`, two private per-page pickers, and every loose `Pagination` + "Showing x to y" pair.
+- **Nichido:** Flags, Inventory, Reconcile (By store and By product), Restock (Run, Inputs), Stores, BAs, SKU linking, a scan's pages. Reconcile's All stores view pages on the server, so it now reads `?size=` (10/20/50/100, 20 by default; was a fixed 25).
+- **Zoomy:** BoxMe, Contacts, CRM, Inventory, Lazada, spin leads, lead contacts, events, rankings. Transactions pages on the server without a size parameter, so it gets the same bar without the picker.
+- **Tiles keep their own size, no picker:** the Uploads tiles (12), the BA scorecard tiles (12), and the drop zone's page and store tiles. The Uploads list view is a table, so it takes the picker.
+- **Tabular numbers:** the bar's numbers are tabular, and so is every table (`table { font-variant-numeric: tabular-nums }`), so columns don't shift as values change.
+
+## Unreleased — Flags rows work, then slide away; the tile you came back to is marked with a rounded ring (Nov 30)
+
+Owner QA (Nov 30): picking a price (or clearing a flag) cut the row off at once and the rows below jumped up; it should show it's processing, then slide up smoothly.
+- **Process, then leave** (shared `useLeaving`): an action on a row first shows it working (`begin`): the row dims, its controls lock, a thin sweep runs along its foot (`RowProgress`), until the server answers, at least 450ms so a fast answer still reads as done. Then it leaves: it fades (180ms) and its height folds a beat later (300ms from 100ms), so the rows below glide up into the space. A failed action just stops working; nothing jumps. The refresh waits until the row has gone, so it can't cut the fold short.
+- **Where:** Flags rows (Use / Keep a price, Clear, Clear all) and SKU linking rows (any decision that takes a row away).
+- **Fix:** coming back from a tile on Flags marked it with the square row tint; the tile now carries `data-kept-tile` and its card radius, so it gets the rounded ring that settles around the card.
+
+## Unreleased — Flags confirmations float on screen, bottom right (Nov 30)
+
+Owner QA (Nov 30): picking a price or clearing a flag near the top of a long list said so at the very bottom of the page, out of sight. The Flags hub's toast was `fixed` but rendered inside the animated page wrapper, which turns fixed into "bottom of the page". It is now portalled to the body and floats bottom right on desktop (bottom centre above the phone tab bar), in the same place and look as every other toast (ToastStack): check icon, text, Undo, dismiss, 6s. Every other toast in the app already used ToastStack.
+
+## Unreleased — Skeletons match their pages, sweep instead of blink, and never flash (Nov 30)
+
+Owner QA (Nov 30): "most of our skeleton loaders don't align with the look of their actual pages"; "they flicker; give them a wipe so it feels premium".
+- **One skeleton per page**, each drawn from the page's real layout (same container, header, columns, card heights), checked side by side against screenshots of the real page: Home/Overview, Uploads, a scan's board (new), page review, Flags hub, Inventory, Reconcile (new; it borrowed Inventory's), Restock (new; same), a product, Stores, BAs, SKU linking (`components/analyst/skeletons.tsx`). The old one-size skeleton was max-w-7xl on pages that are max-w-[112rem], so even the outline jumped.
+- **A wipe, not a blink:** every bone shares one light gradient fixed to the viewport, so a single sweep crosses the whole layout every 1.8s (`.skel-bone`), soft in dark mode. Replaces `animate-pulse`.
+- **No flash on fast pages:** the skeleton waits ~180ms, then fades in (`.skel-shell`; measured 0 at 150ms, 0.86 at 250ms, 1 by 330ms), so a quick navigation goes straight to the page.
+- Reduced motion: no sweep; the delayed fade stays (opacity only). The generic skeleton (Zoomy pages) and the batch review skeleton use the same sweep and fade; the batch review one now has its page's width (max-w-[140rem]).
+## Unreleased — Reconcile: no empty band under the filters, Back from a product returns to Reconcile as you left it; Restock's run date on Coop's calendar (Nov 30)
+
+Owner QA (Nov 30).
+- **Reconcile layout.** The "179 of 33,867 pairs need a step" figure was an item in the filters' wrapping row, so on most widths it fell to a line of its own, right-aligned over a wide empty gap. Controls and figure are now two columns: the pickers and recommendation pills wrap on the left, the figure sits beside them, centred. On a phone the figure is a full-width summary bar (figure first, arrow right). Both views (By store, By product).
+- **Back from a product.** Opening a product from Reconcile now remembers the view (store, month, box, search, page) and the row; the product page's Back reads "Reconcile" and returns there with the scroll restored and the row marked (the same return trip Uploads and Flags use). From Inventory it is "Inventory" as before. By product kept its box, search, open product and page in memory only, so they now live in the URL (replaceState, never a Back step) and come back too.
+- **Restock run date.** The browser's date box opened an unstyled system popup. Run, Inputs and a product's restock page now use a `DateField` on the app's own calendar (same look as the review's Period field): a tap on a day sets it and closes, with "Today" one tap away.
+
+## Unreleased — "Month counted" and "How did this scan go?" on the Scan filed card (Nov 30)
+
+P4 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
+- **Month counted.** Owner rule (Nov 30, revised after a prod check): a month is counted when every store that had a BA assigned during it (`store_bas`) has a committed form for that month. Watsons sales cover ~300 stores (Aug 302, Sep 301 on prod) but only the ~4 BA stores send forms, so sales would have made it "4 of 302" forever. The Scan filed card shows the scan's main month: complete is a filled green band, "October is counted · Every store with a BA sent its form (4 of 4).", rising in after the tally (the rare, biggest moment); otherwise "October: 3 of 4 stores counted · Still to come: Robinsons Malolos." Checked on Nichido Staging: October 2 of 5 (473 and 5300 in; 2166, 854, 88 to come), September 4 of 4, matching SQL.
+- **How did this scan go?** Smooth · Okay · Rough, one tap, under the tally. Saved per reviewer per scan (`scan_pulse`, p12, applied to Nichido Staging; prod in the release pass); a second tap changes it. The only direct measure of how a scan felt. Upsert checked on staging with a test reviewer, then removed.
+- The card scrolls inside itself on short phones.
+## Unreleased — Sign-in screen redesigned (Nov 30)
+
+Owner: modernize Coop's login. Wide screens get two panes: the brand (wordmark, "The Brand Operating System", one line on what Coop does, and three small cards drawn in Coop's own style: units sold, stock by store, a price flag; illustrative only, no tenant's names or figures) and the sign-in (heading, the Google button as the one dark primary action, an invitation note). Phones get the sign-in column alone. Auth errors already land on /signin; they now say why ("That Google account doesn't have access to Coop yet…") instead of a silent bounce. Staggered rise on load; reduced motion skips it. Light and dark.
+
+## Unreleased — Inventory: store and product line pickers are the searchable combobox (Nov 30)
+
+Owner: the native store dropdown was a 325-row scroll. The shared `StorePicker` (Inventory, its product page, Actions) and the Inventory board's product line filter now use `SearchableSelect`: type a code or a name to narrow, same trigger height as the filters beside it.
+
+## Unreleased — Start reviewing while a scan reads; a calm card for pages that didn't read; credits errors no longer hide as blanks (Nov 30)
+
+P3 of the peak-end plan: take the worst moments out (the wait, and "couldn't read").
+- **Start reviewing mid-read** (flag `GOLDLINE_END_MOMENTS_COMPANIES`): the Uploads reading card and the floating reading card get "Start reviewing" as soon as one page is read ("4 pages are read already. Start on them; the rest keep arriving."). It opens the earliest read page in the one-page review, which commits one page at a time, so it's safe while the rest reads (the later split into store forms moves committed pages along with their form). Committing the last read page while more are still reading says so ("3 more pages are still being read; reload this page to see them as they land."). The strip shows those pages as still reading.
+- **Recovery card** (same flag): a page that didn't read shows a calm amber card instead of red: what happened in plain words, "Nothing is lost: the scan is saved, and nothing from this page was committed.", **Read it again**, and **Skip to the next page**. Out of credits reads "Coop can't read pages right now … Ask an admin to top it up; then re-read this page here."
+- **Fix (not flagged): classify swallowed account errors.** `classifyPage` turned every error into an "unknown" page, so an out-of-credits or revoked key set real forms aside as if blank, with no word of why. Account-level errors (`isKeyLevelError`) now fail the read instead, so the page says "Automatic reading is paused (the AI account is out of credits)…" and can be re-read once topped up. Ordinary bad reads still degrade to "unknown" as before.
+
+## Unreleased — Progress strip, "Halfway there", and "(Ready)" in the tab title (Nov 30)
+
+P2 of the peak-end plan (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`). The peaks along the way: the finish line in view, one marked milestone, and word when a scan is ready while you're elsewhere.
+- **Progress strip** under "Page n of N" in the one-page review: one cell per page of the scan (or the store/BA scope), whatever the list filter. Committed pages are green, pages to review grey, set-aside pages faint, unreadable ones red, this page a taller ink tick; "12 of 52 done · 40 to go" beside it. Hover a cell for its page and state. No motion: it changes on every commit.
+- **Handoff card:** "Commit and go to next page" now says "13 of 52 done · opening the next page", and its title reads "Page 26 of 98 committed. Halfway there" on the one commit that crosses halfway (scans of 4+ pages). The last page still ends on "Scan filed".
+- **Scan ready in the background:** when a scan finishes reading while the tab is hidden, the tab title gets "(Ready)" until you come back. On the Uploads card while a scan reads, "Notify me when it's ready" asks the browser once (opt-in, owner decision Nov 30) and sends a notice when it's ready; the choice is kept in this browser. Hidden when the browser has notices blocked.
+
+## Unreleased — Commit all can end on "Scan filed"; Flags has a cleared state (Nov 30)
+
+P1 of the peak-end plan, continued (same flag, `GOLDLINE_END_MOMENTS_COMPANIES`).
+- **Commit all:** most scans finish here, not page by page. When a run commits every form it tried and nothing in the scan is left to review, the dialog hands over to the same "Scan filed" card (new `scanFiledAction`, read-only, batch-level `scanFiledForBatch`). A run with a failed form keeps today's receipt, so the problem stays in view.
+- **Flags, nothing to do:** the grey "Nothing to do. Every flag is handled." becomes a cleared state: a ticked clipboard (same paper drawing as the drop zone and "Scan filed"), "Nothing needs you", See handled (N) and Go to uploads. Filters on, or the Handled view, keep today's text.
+- **Flags, a group emptied:** "All done here." becomes "{Group}: all clear" when you clear its last flag ("You handled every flag in this group. They are in Handled if you need them again."), or "All clear here" if you open it already empty.
+- **Only your moment moves:** the card rises and the three ticks draw (about 0.6s) only when To do, or the open group, goes from something to nothing while the page is open. Arriving at an empty list shows it still. Static under reduced motion.
+
+## Unreleased — Flags rows: colored prices, tooltips on every action, Open page jumps to the product (Nov 30)
+
+Owner: more color so the next step is obvious, a hover explanation of what each button does, and Open page should guide to the product instead of only opening the page.
+- A flag's reason has its numbers in full ink; on a band price flag the BA's price wears the green of "Use ₱X" and the printed price the outline of "Keep ₱Y", so the sentence points at the button that answers it.
+- Tooltips on Use, Keep, Clear, Remark, Reopen and the open arrow say what happens before it's pressed ("Values this band at ₱180 a piece on this form… you can still change it on the page before you commit").
+- Open page carries the product (`?item=CODE&row=N`, the mark's `row_index` now read); the review page scrolls to that row once, outlined, with the scan pointed at it, switching to All rows when the row isn't flagged. The form-batch redirect passes it on.
+
+## Unreleased — "Scan filed": the last page of a scan ends on a moment, not a line of text (Nov 30)
+
+P1 of the peak-end plan (owner decisions Nov 30: warm tone, real figures only, no "time saved" claim; Nichido only behind a flag). The end of a scan is what a reviewer remembers, and it used to be "Committed N inventory rows." under the commit button.
+- When the page just committed was the scan's last one to review, `commitReview` returns the scan's tally (`scanFiled`) and the review shows a card instead of opening another page: the sheets drop into a tray, a "Counted" stamp presses down, and the figures count up: pages, committed, rows, stores, plus "You fixed N readings on this scan" (from `review_corrections`, this reviewer only) and how many pages were set aside or couldn't be read. Buttons: Open Reconcile (on the scan's main month) and Back to uploads.
+- "The scan" is the whole drop: the batch the page came in plus batches split from it by store sorting. It's filed when no page is waiting for review or still being read (a re-read of a failed page counts as open) and at least one page was committed; an older open copy of a page that was committed since doesn't hold it up.
+- Seen about once per scan, so it can take ~1.2s: transform and opacity only, a click on the card skips to the end, Escape or the backdrop closes it, reduced motion shows it finished. The host sits in the /uploads layout next to the commit handoff, so it survives the review remounting after the commit.
+- Flag: `GOLDLINE_END_MOMENTS_COMPANIES=goldline` (on for staging, off for prod). Off = no extra reads after a commit and today's behaviour.
+- Checked on Nichido Staging, read-only: a fully committed 5-page form gives 263 rows and 1 store (matches SQL); a piece of the 98-page drop gives no card (24 pages of that drop still open). 6 new tests.
+## Unreleased — Flags: hover a tile to see what it means, with a real example (Nov 30)
+
+Owner: Justin and his dad should know what each flag means at a glance. Hovering a tile (350 ms) opens a small card: one plain sentence on what the flag means (`KIND_MEANING`), then one real flag from their own forms (product, what Coop or the reviewer saw, store · page · BA; `sampleLine` prefers one with a reason and a known product), then the count and where it is. Clicking the tile still opens its list. Replaces the bare browser tooltip.
+
+## Unreleased — Page review opens faster: next page preloaded, no whole-table rebuild after a commit (Nov 30)
+
+P0 of the peak-end / Doherty plan (owner decisions Nov 30: speed first, judge by Vercel server timings, no Speed Insights yet). Prod baseline Nov 23 to 30: `/uploads/[id]` p95 1,406ms (p75 112ms), so the problem is the tail.
+- **Cause of the tail:** the one-page review took its ‹ › neighbours and page picker from `listUploads`, the whole company's uploads table (2,266 rows on staging). Every commit expires that cache on purpose, so "Commit and go to next page" rebuilt the full list (about 3s cold, measured locally) to find two neighbours. New `listScanFiles(company, source)` reads only this scan's files with the six columns the stepper uses; always fresh, no cache. Same 25 links as before on a 30-page scan (diffed).
+- **Waterfall:** the page ran ~10 reads one after another. The upload and its read now load together, and the duplicate check, review flags, addable products, committed snapshot, catalog/stores and the stepper inputs all start at once. Local A/B against Nichido Staging (median of 9): Per file review 0.99s to 0.76s, a page opened on its own 1.61s to 1.04s.
+- **Next page preloaded:** once the review is idle it fetches the next page in full (`router.prefetch(next, {kind: 'full'})`); the arrow links alone only prefetch the loading skeleton. In a local production build › opens the next page with no server request; without it the click waits on a ~0.6s render. A commit still clears the router cache, so "Commit and go to next page" renders fresh (and now skips the table rebuild above).
+- **Buttons answer the press:** `Button` scales to 0.97 on press (was a 1px nudge) and transitions only color, background, border, shadow, opacity and transform (was `transition: all`), 150ms ease-out; no scale under reduced motion. App-wide.
+## Unreleased — Overview: "View all" categories no longer stretches the units chart (Nov 30)
+Dates are local working dates (GMT+8). Newest first.
+
+## 2026-12-01 — Release v1.34.26: Reconcile's Link tooltips say what a link changes
+
+PROD release (cherry-picked onto main after v1.34.25). SQL on Nichido prod first (owner OK, Dec 1): p16 (`reco_sku_stores`, one read-only function, service_role only). P3 of the Dec 1 "Not on Reconcile yet" plan:
+- #961 Hovering Link to X (or Link after picking) on an unlinked Watsons SKU works out on the server which recommendations change this month for the store on screen or every store ("4 rows: Can't tell yet → Keep · 272 rows: not on Reconcile → Can't tell yet"), using the page's own rules (`cellFor` with an as-if-linked SKU). Changes that reach a recommendation are listed first. If the product already has a Watsons SKU, it says so before the click. Decision: no preview on the Written in tab (a write-in changes one store's count, and its add-or-keep question already shows that).
+
+## 2026-12-01 — Release v1.34.25: Reconcile's Written in tab (handwritten products to link)
+
+PROD release (cherry-picked onto main after v1.34.24). No SQL. P2 of the Dec 1 "Not on Reconcile yet" plan:
+- #959 "Not on Reconcile yet" gets two tabs, Watsons SKUs and Written in. Written in lists the month's handwritten products with no catalog product (for the picked store), with spellings of one product grouped so one link covers them all ("So Natural (Final Powder)" + "SO NATURAL"), and the strip counts them too. Coop guesses the product from the words written. Decisions: a guess needs a shade word to match (the line alone, like "Pressed Powder", fits every shade), a tie is no guess, and "sure" only when one product has every word; on prod's names that gives Final Powder So Natural and Matte Lipstick Sugar Rush (sure), Juicy Lips Rasp Berry Float (not sure), and no guess for Amber (Pressed Powder). Linking reuses the written-in action and asks add-or-keep inline when the product already has a count there; there's no Undo for a write-in link (said in its tooltip), while Not a product has Undo.
+
+## 2026-12-01 — Release v1.34.24: Reconcile shows what isn't on it yet (unlinked Watsons SKUs)
+
+PROD release (cherry-picked onto main after v1.34.23). SQL on Nichido prod first (owner OK, Dec 1): p15 (`reco_unlinked_skus`, one read-only function, service_role only). Owner QA, Dec 1 ("are the products in Reconcile considering Unlinked Products?"; they weren't: Reconcile rows Coop products only):
+- #957 An amber strip under Reconcile's headline: "17,344 units sold (9%) aren't on Reconcile yet. 69 Watsons SKUs have no Coop product…" (prod, Sept), with Show what's missing. A "Not on Reconcile yet" section under the table lists the month's unlinked SKUs for the picked store, largest first, with stores, units, Coop's guess and how sure, Link to X and Pick. Linking reuses SKU linking's actions (decision log, Undo toast) and the page recounts. Decisions: only for roles that see every store (links are company-wide), Link buttons for roles that edit; it replaces the grey "units on unlinked SKUs" line. P1 of the plan; written-ins (P2) and a hover preview of what a link changes (P3) follow.
+
+## 2026-12-01 — Release v1.34.23: SKU linking under Check with an amber to-do count
+
+PROD release (cherry-picked onto main after v1.34.22). No SQL. Owner QA, Dec 1 ("put the SKU Linking page under Check tabs; put a number on it also to attract eyes and warn users"):
+- #955 Drawer Check is Flags · Reconcile · SKU linking. SKU linking carries an amber count of the decisions waiting there: Watsons SKUs that sold in the last 12 months with no product, plus written-in products to link (the same set as the page's tiles). Hover says how many units those SKUs sold that aren't counted yet. Only roles that can link see it; on the phone it sits in the More sheet with a dot on More. Decisions: amber, not red (unlinked SKUs skew Reconcile and Restock but never block a commit); 12-month window, not one month, so it matches the page. P0 of the Reconcile "Not on Reconcile yet" plan.
+- Data (owner OK, Nichido prod): store 2166's four Oct 30 scan pages (p56, p57, p63, p64) were committed with misread years (2016, 2020, 2024) before the year snap. Moved to Sept 2026 across inventory (221 rows), flags, review corrections, the write-in and the uploads.
+
+## 2026-12-01 — Release v1.34.22: colour-coded sheet tabs in the Excel viewer
+
+PROD release (cherry-picked onto main after v1.34.21). No SQL. Owner QA, Dec 1 ("make this color coded instead so it is easily recognizable"):
+- #951 Each sheet in the Uploads Excel viewer has its own colour (`--sheet-1..4`, light and dark): a dot on its tab, the open tab tinted in it (new opt-in `SegmentedControl tint`), and a matching line over the grid. Watsons' sheets keep fixed colours in every file (Per_Store_Per_SKU green = loaded into Sales, Per_SubClass_Per_SKU blue = categories, Per_SKU plum, Per_Store_Per_Class clay); hints say what Coop does with each. Decision: categorical hues, not the status trio, so a sheet never reads as a warning.
+
+## 2026-12-01 — Release v1.34.21: disregard a BA flag; filter a BA's form by kind; Excel viewer on Uploads; backwards periods
+
+PROD release (cherry-picked onto main after v1.34.20). SQL on Nichido prod first (owner OK, Dec 1): p14 (`flags.status` 'disregarded' + disregarded_by/_at/disregard_reason/_from, additive). Owner QA, Dec 1:
+- #947 Disregard a flag: a role that edits and sees every store can take one of Coop's checks off a BA's scorecard. A confirmation dialog shows the points and tag before and after and needs a reason; who, when and why are kept; "Count it again" restores it. Check runs never reopen it. Decision: this reverses the Oct 26 "no dismiss" rule (M2) one flag at a time, on purpose; Justin and his dad should know.
+- #947 Filter a BA's form by Messy handwriting / Incorrect total / Padding (dots, counts, hints); jumps to the first page with that kind.
+- #948 Uploads: a Watsons .xlsx or POS .csv opens in a full-width, Excel-like sheet viewer (sheet tabs, pinned column letters and row numbers, search, paging, served a page at a time) instead of downloading.
+- #942 A period written backwards ("October-16 / October-01") reads as the 16th to the month's end; the scorecard form header reads "form page 2 · the only page saved for this period", never "page 2 of 1". The Lee Plaza page already committed as Oct 1 to 16 was left as is (owner decision).
+- Padding: every 0 counts as Padding by the Oct 26 rule (Q13), as confirmed with the owner; no change.
+
+## 2026-12-01 — Release v1.34.20: impeccable detector ignores the chat markdown security test
+
+PROD release (cherry-picked onto main after v1.34.19). No SQL, env vars, flags or UI changes. #946: `.impeccable/config.json` (force-added; `.impeccable/` stays ignored for the local hook cache) with one `broken-image` ignore scoped to `test/chat-markdown.test.tsx`, a fixture that asserts model-written image markdown renders no `<img>`.
+
+## 2026-12-01 — Release v1.34.19: Reconcile headline counts checked lines; "Can't tell yet" chips restyled and explained on hover
+
+PROD release (cherry-picked onto main after v1.34.18). No SQL, env vars or flags. #944, owner QA Dec 1 ("What does pairs mean? Why is it 33k+?"):
+- The headline reads "179 of 568 checked pairs need a step" instead of "of 33,867 pairs" (32,723 of those were "Can't tell yet" lines at the 295 stores with no scanned form). Hover card: what a pair and "checked" mean, a to-scale breakdown, and how many stores have a form.
+- "Can't tell yet" reasons: one rounded group each (icon, name, count badge, fix link), every chip and fix explained on hover; labels truncate on phones.
+- coop-design: denominator rule + corrections log.
+
+## 2026-12-01 — Release v1.34.18: duplicate check for pages 2 to 5 follows their form's page 1
+
+PROD release (cherry-picked onto main after v1.34.17). No SQL, env vars or flags. #937, owner decision Dec 1 after v1.34.9 removed the false "already uploaded" matches:
+- A store-less page 2 to 5 now finds its own physical form in its scan drop, takes the form's page with the store (page 1, else the lowest), finds the latest other upload of that page, and compares against the same page number there. The banner adds "matched through page 1 of this form, which has the store".
+- A form whose pages read two different stores matches nothing; a page never matches itself; a re-upload under the same name is its own drop.
+- Staging check: 300 store-less pages, 47 matched (all same-scan re-uploads, same page, identical counts), 0 wrong. Prod has no re-uploaded page 1 yet, so the banner appears only once a real re-scan comes in.
+
+## 2026-12-01 — Release v1.34.17: regression fixes for v1.34.16 (BA on Flags and the review)
+
+PROD release (cherry-picked onto main after v1.34.16). No SQL, env vars or flags. #940, from the regression review the owner asked for after v1.34.16:
+- Flags: pages in review read the period as "10/31" (not a date) and their form has no period, so the store-BA lookup never ran and store 317 still showed "Aia Nikta Trazona". The lookup now takes the page sort's date (classification), year-checked against the scan, as the review's Period field does.
+- Review: only a BA the reviewer picks or types counts as typed (`baTyped` can respell a roster BA everywhere at commit). A restored draft or a name carried from the previous page no longer does; the carry fills the BA only when there is no default.
+- Flags: the committed BA is read with one row per page instead of every inventory row.
+
+## 2026-12-01 — Release v1.34.16: BA field on every page review; scan beside a BA's form; scorecard skeleton; Run checks explained
+
+PROD release (cherry-picked onto main after v1.34.15). No SQL, env vars or flags. Owner QA, Dec 1:
+- #936: a page opened from Flags had no BA field, so a misread BA ("Aia Nikta Trazona") could only be committed as read, and Flags showed each page's raw read (a different spelling per page) even on committed pages. Every page review now has the BA field, defaulting to `shownBa`: a recorded spelling of the read, else the store's BA for the period from the BA list, else the read, with a note when it isn't the page's own read. Flags shows the committed BA, or that default for pages in review. Decision: the store's listed BA wins over a first-name misread only as a default the reviewer can change; no prompt at commit (owner declined one).
+- Same day, prod data fix (owner OK): Leonilsa Ramos, Ma Jofia C. Lucero and Marissa Dimaampao merged into Leonisa Ramos, Ma. Sofia Lucero and Vanessa Diumampo (inventory, flags, review_corrections; orphan `bas` rows removed). Diumampo is the right spelling.
+- #938: the BA scorecard tab showed All flags for seconds (a `?view=` tab never shows `loading.tsx`); each Flags view now streams in a Suspense keyed by the view with its own skeleton. A BA's form on the scorecard has the scan beside it (same viewer as the review, pointer on the first flagged row, then the row hovered or tapped). Run checks has a tooltip that says what it checks, "Checking…" while it runs, and a green result beside it that says what changed.
+
+## 2026-12-01 — Release v1.34.15: products written in that aren't in the catalog are kept and linked; Pulled out mark
+
+PROD release (cherry-picked onto main after v1.34.14). SQL on Nichido prod first (owner OK, Dec 1): p13 (`written_in_counts`, additive) and p13b (recovered 10 written-in rows that earlier commits dropped, from 9 committed pages: Raspberry Float, Soft Black, SO NATURAL, Amber, Sugar rush, ...). No env vars or flags. #934: Add product accepts a product not in the catalog (written price optional); commits keep code-less rows instead of dropping them; SKU Linking lists them to link (counts move into Inventory; add or keep an existing count) or mark not a product; "Pulled out" mark (counted and valued, badged on Inventory, restock treats it as leaving); totals check values written-in rows at their written price.
+
+## 2026-12-01 — Release v1.34.14: the paper-TOTAL pointer says so
+
+PROD release (cherry-picked onto main after v1.34.13). No SQL, env vars or flags. #932: while the scan points at the paper's TOTAL (hovering the Totals check), its toolbar reads "Pointing at the paper TOTAL"; pointing at any product row (hover or keyboard) turns it off.
+
+## 2026-11-30 — Release v1.34.13: hotfix, scan pointers never jump to another row
+
+PROD hotfix (cherry-picked onto main after v1.34.12). No SQL, env vars or flags. #930: on faint, broken row rules v1.34.12's snapping could move a pointer a full row off (Honey Waffle on Caramel Swirl, Tweezer on Twissor). Pointers now snap to the printed lines only when they agree with the reader's box, and otherwise keep the box, bent like the paper; a pointer never moves more than about a quarter of a row. Follow-up open: reader boxes that drift up on some pages.
+
+## 2026-11-30 — Release v1.34.12: scan pointers follow the paper's printed lines; write-ins sit where they're written
+
+PROD release (cherry-picked onto main after v1.34.11). No SQL, env vars or flags. #928: the scan's printed lines are traced (on demand from the stored scan, cached; no AI cost) and each row's pointer snaps to the two lines around it as a curved band, so curled and arced sheets line up; the mouse guide follows them too. The reader says which printed row a handwritten row sits under and Coop places it there; one it can't place gets no pointer and a toolbar note. The coop-design skill gains the rule.
+
+## 2026-11-30 — Release v1.34.11: leave guard only after real edits; answered band prices stay in Needs review
+
+PROD release (cherry-picked onto main after v1.34.10). No SQL, env vars or flags. #926: "Leave without committing?" asks only when counts, added products, or the store, period or BA were changed in this browser (not after a band price pick or a Looks right tick); an answered band price flag stays in Needs review, resolved, on the page and batch reviews. The coop-design skill gains both rules.
+
+## 2026-11-30 — Release v1.34.10: scan progress tiles open their page, with a Mac-dock hover
+
+PROD release (cherry-picked onto main after v1.34.9). No SQL, env vars or flags (the strip shows where `GOLDLINE_END_MOMENTS_COMPANIES` is on, as before). #922: each page tile under "Page n of N" links to its page (styled tooltip, full-height hit area, prefetch on hover); hovering magnifies the tile and its neighbours like the Mac dock; the `coop-design` skill gains the rule and a corrections-log entry.
+
+## 2026-11-30 — Release v1.34.9: no false "already uploaded" on pages 2 to 5
+
+PROD release (cherry-picked onto main after v1.34.8). No SQL, env vars or flags. #923: pages with no store (pages 2 to 5 never print it) no longer save the shared `unknown-store` duplicate key, and the review banner ignores the ones older reads saved, so the 12 false "This page was already uploaded" banners on Nichido prod clear without a re-read. Page 1 re-upload warnings are unchanged.
+
+## 2026-11-30 — Release v1.34.8: the coop-design skill
+
+PROD release (cherry-picked onto main after v1.34.7). Docs only: no app change, SQL, env vars or flags. #920: `.claude/skills/coop-design/` (house UI rules from owner QA, shared components, motion values, pre-ship checklist, corrections log).
+
+## 2026-11-30 — Release v1.34.7: Inventory filter colours, Stores refresh, Reconcile switcher, PO form review
+
+PROD release (cherry-picked onto main after v1.34.6). No SQL, env vars or flags. #914: colour-coded Inventory status filter with hover explanations; Stores page shorter restock note and modern stat tiles. #915: Reconcile keeps one header across By store / By product / PO form (route group), sliding interruptible switcher, own skeletons. #916: View PO form, and a side-by-side PO review (workbook drawn as printed, lines tied to products, two-way picking). #917: PO rows show they're clickable on hover. #918: PO form opens on a Clean view grouped by product family (As printed one click away); turning the page no longer snaps back to a picked product.
+
+## 2026-11-30 — Release v1.34.6: light mode balanced with dark
+
+PROD release (cherry-picked onto main after v1.34.5). No SQL, env vars or flags. #912: light-mode secondary text (#67625A, 5.4:1 from 3.4:1) and status inks clear WCAG AA; canvas #F6F2EC, hairline #DAD2C5 and a light-only soft card shadow so surfaces lift like they do in dark mode. Dark mode unchanged.
+
+## 2026-11-30 — Release v1.34.5: every dropdown is Coop's own styled select
+
+PROD release (cherry-picked onto main after v1.34.4). No SQL, env vars or flags. #910: `NativeSelect` is the app's styled select (same `<select>` API), and every raw `<select>` moved to it. Main's Zoomy inventory page also has a Venue filter that staging doesn't (pre-existing drift); it is converted here too, so no browser-drawn dropdown is left on prod.
+
+## 2026-11-30 — Release v1.34.4: tabs glide (Restock, Flags, BAs)
+
+PROD release (cherry-picked onto main after v1.34.3). No SQL, env vars or flags. #908: one tab bar (`UnderlineTabs`) for Restock, Flags and BAs; the indicator glides to the tab you pick and carries on across the navigation; content fades up on each switch; Restock's three views share one header so nothing shifts.
+
+## 2026-11-30 — Release v1.34.3: one pagination bar everywhere, per-page picker, tabular numbers
+
+PROD release (cherry-picked onto main after v1.34.2). No SQL, env vars or flags. #906: every paged list ends with the same bar (range and Per page 10/20/50/100 on the left, page numbers on the right); tiles keep 12 without a picker; Reconcile's All stores reads `?size=`; table numbers are tabular. Cherry-pick conflict in `inventory-table.tsx` (Zoomy) resolved to the new bar; that file and `globals.css` keep their existing main-only differences from staging (unrelated to this release).
+
+## 2026-11-30 — Release v1.34.2: Flags rows work, then slide away; rounded return mark on tiles (Nichido)
+
+PROD release (cherry-picked onto main after v1.34.1). No SQL, env vars or flags. #904: an action on a Flags or SKU linking row shows the row working (dimmed, locked, a thin sweep along its foot) until the server answers, then it fades and folds away while the rows below glide up; coming back from a Flags tile marks it with a rounded ring instead of a square box.
+
+## 2026-11-30 — Release v1.34.1: Flags confirmations float on screen (Nichido)
+
+PROD release (cherry-picked onto main after v1.34.0). No SQL, env vars or flags. #902: the Flags hub's toast ("Flag cleared", "₱199 kept for this form") floats bottom right over the screen instead of sitting at the bottom of the page, like every other toast.
+
+## 2026-11-30 — Release v1.34.0: peak-end moments, faster page review, matching skeletons (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.16): #886, #888, #892, #893, #894, #898, #899, #900, the peak-end / Doherty plan plus owner QA fixes. Code identical to staging for all 48 files.
+- **SQL:** `p12_scan_pulse` applied on Nichido prod (additive; RLS on; anon/authenticated revoked).
+- **Env:** `GOLDLINE_END_MOMENTS_COMPANIES=goldline` on Production (owner OK, Nov 30): Scan filed card, Flags cleared states, progress strip and halfway note, "(Ready)" tab title and opt-in notice, start reviewing mid-read, recovery card, Month counted, the one-tap pulse.
+- **Unflagged:** page review speed (scan-scoped stepper, parallel reads, next page preloaded, press feedback); classify no longer hides out-of-credits errors as blank pages; Reconcile layout and Back to Reconcile; Restock run-date calendar; per-page skeletons with a sweep and no flash.
+
+## 2026-11-30 — Release v1.33.16: searchable Inventory pickers; modern sign-in screen
+
+PROD release (cherry-picked onto main after v1.33.15). No SQL, env vars or flags. #886, #888, #892 to #894 (other review work) stay on staging.
+
+- **Inventory pickers** (#895): the store picker (Inventory, product page, Actions) and the product line filter are the searchable combobox.
+- **Sign-in** (#896): two panes on a wide screen (brand with an illustrative showcase, sign-in with one primary Google button and an invitation note); a refused account gets a plain message.
+
+## 2026-11-30 — Release v1.33.15: Flags rows with colored prices, action tooltips, and Open page that jumps to the product (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.14). No SQL, env vars or flags. #886 (review perf) stays on staging.
+
+- **Flags rows** (#890): the BA's price is green like "Use ₱X", the printed price outlined like "Keep ₱Y"; tooltips on Use, Keep, Clear, Remark, Reopen and the open arrow say what happens; Open page scrolls the review to the flagged product's row, outlined, with the scan pointed at it.
+
+## 2026-11-30 — Release v1.33.14: hover a Flags tile for what it means, with a real example (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.13). No SQL, env vars or flags. #886 (review perf) stays on staging, not in this release.
+
+- **Flags tile hover** (#887): a small card with one plain sentence on what the flag means, one real flag from the owners' forms (product, what was seen, store · page · BA), and the count with where it is. Clicking still opens the tile.
+
+## 2026-11-30 — Release v1.33.13: "View all" categories no longer stretches the units chart (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.12). No SQL, env vars or flags.
+
+- **Overview** (#884): side by side, "View all" on Top categories keeps the card's height and scrolls the list inside it, so the "Units sold, last 12 months" bars no longer stretch down the page. Stacked below xl the list grows as before.
+
+## 2026-11-30 — Release v1.33.12: Flags in To do and Handled, in categories named for the job (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.11). No SQL, env vars or flags.
+
+- **Flags To do / Handled** (#882): To do opens first; a committed page hands its flags to Handled (owner, Nov 30), so Coop's checks live there and still count on the BA scorecard (unchanged). Categories: Prices to pick (blocks commit), Counts don't add up, Stock vs POS sales, Hard to read, Damage and other, Worth knowing (collapsed). Handled rows say how. Drawer Flags count = To do without notes, refreshed by a `gl-flags` cache tag. Fix: the hub's Export CSV now follows the view and includes closed flags. Prod at release: To do 73 (68 band prices) + 389 worth knowing, Handled 795.
+
+## 2026-11-30 — Release v1.33.11: a period that ends before it starts uses the form's half-month (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.10). No SQL, env vars or flags.
+
+- **Inverted period** (#880): "October-16-2026 to October-01-2026" now reads as Oct 16 to 31 with an amber note saying what was written. A start on the 16th or later runs to the month's end, a start on the 1st to the 15th; other backwards pairs are swapped. Worked out on page open, so uncommitted pages need no re-read. The hyphenated month-name date shape is read too.
+
+## 2026-11-29 — Release v1.33.10: drawer in WORK and CHECK sections with live counts; jump to any page from "Page n of N" (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.9). No SQL, env vars or flags.
+
+- **Drawer** (#878): Overview, WORK (Uploads, Inventory, Restock, Orders), CHECK (Flags, Reconcile), More (SKU linking, BAs, Stores, Actions, Health), Settings at the bottom. Live counts on Uploads (pages to review) and Flags (open to act on, red when any need you). Phone bar: Uploads, Inventory, Flags, Reconcile, More.
+- **Page picker** (#878): "Page n of N" opens "Go to page" plus a status-colored grid of the pages the arrows walk.
+
+## 2026-11-29 — Release v1.33.9: review corrections log; TOTAL pointer, month-end dates, drafts + leave warning, floating commit bar, closest stores (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.8). **SQL applied on Nichido prod before this release (owner OK):** `p11_review_corrections.sql` (new table, RLS on, service role only) and the `p11b` backfill: 27 count corrections on 17 pages, 4 store codes, 32 BA spellings.
+
+- **Review corrections log** (#876): every value a reviewer changes (counts, added products, store, period, BA, band price) is logged at commit against the page's first read (kept on reopen), with the reader's confidence and alternative, the BA, reviewer and time. This collects data for a later per-BA handwriting learner.
+- **Page review** (#875): hovering the totals points the scan at the paper's TOTAL; "Sept 16 to 31" reads as Sep 30 (was the 28th) with a note; edits autosave as a draft with "Leave without committing?" on navigation; a floating commit bar on long reviews; closest-store suggestions in the store picker.
+
+## 2026-11-29 — Release v1.33.8: BA picker lists every recorded BA; no closest match across first names (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.7). No SQL, env vars or flags.
+
+- **BA picker** (#873): every recorded BA is pickable (not only those assigned to a store); "closest match" never crosses to an unrelated first name (Vanessa Diumampo no longer gets Marilyn Dumampo).
+- **Prod data** (owner OK, done before this release): store 854 Jul 16 to 31 → Vanessa Diumampo; the misread "Marilyn Dumampo" was removed from the roster.
+
+## 2026-11-29 — Release v1.33.7: compact page review; Inventory flags a form's picked price (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.6). No SQL, env vars or flags.
+
+- **Page review** (#870): the top is compact, so the rows show on first open (first row at 788px on 1440×900). The paper TOTAL is a real input (pencil, dashed while empty, "✓ Saved") beside Coop's count, with one colored pill. A slimmer confidence card; the year correction in amber and the BA note in blue; "Inventory form · V2 · page 5 of 5"; the Flag n / N stepper removed.
+- **Inventory page** (#871): a store whose latest count was committed at a picked band price ("Use ₱150") shows it in amber ("₱150 · Form price · catalog ₱368", or "Form ₱150 · 1 store" across stores), and its stock is valued at that price. The summary says "N items at a form price". On prod today: 34 items at 1 store.
+
+## 2026-11-29 — Release v1.33.6: Totals check redesigned; pages whose paper TOTAL doesn't match are flagged (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.5). **p10_review_marks_total.sql applied on Nichido prod before this release** (widens `review_marks.kind` with `'total'`; 569 existing marks untouched).
+
+- **Totals check** (#868): "Coop counted" and "Paper TOTAL" tiles, one status pill (Not checked yet / ✓ Matches the paper / ₱556 more than the paper), and when off, the exact count changes that would close the gap, each jumping to its row.
+- **Flag** (#868): a committed page more than ₱1 off gets a page-level "Paper total doesn't match" review mark in the Flags hub (both totals in the reason; never counts against the BA), kept in sync on save, commit and reopen.
+
+## 2026-11-29 — Release v1.33.5: the total written on the form is saved with the page (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.4). Owner QA: totals typed into "Total written on the form" were lost (the box was a browser-only check). Totals typed before this release can't be recovered.
+
+- **Written total** (#866): saved on the page's read (`form_total`, no schema change) when the field loses focus, on Enter, and before commit; can be filled in on committed pages; kept across re-read and reopen. The ending value is unchanged (counts × price).
+- No SQL, env vars or flags.
+
+## 2026-11-29 — Release v1.33.4: the BA picker suggests the closest recorded name (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.3).
+
+- **BA picker** (#864): when the name on the field isn't a recorded spelling, the closest recorded BA names lead the list ("Carmie M. Caridad · closest · this store" for a read "Cirra M. Caridad"); while typing, close matches come before plain matches and "Use “…” · new name". Only recorded roster names are suggested (`closestBas`, unit-tested).
+- No SQL, env vars or flags.
+
+## 2026-11-29 — Release v1.33.3: BA is a real picker; store list stays readable; pickers focus their search (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.2).
+
+- **BA on the form** (#862): the same searchable picker as Store (this store's BA first, the roster, "Use “…” · new name"), replacing the browser's datalist ▼.
+- **Pickers** (#862): the panel is at least 20rem wide (the store list on "Other" pages like 71 was ~90px), and the search box really gets focus on open (it didn't, anywhere this picker is used). The store's "Other store code…" reads "Other" on its button.
+- No SQL, env vars or flags.
+
+## 2026-11-29 — Release v1.33.2: a committed page shows its flags as resolved (Nichido)
+
+PROD release (cherry-picked onto the v1.33.1 release, after #858). Owner QA (prod, Oct 30 scan page 77): a committed page read "0 of 4 resolved" with "Needs review 4" and red-tinted rows.
+
+- **Committed page** (#859): commit only goes through once every flag is answered, so a committed page starts with all flags resolved: "✓ All N resolved", tab "Flagged N", no red tint, and a green "Resolved" by each flagged row's Flag button. "All N resolved" also shows on a page in review once the last flag is answered.
+- No SQL, env vars or flags.
+
+## 2026-11-29 — Release v1.33.1: BA names: your typed spelling wins, Fix spelling on the BAs page, scan-wide spelling; committed pages show what was committed (Nichido)
+
+PROD release (cherry-picked onto main after v1.33.0). Owner QA Nov 29: store 854's BA "Vanessa Diomampo" read 17 ways over 25 pages; the roster kept the first committed misspelling ("Vanessa Diampo") and swapped reviewers' corrections back to it.
+
+- **Typed spelling wins** (#858): a BA name the reviewer changes is saved as typed; when exactly one roster BA is the same person spelled differently, it is renamed everywhere (roster, counts, checks), with a note on commit.
+- **Fix spelling** on the BAs page (#858): one-transaction rename of a BA, its counts and checks; refuses a name another BA has. **Needs `supabase/nichido/p9_rename_ba.sql` on Nichido prod: applied Nov 29 (owner OK).**
+- **Scan-wide spelling** (#858): a form's BA is spelled the way the store's whole scan reads it most, not just that form's 5 pages.
+- **Committed pages show what was committed** (#858): store, period, BA and each row's counts as saved, not the raw read.
+- Prod data fixed by hand Nov 29 (owner OK): "Vanessa Diampo" renamed "Vanessa Diomampo" on the roster, 241 counts and 87 checks.
+
+## 2026-11-29 — Release v1.33.0: page review says what it's doing (Reopening, Committed), and the calendar jumps to a month or year (Coop, Nichido)
+
+PROD release (cherry-picked onto main after v1.32.0). Owner QA Nov 29: Reopen looked like nothing happened, older years took many chevron clicks, and "Commit and go to next page" flickered with no sign it landed.
+
+- **Reopen** (#856): the dialog reads "Reopening…", then the committed banner becomes "Reopening for review…" with a spinner and a sweep until the page is back in review.
+- **Calendar** (#856): the month and year in the header open a month grid and a 12-year grid (future and out-of-range greyed out). Shared by Period, Transactions, Events and the other date pickers.
+- **Commit** (#856): the button turns "Committed"; with a next page, a card (self-drawing check, "Page 26 of 30 committed · 58 rows into Store 88", "Opening the next page") stays up until the next page is on screen (new `app/uploads/layout.tsx`, 15s fallback).
+- Reduced motion: static, fades only. No SQL, env vars or flags.
+
+## 2026-11-27 — Release v1.32.0: rows fade and slide instead of jumping, with Undo (Coop, Nichido)
+
+PROD release (cherry-picked onto main after v1.31.2). From a UI tip the owner shared (The Glide Studio reel: "Fade the row, slide the rest up, offer undo."). Decided: no Undo on Uploads deletes (keep the confirm dialog), View Transitions for grids, 6s Undo toast.
+
+- **Scan review** (#852): removing an added product row fades it, the rows below glide up, focus moves to the next row, and a toast "Removed 24HRTEEP" offers **Undo** (puts it back in place with its "Product written in" flag). Shared `components/analyst/leaving.ts`, taken from the Flags hub (no visual change there).
+- **SKU links** (#853): approve, reject, link, unlink, decommission, bring back and history Undo fold the row away before the refresh, and a toast offers **Undo** for the logged decision. Remarks and notes are unchanged.
+- **Upload list** (#853): "Remove from the list" folds the row and moves focus to the next one.
+- **Uploads and the scan board** (#854): a deleted scan or file fades and the tiles or rows after it glide into place; filing a store moves its card to its store's section in a View Transition instead of jumping. Instant with reduced motion or in browsers without View Transitions.
+- No SQL, no env vars, no flags.
+
+## 2026-11-27 — Release v1.31.2: page review year follows the scan; Period is one field with Coop's calendar (Nichido)
+
+PROD release (cherry-picked onto main after v1.31.1). Owner QA Nov 27: most reviewed pages showed the wrong period year (39 of 112 dated prod pages read 2016 to 2025 for a handwritten 2026; month and day right).
+
+- **Year** (#850): the review fills a misread year with the year most of the page's scan reads (as the scan board already did), and says so: "Year read as 2024; using 2026 like the rest of this scan." Every uncommitted page, no re-read. A reopened page keeps its committed period.
+- **Period field** (#850): one field ("Sep 16 to 30, 2026") opening Coop's own range calendar with the month's two cut-offs one tap away, replacing the browser's date boxes. Store | Period | BA in one row on a wide card.
+- Already committed with a wrong year (owner reopens in Coop): Oct 30 p52, p56, p57, p58, p62, p63, p64.
+
+## 2026-11-27 — Release v1.31.1: page review Store / period / BA block made calmer; "Looks right" keeps your place (Nichido)
+
+PROD release (cherry-picked onto main after v1.31.0). Owner QA on the page review, Nov 27.
+
+- **Store, period and BA** (#848): a grid sized by the card, not the window. One column when narrow; Store | BA over Period start | Period end from about 32rem, labels top-aligned, full-width fields, the BA hint under its own field, the "Coop read Store …" line under the heading, the amber store warning stacking when narrow.
+- **"Looks right"** (#848): goes to the next open flag below the row you answered, not back to the first open flag on the page (an open band price flag above used to pull you to the top).
+
+## 2026-11-27 — Release v1.31.0: Reopen a committed page for review; Individual Flare is a printed row; band price buttons say "whole band" (Nichido)
+
+PROD release (cherry-picked onto main after v1.30.1). QA on the prod Oct 30 scan, owner decisions Nov 27 (plan: `knowledge/tasks/2026-11-27-reopen-flare-band-wording.md`), verified on Staging first.
+
+- **Reopen for review** (#844): a committed page's banner has "Reopen for review" for anyone who can commit (within their stores), behind a confirmation that shows the counts leaving Inventory, the store and period, and the checks that close. The page comes back with the counts, store, period, BA and price picks it was committed with (restored from Inventory, no new read); one transaction (`reopen_upload`). Its checks that stop firing close as **withdrawn** and no longer count against the BA; re-committing runs the checks again. **Needs `supabase/nichido/p8_reopen.sql` on Nichido prod.**
+- **Individual Flare** (#842): some V1 page 5 prints (stores 5300, 296) carry an INDIVIDUAL FLARE band (`ELIF3125B`, ₱238, O/S printed) that the template lacked, so it showed as "Product written in" and blocked commit. Now an optional template row: a printed row on copies that have it, nothing on copies that don't; its O/S stays a quiet note. Real write-ins (Raspberry Float) stay flagged.
+- **Band price buttons** (#843): "Use ₱180 for all 10" and "Applies to the whole band, this form only." (the pick always priced the whole band). Decided too: a band kept at the printed price never puts a point on the BA.
+
+## 2026-11-26 — Release v1.30.1: Uploads tiles count "need a store" the way the board files pages; one period per form (Nichido)
+
+PROD release (cherry-picked onto main after v1.30.0). Owner asked after reviewing the fresh v1.30.0 uploads on prod: the tiles said 17 / 13 / 16 pages need a store while the scan board had filed 10 / 8 / 4 of them under their form's store. No SQL, no env change.
+
+- **Tiles and Commit all** (#840): a page that takes its store from its own form counts as having one (`storesFromForm`, batches kept apart).
+- **One period per form** (#840): a page that read no period takes the one most of its form's pages read (a tie fills nothing), so it doesn't move to "need a date" and groups with its form on the board.
+
+## 2026-11-26 — Release v1.30.0: store codes and BA names read right (header crops, name and form checks), version check fixed, relabelled columns flagged (Nichido)
+
+PROD release (cherry-picked onto main after v1.29.1): QA findings of Nov 26 and the fixes measured on the Staging test runs that day. Owner decisions Nov 26: promote to prod for the owner's review there; turn on header crops, the BA roster for the reader, and reader flags in prod with the release. No SQL.
+
+- **Store code** (#831, #833, #836): a read code is checked against the written store name (2414 Pulilan read as 2944/2410/2494/2140 is auto-corrected and flagged, undoable); name matching tolerates cut registry names, abbreviations and slips ("Rob Malolos" → 1334); pages with no usable code take the code their own form read ("Lee Plaza Dipolog" pages 2 to 5 → 1325). Doubts show beside Store on the page review.
+- **Header crops** (#835, `GOLDLINE_HEADER_CROP_COMPANIES=goldline`): the reader gets 300 dpi crops of the header. Staging: store codes right 24 vs 15 of 55 pages, BA names missing 9 → 3; about +$0.35 per 98-page scan.
+- **BA names** (#837, #838, `GOLDLINE_BA_HINT_COMPANIES=goldline`): the pages of one form agree on one BA name; the roster no longer adds a BA per spelling; the roster (learned from committed forms) is passed to the reader as a dictionary.
+- **Form version** (#831, #832): the Delivery-column check no longer runs out of room (500 → 4000 tokens) and reads the printed column numbers (p30 V1/V2 flip fixed); a page nothing proves is flagged "Form version unsure"; no retry on Legacy pages.
+- **Reader flags** (#831, `GOLDLINE_READ_MARKS=1`, newly on in prod): "Columns changed" when a BA relabels the printed headers, now on Legacy too (FYI); BA notes and Damage; the store / version doubt as a "Take a look" mark. Review shows the printed Legacy header under each column.
+- **Uploads** (#834): a multi-scan upload keeps a row per scan in the panel.
+
+## 2026-11-26 — Release v1.29.1: Uploads tiles say what the file is, Type filter in the same words
+
+PROD release (cherry-picked onto main after v1.29.0). Owner asked to promote it right after staging.
+
+- **Uploads** (#829): each tile leads its tags with the drop's type, using the drop zone's color-coded format badge plus the name in words (Inventory form, Watsons sales, Sales export, or **Mixed** for a drop holding more than one kind). The Type filter uses the same words and adds **Mixed**; in Grouped view the type is matched per drop. No SQL, no env change.
+
+## 2026-11-26 — Release v1.29.0: Flags hub, band prices and O/S on review, Overview to Stores by month (Nichido)
+
+PROD release of Nichido work from staging (cherry-picked onto main after v1.28.1, plan `knowledge/tasks/2026-11-26-nichido-prod-release-v1.29.0.md`). Owner decisions Nov 26: all five groups in one release, the Flags hub on at release, and every page in review re-read afterwards.
+
+- **Review QA fixes (QA San Pablo):** a heading band priced differently on the paper gets one flag and the reviewer picks the price (#808); "O/S" written in a cell reads as 0 and an O/S-only row goes to review once (#809); "O/S" printed on the form is a note, not a count, band flags tuned, one click for every paper price on a page (#812). Needs SQL `supabase/nichido/p7_review_marks_price.sql` on Nichido Prod (applied before this merge).
+- **Flags hub** (#822, #826, #827): `/flags` opens on All flags, square tiles per kind (Needs you tinted), a tile opens its flags in place, 25 a page, compact rows with a colored "what to do" pill; Open page then "Back to <tile>" returns to the same tile, page and scroll. BA scorecard is the second tab, unchanged. On with `GOLDLINE_FLAGS_HUB=1` on Production.
+- **Overview to Stores by month** (#795): each month of the Overview trend opens Stores filtered to that month. Needs SQL `supabase/nichido/f2h_sales_by_store_month.sql` on Nichido Prod (applied before this merge).
+- **Reconcile** (#819, #821): the page top is compact so the table is above the fold; Reco pills use short names with a hover card.
+- **Uploads** (#814): themed filter dropdowns, one date-range pill, an animated Filters button.
+- Not in this release (staging only on purpose): the GitLab staging deploys and `vercel.json` change, the temporary L7 spike route, and Zoomy/Coop staging items.
+- Pages read before this release show no band price flags or O/S handling until re-read; the 125 pages in review are re-read after the deploy.
+
+## 2026-11-26 — Release v1.28.1: PawSport filter on Event leads
+
+PROD release of our own change only (cherry-picked onto main after v1.28.0): RET-18 P1b (#823). Owner: "i think dapat meron". Event leads get **PawSport: All / Has / None / Can't tell**; Can't tell covers Instagram-only leads, which Shopify can't match.
+
 ## Unreleased — PawSport filter on Event leads (RET-18 P1b)
 
 Owner 2026-11-26 ("i think dapat meron"): Event leads showed a PawSport chip but could not list who has one. Plan `knowledge/tasks/2026-11-25-pawsport-data-in-coop.md`, slice P1b.
 - **Filter PawSport: All / Has · n / None · n / Can't tell · n** beside Status on `/customers/leads`. It combines with every other filter, resets the page, and the CSV and Copy buttons follow it; Status and PawSport each count over the other's choice.
 - **Decided: Can't tell, never None, when we can't know.** Shopify unread or cut off, or a lead with no usable email or mobile (Instagram-only, most booth leads) reads Can't tell. None = has an email or mobile, Shopify read in full, no holder matches. When Shopify is unread the filter is disabled ("Unavailable") and counts as All, like the Website CRM.
 - **Reuse:** the Website CRM's helpers in `src/pawsport.ts` gain an optional `matchable` argument on `pawsportState`, `pawsportMatchable` and `countPawsportStates` (the CRM view now uses it too); the page passes the read status as the Website CRM page does.
+## 2026-11-26 — Release v1.28.0: PawSport on the Website CRM, Event leads and in Ask Coop; Ask Coop reads contact status
 
-## Unreleased — Ask Coop reads PawSport and the team's contact status (RET-18 P2)
+PROD release of our own changes only (cherry-picked onto main after v1.27.2): RET-18 P1 (#815) and P2 (#817). Checked on coop-cedar-staging 2026-11-26: PawSport column + filter, drawer chips, and "unknown, not zero" answers render; staging's CRM answers every Shopify query with HTTP 502 (Ask Coop's existing `shopify_query` too), so real PawSport data could not be read there. Owner chose to release and check the data on PROD ("1 na lang"). `test/chat-flexible-tools-prompt.test.ts` is develop-only, so its budget bump is not in this release.
+
+## 2026-11-26 — Ask Coop reads PawSport and the team's contact status (RET-18 P2)
 
 Ask Coop could not answer "which PawSport holders haven't we contacted?" or "who replied this week?": the contact log (RET-17) and PawSport (P1) were page-only. Plan `knowledge/tasks/2026-11-25-pawsport-data-in-coop.md`, slice P2.
 - **One read, two tools:** a new server seam `app/api/chat/people-seam.ts` reuses the Website CRM page's reads (contact log, Same person links, PawSport holders; the log's note and author never leave it). `src/chat/contacts/status.ts` turns them into the same four columns everywhere: `contact_status`, `team_last_contacted` (PH day), `replied`, `pawsport` (yes / no / unknown).
@@ -609,7 +1574,6 @@ Ask Coop could not answer "which PawSport holders haven't we contacted?" or "who
 - **D3 identity rule:** the yes/no and the holder total ("Shopify has N PawSport holders in all") are for everyone; the passport number and pet (`pawsport_detail`) only for viewers on `EXPLORE_ALLOWED_EMAILS` (the contacts tool is allowlist-only; `list_crm_customers` adds the column only for them).
 - **Review fixes:** a draft after a filtered list takes the same filters, so per_lead row numbers and template recipients are that list's (the filter now lives in `selectLeads`); unread Same person links turn every would-be "not contacted" into unknown (contacted / replied stay); Ask Coop's PawSport read starts beside the CRM reads and has its own 12 s budget, then reads unknown with a note (the pages are unchanged); with `contacted_since`, "contacted" includes those who replied; `contacted_since` must be a real day and is refused with not_contacted / unknown; a no-match answer names every unread source.
 - **Drawer chips:** "Not contacted yet" and "PawSport holders not contacted yet". Skill topic `contacts.md`: PawSport = pet passport = raffle entry, status words, unknown is not never. Prompt budgets re-recorded (explore skill 7,724 tokens, cached Explore prompt 14,556).
-
 ## 2026-11-26 — PawSport on the Website CRM and Event leads (RET-18 P1)
 
 PawSports live only in Shopify (customer metafield `custom.pet_passport` + tags), so Coop could not say who holds one. Plan `knowledge/tasks/2026-11-25-pawsport-data-in-coop.md`.
@@ -619,6 +1583,13 @@ PawSports live only in Shopify (customer metafield `custom.pet_passport` + tags)
 - **Event leads:** a **PawSport** chip on a lead who is the same person as a holder (RET-17 `samePerson`).
 - **Unknown is never "None":** when Shopify can't be read the column says "Unavailable", the filter is disabled (and a filter chosen earlier stops applying) and the profile says "PawSport unavailable". Only each person's passport reaches the browser, never the holders' emails or phones.
 - Not in this change: Ask Coop reading PawSport (P2).
+## 2026-11-25 — Release v1.27.2: the Same person button looks like a button
+
+Owner: "di kasi mukhang button". The Same person link (Ask Coop matches table) is now a filled button with a link icon, hover and press states; a saved link shows as a green Linked chip. Was PR #780 (v1.26.16), which went stale behind v1.27.0 / v1.27.1 and is re-cut on top of main.
+
+## 2026-11-25 — Release v1.27.1: log a contact for any event lead, Has Instagram filter, Ask Coop lists as tables, "Leave a review email"
+
+PROD release of our own changes only (cherry-picked onto main after v1.27.0): RET-17 (SQL `customer_contacts_lead_keys.sql` applied on PROD by the owner 2026-11-25), the Website CRM Instagram filter / Log contact next to Name / Instagram on the profile, Ask Coop showing one-row-per-record answers as tables, and the "Leave a review email" label. Checked on coop-cedar-staging first.
 
 ## 2026-11-25 — Event leads: log a contact for any lead, status first (RET-17)
 
@@ -645,10 +1616,151 @@ Owner: "dapat meron din akong filter nung has instagram", "log contact … sa un
 - **Instagram filter** (All / Has Instagram · N / No Instagram). A customer whose booth leads or links haven't loaded yet is "unknown" and stays out of both lists, so a failed read never shows as "No Instagram" (`instagramState` in `src/customer-links.ts`, tested).
 - **Log contact** is now the column right after Name, as a labelled button, not an icon at the far right.
 - **Profile drawer** shows the clickable `@handle`, the booth sign-up (event · prize · pet) and whether it came from a Same person link or the same email or mobile.
+## 2026-11-25 — Release v1.27.0: review flags, Add product row, Reco A to D (Nichido)
+
+Promotes the Nov 25 Nichido work from staging (#796, #799, #800, #801, #802, #803, #804), cherry-picked onto main; every file identical to staging. Needs `supabase/nichido/p6_review_marks.sql` on Nichido PROD (applied before the merge). The reader flags switch `GOLDLINE_READ_MARKS` stays OFF on Production until asked (staging test: +17% read cost).
+
+## 2026-11-25 — Scan page list and Reconcile: a condensed header and filters follow the scroll
+
+Owner QA on staging: deep in a scan's Per file list, the scan's name and the Type / Status / Version filters scroll away. Now, once the full filters pass under the app header, a slim bar pins below it with the scan's name, the page count, the same three filters as compact selects (with counts) and Top. It is zero height in the flow (nothing shifts when it appears), out of the tab order while hidden, fades in 150ms, and uses the same URL-backed filters as the chips, so both always agree. Per store and Per BA views unchanged.
+
+Same on **Reconcile** (owner ask): once the Reco tiles and grid pass under the header, the bar shows the store and month, the Reco A to D letters with counts (they filter like the tiles), what the table shows with its count, and Top. One shared component, `components/analyst/sticky-bar.tsx` (`StickyBar`, `useStuckSentinel`, `TopButton`).
+
+## 2026-11-25 — Review: the Flag button shows only when it can be wanted
+
+Owner QA on staging: a Flag button on every row of the review grid is noise (Hick's law). A row's Flag button now shows only on hover, keyboard focus in the row, the row pointed at on the scan, or a phone row being edited, and always on a row that already has a flag (tinted). Hidden buttons keep their space, so the count columns don't shift. Flag page in the header is unchanged.
+
+## 2026-11-25 — Every flag with its page and row, and a per-store flag CSV (NICH-43 §3, §4)
+
+Syl (Nov 25): "if there's a flag, can I see the page and row where it was flagged and why, which store, which BA", and "export all SKUs that need flagging per store". Built as one list for both kinds of flag: the BA scorecard's checks and the review flags (reader and reviewer, #799/#801).
+
+- **`/flags/review` "Every flag, page and row"**, linked from the Flags header. One line per flag: the scan page ("Page 11 of 98" and the scan's name), the row (product and item code, or Whole page), why, who raised it (Coop check, Reader, Reviewer) with the reviewer's note, store, BA and month, and a link to open the page. Filters: store, month, source, open or closed, and search; kept in the URL.
+- **CSV** with the same filters (`/api/goldline/flag-lines-export`): pick a store for that store's file, or every store sorted by store.
+- Store, period and BA are joined live from the page's form and read header (a page's store is often set after it was flagged). A store-limited role sees only its stores, and never a review flag whose store isn't known yet.
+- Staging: 166 flags listed (the existing checks), CSV matches.
+
+## 2026-11-25 — Reader sets review flags: notes, Damage, relabelled columns, written-in rows (NICH-36, flagged off)
+
+Syl (Nov 25): flag BA notes and revisions, "Damage" written in a count, and relabelled columns with the file, page and row, without capturing the note's text. Decided with the user: the reader detects them and reviewers can add or clear flags by hand (#799). Behind `GOLDLINE_READ_MARKS=1`; **off by default, byte-identical read when off**.
+
+- **P1 anchored read (V1/V2) and Legacy read:** one optional per-row `flags` list (`note`, `damage`). It is left out on a clean row, so it costs no output there. A Damage cell is left blank, never a guessed number. In the anchored schema, `flags` comes after the counts (the row is read, then judged). The anchored read also returns a required page-level `headers_written_over`. A flagged row goes to review (confidence capped at 0.6, or 0.5 for Damage) with a plain note ("“Damage” written in a count, left blank").
+- **After a read is saved** (inline, batch poller, or a reused earlier read), the page's reader flags are replaced: Note or revision and Damage per row; Product written in for each off-template hand-written row the read already returns as `extras`; Columns changed for the page when headers were written over. Reviewer flags are never touched. A failure only logs; it never fails the read.
+- **Not covered:** the original non-P1 anchored read and the free V1/V2 read (unresolved version) are unchanged. Legacy pages are not auto-flagged Columns changed: about 96% of Legacy rows are filled as Stockroom/Drawer/Selling and #685 already files them by arithmetic, so the flag would be on nearly every Legacy page.
+- Tests pin the switch (off = no field, no prompt lines) and the schema budget (24 optional / 16 union params) for P1 + unsure + marks and for Legacy + marks.
+
+## 2026-11-25 — Add product row on the inventory review (NICH-42)
+
+Syl (Nov 25): BAs hand-write products onto the form between the printed rows (e.g. "P.Glow" under Creamy Glow), and the review had no way to count them. Decided with the user: build Add product row now.
+
+- **"Add product"** beside the row search on both review screens (one page and the batch stepper), while the page can still be committed. A picker lists the catalog (visible, not retired), opening on the product lines already on the page; search by code or name. The new row joins the page with blank counts under its printed heading, the view switches to All and focuses its first cell.
+- **Guards:** a product already on the page can't be added twice. One printed on another page of the same form version shows "Printed on page N" and a warning, because inventory is one count per store, product and period, so committing both replaces one.
+- Each added row is flagged **"Product written in"** (a review flag, `added_row`), so the reports list it with its page and row. Removing an added row clears that flag. Added rows commit with the page like printed rows; Commit all from the scan board commits what the reader read, so an added row needs the page's own Commit.
+- The batch review's saved draft now keeps added rows (`added` on a draft page); older drafts restore as before.
+
+## 2026-11-25 — Review flags: flag a row or a page on the inventory review (NICH-42)
+
+Syl (Nov 25): BAs write notes and revisions on the form, write "Damage" in Ending, relabel the printed columns, and some numbers can't be read. "Flag" them with the file, page and row, never capture the note text, and for an unreadable number flag instead of guessing. Decided with the user: these are **review flags, separate from the BA scorecard** (public.flags); they never add BA points.
+
+- **New `review_marks` table** (Nichido, `supabase/nichido/p6_review_marks.sql`, applied on Staging): one mark per page (upload), row (item code, or none for the whole page), kind and source. Kinds: Can't read the number, Note or revision, Damage written, Columns changed (page), Product written in (for Add row, later), Other. Source is the reviewer now, the reader later (NICH-36). Clearing keeps who and when; flagging again reopens. Keyed by page, not batch or store, because batches re-split and stores are set after reading; reports join them live.
+- **Flag button on every row and "Flag page"** on both review screens (one page and the batch stepper), with the flags as amber pills under the row. One dialog: pick what to look at, optional note (required for Other), clear existing flags. A flag never changes a count, never blocks commit, and works on a committed page.
+- The batch review keeps every page's flags in one provider, so stepping between pages keeps them without a reload.
+- No new "rows flagged" count on the header: this screen already uses "flag" for low-confidence rows (the navigator), so the review flags show only as the button and the pills.
+
+## 2026-11-25 — Reconcile: Reco A to D tiles and a by-SKU Reco C report (NICH-43 §1, §2)
+
+Syl asked (Nov 25) to see how many lines need Reco A (retire, sell through), B (flag for accounting), C (Watsons to audit) and D (update the Nichido inventory form), and for a report of every SKU under Reco C. Decided with the user: A = Retire, sell through; B = Send to accounting; **C = both Watsons-owned boxes** (Watsons to audit + Report to Watsons, on the PO form or not); D = Add to form. Check delivery, Flag to retire and Keep stay as boxes only.
+
+- **Four Reco tiles above the notebook grid** (`RecoStrip`), each a filter like a box (`?reco=A..D`); picking C lights both Watsons boxes. A letter follows the line's own recommendation, so a sold-out line ("Restock", "Flag to retire") is in no letter (`recoLetterOf`, `summary.letters`).
+- **By SKU download** next to CSV on the every-store view: one line per product with its recommendations, store count, store codes and totals (`skuLines`, `?by=sku` on `/api/goldline/audit-export`). With Reco C picked, that is Syl's Reco C report.
+- Staging Sept 2026, every store: A 1 · B 2 · C 207 · D 0; the Reco C by-SKU file lists 114 SKUs.
+- Plan for the rest (review marks, manual flag, Add row, flag drill-down, per-store flag export): `knowledge/tasks/2026-11-25-review-marks-and-reco-reports.md`.
+
+## 2026-11-25 · v1.26.18 Commit all asks only for what Coop can't know (prod release)
+Ships #797, cherry-picked onto `main`: stray forms (store read, date read or year corrected) are filed and committed automatically, picked stores commit one-page forms too, Set aside for nearly blank pages, a Needs a date list, and tiles that say "N need a store · M need a date".
+
+## 2026-11-25 — Commit all asks only for what Coop can't know
+
+QA: after Commit all, "Nov 24 Test Run" still had 24 pages and the tile said they "need a store". Checked on Staging: most had a store, but either a misread year or no store form to commit through. Sorting only peels off forms of two or more pages, so a lone page (including one whose store was just picked in Commit all) stayed in the upload's leftover pile and never committed.
+
+- **Strays are filed automatically.** A form whose registry store was read and that has a date (the board's year correction applied, as on the cards) but isn't in a store form gets one of its own on commit (`fileFormPages` / `fileFormAction`), then commits with the rest. The confirm lists them under "Sorted into store forms on commit", noting a corrected year.
+- **Picked stores use the same path,** so a one-page form with a picked store now commits too (before, it stayed in the leftover pile).
+- **Set aside** on each Needs a store row, for a page with nothing to file (a nearly blank sheet): it leaves the review queue (`setAsidePages`). A row with no date read offers only Set aside.
+- **Needs a date** lists forms with a store but no date, to set from the board.
+- **Tiles say what is missing:** "15 pages need a store · 2 need a date" (`pageNeed`: no registry store to snap to, or no date; a page Commit all can file needs nothing).
+
+On "Nov 24 Test Run" (Staging, 24 pages left): 6 filed automatically, 15 need a store, 2 need a date, 1 mixed with another form.
+## 2026-11-25 · v1.26.17 Commit all means all (prod release)
+Ships #793, cherry-picked onto `main`: pick stores inside Commit all, a whole-upload plan, unchecked rows included by default, and tiles that say how many pages need a store.
+
+## 2026-11-25 — Commit all means all: pick stores in the confirm, whole-upload plan, tiles say why
+
+QA: after Commit all, "Nov 24 Test Run" still read Partly committed. Expected: Commit all commits every form, reviewed or not. Checked on Staging: 39 of the 43 pages left had **no store** (none read, or a code not in the store list) and 4 were San Pablo Sep 16 to 30, whose page 9 was read as **2020**, so the board split it off its batch and Commit all never offered it. The 28 "issues" are sales sheets and blank backs, set aside on purpose.
+
+- **Needs a store, inside Commit all.** Every store-less form is listed with a store search. A store is pre-filled only when the name read off the form clearly points at one registry store (rare words only, ties suggest nothing; `src/store-suggest.ts`, tested on real registry names), tagged "Suggested". Left empty, the form stays for later. On commit the picked stores are saved first (same path as Confirm store), the upload is re-read, and the new store forms commit in the same pass.
+- **The plan covers the whole upload,** found by its batches (`batchFamily`), not by how the board grouped pages, so a misread year no longer drops a form. Already-committed batches are left out of the confirm.
+- **Unchecked rows are included by default** (the box starts ticked; untick to leave them for review).
+- **Tiles say why:** "Partly committed · 39 pages need a store". A page needs a store when it is still to review in a batch with no store (`needs_store` from `listUploads`, `needsStore` per tile).
+
+## 2026-11-25 · v1.26.16 Commit all success screen, committed upload tiles (prod release)
+Ships #783, cherry-picked onto `main`: the Commit all success step survives the page refresh (with a toast receipt and Open Reconcile), and Uploads tiles show how much of a drop is committed.
+
+## 2026-11-25 — Commit all: a success screen you can see, and committed tiles
+
+QA: after Commit all on "Nov 24 Test Run" (7 forms, 27 pages went in) it "didn't feel committed". Cause: the page refresh after the last form unmounted the button (nothing left to commit) and with it the dialog, and the refresh also reset the dialog to its confirm step. So the success step never showed.
+
+- **The dialog stays mounted** (it hides only its button when nothing is left) and reads its forms when it opens, not on every refresh. Its success step lists each committed form with its rows, with **Open Reconcile** (on the month most of them count) and **Done**. Closing leaves a toast: "Committed 7 forms · N rows. Inventory and Reconcile have them now." with Open Reconcile.
+- **Uploads tiles show it.** Once any page of a drop is committed, the tile's icon becomes a ring filling with the committed share of its pages (a solid check when every page is in) and the date line says **Partly committed** or **Committed**. The count pills stay as they were.
+## 2026-11-25 · v1.26.15 Commit all in the upload's header (prod release)
+Ships #776, cherry-picked onto `main`: Commit all sits beside Delete scan on every view of a grouped upload.
+
+## 2026-11-25 — Commit all moves to the upload's header
+
+Feedback: Commit all should sit in the header, beside Delete scan, whatever the view. It was only on the Per store view. It now shows on Per file, Per store and Per BA, and always covers the whole upload: it reads the unfiltered board, so a BA or form-version filter never changes what it commits. The board's own summary is back to just the counts.
+
+## 2026-11-25 · v1.26.14 Per store board: the page row says what it is (prod release)
+Ships only #758 (staging), cherry-picked onto `main`.
+
+## 2026-11-25 — Per store board: the page row says what it is
+
+Owner asked what the 1 to 5 numbers on a form card mean. They are the five pages of the inventory form (green = in this scan, faded = missing, red ring = scanned twice), but only a hover said so. A small caption now sits above the row: "Pages received" with "2 of 5", plus "· 1 scanned twice" when a page came through twice. The row's screen-reader label matches.
+
+## 2026-11-25 · v1.26.13 Reconcile pickers, Commit all, scan toolbar (prod release)
+Ships #756 (Reconcile Store/Month pickers, All stores by default), #770 (scan zoom controls moved off the page) and #769 (Commit all on grouped uploads), cherry-picked onto `main`. No schema change.
+
+## 2026-11-25 — Grouped uploads: Commit all, with a confirmation
+
+Request: a way to commit every form of a grouped upload at once, behind a confirm. There was none (each store form committed from its own review page).
+
+- **Commit all** on a grouped upload's Per store view. The confirm lists every form it can take, by store (registry name), period, pages and rows, before anything is written:
+  - **Ready**: committed as read, with the store and period the form's own review page would open with.
+  - **Rows nobody has checked**: forms with low-confidence rows. The single-form commit makes you resolve those first, so they are left out unless you tick "Also commit these forms without checking their N low-confidence rows" (off by default).
+  - **Skipped**, with the reason: anything a single commit refuses (no store or a store not in the registry, still reading, a page uploaded twice, pages that read different stores, nothing left to commit), plus a form with edits saved in this browser, so a bulk commit never discards someone's fixes.
+  - A note counts the forms it can't take (no store yet, or pages mixed with another form): open those from the board.
+- Forms commit **one at a time** through the same `commitBatchAction` as a single form (same access, store scope, validation, BA learning and checks), so the progress bar is real and one failure doesn't stop or undo the others. The plan is re-read on the server for every form, never trusted from the browser.
+- `bulkVerdict` (src/upload-batch.ts) is the rule, unit-tested; `planCommitAllAction` / `commitAllAction` in app/uploads/actions.ts.
+## 2026-11-25 — Scan viewer: zoom controls moved off the page
+
+Feedback: the floating zoom bar (enlarge, rotate, zoom out, %, zoom in) sat on the bottom-right of the scan and covered handwriting there (totals, the page number). It is now a slim strip above the page, inside the viewer's frame, so nothing on the paper is ever covered. Same controls, same pinch/drag/click behaviour; applies to the review side pane and the enlarged view (`components/analyst/scan-page-viewer.tsx`).
+
+## 2026-11-25 — Reconcile: new Store and Month pickers, All stores by default
+
+Feedback: the two native dropdowns looked plain, and the month list was a long run of "(no forms)". Hick's law: fewer, clearer choices first.
+
+- **Store** is a searchable picker. All stores sits pinned on top and is now the **default** (user request; was the first store with a form). Next come the stores with a form this month, the ones that can be fully checked. Stores with sales only are folded behind "Show N stores with sales only" until you search, and search covers every store by name or code. A store-limited role still only sees its own stores; an unknown or out-of-scope code in the URL opens All stores.
+- **Month** is a year-at-a-glance grid with one dot per month: sales and forms, forms with no sales yet, or sales with no forms. Months with no data are shown but can't be picked. When no month has both, the picker says so. Arrow keys move across months.
+- Both views use the same month picker. `AuditResult.stores` now carries `counted`.
+
+On Staging today, no month has both: October has forms for 2 stores but no POS sales, and November 2025 to September 2026 have sales but no committed forms (about 1,377 scanned pages wait in Needs review).
+## 2026-11-25 · v1.26.12 Instagram handles open the profile (prod release)
+Ships only the Instagram links (#771), cherry-picked onto `main`.
+
+## 2026-11-25 · v1.26.12 Instagram handles open the profile (prod release)
+Ships only the Instagram links, cherry-picked onto `main`.
 
 ## 2026-11-25 — Instagram handles are clickable: open the profile to message them
 
 Owner: "walang contact in IG?" Every `@handle` in Ask Coop's tables (leads, overlap, matches) and in the Website CRM Instagram column now opens `instagram.com/<handle>` in a new tab, where the team messages them. Nothing is sent from Coop. `instagramUrl` (`src/instagram.ts`) only links a real handle (letters, digits, "." and "_", up to 30), so customer-typed text can never become another link.
+
 
 ## 2026-11-25 · GitLab staging deploys use a Vercel "staging" environment
 
@@ -672,6 +1784,9 @@ Staging and production now deploy from a GitLab pipeline (`.gitlab-ci.yml`) inst
 - **Missed deploy:** GitLab skips push pipelines when one push moves more than 4 refs. Run the pipeline on the branch from Build > Pipelines.
 - **Rollback:** remove `git` from `vercel.json`, and GitHub auto-deploys resume on the next push.
 
+## 2026-11-25 · v1.26.11 Ask Coop: Same person button right after the Name (prod hotfix)
+The owner could not find the Same person button: it was the last of 14+ columns, off-screen to the right. It now sits right after Name. Ships only #762.
+
 ## 2026-11-25 — "Same person" links: Instagram + Booth on the Website CRM table, not a merge (RET-15 Slice B)
 
 Owner: link a website customer to a booth lead from Ask Coop's matches table, and see the booth's Instagram and event beside the customer. **Decision: extra metadata, not a total merge.** The website row keeps its own name, email, orders, spend and vouchers (the CRM stays the source), so orders, spend, cohorts and repeat rate never change, and **Unlink** removes only the extra metadata. Only the person who linked can unlink (same delete-own rule as the contact log).
@@ -681,52 +1796,59 @@ Owner: link a website customer to a booth lead from Ask Coop's matches table, an
 - The booth leads are matched on the server, so their contact data never reaches the browser; only the matched Instagram, campaign, prize and pet do.
 - New table `customer_links` (`supabase/customer_links.sql`, RLS on, no policies); **not applied anywhere yet: the owner applies it**, staging first. Until then Same person says it is not set up. Data catalog updated.
 
+
+## 2026-11-25 · v1.26.10 Ask Coop matches by source + Same person links (prod release)
+Ships only the matches table layout (name first; Website CRM / Event leads columns), cherry-picked onto `main`.
+
 ## 2026-11-25 — Ask Coop matches table: name first, sides named by source
 
 Owner: the matches table read "A: name … B: Instagram". It now leads with **Name** (the website or Lazada name first, then the booth's typed name, then the handle), then **Match**, **Score**, **Why**, and each side is labelled by where it came from: **Website CRM: name / email / mobile** and **Event leads: name / Instagram / email / mobile / event** (Lazada: name / mobile). The internal "Signals" and "seen in" columns are gone from the table (the model still gets the signals). Tables whose sides are not fixed (one person, one event) say "Record 1 / Record 2" with a "from" column.
+
+## 2026-11-25 · v1.26.9 Per store board: one store picker at a time; confirmations stay on screen (prod release)
+Ships only #749 (staging), cherry-picked onto `main`.
+
+## 2026-11-25 — Per store board: one store picker at a time; confirmations stay on screen
+
+QA (Nov 25): opening "Confirm store" on a second card left the first card's picker open too, so two search boxes showed at once. The board now keeps one open picker; opening another closes the first. Also, the store-confirm confirmation landed at the very bottom of a long scan board instead of on screen: an animated (transformed) page wrapper turns `position: fixed` into "bottom of the page". `ToastStack` now renders into `<body>` through a portal, so it stays at the bottom right of the visible screen however far down the reviewer is. The Uploads page had its own copy of the same stack and now uses the shared one, so its confirmations get the same fix.
+
+## 2026-11-25 · v1.26.8 Event lead contacts: Collected from–to range (prod release)
+Ships only #746 (staging #747), cherry-picked onto `main`.
 
 ## 2026-11-25 — Event lead contacts: "Collected" is a From–To range
 
 Owner: the Collected filter picked one day only. It is now **Collected from … to …** (PH days, inclusive), with the same day list (only days that have leads); "First day" / "Last day" leave a side open, and the "to" list only offers days on or after "from". Pure `inDayRange` in `src/spin-leads-types.ts`, tested in `test/spin-leads-search.test.ts`.
 
 
+## 2026-11-25 · v1.26.7 Per store board: confirming a store says it worked (prod release)
+Ships only #741, cherry-picked onto `main`; both touched files are identical to staging. No database change.
+
+## 2026-11-25 — Per store board: confirming a store says it worked
+
+Confirming a store on a "Needs a store" card moved the card away with no word, so it looked like nothing happened. A confirmation now appears ("Store 473 · SM CITY-SAN PABLO 1 set for Gaisano Mall Digos (Sep 16 to 30, 2026)") with a Show button that filters the board to where the form went (its store, or One-off stores when it is that store's only form). The confirmation is a shared `ToastStack` with an optional action.
+
+## 2026-11-25 · v1.26.6 Voucher families (*300) and Ask Coop matches without asking (prod release)
+Ships only #742 (staging #743), cherry-picked onto `main`.
+
 ## 2026-11-25 — Voucher families: "*300" covers every ₱300-off code; Ask Coop runs matches without asking
 
 Owner asked for "the other 300 off vouchers, not just GRAND300" against booth leads and their IG. `voucher` took one exact code, so Ask Coop fell back to a general overlap and only offered name/IG matching. `voucherMatch` (one rule for the Website CRM page and Ask Coop) now takes a family with `*` ("*300" = every code ending in 300: GRAND300, ZOOMY300, WEB300, EAST300, ZMY300, STRAT300 and the one-off ones) or a comma list; regex characters stay literal. The contacts topic tells Ask Coop to run overlap AND matches in the same turn for IG questions, never ask first. Measured on PROD: 10 codes end in 300, 121 customers used one; 604 of 744 booth leads gave only an Instagram handle, so name/IG matching is the main way to link them. Tests in `test/crm-voucher-filter.test.ts`.
 
-## 2026-11-25 — Ask Coop: our own hedging rules removed (owner decision)
 
-Owner: Ask Coop's own caution got in the way ("exploratory, not a registered metric", "I won't retype them", "I checked only 20", "I don't match on similar names", consent reminders on every answer). These were Coop's prompt rules, not the model's. Removed:
-- THINK-07 / EXP-03: no "Exploratory" opener and no "Basis" paragraph (the app already labels and shows the SQL); a gap is one short line at the end, not first.
-- THINK-04 / THINK-06: answer first; a caveat only when it changes what the owner should do, one line, no boilerplate.
-- The visible footnote "Note: some figures here could not be matched to the query rows" (still logged, never shown).
-- Consent / "honour unsubscribes" notes on leads, drafts, overlap tables and CRM identity results.
-- Contacts topic: code users vs booth leads (and their IG) go to `contacts` overlap + matches with `voucher`, never `run_query` or a batch of 20; "same email or mobile only" replaced by matches (name, email and IG patterns).
-**Kept on purpose** (security and accuracy, not hedging): read-only database role, secret columns hidden, GET-only CRM, contact details only for the allowlisted emails, customer-typed text treated as data, numbers from tools and never summed in prose (EXP-04, a real wrong-total bug). Prompt stays within its cached budget.
+## 2026-11-25 — v1.26.5 Nichido: #711, #713, #714, #726, #728, #736 from staging
 
-## 2026-11-25 — Ask Coop matches: Instagram columns, and one piece of evidence scores once
+Nichido-only release cut from `main` (v1.26.4) by cherry-picking the six Nichido PRs merged to staging since v1.25.2; every touched file is identical to staging. Left out on purpose: the Ask Coop / CRM commits (not Nichido) and `supabase/product_channel_alias.sql` (Coop archive, not Nichido). Database: `supabase/nichido/batch_parent.sql` (adds `upload_batches.parent_batch_id` + partial index, additive) applied to Nichido PROD before this deploy; prod had no store-split batches yet, so no backfill was needed. All other Nichido functions and columns already match staging (the only drift is s2's pending plain `sales` columns on prod).
 
-The matches table now shows **A: Instagram** and **B: Instagram** next to email and mobile. A name inside a handle is no longer added on top of the same handle match (Karla Sy / karlasy60@ / @karla.sy scored 40 + 30 for one fact; now 40, plus any other clue such as the same pet).
+## 2026-11-25 — Uploads: one tile per upload, even after its forms are sorted
 
-## 2026-11-25 — Ask Coop matches people by name, email and IG patterns (RET-14)
+Picking a store sorts an upload into one batch per store form, and the Uploads page showed one tile per batch, so the 98-page "Nov 24 Test Run" became 10 tiles with the same name, each badged Duplicate. A batch split off now records the upload it came from (`upload_batches.parent_batch_id`, migration `supabase/nichido/batch_parent.sql`, applied to Nichido Staging; the 9 existing split groups linked to their upload). The Uploads page groups by the original upload, and its scan page, Per store view, delete and delete preview cover every group split off it. Checked on staging data: one tile, 98 pages (70 to review, 28 issues).
 
-Owner: "match by name and IG words or letters, or in the email". `contacts` mode matches gains two pattern clues: **same letters in an email or IG handle** (40: `karlasy60@gmail.com` and `@karla.sy` both read `karlasy`) and **a name written inside the other's email or handle** (30: "Karla Sy" in `karlasy60@`). Booth leads now bring their typed **name** into matching (it was ignored). Rules kept: only same email or mobile is "confirmed"; a clue never counts twice with an exact email or IG; handles under 5 letters and one-word or 2-letter names never match; new blocks are capped like the others. `voucher` now also scopes matches (website side = that code's users). Weights are starting points (`WEIGHTS` in `src/chat/contacts/match.ts`) for the owner to tune on labelled pairs. Tests `test/chat-contacts-match-handles.test.ts`.
+## 2026-11-25 · Restock run: decisions on the right edge, roomier numbers
 
-## 2026-11-25 — Ask Coop: which code users are also booth leads, with their Instagram (RET-14)
+Review: the run table had empty space right of the Approve / Edit / Reject buttons while the data columns felt cramped. The Decision column now hugs its content and sits flush right (actions right-aligned), and the spare width goes to the product name and the gaps between the number columns. The "Warehouse short" chip on lines still to decide moved out of the Decision cell: a warning icon now sits before the Send number it explains (tooltip: Coop's number before the cap), so every row has the same compact actions. Covered lines keep a single chip ("Covered" or "Warehouse short"), with the detail in its tooltip. "Check data first" reasons still wrap, capped at 18rem. Checked at 1440px (longest product names fit except the very longest) and 390px.
 
-Owner asked "are the GRAND300 customers also in the event leads, and can we merge their IG?". Ask Coop answered with the overlap of ALL website customers and booth leads (10 people) and could not show any Instagram: the `contacts` overlap had no code filter and its table had no Instagram column. Now `contacts` mode overlap takes `voucher` (website side = customers who used that code on any order, the same `voucherMatch` as the Website CRM page), and the people table carries **Instagram (booth)**, the handle the lead typed (`UnifiedContact.instagram`, booth only). "Merge" stays read-only: the handle shows next to the website record; nothing is written. Also confirmed: GRAND300 orders total ₱0.00 (the ₱300 covers the whole order), so "Spent ₱0" on those buyers is right, not a gap. Tests `test/chat-contacts-voucher-overlap.test.ts`.
+## 2026-11-25 — Picking a store no longer fails on an impossible period date
 
-## 2026-11-25 — Ask Coop tables page 10 rows at a time
-
-Owner: 67 GRAND300 customers in one chat table is too much to read. A chat table over 10 rows now shows 10 per page with **Prev / Next** and "11–20 of 67" (`TABLE_PAGE_ROWS` in `components/analyst/chat-blocks.tsx`). Copy emails, Copy mobiles and Download CSV still take every row; the total row stays on every page because it sums all rows. Saved reports render tables the same way.
-
-## 2026-11-25 — Ask Coop reads website orders again: CRM response cap 4 MB → 16 MB
-
-PROD `/api/orders` reached 4,026,463 bytes on 2026-11-25 (every order carries its raw Shopify payload), over Ask Coop's 4,000,000-byte cap per CRM response (`CRM_LIMITS.maxResponseBytes`). Every answer that reads website orders failed with "the website CRM sent more data than Ask Coop reads at once": customer lists (GRAND300 buyers), order lists, the Website row of the channel report. The Website CRM page was unaffected (its reader has no cap). Cap raised to 16 MB (about 4x headroom, the read takes about 1.2 s). **Decision:** raise now; when orders near the new cap, page `/api/orders` with `cursor` + `fields` the way the Business Health Report already does, instead of raising it again.
-
-## 2026-11-25 — Ask Coop lists the customers who used a discount code (RET-14)
-
-Owner asked "who are the customers who ordered and used the voucher GRAND300" and Ask Coop answered with counts only: `crm_query` counts discount uses but returns no customers, and `list_crm_customers` had no code filter. `list_crm_customers` now takes `voucher` (a code used on ANY order, `any`, `none`, or `""`), the same `voucherMatch` as the Website CRM page's Voucher filter, so the answer is the customer list with name and email. No new tool (the count stays at the ceiling); the tool text routes "customers who used a code" to it. Tests `test/chat-crm-voucher.test.ts`.
+Picking a store on the per-store board failed with "upload_batches update failed: date/time field value out of range: 2026-09-31". Picking a store re-sorts every form in the upload and saves each one's period; a BA who wrote "Sept 16 to 31" gives an end of September 31, which the database refuses, so the whole step stopped (39 pages under review on staging carry such an end date). Batch periods are now stored safely (`storableDate`): an end day past the month's last becomes the last day (Sept 31 -> Sept 30), anything else unusable is left blank for the reviewer.
 
 ## 2026-11-25 · Overview (Nichido): every card opens its detail
 
@@ -739,6 +1861,14 @@ Owner asked for the Overview's components to be clickable and lead to the right 
 
 Hover (`GL_CARD_LINK` / `GL_CARD_CUE` in `src/goldline-ui.ts`): kept small because it's seen many times a day. The border warms to the accent, the card tints 4% and lifts 2px with a soft shadow, and the cue turns accent with its chevron sliding 2px; press scales to 0.99. 200ms on a strong ease-out (100ms on press). Category rows tint, brighten their bar and slide their chevron. Reduced motion keeps the color changes and drops the lift, slide and scale; Tailwind v4 only applies hover on devices that can hover. Checked in dark at 1440px and 390px, and that each destination lands filtered or sorted.
 
+## 2026-11-25 — Reconcile: the notebook grid, what's missing, and a notice for a month without sales
+
+Built from the mock the owner picked (`MobilePOS/Reconcile_Grid_Mock.html`). On By store and By product:
+- **The eight recommendations sit in Justin's notebook layout:** a 2 × 4 grid, rows On the PO / Not on the PO, columns Sold + counted · Sold, not counted · Counted, no sale · Neither. Each box shows its count, recommendation and who acts; boxes that need a step are tinted, empty ones fade but stay clickable, hover or focus explains a box. It replaces the tiles and chips and is the page's only filter.
+- **W I P letters** (green yes, struck grey no, dashed not known) label the columns, so no legend line is needed; the legend and the YYX tip moved into a "How to read this" (?) popover.
+- **"Can't tell yet" is broken down by what's missing** ("Blank on the form 12 · Open the scan", "Page not uploaded 6 · Upload the page", "No Watsons SKU linked · Link SKUs"). A reason filters the lines (`why=` in the URL and the CSV); on By product it opens those lines across All stores. Counts come from the summary over every line, so All stores' paging doesn't change them.
+- **A month without Watsons sales** shows "Nothing to recommend for Oct 2026 yet" with Upload POS sales and the nearest month that can be judged, instead of a grid of zeros.
+
 ## 2026-11-25 · Orders and Restock: shorter copy, more room to breathe
 
 Review: Orders opened with a four-line paragraph, the Restock run with a long sentence, and both felt cramped and dated. Goal: say less, space it out, lower eye strain (aesthetic-usability). Decisions:
@@ -749,6 +1879,58 @@ Review: Orders opened with a four-line paragraph, the Restock run with a long se
 - **Shared.** Page padding and section gaps grew (gap 8, py 8 to 10, px up to 10); table cells use px 6 and py 3.5 to 4; Restock tabs are spaced a little wider (all three tabs). Orders day page got the same spacing for consistency.
 
 Checked in dark and light at 1440px and 390px (no sideways page scroll), with real Staging data and a forced empty state.
+
+## 2026-11-25 · v1.26.4 Ask Coop: our own hedging rules removed (prod release)
+Ships only #737 (staging #738), cherry-picked onto `main`.
+
+## 2026-11-25 — Ask Coop: our own hedging rules removed (owner decision)
+
+Owner: Ask Coop's own caution got in the way ("exploratory, not a registered metric", "I won't retype them", "I checked only 20", "I don't match on similar names", consent reminders on every answer). These were Coop's prompt rules, not the model's. Removed:
+- THINK-07 / EXP-03: no "Exploratory" opener and no "Basis" paragraph (the app already labels and shows the SQL); a gap is one short line at the end, not first.
+- THINK-04 / THINK-06: answer first; a caveat only when it changes what the owner should do, one line, no boilerplate.
+- The visible footnote "Note: some figures here could not be matched to the query rows" (still logged, never shown).
+- Consent / "honour unsubscribes" notes on leads, drafts, overlap tables and CRM identity results.
+- Contacts topic: code users vs booth leads (and their IG) go to `contacts` overlap + matches with `voucher`, never `run_query` or a batch of 20; "same email or mobile only" replaced by matches (name, email and IG patterns).
+**Kept on purpose** (security and accuracy, not hedging): read-only database role, secret columns hidden, GET-only CRM, contact details only for the allowlisted emails, customer-typed text treated as data, numbers from tools and never summed in prose (EXP-04, a real wrong-total bug). Prompt stays within its cached budget.
+
+
+## 2026-11-25 — Ask Coop matches: Instagram columns, and one piece of evidence scores once
+
+The matches table now shows **A: Instagram** and **B: Instagram** next to email and mobile. A name inside a handle is no longer added on top of the same handle match (Karla Sy / karlasy60@ / @karla.sy scored 40 + 30 for one fact; now 40, plus any other clue such as the same pet).
+
+
+## 2026-11-25 — Ask Coop matches people by name, email and IG patterns (RET-14)
+
+Owner: "match by name and IG words or letters, or in the email". `contacts` mode matches gains two pattern clues: **same letters in an email or IG handle** (40: `karlasy60@gmail.com` and `@karla.sy` both read `karlasy`) and **a name written inside the other's email or handle** (30: "Karla Sy" in `karlasy60@`). Booth leads now bring their typed **name** into matching (it was ignored). Rules kept: only same email or mobile is "confirmed"; a clue never counts twice with an exact email or IG; handles under 5 letters and one-word or 2-letter names never match; new blocks are capped like the others. `voucher` now also scopes matches (website side = that code's users). Weights are starting points (`WEIGHTS` in `src/chat/contacts/match.ts`) for the owner to tune on labelled pairs. Tests `test/chat-contacts-match-handles.test.ts`.
+
+
+## 2026-11-25 · v1.26.3 Ask Coop: code users who are also booth leads, with their Instagram (prod release)
+Ships only #729 (staging #730), cherry-picked onto `main`.
+
+## 2026-11-25 — Ask Coop: which code users are also booth leads, with their Instagram (RET-14)
+
+Owner asked "are the GRAND300 customers also in the event leads, and can we merge their IG?". Ask Coop answered with the overlap of ALL website customers and booth leads (10 people) and could not show any Instagram: the `contacts` overlap had no code filter and its table had no Instagram column. Now `contacts` mode overlap takes `voucher` (website side = customers who used that code on any order, the same `voucherMatch` as the Website CRM page), and the people table carries **Instagram (booth)**, the handle the lead typed (`UnifiedContact.instagram`, booth only). "Merge" stays read-only: the handle shows next to the website record; nothing is written. Also confirmed: GRAND300 orders total ₱0.00 (the ₱300 covers the whole order), so "Spent ₱0" on those buyers is right, not a gap. Tests `test/chat-contacts-voucher-overlap.test.ts`.
+
+
+## 2026-11-25 — Ask Coop tables page 10 rows at a time
+
+Owner: 67 GRAND300 customers in one chat table is too much to read. A chat table over 10 rows now shows 10 per page with **Prev / Next** and "11–20 of 67" (`TABLE_PAGE_ROWS` in `components/analyst/chat-blocks.tsx`). Copy emails, Copy mobiles and Download CSV still take every row; the total row stays on every page because it sums all rows. Saved reports render tables the same way.
+
+
+## 2026-11-25 · v1.26.2 Ask Coop: website orders readable again (prod hotfix)
+Ships only #719 (CRM response cap 4 MB → 16 MB), cherry-picked onto `main`.
+
+## 2026-11-25 — Ask Coop reads website orders again: CRM response cap 4 MB → 16 MB
+
+PROD `/api/orders` reached 4,026,463 bytes on 2026-11-25 (every order carries its raw Shopify payload), over Ask Coop's 4,000,000-byte cap per CRM response (`CRM_LIMITS.maxResponseBytes`). Every answer that reads website orders failed with "the website CRM sent more data than Ask Coop reads at once": customer lists (GRAND300 buyers), order lists, the Website row of the channel report. The Website CRM page was unaffected (its reader has no cap). Cap raised to 16 MB (about 4x headroom, the read takes about 1.2 s). **Decision:** raise now; when orders near the new cap, page `/api/orders` with `cursor` + `fields` the way the Business Health Report already does, instead of raising it again.
+
+
+## 2026-11-25 — Ask Coop lists the customers who used a discount code (RET-14)
+
+Owner asked "who are the customers who ordered and used the voucher GRAND300" and Ask Coop answered with counts only: `crm_query` counts discount uses but returns no customers, and `list_crm_customers` had no code filter. `list_crm_customers` now takes `voucher` (a code used on ANY order, `any`, `none`, or `""`), the same `voucherMatch` as the Website CRM page's Voucher filter, so the answer is the customer list with name and email. No new tool (the count stays at the ceiling); the tool text routes "customers who used a code" to it. Tests `test/chat-crm-voucher.test.ts`.
+
+## 2026-11-25 · v1.26.1 Customers: Voucher filter and voucher search (prod release)
+Ships only RET-14 (staging #710, develop #709), cherry-picked onto `main`. No other staging change rides along.
 
 ## 2026-11-25 — Website CRM: Voucher filter and voucher search on the Customers tab (RET-14)
 
@@ -766,6 +1948,55 @@ Nichido shipped to prod on Nov 24 as two releases on `main`. Production is now *
 **First real scans on prod (Nov 24):** three scans, 163 pages, 125 read, 38 set aside (blanks and sales sheets), 0 failed. A 4-page test read the same as Staging, number for number.
 
 **Still open:** `s2` (drop the plain sales columns and the backup) about a week after the redirect; Shopee keys and worker on coop-cedar; the coop-brand-os redirect; stock email links.
+
+## 2026-11-25 · v1.26.0 Customers: last contacted, profile, CRM parity, cohorts, vouchers used (prod release)
+Ships, on top of `main` (v1.25.2), only our own customer work from staging, cherry-picked (no merge of staging). Supersedes the unreleased v1.24.0 entry (PR #657, never merged; renumbered after main moved to v1.25.2):
+- last contacted per customer (RET-07 7A), Instagram / Facebook / Viber channels (7B), membership emails as contacts (7C);
+- the customer profile drawer and timeline (RET-08 8B + 8C);
+- Website CRM parity with the storefront admin CRM (RET-09 8A);
+- rule-based cohorts and Ask Coop cohort drafts (RET-10 9A + 9B);
+- Vouchers used column + profile tile; Tier / To Platinum / Spend (year) hidden from the table (RET-11 8D);
+- cohort field "Used code (any order)", built-in "Birthday voucher not used", spin voucher winners with no website order (RET-12, RET-13);
+- Ask Coop with an org-scoped Anthropic key (`ANTHROPIC_WORKSPACE_ID`).
+
+Nothing else from staging rides along: no uploads, Goldline or CI changes. **Decision (owner, 2026-11-23):** a PROD release carries only our own changes, cherry-picked.
+
+**Done on PROD before this release (owner, 2026-11-25):** `supabase/customer_contacts.sql` (includes the 7B channels) and `supabase/customer_cohorts.sql` applied; `ANTHROPIC_WORKSPACE_ID` set in Vercel Production. The CRM's `GET /api/membership-events` 404 is still handled (membership emails left out with a note).
+
+## 2026-11-25 · v1.25.2 Nichido: PO form tiles, uploads search, name-then-file fix
+
+Release on `main` cut from v1.25.1 with four staging PRs, picked as is (the three files they touch were identical on prod and staging beforehand, so nothing else rides along). **No SQL:** Nichido prod already has `po_forms` and the `audit_counts` with shelf counts from the Nov 24 cutover (checked read-only: 3 functions, one active PO form with 243 products).
+
+- **#702** PO form page: product lines fold, lines with something to decide first, more whitespace.
+- **#705** PO form lines as tiles (ring + share on the form + what needs a look); a tile opens its products in a side panel.
+- **#706** Uploads: search in the Files header, matching the upload's given name as well as the file name.
+- **#707** Uploads: a file picked after typing the upload's name was dropped (live `FileList` cleared before React read it).
+
+## 2026-11-24 · v1.25.1 Nichido: page check room, accessories commit, Form pages strip, kept-row ring
+
+Prod hotfix after the first real scans on coop-cedar: the page check's 2,000-token room, plus #697, #698 and #699 from staging (entries below). No SQL.
+
+## 2026-11-24 — Page 4 can be committed: accessories save under their own product codes
+
+The form prints accessories under shared price codes (five "ACCS 288", three "ACCS 150", four "ACCS 125"), and inventory keeps one count per item code, so committing a page 4 read against the printed form failed ("ON CONFLICT DO UPDATE command cannot affect row a second time"; a store batch with page 4 was refused). At commit, page and batch, each printed accessory line now saves under the product code named in it ("Stippling Brush #185" -> ACCS185; Belt Bag -> ACCSBELTBAG), paired in printed order: 19 of 19 on every form version, prices agree. Everything else keeps its code. If two rows would still share a code, the commit stops with a message naming the rows. The review still shows the printed code. Verified with a throwaway copy of a V1 page 4 committed through the app to a made-up store: 68 rows saved, 19 accessories under their own codes; test data removed.
+## 2026-11-24 — Back keeps your place: a ring instead of the left rail
+
+- The row or tile you come back to is no longer marked with a 3px accent rail on its left
+  edge (read as a template tell). Tiles (Uploads groups, scan board cards, Flags BAs) now get a
+  ring that settles around the whole card: a soft halo contracts onto a 1px primary ring in
+  320ms, holds, then fades over 900ms. Table and list rows get a light tint and a hairline
+  inset ring, kept inside the row so a clipped list never cuts it.
+- Reduced motion drops the settle; the mark just appears and fades.
+- The Uploads group tile shows its focus ring only for keyboard focus, so the focus the return
+  trip puts on the tile's link no longer leaves a second ring behind.
+
+## 2026-11-24 — Uploads: the Form pages strip only shows for one store's form
+
+The Form pages (1 to 5) strip is for a single store's form. A big scan read its pages out of order, so until a page number restart turned up it showed a partial "1 ✓ … 5 ✓" strip. It is now decided by size up front: shown only when the upload is one scan of at most 10 pages (5 printed pages, or 10 scanned two-sided) with no restart (`isSingleFormUpload`). The forms board still covers multi-store scans.
+
+## 2026-11-24 · Page check: room for a longer answer
+
+On prod's first real scans (Nov 24), 2 of 163 pages were set aside as "doesn't look like a Nichido inventory form page" although they were normal V2 form pages; staging had read both. The page check (`classifyPage`) answers within 800 tokens, and both answers stopped at exactly 800: the cut-off reply couldn't be parsed, so the page fell back to "unknown". The limit is now 2,000. Only the rare long answer uses it, and output is billed as used. Pages set aside before this need **Re-read this page**.
 
 ## 2026-11-24 · v1.25.0 Nichido on prod: restock and orders, reconcile, the scan pipeline
 
@@ -820,6 +2051,12 @@ At the same time the **Tier**, **To Platinum** and **Spend (year)** columns come
 
 The contact list on `/customers/leads` (and each event page's lead block, same component) gains a search box: name, email, Instagram handle (with or without "@"), pet, or mobile (spaces and dashes ignored). It narrows the list, the "n of N" count and the Copy emails button together, alongside the Prize and Collected filters. **Decision:** client-side, over the leads the page already holds (no new read), with the matcher as one pure function, `matchesLeadSearch` (`src/spin-leads-types.ts`, `test/spin-leads-search.test.ts`).
 
+
+
+
+
+
+
 ## 2026-11-20 — Ask Coop drafts, suggests and reads customer cohorts (RET-10, Stage 9B)
 
 The owner describes a cohort and does not build it. A new Ask Coop tool, **`propose_crm_cohort`**, turns a sentence like "Make a cohort: Circuit Makati buyers who haven't reordered" into a group, a name and a rule over the same closed field list as the 9A builder. Code then validates the draft with the builder's own validator and counts the preview with the page's evaluator (`cohortPreview` = `matchesCohort` over `customerRows`: count, repeat rate, up to five first names). Ask Coop draws the draft as a block with **Save cohort** and **Adjust the rule**. `{suggest: true}` drafts the first-order codes with buyers that no saved cohort covers yet (`cohortSuggestions` over RET-06 `codeCohorts`), for "what cohorts should we track?". `list_crm_customers` now reads saved cohorts:
@@ -838,12 +2075,75 @@ An unknown cohort or group is refused with the valid labels before any CRM read.
 - **No skill text.** A one-line crm-tools topic addition pushed the topic to 571 estimated tokens (budget 500), so it was dropped instead of raising the budget. The tool description and every result's `say` carry the rule.
 
 Tests: `test/chat-crm-cohorts.test.ts` and `test/customer-cohorts-9b.test.ts` (invalid drafts refused in plain words with no CRM read, preview = page evaluator incl. contact conditions, duplicate label refused, no-write-path loop with an obedient model, Save writes `created_by` = viewer with origin `ask_coop`, cohort / group / not-contacted reads, unknown labels refused, drawer storage keeps a valid draft and drops a malformed one); allowlist, tool-def, loop and architecture lists updated. Checked locally (Docker Supabase, fake CRM, a scripted fake Messages API: no live model run) through the UI: the three golden questions, the Save → Cohort menu path, the suggestion card and Adjust.
-
 ## 2026-11-20 — Website CRM: rule-based customer cohorts (RET-10, Stage 9A)
 
 The Customers tab's Repeat promo / Win-back buttons become a **Cohort menu**. Built in: All customers, Repeat promo, Win-back (still listed through `inAudience`, so those lists are exactly what they were). Below them, saved cohorts grouped by their group with live counts, e.g. **Event · Circuit Makati**. **+ New cohort** opens a builder: a group (≤ 24) and a name (≤ 48), then conditions that must all hold, over a closed field list shown by plain labels (first-order code, first order date, orders, days since last order, lifetime spend, membership-year spend, tier, days since last contacted, times contacted, email consent). The builder previews the rule as a sentence ("First order used code CIRCUIT10, and has exactly 1 order"), the count and the repeat buyer rate against the 25% target. Choosing a cohort shows a bar with the rule, the count, the rate vs target and who saved it. A **Cohorts** column (desktop and phone cards) and the profile drawer show each customer's labels, with the matching rule on hover. New table `customer_cohorts` (`supabase/customer_cohorts.sql`, run by hand, staging first); until it runs, saved cohorts read "Unavailable here" and the built-ins keep working.
 
 **Decisions.** A cohort is a label plus a rule, never a member list: members recompute on every render and nobody tags a customer by hand (owner, 2026-11-12: "the concept of tags, not actual tags"). The `key:value` idea stays under the hood as `group_name` + `name` columns (unique case-insensitively); users never see codes or field names, only "Group · Name" and sentences (owner: `event:circuit-makati` is "too cody"). Rules are AND-only for now, stored as `{all: [...]}` so OR groups can be added later without rewriting rows. ONE validator (`readCohortRule`) and ONE evaluator (`matchesCohort`) live in `src/crm-compute.ts` next to `inAudience`, so the builder preview, the page and Stage 9B's Ask Coop tool cannot disagree; a test pins the built-ins' rule form to `inAudience`. Null-safe: a never-ordered customer matches no order-based condition (neither "used code X" nor "did not use code X"); never contacted counts as "not contacted in N+ days" for any N; an unread contact source matches no contact condition (unknown, never "never"). The server re-validates every save, and a stored rule that no longer validates is skipped on read (matches nobody, never everybody). `createCohort` is the one save path for the builder and 9B's chat Save button, built to `knowledge/best-practices/chat-proposed-writes.md`: the author is the session email, never the payload; a duplicate label (23505) with the same rule and author returns "Already saved" with the existing id (a double click or retry), anything else is "A cohort named … already exists", never an overwrite. Only the creator edits or deletes (filtered by id AND `created_by`). `customerRows` gains `daysSinceLastContact` for the evaluator. Plan: `knowledge/tasks/2026-11-12-customer-cohorts-stage9.md`.
+## 2026-11-12 — Website CRM: everything the storefront admin's CRM page does (RET-09, slice 8A)
+
+The owner wants the team to use one place, so Coop's Website CRM page now does everything Vince's `zoomyforpets.com/admin/crm` does (read from its `origin/main`), with Coop's rules where they differ. Plan: `knowledge/tasks/2026-11-12-customer-profile-stage8.md` (8A); story RET-09.
+
+- **Decision: one view, with tabs (owner).** Customers · Abandoned checkouts · Orders · Pet birthdays, each with its count; Customers opens first. "Cart recovery" is now "Abandoned checkouts", and that tab carries its own cart-recovery tiles, filters, schedule line and table.
+- **Parity, every table:** sortable column headers (`aria-sort`, nulls last whichever way, Vince's first-click direction), 10 / 25 / 50 rows per page, Clear filters, and a CSV that starts with Vince's summary header (as-of PH time, the active filters, counts). An ⓘ hint on every stat tile (`Metric` gains `hint`), Vince's copy reworded where Coop differs.
+- **Abandoned checkouts:** Items (the line-item count, projected from the Worker's `lineItems`; no item detail leaves the server), a 3-dot Email → Shipping → Payment stepper, reminders "n of N" + last sent, RETURN30, popovers explaining Progress and Status, and **Copy link on every cart that has a recovery link**, converted too, as Vince does. Default order: newest abandoned first.
+- **Schedule lines from the CRM, never invented.** `projectMetrics` keeps `reminderStepCount`, `reminderSteps`, `remindersEnabled`, `reviewAfterMinutes`, `reviewEmailsEnabled` when the Worker sends them. "Reminder: sent 1 hour after abandonment · paused" and "Review email: sent 7 days after fulfillment" read them; a field the Worker does not send hides its line, and "n of N" falls back to the plain count (Vince defaults N to 3; PROD's real N is 1, so a default would be wrong). The profile drawer's checkouts read "n of N" too.
+- **Orders:** Fulfilled, Review sent and Reviewed columns; default newest placed first. **Customers:** Member since and To Platinum (bar + pesos left for Gold, Qualified for Platinum; sorted Gold by spend, then Platinum, guests last), a tier explainer.
+- **Decision: one sort model on Customers.** The header sort is the order; 7A's Sort select is a shortcut that writes the same state ("Haven't contacted longest" = Last contacted ascending, "Most contacted" = times contacted descending, both proven equal to 7A's comparators in tests). A header click shows "By column" in the select; Default restores the list order (an audience preset's own order).
+- **Pet birthdays tab:** one row per customer with a pet, birthday, next birthday in PH days, this year's voucher Sent / Upcoming / Passed (`petBirthdayStatus`, the profile's rule) with the send time on hover, a status filter and an explainer. **Not ported:** Vince's "primary" tag (Coop's projection carries one pet per customer, not `pet_profiles`), the voucher code on hover (the code never reaches the page, by RET-03 design), and his Due / Scheduled split (it needs the CRM's `birthdayLeadDays`, not projected).
+- **Coop's rules over Vince's:** the Orders CSV's paid revenue excludes Shopify test orders and says how many are listed (Vince's counts them). No CSV carries a recovery link or a voucher code; Ask Coop never sees either.
+- Pure parts in `src/crm-table.ts` (`test/crm-table.test.ts`, 20 tests) and the projection tests in `test/crm-project.test.ts`. Vince's `/admin/crm` is untouched.
+- **Not yet:** sorting on phones (the cards have no headers), Vince's 5-rows option.
+## 2026-11-12 — Customers: CRM membership emails count as contacts (RET-07, slice 7C)
+
+Membership emails (tier welcome, upgrade and the like) are sent by the CRM but were not in "emails sent" or "last contacted". Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (section 7C, rule R3).
+
+- **Read:** the CRM's new `GET /api/membership-events` (read token allowed; `{membershipEvents: [{id, email, shopifyCustomerId, tier, event, sentAt}]}`, newest first, at most 2,000). `projectMembershipEvent` keeps email, tier, event and sentAt. Page: `getCrmMembershipEvents` (`src/crm-data.ts`, cached like the voucher ledger); Ask Coop: client allowlist id `membershipEvents` (a customer list now makes 6 GETs, still under the per-turn cap of 8).
+- **Count:** `contactTally` adds `membership` (1 per email, its `sentAt` can be Last contacted · "Membership email"), inside emails sent. The profile timeline lists each one under Emails with its tier and event, so the timeline still sums to Times contacted. Ask Coop's `emails_sent` method names five kinds; audience lists add a `membership_emails` column.
+- **Decision: a 404 is "not live yet", not "unknown".** The route ships in the CRM repo separately. Under R3 alone, an old CRM answering 404 would blank emails sent and last contacted for every customer until the CRM deploy. So `readMembershipEvents` (`src/crm-project.ts`) returns a typed result: `{live: true, events}`; `{live: false}` on a 404 = membership emails left out of the counts, everything else stays known, with the note "Membership emails are not counted yet: the CRM route is not live." (Ask Coop result note; profile timeline line; `membership_emails` blank, not 0); `null` on any other failure (5xx, 401, network, a body with no list) = unknown per R3. Pinned by `test/crm-membership-emails.test.ts`.
+- **Rollout:** merge only after the CRM route is live on PROD. The 404 handling keeps an earlier merge safe, but until then the counts quietly leave membership emails out, which the owner should not have to remember.
+- **Not yet:** the Customers table itself shows no "not counted yet" note (it lives in the profile and Ask Coop) to keep this slice off the table code 8A is changing.
+
+## 2026-11-12 — Website CRM: customer profile drawer and communication timeline (RET-08, slices 8B + 8C)
+
+The owner wanted to pick one customer and see their details, orders and every contact we made with them, as in Klaviyo, without opening four tables.
+
+- **Decision: a drawer over the page, not a new page.** The list, search and filters stay where they were. `?customer=<Shopify customer id>` is written with the native History API (Next 16 syncs it with `useSearchParams`, no server round trip), so a refresh reopens the profile and Back, Escape or × closes it. Full screen on phones.
+- **Opens from:** a name or email on Customers, an email on Cart recovery (opens on Abandoned checkouts), an order number or email on Orders (opens on Orders with that order expanded). A cart or order with no matching customer stays plain text.
+- **Decision: no new fetch, one compute.** The profile is built in the browser from the lists the page already reads. Its header and stat strip are the Customers tab row (`customerRows`), the audience chips are `inAudience` (the presets' and Ask Coop's rule), and a source that did not answer reads "unknown", never 0 or "never".
+- **Timeline (`customerTimeline`, `src/crm-compute.ts`):** account created, orders placed and fulfilled, review requests and reviews, abandoned checkouts (value, progress, Active / Recovered / Converted), cart reminders, win-back, birthday vouchers and manual contacts, newest first, with filter chips All · Orders · Abandoned checkouts · Emails · Manual. **Its contact events use 7A's `ContactKind` and `contactTally`'s matching**, so the newest contact is Last contacted and the contact counts add up to Times contacted (pinned by `test/crm-customer-timeline.test.ts`).
+- **Limits shown, never hidden:** cart reminders are one event "Cart reminder ×N" with the last date only, because the CRM keeps only that date. A test order is listed with a "test" tag and counted nowhere, its review request included.
+- **Copy recovery link** comes to Coop on the page only, and only while a checkout is open (never in Ask Coop or a CSV). Log contact reuses the existing dialog; the new contact appears at the top of the timeline after the refresh. Nothing sends.
+- **Not yet:** the checkout list carries no line items, so abandoned checkouts show value and progress but no item list; reminders read "n sent" until 8A brings the reminder step count ("n of N"). Pet birthdays tab, sortable headers and Member since / To Platinum on the list stay in 8A.
+## 2026-11-12 — Customers: Instagram, Facebook and Viber are their own contact channels (RET-07, slice 7B)
+
+Instagram, Facebook and Viber messages were all logged as "DM", so "last contacted" could not say which app the team used. Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (section 7B, rule R6).
+
+- **Decision: new channels, keep `dm` (R6).** `CONTACT_CHANNELS` (`src/customer-contacts.ts`) is now `instagram`, `facebook`, `viber` (listed first in the Log contact dialog: the most used), then `dm`, `sms`, `call`, `email`, `other`. `dm` stays, relabelled "DM (other app)", so rows logged before 7B stay valid and read fine. `tiktok` or any other unknown channel is still refused. The 7A tally keeps each new channel as its own last-contact kind (Last contacted · Instagram), not "other". The dialog renders from the list, so it needed no change.
+- **DB check:** `supabase/customer_contacts.sql` has the wider check for fresh installs plus an idempotent drop/re-add of `customer_contacts_channel_check` (the name Postgres gives an inline column check: `<table>_<column>_check`). The same ALTER is standalone in `supabase/customer_contacts_channels_7b.sql`.
+- **Rollout order: SQL first.** Run `supabase/customer_contacts_channels_7b.sql` on Staging, then PROD, BEFORE deploying this code. Deployed without it, picking Instagram fails the old check (Postgres 23514 on `customer_contacts_channel_check`); the action then says "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql)" instead of a generic failure, and saves nothing.
+- **Ask Coop:** the `manual_contacts` method text lists the new channels. Data catalog `customer_contacts` channel values updated.
+- Tests: `test/customer-contacts.test.ts` (S7B: accept the three, refuse `tiktok`, labels, old `dm` rows, tally kinds, the 23514 message, the two SQL files).
+
+## 2026-11-12 — Ask Coop: works with an org-scoped Anthropic key (ANTHROPIC_WORKSPACE_ID)
+
+The owner's new Anthropic key was created at organization level, not inside a workspace. Anthropic answers every call made with such a key with 400 "This API key is not scoped to a workspace" unless the request names the workspace. Ask Coop sent only the key, so the chat failed with it.
+
+- **Decision:** keep the key and name the workspace, rather than ask for a workspace-scoped key. New optional env var `ANTHROPIC_WORKSPACE_ID`; when set, Ask Coop's Claude client sends it as the `anthropic-workspace-id` header (`src/chat/anthropic-client.ts`). It's the same rule Goldline already uses (`GOLDLINE_ANTHROPIC_WORKSPACE_ID`). Unset changes nothing, so a workspace-scoped key keeps working as before.
+- `/api/chat/health` reports whether it is set, never its value. `.env.example` now documents `ANTHROPIC_API_KEY` and `ANTHROPIC_WORKSPACE_ID`.
+- **To roll out:** set `ANTHROPIC_WORKSPACE_ID` next to the key in Vercel (Staging, then Production) and redeploy.
+
+## 2026-11-12 — Customers: last contacted per customer, on the page and in Ask Coop (RET-07, slice 7A)
+
+Syl asked (2026-11-10) to see when each customer was last contacted, and the staging check (2026-11-11) found Ask Coop could not answer "who did we contact most" or "who haven't we talked to longest": the contact columns were only on the repeat-promo and win-back lists, and the tally kept no dates. Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (rules R1 to R7).
+
+- **Decision: one code path.** `contactTally` (`src/crm-compute.ts`) now keeps the newest dated contact per email (`lastAt`, `lastKind`: cart reminder, win-back, review request, birthday voucher, or the manual log's channel), and `customerRows` turns it into `lastContactedAt` / `lastContactKind` / `lastContactKnown`. The Customers tab and `list_crm_customers` both read it, and share the sort comparators (`compareLastContacted`, `compareTimesContacted`).
+- **Decision: unknown is not never (R3).** If a CRM list (checkouts, birthday vouchers) or the contact log was not read, last contacted is "unknown" for every row, never "never". "Never" (R2) only shows when every source was read and there is no contact. A test-order review request never counts (R4), and a date that does not parse still counts the contact but never dates it.
+- **Ask Coop:** every customer list (`group_by none`) now carries `emails_sent`, `manual_contacts`, `times_contacted`, `last_contacted` (PH day) and `last_contact_kind` ("never" / "unknown" spelled out), not only audiences. That costs two more CRM GETs (checkouts, birthday vouchers; 5 in total, under the cap of 8). Group counts still read 3. New sorts: `contacted_desc` and `last_contacted_asc` (R5: never contacted first, then the oldest contact; unknown rows last). Audiences keep their forced last-order order. The per-source breakdown (reminders, win-back, …) stays on audiences only, so the plain list does not get too wide.
+- **The chat seam for the manual log** (`getManualContactEmails`) now passes each contact's `channel` and `contactedAt`. It still never passes the note or the author.
+- **Customers tab:** a Last contacted column (PH date, kind underneath), a Sort control (Default / Haven't contacted longest / Most contacted), a Last contacted line on the mobile card, and "Last contacted (PH)" + "Last contact kind" in the CSV.
+- **Trade-off:** membership emails are not counted yet (slice 7C needs a CRM route). Instagram, Facebook and Viber are still logged as "DM" until slice 7B.
+- Tests: `test/crm-last-contacted.test.ts` (tally, never vs unknown, the two sorts, the chat columns). The pinned expectations in `crm-outreach-lists`, `chat-crm-tools`, `chat-crm-tools-attack` and `customer-contacts` were updated on purpose (plain lists now read the tally).
 
 ## 2026-11-19 — CI: one-way mirror to GitLab
 
@@ -877,72 +2177,42 @@ Builds on the Phase 0 template model; still pure and additive, nothing wired int
 
 Plan: `knowledge/tasks/2026-11-12-template-anchored-extraction.md`. First step toward reading inventory forms by filling a fixed template instead of re-transcribing every row (to kill the dropped and invented rows the QA found, and cut cost). Adds the structural template model, **derived from real data, not fabricated**: `src/goldline-form-template.ts` (pure) defines `FormTemplate` (per-version column layout, plus rows typed as family-header bands or item rows, in printed order) and `buildFormTemplate`, which joins `MANIFESTS` (per-page printed order) with the catalog (`product_line` becomes a family band, `unit_price` the printed price), emitting a band wherever `product_line` changes, the same way the review grid already groups. `columnsForVersion` encodes V1 (Delivery col 4), V2 (Delivery col 1) and the Legacy 7-column deducted layout. `src/goldline-form-template-data.ts` adds the server loader `getFormTemplate(company, version, page)` (null for the page-6 sales report). Pure and additive, nothing wired into the live read yet; unit-tested (`test/goldline-form-template.test.ts`, 8 cases).
 
-## 2026-11-12 — Website CRM: everything the storefront admin's CRM page does (RET-09, slice 8A)
+## Unreleased (2026-11-16): Shopee Sync also fills Traffic and Product Overview for a loaded week
+- **Decision (owner):** Sync must do the whole weekly job, so a week never depends on the manual Monday export (Vince's run). Before, a closed week whose
+  sales days were already loaded got only Ads and SKU from Sync; Traffic and Product Overview "stayed with the Monday import", so a skipped Monday lost them
+  for good and nothing flagged it (seen on PROD for Nov 9-15).
+- `src/shopee-sync/missing-reports.ts`: `REPORT_FILES` now holds all four weekly reports. Detection, the files sent to the worker and the Done check all read it.
+  Traffic and Product Overview are stored per day (newest run wins), so they are requested until all 7 days are covered; Ads and SKU keep the
+  exact-window rule (an overlapping window is never re-requested).
+- Backend only: the card copy is unchanged for now (owner: card later). Plan: `knowledge/tasks/2026-11-16-sync-fills-all-weekly-files-plan.md`.
 
-The owner wants the team to use one place, so Coop's Website CRM page now does everything Vince's `zoomyforpets.com/admin/crm` does (read from its `origin/main`), with Coop's rules where they differ. Plan: `knowledge/tasks/2026-11-12-customer-profile-stage8.md` (8A); story RET-09.
+## v1.23.0 (2026-11-11): Website customers in Ask Coop and on the Website CRM page, plus Business Health Report Refresh sync (prod release)
+Ships, on top of `main` (staging and main have diverged by ~550 commits):
+- the customer retention and outreach work (#584 → staging #585), its two follow-up fixes (#595 → #596, #599 → #600);
+- the Business Health Report changes (#592 + #593 → staging #594).
 
-- **Decision: one view, with tabs (owner).** Customers · Abandoned checkouts · Orders · Pet birthdays, each with its count; Customers opens first. "Cart recovery" is now "Abandoned checkouts", and that tab carries its own cart-recovery tiles, filters, schedule line and table.
-- **Parity, every table:** sortable column headers (`aria-sort`, nulls last whichever way, Vince's first-click direction), 10 / 25 / 50 rows per page, Clear filters, and a CSV that starts with Vince's summary header (as-of PH time, the active filters, counts). An ⓘ hint on every stat tile (`Metric` gains `hint`), Vince's copy reworded where Coop differs.
-- **Abandoned checkouts:** Items (the line-item count, projected from the Worker's `lineItems`; no item detail leaves the server), a 3-dot Email → Shipping → Payment stepper, reminders "n of N" + last sent, RETURN30, popovers explaining Progress and Status, and **Copy link on every cart that has a recovery link**, converted too, as Vince does. Default order: newest abandoned first.
-- **Schedule lines from the CRM, never invented.** `projectMetrics` keeps `reminderStepCount`, `reminderSteps`, `remindersEnabled`, `reviewAfterMinutes`, `reviewEmailsEnabled` when the Worker sends them. "Reminder: sent 1 hour after abandonment · paused" and "Review email: sent 7 days after fulfillment" read them; a field the Worker does not send hides its line, and "n of N" falls back to the plain count (Vince defaults N to 3; PROD's real N is 1, so a default would be wrong). The profile drawer's checkouts read "n of N" too.
-- **Orders:** Fulfilled, Review sent and Reviewed columns; default newest placed first. **Customers:** Member since and To Platinum (bar + pesos left for Gold, Qualified for Platinum; sorted Gold by spend, then Platinum, guests last), a tier explainer.
-- **Decision: one sort model on Customers.** The header sort is the order; 7A's Sort select is a shortcut that writes the same state ("Haven't contacted longest" = Last contacted ascending, "Most contacted" = times contacted descending, both proven equal to 7A's comparators in tests). A header click shows "By column" in the select; Default restores the list order (an audience preset's own order).
-- **Pet birthdays tab:** one row per customer with a pet, birthday, next birthday in PH days, this year's voucher Sent / Upcoming / Passed (`petBirthdayStatus`, the profile's rule) with the send time on hover, a status filter and an explainer. **Not ported:** Vince's "primary" tag (Coop's projection carries one pet per customer, not `pet_profiles`), the voucher code on hover (the code never reaches the page, by RET-03 design), and his Due / Scheduled split (it needs the CRM's `birthdayLeadDays`, not projected).
-- **Coop's rules over Vince's:** the Orders CSV's paid revenue excludes Shopify test orders and says how many are listed (Vince's counts them). No CSV carries a recovery link or a voucher code; Ask Coop never sees either.
-- Pure parts in `src/crm-table.ts` (`test/crm-table.test.ts`, 20 tests) and the projection tests in `test/crm-project.test.ts`. Vince's `/admin/crm` is untouched.
-- **Not yet:** sorting on phones (the cards have no headers), Vince's 5-rows option.
+Nothing else from staging rides along: no uploads, review or goldline changes.
 
-## 2026-11-12 — Customers: CRM membership emails count as contacts (RET-07, slice 7C)
+**Decision: port the Ask Coop tools the customer work builds on, as-is from staging.** `crm_query`, `shopify_query`, `compare_sku` and the contacts find / overlap / draft tools were on staging but never on `main`. They are taken file for file from staging at `57f1a71`, the customer work's base (one `chore(release): port …` commit). All of them read existing PROD tables or the PROD CRM Worker and fail soft:
+- `compare_sku` logs and returns nothing if `product_channel_alias` is absent;
+- the spin-lead read is `select('*')`, so a missing `consent_at` reads as empty.
 
-Membership emails (tier welcome, upgrade and the like) are sent by the CRM but were not in "emails sent" or "last contacted". Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (section 7C, rule R3).
+What the owner gets:
+- **Ask Coop:**
+  - customers acquired per first-order month;
+  - orders per customer;
+  - the repeat buyer rate vs the 25% target, on a code-written line under the chart;
+  - repeat promo and win-back lists with times contacted (listed whole);
+  - cohorts by first-order discount code.
+- **Website CRM page:** a Repeat buyers section, a Customers tab with orders, first and last order, emails sent, manual contacts and consent, and a "Log contact" dialog.
+- **Business Health Report:** the GMV cards show bars plus the target line only; Website / Shopify sales sync on **Refresh** (admins), not on every reload.
 
-- **Read:** the CRM's new `GET /api/membership-events` (read token allowed; `{membershipEvents: [{id, email, shopifyCustomerId, tier, event, sentAt}]}`, newest first, at most 2,000). `projectMembershipEvent` keeps email, tier, event and sentAt. Page: `getCrmMembershipEvents` (`src/crm-data.ts`, cached like the voucher ledger); Ask Coop: client allowlist id `membershipEvents` (a customer list now makes 6 GETs, still under the per-turn cap of 8).
-- **Count:** `contactTally` adds `membership` (1 per email, its `sentAt` can be Last contacted · "Membership email"), inside emails sent. The profile timeline lists each one under Emails with its tier and event, so the timeline still sums to Times contacted. Ask Coop's `emails_sent` method names five kinds; audience lists add a `membership_emails` column.
-- **Decision: a 404 is "not live yet", not "unknown".** The route ships in the CRM repo separately. Under R3 alone, an old CRM answering 404 would blank emails sent and last contacted for every customer until the CRM deploy. So `readMembershipEvents` (`src/crm-project.ts`) returns a typed result: `{live: true, events}`; `{live: false}` on a 404 = membership emails left out of the counts, everything else stays known, with the note "Membership emails are not counted yet: the CRM route is not live." (Ask Coop result note; profile timeline line; `membership_emails` blank, not 0); `null` on any other failure (5xx, 401, network, a body with no list) = unknown per R3. Pinned by `test/crm-membership-emails.test.ts`.
-- **Rollout:** merge only after the CRM route is live on PROD. The 404 handling keeps an earlier merge safe, but until then the counts quietly leave membership emails out, which the owner should not have to remember.
-- **Not yet:** the Customers table itself shows no "not counted yet" note (it lives in the profile and Ask Coop) to keep this slice off the table code 8A is changing.
+PROD steps:
+- **(1) Supabase PROD (co-worker's project):** apply `supabase/customer_contacts.sql`. Until then the Manual column reads "unavailable" and "Log contact" says the log is not set up. Nothing breaks.
+- **(2) CRM Worker PROD (optional, speed only):** `npx wrangler d1 migrations apply zoomy-crm --remote --env production` (index `0012`).
+- **(3)** No env changes.
 
-## 2026-11-12 — Website CRM: customer profile drawer and communication timeline (RET-08, slices 8B + 8C)
-
-The owner wanted to pick one customer and see their details, orders and every contact we made with them, as in Klaviyo, without opening four tables.
-
-- **Decision: a drawer over the page, not a new page.** The list, search and filters stay where they were. `?customer=<Shopify customer id>` is written with the native History API (Next 16 syncs it with `useSearchParams`, no server round trip), so a refresh reopens the profile and Back, Escape or × closes it. Full screen on phones.
-- **Opens from:** a name or email on Customers, an email on Cart recovery (opens on Abandoned checkouts), an order number or email on Orders (opens on Orders with that order expanded). A cart or order with no matching customer stays plain text.
-- **Decision: no new fetch, one compute.** The profile is built in the browser from the lists the page already reads. Its header and stat strip are the Customers tab row (`customerRows`), the audience chips are `inAudience` (the presets' and Ask Coop's rule), and a source that did not answer reads "unknown", never 0 or "never".
-- **Timeline (`customerTimeline`, `src/crm-compute.ts`):** account created, orders placed and fulfilled, review requests and reviews, abandoned checkouts (value, progress, Active / Recovered / Converted), cart reminders, win-back, birthday vouchers and manual contacts, newest first, with filter chips All · Orders · Abandoned checkouts · Emails · Manual. **Its contact events use 7A's `ContactKind` and `contactTally`'s matching**, so the newest contact is Last contacted and the contact counts add up to Times contacted (pinned by `test/crm-customer-timeline.test.ts`).
-- **Limits shown, never hidden:** cart reminders are one event "Cart reminder ×N" with the last date only, because the CRM keeps only that date. A test order is listed with a "test" tag and counted nowhere, its review request included.
-- **Copy recovery link** comes to Coop on the page only, and only while a checkout is open (never in Ask Coop or a CSV). Log contact reuses the existing dialog; the new contact appears at the top of the timeline after the refresh. Nothing sends.
-- **Not yet:** the checkout list carries no line items, so abandoned checkouts show value and progress but no item list; reminders read "n sent" until 8A brings the reminder step count ("n of N"). Pet birthdays tab, sortable headers and Member since / To Platinum on the list stay in 8A.
-
-## 2026-11-12 — Customers: Instagram, Facebook and Viber are their own contact channels (RET-07, slice 7B)
-
-Instagram, Facebook and Viber messages were all logged as "DM", so "last contacted" could not say which app the team used. Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (section 7B, rule R6).
-
-- **Decision: new channels, keep `dm` (R6).** `CONTACT_CHANNELS` (`src/customer-contacts.ts`) is now `instagram`, `facebook`, `viber` (listed first in the Log contact dialog: the most used), then `dm`, `sms`, `call`, `email`, `other`. `dm` stays, relabelled "DM (other app)", so rows logged before 7B stay valid and read fine. `tiktok` or any other unknown channel is still refused. The 7A tally keeps each new channel as its own last-contact kind (Last contacted · Instagram), not "other". The dialog renders from the list, so it needed no change.
-- **DB check:** `supabase/customer_contacts.sql` has the wider check for fresh installs plus an idempotent drop/re-add of `customer_contacts_channel_check` (the name Postgres gives an inline column check: `<table>_<column>_check`). The same ALTER is standalone in `supabase/customer_contacts_channels_7b.sql`.
-- **Rollout order: SQL first.** Run `supabase/customer_contacts_channels_7b.sql` on Staging, then PROD, BEFORE deploying this code. Deployed without it, picking Instagram fails the old check (Postgres 23514 on `customer_contacts_channel_check`); the action then says "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql)" instead of a generic failure, and saves nothing.
-- **Ask Coop:** the `manual_contacts` method text lists the new channels. Data catalog `customer_contacts` channel values updated.
-- Tests: `test/customer-contacts.test.ts` (S7B: accept the three, refuse `tiktok`, labels, old `dm` rows, tally kinds, the 23514 message, the two SQL files).
-
-## 2026-11-12 — Ask Coop: works with an org-scoped Anthropic key (ANTHROPIC_WORKSPACE_ID)
-
-The owner's new Anthropic key was created at organization level, not inside a workspace. Anthropic answers every call made with such a key with 400 "This API key is not scoped to a workspace" unless the request names the workspace. Ask Coop sent only the key, so the chat failed with it.
-
-- **Decision:** keep the key and name the workspace, rather than ask for a workspace-scoped key. New optional env var `ANTHROPIC_WORKSPACE_ID`; when set, Ask Coop's Claude client sends it as the `anthropic-workspace-id` header (`src/chat/anthropic-client.ts`). It's the same rule Goldline already uses (`GOLDLINE_ANTHROPIC_WORKSPACE_ID`). Unset changes nothing, so a workspace-scoped key keeps working as before.
-- `/api/chat/health` reports whether it is set, never its value. `.env.example` now documents `ANTHROPIC_API_KEY` and `ANTHROPIC_WORKSPACE_ID`.
-- **To roll out:** set `ANTHROPIC_WORKSPACE_ID` next to the key in Vercel (Staging, then Production) and redeploy.
-
-## 2026-11-12 — Customers: last contacted per customer, on the page and in Ask Coop (RET-07, slice 7A)
-
-Syl asked (2026-11-10) to see when each customer was last contacted, and the staging check (2026-11-11) found Ask Coop could not answer "who did we contact most" or "who haven't we talked to longest": the contact columns were only on the repeat-promo and win-back lists, and the tally kept no dates. Plan: `knowledge/tasks/2026-11-11-customer-last-contacted-stage7.md` (rules R1 to R7).
-
-- **Decision: one code path.** `contactTally` (`src/crm-compute.ts`) now keeps the newest dated contact per email (`lastAt`, `lastKind`: cart reminder, win-back, review request, birthday voucher, or the manual log's channel), and `customerRows` turns it into `lastContactedAt` / `lastContactKind` / `lastContactKnown`. The Customers tab and `list_crm_customers` both read it, and share the sort comparators (`compareLastContacted`, `compareTimesContacted`).
-- **Decision: unknown is not never (R3).** If a CRM list (checkouts, birthday vouchers) or the contact log was not read, last contacted is "unknown" for every row, never "never". "Never" (R2) only shows when every source was read and there is no contact. A test-order review request never counts (R4), and a date that does not parse still counts the contact but never dates it.
-- **Ask Coop:** every customer list (`group_by none`) now carries `emails_sent`, `manual_contacts`, `times_contacted`, `last_contacted` (PH day) and `last_contact_kind` ("never" / "unknown" spelled out), not only audiences. That costs two more CRM GETs (checkouts, birthday vouchers; 5 in total, under the cap of 8). Group counts still read 3. New sorts: `contacted_desc` and `last_contacted_asc` (R5: never contacted first, then the oldest contact; unknown rows last). Audiences keep their forced last-order order. The per-source breakdown (reminders, win-back, …) stays on audiences only, so the plain list does not get too wide.
-- **The chat seam for the manual log** (`getManualContactEmails`) now passes each contact's `channel` and `contactedAt`. It still never passes the note or the author.
-- **Customers tab:** a Last contacted column (PH date, kind underneath), a Sort control (Default / Haven't contacted longest / Most contacted), a Last contacted line on the mobile card, and "Last contacted (PH)" + "Last contact kind" in the CSV.
-- **Trade-off:** membership emails are not counted yet (slice 7C needs a CRM route). Instagram, Facebook and Viber are still logged as "DM" until slice 7B.
-- Tests: `test/crm-last-contacted.test.ts` (tally, never vs unknown, the two sorts, the chat columns). The pinned expectations in `crm-outreach-lists`, `chat-crm-tools`, `chat-crm-tools-attack` and `customer-contacts` were updated on purpose (plain lists now read the tally).
+Check after deploy: on `/customers/website-crm`, about 193 customers, a repeat rate of about 14.5% vs the 25% target, and Repeat promo / Win-back counts. In Ask Coop, ask "What is our repeat buyer rate vs the 25% target?": the line under the chart states the rate. On `/health-report`, Refresh updates the "Updated … ago" time.
 
 ## 2026-11-11 — Ask Coop: the customer answer line is written by code, and outreach lists come whole
 
@@ -973,6 +2243,9 @@ The owner asked (2026-11-11) that the report stop re-fetching Shopify gross sale
 - **Decision:** the report's Website read (`getCrmOrdersForPlan`, `src/crm-data.ts`) is now cached with no time limit (`revalidate: false`) under its own tag `plan-gmv-web` (`PLAN_WEB_TAG`, `src/crm-cache.ts`), and carries `syncedAt`, the time the Worker was actually read. A reload serves the same numbers and the same time; nothing re-reads the Worker until someone presses Refresh.
 - **Refresh:** a `RefreshControl` in the report header calls the new server action `syncHealthReport()` (`src/plan-actions.ts`), gated like the other report actions (`planEditor`: Coop Admin or Zoomy admin). It `updateTag`s `plan-gmv-web`, the POS orders and events tags and `digest-archive`, so the click shows every channel as of now (not stale-while-revalidate). View-only users see the time without the button. The PH time and what Refresh does sit in an info tooltip (`PLAN_HELP.sync`).
 - **A failure is not cached:** the read throws inside the cache on a failed page, and `unstable_cache` only stores results, so a CRM outage shows "Not updated: no answer" with "waiting" cells and the next load tries again, instead of pinning the gap until someone presses Refresh.
+
+- **Trade-offs:** POS and Marketplace keep their short timers (cheap Supabase reads); typed lines and closes stay uncached. The Website CRM page and its readers are unchanged. The cache key changed with the reader, so the first load after this deploy reads the Worker once; a later deploy that changes the reader does the same. Close month takes its GMV snapshot from the same cached Website read the page shows, so press Refresh before closing to include orders since the last sync. No snapshot table, cron or direct Shopify Admin call (YAGNI).
+
 - **Trade-offs:** POS and Marketplace keep their short timers (cheap Supabase reads); typed lines and closes stay uncached. The Website CRM page and its readers are unchanged. The cache key changed with the reader, so the first load after this deploy reads the Worker once; a later deploy that changes the reader does the same. **Close month reads the Worker fresh** (`getGmvActuals(..., {fresh: true})`), so a frozen snapshot never holds Website numbers older than the close. No snapshot table, cron or direct Shopify Admin call (YAGNI).
 - Plan: `knowledge/tasks/2026-11-11-bhr-manual-sync.md`; story: `BHR-09-manual-sync.md`.
 
@@ -1746,16 +3019,71 @@ Groundwork for ingesting the real handwritten inventory scans, which arrive as o
 - **Migration** `supabase/nichido/p0_page_classification.sql` (applied to Staging): additive nullable columns on `uploads` (`page_no`, `page_kind`, `orientation`, `form_version`, `classification` jsonb, `page_key`, `classified_at`) + a `(company_id, page_key)` index, and `form_version` on `upload_batches`. Idempotent, nothing existing altered.
 - **Upload route wired** (`app/api/goldline/upload/route.ts`): the inventory PDF path now CLASSIFIES each page (replacing `detectPage`), snaps the store code, persists the classification + a semantic `page_key`, flags duplicates / re-uploads against prior uploads (`findDuplicatePageKey`, flag-only), rotates an upside-down page upright before extraction, and sets aside page-6 sales / blank pages. Extraction itself is unchanged (still the V1/V2 three-location shape; version-aware extraction is Phase 1). New data helpers `saveClassification()` / `findDuplicatePageKey()`. 122 goldline tests green, tsc clean.
 
-## 2026-11-03 — Faster navigation: cache the slow Goldline page reads, add loading skeletons
+## v1.22.0 (2026-11-10): Business Health Report, GMV cards lead with this month so far (prod release)
+Ships #571 (staging #572) to prod as a health-report-only change on top of `main` (staging and main have diverged). Every code file it touches was identical on `main` and `staging`, so the commit cherry-picked cleanly; only this CHANGELOG entry was rewritten.
 
+Syl's feedback, backed by the owner: the report should also work as a tracking tool. Every key card led with the last finished month (October on 10 Nov), so the month in progress only showed as the MTD column deep in the grid.
+
+- **Decision (owner, option B): the Total, Events, Website and Marketplace GMV cards lead with the current month so far**: `₱172k so far`, chip `29% of target`, sub `Nov 1–10 · target ₱600k for the month` (+ `· partial`). The Aug/Sep/Oct boxes are unchanged, so October keeps its final result (and its Why?) there. The Cash card is unchanged: cash is typed at month end, so it still leads with the last ended month.
+- **Decision (owner): plain progress, no pace marker.** A bar of actual ÷ the full month's target (primary fill, capped at 100% wide), with `₱172k of ₱600k` and `₱428k to go · 20 days left` or `Target reached`. No "expected by today" tick and no ahead/behind call ("progress bar lang talaga ng overall target"). `role="progressbar"` with value, min, max and a text value.
+- **The current month is never red or green** (the existing `metricStatus` rule): neutral chip, muted top rule, primary bar. Gap → `—`, `waiting`, no bar; no target → `no target`, no bar; partial → value and bar with `partial`, and the tip names what is missing (Total names the channels).
+- **Chart:** a vertical bar per month for the actual, from 0 so lengths are honest, tinted by status (green/red at low opacity, grey when not judged), under the dashed target line and the solid actual line. The current month is a dashed outline bar and a hollow grey point joined by a dotted segment; its tooltip says "so far". Red dots (keyboard) and red bars (pointer) still open Why?. The Cash and Rough runway cards keep their old line-only chart (`bars={false}`).
+- Pure `monthProgress()` in `src/plan-compute.ts` (PH day; today counts as done, so Nov 10 leaves 20 days), tested for day 1, last day, 28/30/31-day months, over target, no target, no actual. Copy in `src/plan-help.ts`. Plan: `knowledge/tasks/2026-11-10-bhr-current-month-progress.md`.
+
+PROD steps: none (no env, no SQL). Check: on `/health-report`, the four GMV cards show this month so far with the progress bar, and Cash still leads with the last ended month.
+
+## v1.21.1 (2026-11-09): Business Health Report, Website GMV is Shopify gross sales (prod release)
+Ships #551 (staging #553) to prod as a Website-GMV-only change on top of `main` (staging and main have diverged). Every file it touches was identical on `main` and `develop`, so the commit cherry-picked cleanly.
+
+- **Decision: Website GMV = Shopify "Gross sales"** = the sum of line price × quantity of every order, before discounts, returns, shipping and tax (the CRM's `/api/sales/summary` `gross`). Before, it summed `totalPrice` (after discounts, plus shipping and tax) and left out refunded, voided and expired orders.
+- **Every order counts, like Shopify** (owner decision): refunded and cancelled orders stay in gross; Shopify takes returns out in net sales.
+- **Read:** the paged CRM `/api/orders` read adds `lines=1`; only each line's `price` and `quantity` are kept. No CRM change.
+- **Never silently low:** an order without usable lines makes its month partial (grey) with a note; if no order has lines at all, every month is a gap with a note.
+
+PROD steps: none new. `CRM_API_URL` and `CRM_API_READ_TOKEN` must be set on the PROD Vercel project (as for v1.21.0). Check: one closed month's Website GMV on `/health-report` equals Shopify Analytics → Sales over time → Gross sales.
+
+## v1.21.0 (2026-11-06): Business Health Report (prod release)
+Ships the Business Health Report (`/health-report`) to prod, taken from `staging` as a health-report-only change on top of `main` (staging and main have diverged, so a full promotion would drop the prod-only releases; same pattern as v1.20.0). Staging PRs: #476 (BHR-01 to BHR-05), #487 (paged CRM read, BHR-06 sheet mirror), #497 (plan SQL as one file), #501 (BHR-07). The feature files are byte-identical to staging; shared files carry only the health-report hunks.
+
+- **What it is.** Plan vs actual by calendar month. The All months grid mirrors the Business Plan sheet row for row (target line, then actual line), with GMV actuals read live (Events from POS orders, Website from the CRM, Marketplace from the Shopee and Lazada per-day sales), the workbook's input rows typed in place, and every formula row derived by the workbook's own formula. Admins close a month (gated on complete GMV and every typed line) and unlock it with a reason; every change is logged.
+- **Who sees it.** A Zoomy data viewer and a Coop Admin (`requireHealthReportAccess`); a Goldline view is bounced. Only a Coop Admin or a Zoomy company admin can type, close or unlock; everyone else reads.
+- **No plan figure in this public repo.** Targets are loaded privately from the workbook by `scripts/seed-plan-from-workbook.mjs`. Until they are loaded the page renders with empty targets and a banner.
+- **Shared-file hunks, no other behaviour change:** nav item (Overview group, mobile More, and the Coop Admin view), `leafActive` moved to `src/nav-active.ts` with a `pathUnder` fix so `/health` and `/health-report` never light up together (prod's own `/stock` rule kept), the digest-week picker hidden on `/health-report`, `/health-report` added to Ask Coop's in-app link list and data catalog (plan tables + page), `isActiveCoopAdmin` / `canEditPlan` in `src/company.ts` (the admin actions now use `isActiveCoopAdmin`; same result, `fetchMemberships` already drops suspended rows), `getCrmOrdersForPlan` in `src/crm-data.ts` (a new reader; `getCrmOrders` is unchanged), the `--bhr-warn` token and the fill-in cell styles in `app/globals.css`, and the local stack applying `supabase/plan_report.sql`.
+
+Apply on staging by hand: `supabase/plan_report.sql` only, and the same one file on PROD (step 1 below).
+
+PROD steps (owner / co-worker; Claude never touches the PROD project):
+1. Run `supabase/plan_report.sql` once in the PROD SQL editor. It is create-only (tables, RLS on with no policies, SECURITY DEFINER RPCs for service_role), no drops.
+2. Load the targets. The loader refuses any URL that is not local or staging, by design; how targets reach PROD is an open owner decision.
+3. Confirm `CRM_API_URL` and `CRM_API_READ_TOKEN` are set on the PROD Vercel project (the Website GMV row is a gap without them).
+4. Redeploy PROD, then open `/health-report` as a Zoomy viewer and as a Coop Admin.
+
+## v1.20.0 (2026-11-03): Shopee Sync button and card (prod release)
+Ships the Shopee Sync to prod, taken from `staging` as a Shopee-only change on top of `main` (a full staging promotion would have dropped the prod releases v1.19.2 to v1.19.4, since the two branches diverged on 2026-10-05). The Sales page opens on All time and shows the Sync card; Sync works out the closed days that are missing, queues one job, and the cloud worker (separate repo `shopee-worker`) exports the Shopee files and sends each one to the server's import routes. The card shows progress and ends Done only when no closed day or week report is missing. Windows follow the owner's rule: a full missing Monday to Sunday week runs By Week (all five files), a shorter gap runs By Day (`sales_overview`). A closed week whose Ads or SKU file is missing is requested on its own. The daily limit counts only jobs a worker claimed. Needs `supabase/shopee_sync.sql` applied by hand on PROD first, and the worker and wake tokens in the prod env (`SHOPEE_SYNC_WORKER_TOKEN`, `SHOPEE_SYNC_WAKE_TOKEN`). Detail of each change is in the staging entries (SYN-09 to SYN-13). No other behaviour changes.
+
+## 2026-11-03 — Promote multi-event to prod
+Multi-event ships to production, hand-reconciled onto the already-shipped prod event/transaction redesign (a straight cherry-pick of the staging commits would have fought the redesign, so only the multi-event semantics were re-applied). The paired POS release and the Coop prod Supabase migration (`qkxbwzdxhwcbwgriwipi`) went out alongside this.
+
+**Schedule overlapping / same-day events.** The event form's overlap check is now a neutral "runs alongside" note instead of a Save blocker; `upsertEventAction` drops the stale 23514 overlap-error path. Every event live today is pinned to the top of the Events list (there can be more than one), driven by `currentEventIds`.
+
+**Attribute, filter and reassign by event.** Read-time attribution (`effectiveEventId`) only date-stamps a sale on an unambiguous single-event day; ambiguous days stay untagged for the POS to stamp explicitly. The Transactions tab gains an Event filter (event / untagged / all, server-side in `getPosOrdersPage`, shown only when the scope has 2+ events) and a per-sale `OrderEventBadge` that doubles as the reassign control on ambiguous days, via `reassignOrderEventAction` (the `set_pos_order_event` RPC, service_role). Revenue subtotal now handles the untagged (`event_id IS NULL`) filter so the Untagged view totals correctly.
+
+Verified: full suite 3590 passing, production build clean.
+
+## v1.19.4 (2026-11-03): faster navigation, cache the slow Goldline reads (prod release)
+Ships the navigation perf fix to prod. The Overview (home) and SKU linking pages decrypted tens of thousands of sales rows on every load with no caching (~2.9 s each); they now reuse the same per-company sales cache and return in about 0.1 to 0.2 seconds on repeat navigation. Also adds instant loading skeletons to the pages that lacked one. Code only; no database change. Typechecked and the full test suite passes.
+
+## 2026-11-03 — Faster navigation: cache the slow Goldline page reads, add loading skeletons
 Navigating between pages took 4 to 5 seconds. Profiled against the real databases: two page readers decrypt tens of thousands of sales rows on every load with no caching. The Overview (home) reader measured ~2.9 s and the SKU linking page's Watsons month-by-month breakdown kept /stock/skus at ~2.9 s. By contrast the Stores page, which already caches its decrypted totals, was ~0.1 s, proving the fix.
 
 **Cache the decrypting reads.** Added `cachedSalesView()` in `goldline-ref-data.ts`, mirroring the sales-totals cache: it keeps a reader's result per company, keyed to the committed sales files, so a sales upload refreshes it at once, and tagged so a catalog, store or upload edit expires it too. Wrapped the Overview reader (sales + catalog + store tags, since it shows product-line groupings and the live-store count) and the Watsons month-by-month read (sales tag only, so a catalog edit or a SKU linking decision does not needlessly drop it). Both now return in about 0.1 to 0.2 seconds on repeat navigation, a 25 to 30x drop. Only sales-derived reads that never touch the inventory counts are cached; the product page, action feed and inventory board read counts that change on a scan upload and need an inventory-version key first (tracked as a follow-up).
 
 **Instant skeletons.** Added loading placeholders to the pages that lacked one (Business Health, Inventory, Flags, Offline Sales, Contacts, Reports, Repricer, Traffic, Settings, Lazada, Sales, Products, Website CRM, Admin, SKU linking), reusing the existing page skeleton. A navigation now shows an immediate placeholder, prefetched as the link comes into view, instead of the old page freezing while the server renders.
 
-## 2026-11-03 — Branded error pages replace the bare Vercel fallback
+## v1.19.3 (2026-11-03): branded error, 404 and global-error pages (prod release)
+Ships Coop-branded error screens to prod, replacing Next's bare "This page couldn't load" fallback (the same screen prod showed during the v1.19.1 timeout incident). Code only; no database change. Verified in the browser in light and dark, and typechecked.
 
+## 2026-11-03 — Branded error pages replace the bare Vercel fallback
 A crashed page used to fall through to Next's default global-error screen (black canvas, "This page couldn't load"), since the app carried no error boundaries. Added three on-brand screens in the Coop identity (bone canvas, forest-green accent, Inter wordmark + Newsreader serif): `app/error.tsx` catches page-level render/data errors and renders inside the dashboard shell so the nav stays usable; `app/not-found.tsx` is the 404; `app/global-error.tsx` replaces the root layout when it is the layout itself that fails, so it is fully self-contained (inlined styles, light/dark via `prefers-color-scheme`, system serif fallback) and no longer depends on `globals.css` or the fonts the dead layout would have loaded. Both boundaries use Next 16's `retry` prop (not the older `reset`) and surface the error digest in a subtle mono line.
 
 ## 2026-10-30 — Goldline sales units encrypted at rest too (Nichido), phase 2 of Oct 27
@@ -2172,6 +3500,16 @@ One product side by side across offline (POS), Shopee and the website, over whol
 - **Decision:** the website SKU is **unverified** as equal to the POS code until one stored order is read, so the website maps only through confirmed aliases and its label says so. The Shopee variant SKU equals the POS code (verified), but only counts once seeded as an auto alias. Shopee variation rows replace their product row so nothing is counted twice.
 - Data catalog updated (`product_channel_alias`, the CRM `products/sales` row); it also names the unprefixed Nichido Goldline tables that the catalog check already flagged on `develop`. The alias table is documented without a table heading on purpose, so `catalog.json` and the Explore prompt (14,396 of 14,400) are unchanged.
 
+## v1.16.0 (2026-10-28): Offline Sales transactions list shows a revenue subtotal
+**Selective release** of the revenue-subtotal change from `staging` (cherry-pick of PR #332 / #333) and nothing else; the Goldline Nichido work on `staging` is not in it. Code only: no SQL file, no environment variable, no backfill script.
+- **What:** `/offline-sales/orders` now shows a peso subtotal next to the count ("524 transactions match these filters · ₱214,320"), so the page reconciles against the POS Transactions screen in one place instead of needing the Sales range view. The subtotal is completed revenue (voided excluded) across the whole filtered set, not just the visible page: `getPosOrdersRevenue(filter)` runs the same filter predicates as the list, adds a hard `status != voided`, and sums `total` server-side (paged by PK via `fetchAllRows`). Set Status = Completed to match the POS count; the default All status counts voided too but the subtotal still excludes them (a Voided-only view totals ₱0).
+- **Deploy:** nothing to run first. Verified: typecheck, 4098 tests, pagination guard.
+
+## v1.15.0 (2026-10-26): Event lead contacts show the full name
+**Selective release** of the spin-the-wheel name work from `develop` (PR #262) and nothing else; the Goldline Nichido work on `staging` is not in it. One SQL file, no environment variable, no backfill script.
+- **Before deploy:** `supabase/spin_wheel_leads_name.sql` has run on PROD (`qkxb…wipi`, 2026-10-26), and zoomy-crm with `name` on `GET /api/spin-leads` is live.
+- **After deploy:** press **Update leads** on `/customers/leads`. It reports how many names it filled on leads imported earlier, and the Name column appears.
+
 ## 2026-10-26 — Spin-the-wheel leads show the full name
 - **Why:** the booth form now asks for the furparent's full name and no longer asks whether the pet is a picky eater.
 - **What:** Event lead contacts gain a **Name** column after Contact. **Picky eater** stays, so older leads keep their answers; each column shows only when some lead has a value, and a lead without one shows "—".
@@ -2186,6 +3524,15 @@ In the Nichido project Goldline is the only tenant, so its tables, view and func
 - **Guard test** (`test/goldline-nichido-guard.test.ts`) now lists the Nichido table and function names. It also fails if any code still queries a `gl_` name.
 - Checked locally as a Goldline admin: all six Goldline pages load, and Nichido's API logs show only the new names, all 200.
 - *Not updated:* Ask Coop's `src/chat/catalog/catalog.json` still lists `gl_*` as the Goldline pages' data. It is generated from the knowledge base (`knowledge/data-catalog/`, not in this checkout), so the change belongs there. The text only describes the data sources (Goldline pages are fenced from Ask Coop), so nothing breaks.
+
+## v1.14.0 (2026-10-23): Ask Coop can add and compare figures, and says where figures come from
+**Selective release** of the Ask Coop calculation work from `develop` (PRs #250, #252, #254, #256). No SQL, no environment variable, no backfill.
+- **Totals and arithmetic.** "Give me the total" no longer gets refused. `get_channel_report` returns an Online total and an All channels total computed in code (whole centavos), marked partial and naming what is left out when a channel is incomplete; Ask Coop may add, subtract, divide or average figures from this turn's tool results, shows the working and says "calculated", and still never estimates, forecasts or prorates, and never adds or averages AOV, ROAS, ACOS or percentages.
+- **Verifier needs the working.** A calculated figure is only accepted when the result and its operands sit in one sentence with an operator or "calculated". The first version blessed about 20% of wrong counts by coincidence; this one 0% (lesson `verifier-must-see-the-working`).
+- **Prompt must not contradict the tools.** A guardrail line said Shopee and Lazada figures come only from the digest, so a dated question was refused although the channel report returns them; fixed in every prompt variant and guarded by a test (lesson `prompt-must-not-contradict-the-tools`).
+- **Honest sources and reasons.** A partial total states its revenue in the sentence; per-day figures say "saved daily rows"; a Website failure ends with a safe reason that names the HTTP status; the Sales and Customers pages trim the CRM URL and token like the chat does; `/api/chat/health` gains a `crm` section (host, token length, one probe each of metrics and orders).
+- **Checked live on staging, 2026-10-23:** six questions and the teammate's "September chart, then give me total" case all passed (`knowledge/tasks/2026-10-23-ask-coop-staging-live-test.md`). No tool input schema changed; the strict schema size is the same as v1.13.0.
+- **After deploy:** open `/api/chat/health` and read the `crm` section on PROD. Staging showed a CRM URL with stray whitespace and a token that belongs to a different worker; PROD may need its values checked.
 
 ## 2026-10-23 — Source line truth after a deploy, and why the CRM failed
 Staging re-test of #254 found two things.
@@ -2218,6 +3565,13 @@ A teammate asked "give me the total" after a September channel chart and Ask Coo
 - **Guardrail loosened, not removed.** The model may add, subtract, divide or average figures that are in this turn's tool results, must show the working in one line and say "calculated", prefers a tool's total, never mixes time bases or a partial channel into a total shown as complete, and still never estimates, forecasts or prorates. Rule THINK-03 and the config line were rewritten; the prompt grew by about 145 tokens (budget test 14,300 to 14,400).
 - **Verifier.** `number-check` still only logs and never blocks, but a figure is now classed `derived` (not unmatched) only when **the working is in the answer**: the result and every operand sit in one sentence that has an arithmetic operator or the word "calculated". It must equal a sum, difference, average, ratio, share or percent change of figures that are in the tool results. Decision: a first version accepted any coincidental combination and, replayed on random wrong answers, blessed about 20% of wrong counts and 16% of wrong percents; the working-line rule brought both to 0% (lesson `verifier-must-see-the-working`). Averages are only for pesos and counts, never AOV, ROAS, ACOS or percentages (the prompt says so too). A wrong sum stays unmatched. Caps: 12 operands (a repeated figure counts once), subsets of 2 to 6, two rounds. Known limit: "₱100 + ₱100 = ₱200" is not verified because a repeated figure counts once; it is only logged. The Website total's note says its figures are live CRM orders while Shopee and Lazada come from saved rows and digests, so it is not like for like.
 Defaults used for the two open questions, easy to change: "total" means all channels with complete figures, naming them; "calculated, with the working shown" is enough (no UI badge). Not yet checked with a live model (the local Anthropic key is capped until 2026-11-01): scripted golden cases only; a live staging question and a strict-bytes re-measure are required before any release to `main`.
+## 2026-10-22 — v1.13.0: weekly Shopee import (daily sales, ads, products), import API, Sales page ad spend, ROAS and Shopee products (prod release)
+Minor bump (SemVer): new, backward-compatible features. Selective release by cherry-pick (`-x`) from `staging`, on top of v1.12.1: the Shopee import work (#240, #241, #243, #245, #247) and the usage-limit message (#237). Nothing else that is unreleased on staging rides along (Goldline, Talk to Data and the Ask Coop trains stay on staging).
+- **Exact daily Shopee sales, safe to repeat weekly.** The Sales Overview export loads through `npm run shopee:import` (plan, apply, undo, coverage, reconcile) or a bearer-token API (`/api/shopee/import/*`, `SHOPEE_IMPORT_TOKEN`). Every import is a row in `import_runs`; figures are append-only; the app reads the newest accepted import per day through the view `marketplace_daily_sales` (same columns as the empty table it replaces, so the Sales page and Ask Coop readers are unchanged). Days older than 28 days are frozen unless restated with a written reason.
+- **Weekly ads, SKU, traffic and product funnel exports import the same way.** One file is one snapshot of its period; the app reads the newest accepted import per week or day. The original files (shop totals only, never a per-order export) are kept in the private bucket `shopee-imports`; if the bucket is missing the import still goes through.
+- **Sales page:** the weekly view takes Shopee revenue, orders, units and AOV from the imported daily figures when the whole week is loaded, and shows both totals when they differ. The custom-dates view shows ad spend, ROAS and Shopee top products for dates that hold whole imported weeks, with a coverage note for the product list.
+- **Not shown in the app yet:** traffic and the product funnel are stored and in the data catalog only.
+- **Needs PROD SQL by hand before any of it shows data** (the app is soft without it and behaves as in v1.12.1): `supabase/shopee_import.sql`, then `supabase/shopee_weekly_reports.sql`, plus `SHOPEE_IMPORT_TOKEN` in the PROD environment. The co-worker's OK first: PROD is their project.
 
 ## 2026-10-22 — Weekly Shopee import written as an instruction for an LLM agent
 New skill `.claude/skills/shopee-weekly-import/SKILL.md` (tracked, like `pr-description`) and a section in `docs/shopee-import.md`: the Monday routine as steps an agent can follow with the import API or the developer command (coverage, plan, read, apply, verify, report). Decision: the routine is documented as an instruction, not built as another command, because the existing plan, apply, undo and coverage already do the work and the judgement (read the plan, stop on a flagged or frozen day, never force a rejected file) is what needs writing down. Hard rules in it: shop-total exports only (a per-order export is never opened or imported), the token and keys are never printed or committed, one environment per run with PROD only on the co-worker's OK, restate only with the owner's written reason, and undo instead of SQL. Documentation only; no code or data changed.
@@ -2244,6 +3598,9 @@ New pipeline in this repo (`src/shopee-import/`, `scripts/shopee-import.ts`, `su
 - `reconcile` (digest rewiring step R1, plan section "Digest rewiring"): lists each stored digest's Shopee revenue against the sum of the imported daily confirmed sales for the same days (placed by Shopee's own export dates when the digest has them), with the gap. It reads `digest_archive.digest` only (never `bundle`) and changes nothing; run it on staging after the backfill to measure how far old digests are off.
 - Not yet: product (SKU), ads, traffic and product-overview importers; API endpoints; raw file storage; the coverage banner. `tsx` added as a dev dependency to run the command.
 
+## 2026-10-21 — Ask Coop: an API spend cap says "account needs attention", not "try again"
+When the provider refuses with a usage-limit 400 ("You have reached your specified API usage limits"), Ask Coop now shows the same account message as a low credit balance instead of the generic "Coop hit a problem answering that. Please try again." Found when two identical questions failed with the generic text and the cause could not be told apart from a code fault. No provider text is shown to the user.
+
 ## 2026-10-21 — v1.12.1: hotfix, Ask Coop answers again (prod release)
 Patch bump (SemVer): bug fix only. v1.12.0 made every Ask Coop question fail on PROD with the provider's 400 "The compiled grammar is too large": the fields added to the strict tools `get_digest` and `lookup_product` pushed the strict set over the API's compiled-grammar cap. Both tools are now non-strict (like `list_crm_*` and `ask_owner`); their executors already validate every field (`shapeDigest`, `lookupProduct`), and `request-shape.ts` allows them. Strict schema bytes: v1.11.0 9,887 (worked), v1.12.0 10,375 (broke), this fix 8,099. No behaviour change otherwise. Lesson: `knowledge/lessons/strict-tool-grammar-cap.md`.
 
@@ -2257,24 +3614,35 @@ Minor bump (SemVer): new, backward-compatible features. Selective release by che
 - *Catalog:* only the `marketplace_daily_sales` entry was added to `src/chat/catalog/catalog.json` (digest domain); the knowledge base is ahead of `main`, so a full regeneration would describe things `main` does not have.
 - Per-change detail is in the entries below.
 
-## 2026-10-21 — Ask Coop: an API spend cap says "account needs attention", not "try again"
-When the provider refuses with a usage-limit 400 ("You have reached your specified API usage limits"), Ask Coop now shows the same account message as a low credit balance instead of the generic "Coop hit a problem answering that. Please try again." Found when two identical questions failed with the generic text and the cause could not be told apart from a code fault. No provider text is shown to the user.
-
 ## 2026-10-21 — Ask Coop: get_channel_report reads the saved per-day Shopee and Lazada sales
 Ask Coop's channel report now merges the backend's `marketplace_daily_sales` rows with the stored digests' per-day figures, the same way the Sales range view does, so both give the same totals for the same dates. The read follows the digest pattern: its own one-relation guarded client (`chatDailyClient`, `src/chat/read/daily.ts`), the view `coop_chat_marketplace_daily` (`supabase/coop_chat_marketplace_daily.sql`, applied by hand, `coop_chat_ro` select only) in `ro_role` mode, the table with an explicit column list in `guarded_service` mode. Soft: a missing table or a failed read gives no rows and the report uses the digests alone. Decision: the table is never granted to the read role; only the view. Verified on the local Docker stack in both read modes.
 
 ## 2026-10-21 — Sales range: totals can come from the backend's per-day rows
 `src/marketplace-daily-data.ts` reads `marketplace_daily_sales` (one row per PH day per Shopee or Lazada channel, written by every digest run; backend PR #47) and `src/daily-sales-digests.ts` shapes the rows, grouped by the run window that wrote them, as digests carrying `daily`. The Sales range view's rollup merges them with the stored digests unchanged (newest run wins per day, a day inside a run's window with no row is a zero), so a custom span is summed from rows where they exist. Ad spend, ROAS and top products still read whole digest windows. Soft by design: mock mode, a missing table or a failed read gives no rows and the page behaves exactly as before. Decision: Ask Coop does not read the table yet; its read guard only allows registry views, so that needs a `coop_chat_*` view and a hand-applied grant (parked). Verified against the local Docker Postgres, not a hosted project.
-
 ## 2026-10-21 — Ask Coop: one product's offline sales in one answer, bundles shared out
 `lookup_product` takes `show: "sales"` with the owner's dates (`""` and `""` for all data): direct orders, units and revenue, units picked inside bundles with the bundle's price shared out, and the combined total, in one registered result instead of free SQL. Decision (owner rule, assumed until said otherwise): the bundle share is an **equal share per unit** (the bundle's price divided by all units in it, times this product's units); the list-price weighted share (the dashboard's `bundle_picks`) sits beside it in its own column. The older-sales caveat (bundle revenue with no pick detail) is kept. Clarify-first still applies to a misspelled product.
 
 ## 2026-10-21 — Ask Coop: website products for any dates
 `list_crm_orders` takes `group_by: "product"`: the products sold on the website in the owner's dates, ranked by net line revenue (quantity x price minus the line discount), with distinct orders and units. Orders with no readable line items are counted and named, never guessed. The live system prompt now says to answer a sales question by calling the tool that holds the figure (offline `query_metric`, website `list_crm_orders`, Shopee and Lazada all-time `get_digest` window `all`) instead of offering to look. No new tool (20-tool limit unchanged), no database or env step.
-
+## 2026-10-21 — v1.11.0: Ask Coop answers one product across all stored digests (prod release)
+Minor bump (SemVer): new, backward-compatible feature. Selective release by cherry-pick from `develop`, on top of v1.10.0: only the Ask Coop product lookup (#229) ships. `get_digest` takes `window: "all"` plus a `product`, so Ask Coop answers "how many X did we sell on Shopee or Lazada, all time" in one turn, as an "at least" figure with the span and the number of windows named. No database or env step. Verified here on the branch: typecheck, unit tests; not yet seen live in Ask Coop. Per-change detail is in the entry below.
 ## 2026-10-21 — Ask Coop: one product on Shopee or Lazada across all stored digests
 `get_digest` takes `window: "all"` plus a `product`. Ask Coop now answers "how many X did we sell on Shopee, all time" in one turn instead of offering to look at older windows. Each stored digest keeps only its own top 5 products per channel, so the answer is a labelled lower bound ("at least", span and windows named), never a total. Decision: the full per-day, per-SKU history needs data the digests do not hold (July to Sep 27 digests have no `daily` and no Shopee block in `bundle`); backfill is parked. No new tool (20-tool limit unchanged); the lookup reuses `spanTopProducts`.
 
+## 2026-10-21 — v1.10.0: Sales page takes any dates, or all time, with change versus before, an Over time view and a quick chat (prod release)
+Minor bump (SemVer): new, backward-compatible feature. Selective release by cherry-pick from `develop`, on top of v1.9.0: only the Sales work ships (the one-page Sales view, then the change versus the span before, Over time and quick chat); the other commits on `staging` are not part of it. `main` already had everything the change builds on (`period-rollup`, `digest-windows`, `chat/range`, `DigestDocument.daily`).
+
+- **Any dates on the Sales page:** the top bar's "Custom dates" takes any day with data up to today, or "All time", and the same page (`/?channel=all&from=…&to=…` or `&span=all`) shows totals, Ad spend, ROAS and top products for that span. "Snap to whole weeks" appears when your dates cut a Monday to Sunday week and only moves them on a click. With no dates picked the page is the selected week, unchanged.
+- **Honest ad figures:** ad spend, ROAS and top products exist once per export window, so a window counts only when every day it touches is inside your dates; each ad number says which windows it uses ("4 full windows"), and no full window shows "No data", not 0. Shopee's ad export has its own dates (often not the digest's), so figures are placed by those, never by the digest week.
+- **`/sales-range` redirects** to the Sales page and keeps its dates; there is no separate page.
+- **Change versus the span before (range mode):** each total shows its change against the span of the same length directly before it, dates named, only when the two spans are fairly comparable (same channels with complete figures, ad figures fully covering both, same channels with ROAS, span not reaching today); otherwise a plain reason. Ad spend change is grey.
+- **Over time, inside Compare channels:** revenue, orders or AOV per week or month; bars the dates cut short, that reach today or lack a channel's complete figures are hatched, marked partial and explained on hover.
+- **Quick chat:** a question box and four chips beside the graph open the existing Ask Coop drawer. No new AI endpoint.
+- **Fix: the Ask Coop drawer named the selected week while dates were picked.** It now names the picked span, and the chat's page context says the Sales page is showing that span.
+- *No database or env step.* Nothing to run by hand.
+- *Verified:* on this branch (based on `main`): typecheck, 3256 unit tests, build; the weekly Sales page's server-rendered output is identical to an untouched `main` server (0 differing lines); range mode and the redirect respond. *Not verified:* real weekly digests on PROD (staging holds only three July digests), and the Sales page on the staging deploy by a person.
+- *Catalog:* only the Sales entries of `src/chat/catalog/catalog.json` were updated here. The knowledge base is ahead of `main` (BoxMe tables, other pages), so `check.mjs` still reports the file as stale, as it did before this release.
+- Per-change detail is in the entries below.
 ## 2026-10-21 — Sales range: change versus the span before, an Over time view, and a quick chat
 All of this appears only when custom dates or "All time" are picked; the weekly Sales view is unchanged (its server-rendered page matches `develop` line for line).
 - **Change versus the span before.** Each total shows its change against the span of the same length directly before it, with those dates named ("vs Sep 21 to Oct 4, 2026"). A change is shown only when the two spans can be compared fairly: the same channels have complete figures in both, and ad figures fully cover both. Otherwise there is no number and a plain reason says why. Ad spend change is grey (spending more is not good or bad by itself). This brings back the change-versus-before that the weekly view already shows and a custom span lacked. A toggle turns it off; it follows the channel chips.
@@ -2341,54 +3709,12 @@ All of this appears only when custom dates or "All time" are picked; the weekly 
 - **Not in P1:** drafted messages (P2), one customer across platforms (P3), confidence matches (P4), and what each lead bought. Staging test and the live tool-size probe are for a person (the probe needs an API key); no SQL, no new env.
 - **Tests:** csv, contacts pure module, tool wiring and audit line, request shape and tool cap (20), storage redaction, Explore prompt snapshot (+ the `contacts` topic; skill budget 7,210 to 7,610).
 
-## 2026-10-19 — Fix: Ask Coop stock answers failed on staging (permission denied for table pos_products)
-- **Symptom (staging):** "How many … yogurt cubes" confirmed the product, then "the stock lookup returned an error". Earlier, the same question timed out because the model fell back to its own SQL.
-- **Cause:** `coop_chat_stock_by_location` selected from zoomy-pos's `pos_inventory_by_location`, which is `security_invoker=on` on staging. A security_invoker view checks its base tables against the caller (`coop_chat_ro`, no table grants by design), so the read failed and the stock data was null. The local fixture had a plain view, so tests and local runs passed.
-- **Fix:** `supabase/coop_chat_stock.sql` now builds that view from the base tables (`pos_products` x `pos_locations` left join `pos_inventory_lots`, a hand-kept copy of the zoomy-pos body, same rows and a bigint `stock`), inside one transaction (drop and create, so a failure changes nothing). No `pos_*` object is touched and no grant is added. The local fixture now sets `security_invoker = on` like staging, and a test pins that the chat view never reads `pos_inventory_by_location`.
-- **Verified:** reproduced locally (definer view over a security_invoker view: permission denied; straight over the table: works); with `security_invoker` on, the new view reads as `coop_chat_ro` with the same numbers (P1 12/60, P2 0/25), raw tables still denied, and the app in `CHAT_READ_MODE=ro_role` answers with the four tiles. 3196 tests, data catalog OK.
-- **To apply (a person):** re-run `coop_chat_stock.sql` on staging (SQL only; no deploy). Lesson: `knowledge/lessons/definer-view-over-security-invoker-view.md`.
-
-## 2026-10-19 — Ask Coop answers inventory: one product in one call, and BoxMe online stock
-- **Why:** "How many inventory do we have for the yoghurt cubes" had no single-product stock tool (the model wrote its own SQL and timed out), and Ask Coop could not see BoxMe at all, although the Inventory page reads it.
-- **One product:** `lookup_product` show `stock` returns ONE row (Event, Office, BoxMe available, Total), drawn as stat tiles; the app draws them when the model does not. BoxMe's reserved, incoming, damaged, per-warehouse split and next expiry are in the notes. A misspelled name is still confirmed first (previous entry). Live on the local Supabase: 2 steps, about 6 s.
-- **Lists:** `stock_on_hand` dimensions `online`, `all_channels` (Event + Office + BoxMe = Total per product; products only one side stocks are named) and `expiring_online` (BoxMe lots inside their expiry window); `stock_cover` dimension `online`. Dimensions rather than a new metric id, so saved reports are unaffected.
-- **How BoxMe gets here:** the backend's daily GitHub job (inventory only; staging only so far) writes `boxme_*`. The chat reads it through six definer views (`supabase/coop_chat_boxme.sql`, **apply by hand, staging first**) or the base tables in dev mode, with the page's own columns and mapping (`src/boxme-feed.ts`, now shared) and the page's compute (`buildBoxmeInventory`: rows of the last good sync only).
-- **Honest freshness:** every BoxMe answer says "as of the last good sync, <PHT>". A sync older than a day, a failed or a partial sync is said first. BoxMe not connected or never synced is said, never shown as 0. BoxMe "sold per day" is an estimate from daily stock drops, never orders.
-- **Decisions:** the views are not added to Explore's view allowlist (Explore reads the raw tables, so no second hand-applied change); the BoxMe tables join the `stock` catalog domain (no new `list_tables` value). Data catalog updated, `catalog.json` rebuilt, `check.mjs` OK. Grammar probe passes with the new dimension values.
-- **Verified:** 3195 unit tests, typecheck, build; live on the local Supabase with synthetic BoxMe rows: "chiken jerky" → confirm → 92 units in 4 tiles; "chicken jerky" → tiles, no question; "which BoxMe lots are expiring soon?" → the one lot with its sync time. As `coop_chat_ro` the views read and the raw `boxme_stock` is denied.
-
-## 2026-10-19 — Ask Coop asks before it guesses (product, dates, channel, comparison)
-- **Why:** the owner asked "How many inventory do we have for the yoghurt cubes"; Ask Coop drew a chart from its own SQL, then ran out of time. A misspelled name matched nothing, and vague questions were answered with a guess. Owner rule: **always confirm a product that is not an exact match**; ask instead of guessing the other details too.
-- **Products:** one word-by-word, typo-tolerant matcher (`src/chat/product-resolve.ts`) over the POS catalog plus sold lines, so products that never sold resolve too. A SKU, the exact name, or a name whose words all appear in exactly one product answers at once ("yogurt cubes"). A spelling match ("chiken jerky", "yoghurt cubes") or several matches end the turn with "Did you mean **Chicken Jerky**?" and a tap button per product.
-- **Missing details:** a new `ask_owner` tool asks one fixed question with tap buttons when the question has no dates ("Which dates should I use?"), no channel for a sales question ("Which sales channel?": All channels, Offline, Shopee, Lazada, Website), or "compare" with no target. The model picks only the topic; the wording and choices are fixed in `src/chat/clarify.ts`.
-- **How it ends the turn:** a tool returns `{clarify}`, and the chat loop writes the question itself and stops (`stopReason: clarify`), so the model cannot skip it. The buttons are the drawer's existing `<suggest>` chips (cap 3 → 5): a tap sends the choice as the next message. No new stream event or UI component.
-- **Dates the data does not cover:** `query_metric` asks "The offline (POS) sales data covers <dates>, so there is nothing for <dates>. Use the dates the data covers?" instead of returning empty rows that read as ₱0.
-- **Calendar months:** a period that is whole calendar months now compares with the previous whole months (September vs August 1 to 31, not Aug 2 to 31); uneven lengths are said. Offline revenue, orders and AOV gain a by-month series; a by-day series longer than 92 days is shown by week, said first.
-- **Timeout after a chart:** "Here is what I found before time ran out." instead of the failure text when a chart is already drawn.
-- `ask_owner` is sent non-strict like the `list_crm_*` tools (it adds nothing to the compiled grammar). Grammar probe (`test/chat-tools-grammar.integration.test.ts`): all three tool sets pass with the new `month` value.
-- **Verified:** 3176 unit tests, typecheck, `next build`; live in the drawer against the local Supabase: "chiken jerky last month" → confirm → 24 units; "offline revenue" → dates question → ₱38,147 for September; "sales last week" on Overview → channel question → channel report.
-- Plan: `../knowledge/tasks/2026-10-19-ask-coop-inventory-plan.md` (Phase A). Next: Phase B, inventory (one product's stock, BoxMe).
-
-## 2026-10-15 — Ask Coop answers again on prod: the three CRM list tools are not strict
-- **What broke:** on prod every Ask Coop question failed ("Coop hit a problem answering that"). The API answered 400 "the compiled grammar is too large" before any token: Explore and the four website CRM tools together put 18 strict tools in one request (the staging config sent 14 and worked). Found by logging the 400 message (#195).
-- **Fix:** `list_crm_orders`, `list_crm_customers` and `list_crm_checkouts` are sent with `strict: false`; `get_crm_metrics` and every other tool stay strict. A key the model leaves out takes its default (limit 25, offset 0, filters "all", group_by "none"); the dates have no default; an unknown key (a url, a method) is still refused before any read; the CRM client is still GET-only.
-- **Measured:** probes against the live API at `max_tokens: 1`: base 11 and Explore 14 pass, base plus the four CRM tools (15) and all 18 fail; with the three list tools non-strict all 18 pass. `test/chat-tools-grammar.integration.test.ts` repeats this (skipped without an API key): run it before a deploy that touches `metrics-registry.ts`, `tool-defs.ts` or `crm/tools.ts`, because a new metric or dimension grows `query_metric`'s enums and uses up the headroom.
-- Also logged: `chat_error` carries the first 300 characters of a 400's message (#195).
-
-## 2026-10-15 — Goldline reads its own Anthropic key (`GOLDLINE_ANTHROPIC_API_KEY`)
-- Goldline PDF extraction now reads **`GOLDLINE_ANTHROPIC_API_KEY`**, not `ANTHROPIC_API_KEY` (Ask Coop's). **No fallback.** Without it, a PDF is stored for manual review instead of being read.
-- *Why:* Ask Coop and Goldline are billed on separate Anthropic keys; reading the shared variable put Goldline usage on Ask Coop's key.
-- *Action:* set `GOLDLINE_ANTHROPIC_API_KEY` on the **Staging** Vercel project (and prod, with the v1.7.0 release), or Staging PDF uploads stop being read once this lands.
-- Same change shipped to prod in the v1.7.0 release (#200). Test: `src/goldline-extract-run.test.ts`.
-
 ## 2026-10-14 — Top products / Top bundles: labelled shares replace the relative bars
 - Removed the thin bars under each ranked row. They showed each item relative to #1, which wasn't explained anywhere and read as confusing "progress bars".
 - Each row now shows a plain share under its value: "11% of revenue" (Revenue), "18% of units" (Units), and for bundles "13% of revenue" or "82% of bundle orders". Revenue shares use the Revenue KPI (bundles included), so they line up with the top of the page; slivers read "<1%".
-
 ## 2026-10-14 — Free items won: show which event each prize was given at
 - Each prize card on `/offline-sales` now names its **event**, linking to that event's page; prizes with no event read "No event".
   - *How:* the prize's order event tag (`pos_orders.event_id`), else the event covering the order's date, the same read-time fill the Events page uses (`resolveOrderEvents`). Read-only, no schema change.
-
 ## 2026-10-14 — Offline Sales lists: calmer, easier to scan
 - **Less glare.** Shared toggles (`SegmentedControl`, e.g. Revenue/Units, Top/Bottom; used across the analytics pages) and the range tabs now mark the active option with a soft muted fill instead of solid bright green. Status colors are soft tinted chips instead of colored text and uppercase headings.
 - **Top products / Top bundles:** each row leads with one number (the selected measure) and puts the other on a secondary line ("46 units · 11 in bundles"). A thin bar under each row shows its size relative to #1, so the gaps read at a glance. Bundle deals became a small summary box ("Items ₱35,242 + bundles ₱18,617 = ₱53,859 total revenue").
@@ -2429,6 +3755,132 @@ Coop half of a POS + Coop motion audit (`design-motion-principles` skill, Emil p
 - **Date quick ranges:** Today, Yesterday, Last 7 days, Last 30 days apply in one click; the calendar stays for custom ranges. A matching range shows its preset name in the pill.
 - Fixed en dashes in the date and price labels ("Sep 1 – Sep 9"): they now read "Sep 1 to Sep 9", per the no-dash UI copy rule.
 - Dropdowns animate from their trigger (origin-aware scale + fade, 150ms ease-out), matching the env switcher.
+
+## 2026-10-19 — v1.9.0: Ask Coop asks before it guesses, and answers "how many do we have" in one call (prod release)
+Minor bump (SemVer): new, backward-compatible Ask Coop features. Selective release by cherry-pick from `staging`, on top of v1.8.0 (the BoxMe release): v1.8.0 left the one-product stock lookup out because it needed this work, and it ships here. Verified on staging 2026-10-19 (see below).
+
+- **Asks before it guesses:** a misspelled or ambiguous product ("yogrt cubs") gets "Did you mean **Freeze-Dried Yoghurt Cubes**?" with a tap button. A question with no dates, no channel or no comparison target gets one fixed question with tap buttons (`ask_owner`). Dates the offline data does not cover are asked about, not answered as ₱0.
+- **Stock in one call:** "how many X do we have" is one `lookup_product` call (show `stock`), drawn as tiles: Event, Office, BoxMe available, Total, with reserved, incoming, damaged, next expiry and the BoxMe sync time in the notes.
+- **Dates and comparisons:** a calendar month compares with the previous calendar month (September vs August 1 to 31, not Aug 2 to 31); offline sales gain a by-month series; a daily series over 92 days is shown by week, said first. A timeout after a chart is drawn no longer reads as a failure.
+- **Fix:** the chat's stock view read zoomy-pos's `security_invoker` view, so as the read-only role every stock answer failed with `permission denied for table pos_products`. It now reads the base tables (`supabase/coop_chat_stock.sql`).
+- *Database step (not part of this PR; by hand, the co-worker owns the prod project):* re-run the updated `supabase/coop_chat_stock.sql` **only if the stock views exist on prod**. First check `select reloptions from pg_class where relname = 'pos_inventory_by_location'`. It is one transaction and drops and recreates only `coop_chat_stock_by_location`. No env change; `coop_chat_boxme.sql` is v1.8.0's.
+- *Verified:* on staging (real data, read-only role), "How many inventory do we have for the yogrt cubs" confirmed the product and drew the four tiles (Event 6, Office 0, BoxMe 1,038, Total 1,044). On this branch: typecheck, unit tests, build and the live tool-size probe. *Not verified:* the prod database and env.
+- Per-change detail is in the entries below.
+
+## 2026-10-19 — v1.8.0: BoxMe (Online) inventory and Ask Coop online stock (prod release)
+Minor bump (SemVer): a new feature, no breaking change; one manual SQL file on prod (below), no new env vars.
+
+- **What:** promotes only the BoxMe work from staging, by cherry-pick, because staging and main have diverged (a full staging → main merge conflicts in 35 files). Ships the BoxMe channel on `/inventory?channel=online` and the BoxMe card on `/inventory/[sku]` (see the 2026-10-08 entry), plus Ask Coop's BoxMe answers through `query_metric`: `stock_on_hand` dimensions `online`, `all_channels`, `expiring_online` and `stock_cover` dimension `online`, each saying the last good sync time and saying first when the sync is stale, failed or not connected.
+- **Left out on purpose:** `lookup_product` show `stock` (one product's stock as stat tiles, with BoxMe added). It builds on the staging-only "Ask Coop asks before it guesses" work (`clarify.ts`, `product-resolve.ts`) and `ede079a`, so it waits for the next full release.
+- **Database (prod):** the `boxme_*` tables already exist on prod (zoomy-observability's `supabase/boxme_inventory.sql`, applied 2026-10-19) and are filled by its `boxme-sync` GitHub workflow, which now has a production leg. Still to apply by hand on prod: `supabase/coop_chat_boxme.sql` (chat views for `coop_chat_ro`), so Ask Coop can read BoxMe. Until then the chat says BoxMe is not connected, never 0.
+
+## 2026-10-19 — Fix: Ask Coop stock answers failed on staging (permission denied for table pos_products)
+- **Symptom (staging):** "How many … yogurt cubes" confirmed the product, then "the stock lookup returned an error". Earlier, the same question timed out because the model fell back to its own SQL.
+- **Cause:** `coop_chat_stock_by_location` selected from zoomy-pos's `pos_inventory_by_location`, which is `security_invoker=on` on staging. A security_invoker view checks its base tables against the caller (`coop_chat_ro`, no table grants by design), so the read failed and the stock data was null. The local fixture had a plain view, so tests and local runs passed.
+- **Fix:** `supabase/coop_chat_stock.sql` now builds that view from the base tables (`pos_products` x `pos_locations` left join `pos_inventory_lots`, a hand-kept copy of the zoomy-pos body, same rows and a bigint `stock`), inside one transaction (drop and create, so a failure changes nothing). No `pos_*` object is touched and no grant is added. The local fixture now sets `security_invoker = on` like staging, and a test pins that the chat view never reads `pos_inventory_by_location`.
+- **Verified:** reproduced locally (definer view over a security_invoker view: permission denied; straight over the table: works); with `security_invoker` on, the new view reads as `coop_chat_ro` with the same numbers (P1 12/60, P2 0/25), raw tables still denied, and the app in `CHAT_READ_MODE=ro_role` answers with the four tiles. 3196 tests, data catalog OK.
+- **To apply (a person):** re-run `coop_chat_stock.sql` on staging (SQL only; no deploy). Lesson: `knowledge/lessons/definer-view-over-security-invoker-view.md`.
+
+## 2026-10-19 — Ask Coop answers inventory: one product in one call, and BoxMe online stock
+- **Why:** "How many inventory do we have for the yoghurt cubes" had no single-product stock tool (the model wrote its own SQL and timed out), and Ask Coop could not see BoxMe at all, although the Inventory page reads it.
+- **One product:** `lookup_product` show `stock` returns ONE row (Event, Office, BoxMe available, Total), drawn as stat tiles; the app draws them when the model does not. BoxMe's reserved, incoming, damaged, per-warehouse split and next expiry are in the notes. A misspelled name is still confirmed first (previous entry). Live on the local Supabase: 2 steps, about 6 s.
+- **Lists:** `stock_on_hand` dimensions `online`, `all_channels` (Event + Office + BoxMe = Total per product; products only one side stocks are named) and `expiring_online` (BoxMe lots inside their expiry window); `stock_cover` dimension `online`. Dimensions rather than a new metric id, so saved reports are unaffected.
+- **How BoxMe gets here:** the backend's daily GitHub job (inventory only; staging only so far) writes `boxme_*`. The chat reads it through six definer views (`supabase/coop_chat_boxme.sql`, **apply by hand, staging first**) or the base tables in dev mode, with the page's own columns and mapping (`src/boxme-feed.ts`, now shared) and the page's compute (`buildBoxmeInventory`: rows of the last good sync only).
+- **Honest freshness:** every BoxMe answer says "as of the last good sync, <PHT>". A sync older than a day, a failed or a partial sync is said first. BoxMe not connected or never synced is said, never shown as 0. BoxMe "sold per day" is an estimate from daily stock drops, never orders.
+- **Decisions:** the views are not added to Explore's view allowlist (Explore reads the raw tables, so no second hand-applied change); the BoxMe tables join the `stock` catalog domain (no new `list_tables` value). Data catalog updated, `catalog.json` rebuilt, `check.mjs` OK. Grammar probe passes with the new dimension values.
+- **Verified:** 3195 unit tests, typecheck, build; live on the local Supabase with synthetic BoxMe rows: "chiken jerky" → confirm → 92 units in 4 tiles; "chicken jerky" → tiles, no question; "which BoxMe lots are expiring soon?" → the one lot with its sync time. As `coop_chat_ro` the views read and the raw `boxme_stock` is denied.
+
+## 2026-10-19 — Ask Coop asks before it guesses (product, dates, channel, comparison)
+- **Why:** the owner asked "How many inventory do we have for the yoghurt cubes"; Ask Coop drew a chart from its own SQL, then ran out of time. A misspelled name matched nothing, and vague questions were answered with a guess. Owner rule: **always confirm a product that is not an exact match**; ask instead of guessing the other details too.
+- **Products:** one word-by-word, typo-tolerant matcher (`src/chat/product-resolve.ts`) over the POS catalog plus sold lines, so products that never sold resolve too. A SKU, the exact name, or a name whose words all appear in exactly one product answers at once ("yogurt cubes"). A spelling match ("chiken jerky", "yoghurt cubes") or several matches end the turn with "Did you mean **Chicken Jerky**?" and a tap button per product.
+- **Missing details:** a new `ask_owner` tool asks one fixed question with tap buttons when the question has no dates ("Which dates should I use?"), no channel for a sales question ("Which sales channel?": All channels, Offline, Shopee, Lazada, Website), or "compare" with no target. The model picks only the topic; the wording and choices are fixed in `src/chat/clarify.ts`.
+- **How it ends the turn:** a tool returns `{clarify}`, and the chat loop writes the question itself and stops (`stopReason: clarify`), so the model cannot skip it. The buttons are the drawer's existing `<suggest>` chips (cap 3 → 5): a tap sends the choice as the next message. No new stream event or UI component.
+- **Dates the data does not cover:** `query_metric` asks "The offline (POS) sales data covers <dates>, so there is nothing for <dates>. Use the dates the data covers?" instead of returning empty rows that read as ₱0.
+- **Calendar months:** a period that is whole calendar months now compares with the previous whole months (September vs August 1 to 31, not Aug 2 to 31); uneven lengths are said. Offline revenue, orders and AOV gain a by-month series; a by-day series longer than 92 days is shown by week, said first.
+- **Timeout after a chart:** "Here is what I found before time ran out." instead of the failure text when a chart is already drawn.
+- `ask_owner` is sent non-strict like the `list_crm_*` tools (it adds nothing to the compiled grammar). Grammar probe (`test/chat-tools-grammar.integration.test.ts`): all three tool sets pass with the new `month` value.
+- **Verified:** 3176 unit tests, typecheck, `next build`; live in the drawer against the local Supabase: "chiken jerky last month" → confirm → 24 units; "offline revenue" → dates question → ₱38,147 for September; "sales last week" on Overview → channel question → channel report.
+- Plan: `../knowledge/tasks/2026-10-19-ask-coop-inventory-plan.md` (Phase A). Next: Phase B, inventory (one product's stock, BoxMe).
+
+## 2026-10-16 — v1.7.3: "Merged" posts to Google Chat for pull requests into main (prod release)
+Patch bump (SemVer): a CI fix, no app change, no schema or env change.
+
+- **What was missing:** `pr-gchat-notify.yml` on `main` only had the "New PR" job. The "Merged" job (who pressed merge, the author, the branches and the merge commit) lives on `develop` and `staging`, so a pull request into `main` (every release PR) never posted a "Merged" message. A `pull_request` workflow runs from the base branch, which is why only `main` was affected.
+- **Fix:** `main` now carries the same `pr-gchat-notify.yml` as `develop` and `staging` (the workflow also runs on `closed` and the `merged` job fires only for a merged pull request, not one closed unmerged).
+- *Housekeeping (not code):* the Actions secret `GCHAT_WEBHOOK_URL` posts to the Google Chat space `AAQAybivOZg`; the old repo variable of the same name points to a different space. If messages seem missing, look in that space.
+
+## 2026-10-16 — v1.7.2: deploy notifications only for this repo's own Vercel project (prod release)
+Patch bump (SemVer): a CI fix on top of v1.7.1, no app change, no schema or env change.
+
+- **What was wrong:** two Vercel projects deploy this repo right now, the old `coop-brand-os` and the new `coop-observability-dashboard`, so each push makes two deployments. With v1.7.1 matching `Production*` by prefix, both would notify, and the old project's message links to the old site (`coop-brand-… .vercel.app`).
+- **Fix:** `deploy-gchat-notify.yml` skips an environment named after another project (`… – coop-brand-os`) and notifies only for `… – <this repo's name>`, or a name with no project suffix. One message per deploy, linking to the right site.
+- *Housekeeping (not code):* disconnect the old Vercel project from this repo (Settings > Git) once the new project has every env var (ANTHROPIC_API_KEY, EXPLORE_*, CRM_*, CHAT_READ_MODE, GOLDLINE_ANTHROPIC_API_KEY). Until then the old project keeps deploying and is simply not notified.
+
+## 2026-10-16 — v1.7.1: deploy notifications reach Google Chat again (prod release)
+Patch bump (SemVer): a CI fix, no app change, no schema or env change.
+
+- **What broke:** after the repo move the "Deploy notify (Google Chat)" workflow skipped every production and staging deploy. Vercel now names the production environment `Production – coop-observability-dashboard` (the project is a suffix) and reports a staging deploy as `Preview` with the commit SHA as its ref; the workflow matched `Production` / `Staging` / ref `staging` exactly. The last production notification was 2026-10-16 00:53 UTC; the staging runs (Oct 14 to 15) were all skipped.
+- **Fix:** `deploy-gchat-notify.yml` accepts `Production*` and `Staging*` by prefix, and treats a `Preview` deploy as Staging only when its SHA is the head of `staging`. A pull request's own Preview posts nothing. The Google Chat post is unchanged and reads the Actions secret `GCHAT_WEBHOOK_URL`.
+- **Why it ships to `main`:** a `deployment_status` workflow runs from the default branch, so production notifications change only once this is on `main`.
+- *Housekeeping (not code):* a repo variable named `GCHAT_WEBHOOK_URL` holds the full webhook URL in plain text; the workflow uses the secret of the same name, so the variable should be deleted (and the webhook rotated if needed).
+
+## 2026-10-15 — v1.7.0: Goldline (Nichido) on Coop, multi-role access, env switcher (prod release)
+Minor bump (SemVer): new features. **Needs database and env steps on prod before the merge** (below). Ships to `main` as one cherry-picked release (74 commits from staging, squashed); per-feature detail is in the staging CHANGELOG entries from 2026-10-05 to 2026-10-13.
+
+- **Goldline Cosmetics (NICHIDO) as a second, walled-off company.** `companies` / `company_users` tenancy; a data-blind Coop Admin; Zoomy-only pages and Ask Coop are fenced so a Goldline viewer never sees Zoomy data.
+- **Goldline pages:** Overview, Stores, Inventory board (counts + forecast + warehouse supply), product page (month by month), Stock forecast, Action Feed, Store health, Uploads.
+- **Uploads:** POS sales CSV, and handwritten inventory-form PDFs read by Claude Vision (pages 1 to 5, page auto-detect), a confidence-first review workbench, multi-file batches with an all-or-nothing commit (`gl_commit_batch`), and a scan reader that learns each writer's handwriting from reviewed pages (learns from prod's own reviews; nothing carries over from Staging).
+- **Multi-role access:** a person can hold several roles and switch views (header switcher with company wordmarks); Users & Roles console for Coop Admins; starting view per user.
+  - **Sign-in is now membership-driven.** `ALLOWED_EMAILS` is no longer read: only someone with an active row in `company_users` can sign in.
+- **Environment switcher (Staging ↔ Production)** for Coop Admin role holders, `/admin/environments`, public `/api/health`; on Production, Suspend and Remove access require typing PRODUCTION.
+- **Polish:** sign-out confirmation; shared `ModalShell` so Zoomy inventory dialogs animate in and out; `prefers-reduced-motion` honored app-wide; scan lightbox fade; Goldline phone layouts.
+- *Not included (staging only):* multi-event and the BoxMe online stock channel.
+- *Before merging (prod DB, co-worker's project), apply in order:* `companies.sql` (seeds Zoomy access from `pos_dashboard_users`), `goldline.sql` (+ private `goldline-uploads` bucket), `multi_role.sql`, `company_user_prefs.sql`, `goldline_inventory_snapshots.sql`, `goldline_upload_batches.sql`, `goldline_supply.sql` (no sample warehouse data), `goldline_perf_indexes.sql`, `seed_goldline_catalog.sql`, `company_user_audit_env.sql`, plus `goldline_prod_gaps.sql` (`gl_uploads.error_detail` + the `goldline-uploads` bucket, which existed on Staging but in no file). Then check every current `ALLOWED_EMAILS` address has a `company_users` row, seed the Goldline company + its user and a Coop Admin, and set `GOLDLINE_ANTHROPIC_API_KEY` on the prod Vercel project (PDF extraction; CSV works without it).
+- *Decision:* Goldline reads its **own** key, `GOLDLINE_ANTHROPIC_API_KEY`, separate from Ask Coop's `ANTHROPIC_API_KEY`, with **no fallback**, so Goldline usage is never billed to Ask Coop's key (the two keys are kept separate on purpose). Without it, PDFs are stored for manual review instead of being read.
+- *Decision:* promoted by cherry-pick, not by merging staging, so staging-only multi-event and BoxMe stay off prod. Hand-resolved conflicts: chat route keeps the CRM import plus the tenant guard; inventory table takes `ModalShell` without the BoxMe status refactor.
+
+## 2026-10-15 — v1.6.1: Ask Coop answers again on prod (prod release)
+Patch bump (SemVer): a bug fix to v1.6.0; no new feature, no schema or env change.
+
+- **What broke:** on prod every Ask Coop question failed ("Coop hit a problem answering that"). The API answered 400 "the compiled grammar is too large" before any token: Explore and the four website CRM tools together put 18 strict tools in one request (the staging config sent 14 and worked). Found by logging the 400 message (#195).
+- **Fix:** `list_crm_orders`, `list_crm_customers` and `list_crm_checkouts` are sent with `strict: false`; `get_crm_metrics` and every other tool stay strict. A key the model leaves out takes its default (limit 25, offset 0, filters "all", group_by "none"); the dates have no default; an unknown key (a url, a method) is still refused before any read; the CRM client is still GET-only.
+- **Measured:** probes against the live API at `max_tokens: 1`: base 11 and Explore 14 pass, base plus the four CRM tools (15) and all 18 fail; with the three list tools non-strict all 18 pass. `test/chat-tools-grammar.integration.test.ts` repeats this (skipped without an API key): run it before a deploy that touches `metrics-registry.ts`, `tool-defs.ts` or `crm/tools.ts`, because a new metric or dimension grows `query_metric`'s enums and uses up the headroom.
+- Also logged: `chat_error` carries the first 300 characters of a 400's message (#195).
+
+## 2026-10-15 — Goldline reads its own Anthropic key (`GOLDLINE_ANTHROPIC_API_KEY`)
+- Goldline PDF extraction now reads **`GOLDLINE_ANTHROPIC_API_KEY`**, not `ANTHROPIC_API_KEY` (Ask Coop's). **No fallback.** Without it, a PDF is stored for manual review instead of being read.
+- *Why:* Ask Coop and Goldline are billed on separate Anthropic keys; reading the shared variable put Goldline usage on Ask Coop's key.
+- *Action:* set `GOLDLINE_ANTHROPIC_API_KEY` on the **Staging** Vercel project (and prod, with the v1.7.0 release), or Staging PDF uploads stop being read once this lands.
+- Same change shipped to prod in the v1.7.0 release (#200). Test: `src/goldline-extract-run.test.ts`.
+
+## 2026-10-15 — v1.6.0: Ask Coop trains 1-4 (prod release)
+Minor bump (SemVer): new, backward-compatible Ask Coop features. Unlike v1.5.0 this release **needs a database and env step before it works on prod** (see below); the dashboard still builds and runs without it, with Explore and the CRM tools off.
+
+- **Train 1, fast path:** the chat gets the open page and describes pasted dashboard links from a page map; Explore reads stock; the prompt is honest about what it can and cannot see.
+- **Train 2, digest periods and charts:** period comparisons from the digest, with charts first.
+- **Train 3, direct reads:** Explore reads every `public` table and view except secrets, tenant (`gl_*`, `company_*`) and token tables.
+- **Train 4, website CRM tools:** `get_crm_metrics`, `list_crm_orders`, `list_crm_customers`, `list_crm_checkouts` (GET only).
+- *Before enabling on prod (not part of this PR):* apply `supabase/coop_chat_explore.sql`, `coop_chat_stock.sql`, `coop_chat_explore_direct.sql`, `coop_chat_default_views.sql` by hand (the co-worker owns the prod project), run the checks files, then set `EXPLORE_DATABASE_URL`, `EXPLORE_MODE`, `EXPLORE_ALLOWED_EMAILS`, `CRM_API_URL`, `CRM_API_READ_TOKEN` on Vercel and redeploy. Train 3 on prod also waits for zoomy-pos to revoke PUBLIC execute on its write RPCs.
+- Per-train detail is in the entries below.
+
+## 2026-10-14 — v1.5.0: Transactions and Offline Sales redesign (prod release)
+Minor bump (SemVer): new, backward-compatible UI features; no schema, API or env changes. It also rolls up the feature releases that reached prod since v1.4.1 without a bump (#160 event-scoped "View all products", #169 "Update leads", #176 Events redesign). Ships to `main` as one cherry-picked release; staging has had each piece since 2026-10-13/14.
+
+- **Transactions (`/offline-sales/orders`):** full width, sales grouped by day (Today / Yesterday / date), cleaner rows with icon Edit/Void, "N transactions" count and "Showing X to Y of Z" pagination (`PageInfo.total`).
+- **Transactions filters:** Method, Date, Price and Status are compact dropdown triggers (Hick's law); applied filters show as removable pills with Clear all; Date has quick ranges (Today, Yesterday, Last 7 days, Last 30 days).
+- **Offline Sales (`/offline-sales`):** full-width responsive 12-column grid (hero row of event, daily goal and KPIs; chart beside pet mix; lists three across), roomier spacing, KPIs as one segmented card, range and payment option in one toolbar.
+- **Calmer list panels:** soft toggles and tinted status chips instead of solid fills (shared `SegmentedControl`, so other toggles soften too); Top products / Top bundles show "% of revenue / units / bundle orders"; Recent orders lead with what sold; Stock health bar; Stock alert lanes; Free items won as cards with "Show all".
+- **Free items won** names the event each prize was given at (order event tag, else the event covering its date) and links to it.
+- *Prod adaptation:* prod has no multi-event, so the Transactions **Event filter and per-sale event badge are not included** (staging-only, PR a99bb4c). Everything else matches staging.
+- Copy: no en/em dashes in the touched labels ("Oct 10 to Oct 17", "₱100 to ₱500").
+
+## 2026-10-13 — Events redesign (prod release)
+Promotes this session's Events work from staging to prod by cherry-pick (develop commits 6cca2a6, 3da0413, 1313657, cb55d27). Multi-event (same-day events) is **not** part of this release, so two pieces were adapted to prod's one-event-per-date rule.
+- **Tile grid** on `/offline-sales/events` with a **Tiles / Table** toggle (remembered per browser), full page width, and an always-visible pager ("Showing X to Y of Z", Per page 12 / 24 / 48).
+- **Per-event page** `/offline-sales/events/[eventId]`: header, Edit, cash reconciliation and the full analytics (always expanded). Event-scoped rankings go back to it.
+- **New / Edit event as a slide-over** with grouped fields, one date-range calendar, ₱ float presets and per-field errors.
+- **Color-coded status pills**: Happening now green, Upcoming blue, Done neutral.
+- *Prod adaptations:* the live event pinned to the top comes from `featuredEvent` (one current event), not multi-event's `currentEventIds`. In the form, overlapping dates show a blocking warning and disable Create (prod's `upsert_pos_event` rejects overlaps), instead of staging's "runs alongside" note.
 
 ## 2026-10-13 — Event lead contacts: an "Update leads" button replaces the CSV round trip
 - **New "Update leads" button on `/customers/leads`.** It pulls every spin-the-wheel lead from the storefront and adds the ones Coop doesn't have yet, then shows how many were added.
@@ -3205,6 +4657,7 @@ users yet: `/api/chat` is not rewired, and the existing digest chat behaves as b
 
 ---
 
+
 ## 2026-10-05 — UX: sign-out confirmation
 - Signing out now opens a confirmation dialog ("Sign out of Coop?") instead of firing immediately — it was a one-click destructive action with no guard. Shared by both entry points (desktop account menu + mobile sheet); dismiss via Cancel, overlay click, or Escape; the confirm action uses the destructive token. No behaviour change beyond the extra confirm step.
 
@@ -3265,6 +4718,32 @@ users yet: `/api/chat` is not rewired, and the existing digest chat behaves as b
 - `src/company.ts`: role/membership types, `resolveActive` (Coop Admin resolves to a cross-tenant, data-blind context), capability helpers (`canEditData` / `canManageTeam` / `isCoopAdmin`), and a fail-soft PostgREST membership fetch (edge-safe, no `server-only`).
 - `auth.ts`: sign-in now allows a `company_users` membership in addition to `ALLOWED_EMAILS` (backward-compatible); memberships are attached to the JWT at sign-in and surfaced on the session.
 - Tests: `src/company.test.ts` (11 cases) for the scoping + capability logic. typecheck, the new tests, and the pagination guard pass. Not yet applied to Staging; no company switcher or page rescoping yet (next slices).
+
+## 2026-10-01 — Transactions: Event filter + per-sale event badge/reassign; events-page reassign removed — `feat(events)`
+
+Follow-up to the multi-event feature. Reassigning a sale's event now lives only on
+the Transactions tab (not the events page), and transactions can be filtered and
+distinguished by event.
+
+- **Event filter** (`transaction-filters.tsx`, `pos-sales-compute.ts`,
+  `offline-orders`, orders `page.tsx`): a new `event` URL param (an event_id,
+  'untagged', or 'all') applied server-side in `getPosOrdersPage`. The control
+  shows only when the current scope has 2+ events, today's live events by default
+  or the selected date range's events (`eventFilterScope`); default All.
+- **Per-tile event badge** (`order-event-badge.tsx`): each transaction shows which
+  event it's in; on a day with 2+ overlapping events the badge doubles as the
+  reassign control (move to any overlapping event or Untagged, via
+  `reassignOrderEventAction`). `eventsCoveringOrder` enforces the "proper
+  conditions" (only interactive when the day is ambiguous).
+- **Removed** the per-event "Reassign sales" block and the Untagged bucket from the
+  events page (`offline-events.tsx`); correcting a sale's event is Transactions-only now.
+- **Note:** a sale's event can now be changed from two surfaces (this badge, and the
+  POS edit-sale sheet). It is last-write-wins with no version check, so a POS save
+  that lands after a dashboard reassign can revert it, the same pattern as
+  `pet_type` / `remarks` edits.
+
+Staging-only. Tests: event filter / scope / covering-order units; full suite green
+(362); `tsc` clean.
 
 ## 2026-10-02 — Talk to Data: database setup runbook, grid proof; staging applied
 - `docs/talk-to-data-db-setup-runbook.md`: step-by-step for the three SQL files, the verify query, the proof, the Vercel env vars, rollback and a symptom table. Staging was applied and verified today (proof ALL PASS, 49 of 49); PROD is next.
@@ -3334,194 +4813,6 @@ Fixes from the consolidated independent review of `feat/talk-to-data-spikes`. Ea
 - DASH-01 is now a code gate: a render call made before any text this turn is refused once ("write the caveat and headline as text now, then repeat the same render calls"). A prompt rule and a worked example alone never changed the order. Live: caveat and headline now come first. Cost: 5 to 6 model steps (about 28 s) instead of 3 (about 14 s) on a dashboard ask. The first wording of the refusal made the model give up and print a text table, so the message says the call was fine.
 
 ---
-
-## 2026-10-01 — Talk to Data: the Ask Coop Data Analyst skill — `feat(chat)`
-
-How Ask Coop thinks, now as runtime product content in its cached prompt
-(`src/chat/skills/ask-coop-data-analyst/`): a core "How you think" procedure (understand, check the
-data first, get every number from a tool, sanity-check, state the method, present like an analyst,
-close the loop), a voice, and four topics (parts and totals, comparing periods, allocated figures
-and prices, coverage and data quality). Every rule has a stable id; a gear marks the 18 rules the
-app also enforces in code.
-
-- **The guide and the code cannot drift:** tests fail if an id exists on only one side, if a
-  placeholder is unfilled, if a number in the text differs from the code constant, if a gear rule has
-  no test titled with its id (the gate is shown to fail), or if the skill passes its size budget
-  (about 2,400 tokens today, cap 4,500, estimate).
-- **Scope decision:** the chart-form and dashboard-layout topics describe things that do not exist
-  until the chart tools (F7), so they ship with F7. Today's skill says only what the app can do.
-- Replaces the two stopgap guardrail lines from the previous step with rules BI-08 (rank claims
-  only about the rows shown) and ANL-04 (no number words).
-- **Kept out of the prompt on purpose** (tests guard it): production-derived figures (a prompt gets
-  parroted and the data changes), and any promise to "log" or "save" something Coop cannot do.
-- Vercel: a real `next build` shows the skill files are traced into the chat route, so no config was
-  needed.
-- **Live skill evals** (12 cases, real model, synthetic data, mechanical scoring): 11 of 12 pass.
-  Reading the failures led to three changes: a narrow question must not get an unrequested comparison
-  (THINK-06 and a scorer check), the small-sample rule now says "say small sample before any figure
-  and lead with counts" instead of banning a share the owner asked for, and a scorer false negative
-  was fixed. The remaining failure was a 4th sentence, so the cap became 4 (a method line and a next
-  question already make 3).
-- **No regression** on the 14 base questions with the skill loaded (real data, read-only): median
-  5.4 s, p95 11.3 s, median cost $0.015 and max $0.033 (estimates); cached prefix 12k to 15k tokens.
-
----
-
-## 2026-10-01 — Talk to Data: Ask Coop answers from live POS data — `feat(chat)`
-
-The first real answer. A question in the Ask Coop drawer is answered from live offline POS
-data through the metrics registry, streamed, with the data check first. Verified in a real
-browser against the real (read-only) data: the dog/cat bundle split reproduces the plan's
-figures with the caveats first.
-
-- **Data check:** `describe_data` and a short coverage note on every question (today's date
-  in Philippine time, the date range, how much is untagged, what is not available), so the
-  model learns the limits before it queries. This fixes the wrong-year date seen in the spike.
-- **Tool loop** (`src/chat/loop.ts`): a manual, streamed Messages-API loop on Sonnet 5.5 with
-  two strict tools, up to 8 steps, the model's thinking blocks passed back unchanged, every
-  request through the layer-1 shape check. NDJSON stream; the drawer shows a status line
-  ("Looking at bundle sales") while it works.
-- **Decision:** where the live-data path is not ready (production before the read-only
-  database role is applied, a missing secret, a failed load) the chat **degrades to
-  digest-only** (no tools, no POS reads, one `chat_degraded` log line) instead of returning
-  503, so today's working digest chat does not go down on staging or PROD. The plan had a hard
-  503. Safety is unchanged: no POS data is read without the guarded path.
-- A tool that refuses a request (unknown dimension, undeclared measure) now reaches the
-  model flagged as an error with the allowed values.
-- **Live measurements** (14 questions, real model, effort medium, estimates): median 6.3 s,
-  data questions 8.4 s, p95 12.8 s, cost median $0.014 and max $0.044, prompt cache hits on
-  every call after the first, 0 guard trips, 0 errors.
-- Reading the live answers found three defects, fixed before shipping: a rank claim from a cut
-  list ("sold the most units" when only the top 5 by revenue were shown), home-made number
-  words ("about half"), and a misleading "34% untagged" caveat on the SKU split (the share now
-  counts only orders that have pick detail). Two guardrail lines cover the first two until the
-  analyst skill lands.
-- The digest stays in the prompt for Shopee, Lazada and Website questions (the pinned legacy
-  import remains until `get_digest` exists).
-- Known, pre-existing and dev-only: `ask()` calls `send()` inside a React state updater, so
-  React Strict Mode sends the first question twice in development. Production runs it once.
-
----
-
-## 2026-10-01 — Talk to Data: metrics registry, exact bundle allocation and checks — `feat(chat)`
-
-The semantic layer behind Ask Coop: every figure comes from one registry definition computed
-by code, never by the model. Nothing user-visible changes yet (`/api/chat` is not rewired;
-`describe_data`, the tool schemas and the model loop are the next features).
-
-- **Nine metrics** with declared measures and one-line methods: `offline_revenue`,
-  `offline_orders`, `offline_aov`, `top_products`, `payment_mix`, `event_rollup`, `pet_mix`,
-  `bundle_sales`, `bundle_picks`. A pure `runMetric(request, data, now)` rejects anything off
-  the closed shape (free-form keys, undeclared measures, bad dates) with the allowed values.
-- **Decision:** a bundle's pick lines carry ₱0, but peso values per SKU are derivable. Each
-  bundle's paid price is split across its picks by list-price weight **on the sale date**
-  (`src/pos-price-history.ts`, `src/pos-bundle-compute.ts`), in whole centavos with the
-  largest-remainder rule, so SKU totals add back to the paid total exactly (₱0 tolerance).
-- Checks and insights are code (`src/chat/checks.ts`, `insights.ts`): reconciles, round
-  row count, ₱0 lines, price changes, small sample, untagged share, partial coverage, sudden
-  change, mock source. A failed check marks the result unreliable.
-- Checked against the real PROD data (read-only, nothing committed): bundle revenue ₱147,300
-  (equals the existing `bundleSalesSummary`), named ₱106,950, dog 66.4% of tagged, Buy Any 4
-  92.8% of named, 582 picks allocating exactly ₱106,950 against ₱139,360 list value.
-- Found in that run: the SKU breakdown covers only ₱106,950 of the ₱147,300, because 68 older
-  bundle orders have no pick detail. The result now says so. Also fixed before shipping:
-  SKU rows were grouped by name, which would merge two products that share a name.
-- Dates are Philippine time, weeks run Monday to Sunday; a range outside the data is valid
-  and reports coverage partial or none (a wrong-year range returns "no data in that range").
-- SQL: three more dashboard-owned views for the role (`coop_chat_prices`,
-  `_price_changes`, `_events`; no cash or staff columns). Still not applied to any hosted
-  project. Local proof: 69 checks pass, and all nine metrics return identical results in
-  `ro_role` and `guarded_service` mode.
-
----
-
-## 2026-10-01 — Talk to Data: database read-only role for Ask Coop — `feat(chat)`
-
-Layer 5 of the read-only enforcement: even if every code layer failed, the database
-refuses a write. **Nothing is applied to any hosted project yet**: the SQL is applied by
-hand (staging first, PROD by the co-worker) and gates the PROD release.
-
-- `supabase/coop_chat_readonly.sql` creates role `coop_chat_ro` (no login) and four
-  dashboard-owned definer views (`coop_chat_orders`, `_order_items`, `_products`,
-  `_bundles`) with no customer columns, SELECT only. It does not touch any `pos_*` DDL.
-- **Decision:** the earlier plan to revoke EXECUTE-from-PUBLIC on every `public` function
-  is NOT applied blindly: zoomy-pos owns those functions and may rely on that grant.
-  Instead a `db_pre_request` hook makes every request as `coop_chat_ro` run in a read-only
-  transaction (a callable write function then fails), and a read-only audit query lists
-  what the role can execute. The revoke/grant sweep is a separate optional file that needs
-  zoomy-pos sign-off.
-- Known limit: the hook stops writes, not reads through a callable read function. Layer 4
-  (the HTTP guard) blocks `/rpc` in the app; the sweep closes it in the database.
-- `src/chat/read/mint-jwt.ts` mints a 5-minute HS256 token (`node:crypto`, no new
-  dependency) from `CHAT_RO_JWT_SECRET`; `ro_role` mode fails closed (503) without it and
-  never reads the service-role key. Optional `CHAT_RO_APIKEY` is sent as the `apikey`
-  header (untested against the hosted gateway).
-- Proved on a throwaway local Supabase in Docker (`scripts/coop-chat-ro-proof.mjs`, 53
-  checks, idempotent, refuses non-local URLs), including: a SECURITY DEFINER write
-  function was callable by the role until the hook, and fails with "read-only
-  transaction" after it; service_role, anon and authenticated are unaffected.
-  `test/chat-ro-local.integration.test.ts` (skipped unless pointed at a local stack)
-  shows `ro_role` answers equal `guarded_service` answers and no customer value returns.
-- Architecture scanner: the `.update(` ban gets one pinned exception for `createHmac().update()`
-  in `mint-jwt.ts` only; the same call anywhere else still fails the build.
-
----
-
-## 2026-10-01 — Talk to Data: read-only foundation for Ask Coop — `feat(chat)`
-
-Ask Coop is being upgraded to answer from live POS data (design:
-`../knowledge/architecture/2026-10-01-talk-to-data-design.md`). Before any data tool
-exists, this lands the layers that make sure it can only **read**. Nothing changes for
-users yet: `/api/chat` is not rewired, and the existing digest chat behaves as before.
-
-- **Decision:** "no write tool exists" is one layer of nine, not the guarantee. The model
-  reads text other people wrote (product names, notes), so each layer fails closed with
-  its own test. This is a release gate for every Talk to Data deploy.
-- `src/chat/tools.ts` frozen tool allowlist, `request-shape.ts` (no web, code or MCP
-  tools, no forced tool choice), `audit.ts` (`chat_tool` / `chat_guard_trip` log lines).
-- `src/chat/read/`: a typed read client (`select` only), an HTTP guard (GET/HEAD only,
-  allowlisted relations, no `select=*`, no customer columns) and a fail-closed read mode
-  (production returns 503 unless `CHAT_READ_MODE=ro_role`).
-- `src/pos-orders-read.ts`: `readPosOrders(client)` extracted from `src/pos-sales.ts` so
-  chat and the pages share one paged read with an **injected** client. Page behaviour is
-  unchanged (fixture regression test, 1,352 items across two pages).
-- `test/chat-architecture.test.ts` fails the build if chat code imports a write path or
-  a full-power client. One documented legacy exception: the route's `getDigests` import,
-  removed when the route is rewritten.
-- Found while testing: the guard judged the raw path but took the host from the parsed
-  URL, so `https://host\@evil/...` slipped past. Fixed by requiring both to agree; tests
-  cover it.
-- Spike findings behind this: `scripts/spikes/` (strict tools + thinking on Sonnet 5.5,
-  and a SELECT-only database role through PostgREST). Layer 5, the database role, is the
-  next feature and gates production.
-
----
-
-## 2026-10-01 — Transactions: Event filter + per-sale event badge/reassign; events-page reassign removed — `feat(events)`
-
-Follow-up to the multi-event feature. Reassigning a sale's event now lives only on
-the Transactions tab (not the events page), and transactions can be filtered and
-distinguished by event.
-
-- **Event filter** (`transaction-filters.tsx`, `pos-sales-compute.ts`,
-  `offline-orders`, orders `page.tsx`): a new `event` URL param (an event_id,
-  'untagged', or 'all') applied server-side in `getPosOrdersPage`. The control
-  shows only when the current scope has 2+ events, today's live events by default
-  or the selected date range's events (`eventFilterScope`); default All.
-- **Per-tile event badge** (`order-event-badge.tsx`): each transaction shows which
-  event it's in; on a day with 2+ overlapping events the badge doubles as the
-  reassign control (move to any overlapping event or Untagged, via
-  `reassignOrderEventAction`). `eventsCoveringOrder` enforces the "proper
-  conditions" (only interactive when the day is ambiguous).
-- **Removed** the per-event "Reassign sales" block and the Untagged bucket from the
-  events page (`offline-events.tsx`); correcting a sale's event is Transactions-only now.
-- **Note:** a sale's event can now be changed from two surfaces (this badge, and the
-  POS edit-sale sheet). It is last-write-wins with no version check, so a POS save
-  that lands after a dashboard reassign can revert it, the same pattern as
-  `pet_type` / `remarks` edits.
-
-Staging-only. Tests: event filter / scope / covering-order units; full suite green
-(362); `tsc` clean.
 
 ## 2026-10-01 — Inventory: filters inline, Filters button removed — `refactor(inventory)`
 

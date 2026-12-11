@@ -6,8 +6,7 @@ import {fetchAllRows} from './pos-fetch-paginate';
 import {clampSettings, DEFAULT_FORECAST_SETTINGS, type ForecastSettings} from './goldline-forecast';
 
 // Cached Goldline reference data — the small, rarely-changing tables nearly every
-// Goldline page reads: the catalog, the store list, and the supply side (settings,
-// lead times, warehouse stock). Cached per company across requests (Next data cache)
+// Goldline page reads: the catalog and the store list. Cached per company across requests (Next data cache)
 // for up to REVALIDATE_SECONDS, and expired immediately by the writes that change them
 // (see glTags + app/stock/actions.ts), so an edit shows on the next load.
 //
@@ -26,6 +25,11 @@ export const glTags = {
   forecast: (companyId: string) => `gl-forecast:${companyId}`,
   sales: (companyId: string) => `gl-sales:${companyId}`,
   uploads: (companyId: string) => `gl-uploads:${companyId}`,
+  poForm: (companyId: string) => `gl-po-form:${companyId}`,
+  /** Review marks and Coop's checks: drops the drawer's Flags count when a flag changes. */
+  flags: (companyId: string) => `gl-flags:${companyId}`,
+  /** Restock decisions, purchase orders, shipments and receipts: drops the stock to-do counts (Count › Decide › Ship › Receive). */
+  stock: (companyId: string) => `gl-stock:${companyId}`,
 };
 
 export type GlProduct = {
@@ -39,12 +43,6 @@ export type GlProduct = {
   retired_at: string | null;
 };
 export type GlStoreRow = {store_code: string; name: string; status: string; region: string | null; area: string | null};
-export type GlSupplyRef = {
-  settings: {default_production_days: number; default_transit_days: number; is_sample: boolean} | null;
-  lines: Array<{product_line: string; production_days: number; is_sample: boolean}>;
-  transit: Array<{store_code: string; transit_days: number; is_sample: boolean}>;
-  warehouse: Array<{item_code: string; on_hand: number; is_sample: boolean}>;
-};
 
 const configured = nichidoConfigured;
 
@@ -77,36 +75,6 @@ export function getGlStores(companyId: string): Promise<GlStoreRow[]> {
   )();
 }
 
-export function getGlSupplyRef(companyId: string): Promise<GlSupplyRef> {
-  if (!configured()) return Promise.resolve({settings: null, lines: [], transit: [], warehouse: []});
-  return unstable_cache(
-    async (): Promise<GlSupplyRef> => {
-      const supa = db();
-      const [settings, lines, transit, warehouse] = await Promise.all([
-        // pagination-ok: one row by primary key (company_id).
-        supa.from('supply_settings').select('default_production_days,default_transit_days,is_sample').eq('company_id', companyId).maybeSingle(),
-        fetchAllRows('line_lead_times', (from, to) =>
-          supa.from('line_lead_times').select('product_line,production_days,is_sample').eq('company_id', companyId).order('product_line').range(from, to),
-        ),
-        fetchAllRows('store_transit', (from, to) =>
-          supa.from('store_transit').select('store_code,transit_days,is_sample').eq('company_id', companyId).order('store_code').range(from, to),
-        ),
-        fetchAllRows('warehouse_stock', (from, to) =>
-          supa.from('warehouse_stock').select('item_code,on_hand,is_sample').eq('company_id', companyId).order('item_code').range(from, to),
-        ),
-      ]);
-      if (settings.error) throw new Error(`supply_settings read failed: ${settings.error.message}`);
-      return {
-        settings: settings.data as GlSupplyRef['settings'],
-        lines: lines as unknown as GlSupplyRef['lines'],
-        transit: transit as unknown as GlSupplyRef['transit'],
-        warehouse: warehouse as unknown as GlSupplyRef['warehouse'],
-      };
-    },
-    ['gl-supply', companyId],
-    {tags: [glTags.supply(companyId)], revalidate: REVALIDATE_SECONDS},
-  )();
-}
 
 /** Restock window and safety months (F10). Defaults (3 + 1) when unset or Nichido is off. */
 export function getForecastSettings(companyId: string): Promise<ForecastSettings> {

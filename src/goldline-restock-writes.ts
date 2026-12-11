@@ -1,11 +1,9 @@
 import 'server-only';
 import {nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {getGlSupplyRef} from './goldline-ref-data';
 import {loadForecastBase} from './goldline-forecast-data';
 import {onHandOf} from './goldline-inventory';
 import {SHIPMENT_COLS, SHIPMENT_OPEN, shipmentOf, type Shipment, type ShipmentRow} from './goldline-supply';
-import {reservedByItem} from './goldline-po';
 import {buildRecommendations, runCycle, splitForSave, type Decision, type StoreCount} from './goldline-restock';
 
 // Server-only writes for the restock (F11): make a half month's run, and record the
@@ -15,15 +13,14 @@ import {buildRecommendations, runCycle, splitForSave, type Decision, type StoreC
 const db = nichidoDb;
 
 export class RestockError extends Error {
-  constructor(public code: 'remark_required' | 'bad_qty' | 'over_warehouse' | 'edit_one' | 'already_received' | 'already_arrived' | 'nothing_changed') {
+  constructor(public code: 'remark_required' | 'bad_qty' | 'over_warehouse' | 'edit_one' | 'already_received' | 'already_arrived' | 'already_decided' | 'nothing_changed') {
     super(code);
   }
 }
 
 /**
  * Work out every line for `runDate` and save the run for its half month. Lines the owner
- * already decided keep their numbers; their approved units not yet on a PO (shipped) are
- * taken off the warehouse before the pending lines are capped. Always company-wide (the warehouse serves every store).
+ * already decided keep their numbers. Always company-wide. No warehouse cap (Dec 10).
  */
 export async function makeRestockRun(companyId: string, runDate: string, by: string | null): Promise<{id: string; saved: number}> {
   const supa = db();
@@ -32,9 +29,8 @@ export async function makeRestockRun(companyId: string, runDate: string, by: str
   const existing = await supa.from('restock_runs').select('id').eq('company_id', companyId).eq('cycle', cycle).maybeSingle();
   if (existing.error) throw new Error(`restock_runs read failed: ${existing.error.message}`);
 
-  const [base, supply, shipments, decided] = await Promise.all([
+  const [base, shipments, decided] = await Promise.all([
     loadForecastBase(companyId, runDate, null),
-    getGlSupplyRef(companyId),
     fetchAllRows('shipments', (from, to) =>
       supa
         .from('shipments') // pagination-ok: paged by fetchAllRows (.range below)
@@ -65,17 +61,12 @@ export async function makeRestockRun(companyId: string, runDate: string, by: str
     counts.set(r.store_code, c);
   }
   const decidedPairs = new Set(decided.map((d) => `${d.store_code}|${d.item_code}`));
-  // Lines already shipped from a PO have left the warehouse (and are on the way), so only
-  // the rest are held back (F12).
-  const reserved = reservedByItem(decided.map((d) => ({...d, on_po: Array.isArray(d.po_lines) ? d.po_lines.length > 0 : d.po_lines != null})));
   const ship = shipments.map(shipmentOf).filter((s): s is Shipment => s != null);
 
   const recs = buildRecommendations({
     lines: base.lines.filter((l) => !decidedPairs.has(`${l.storeCode}|${l.itemCode}`)),
     counts,
     shipments: ship,
-    warehouse: Object.fromEntries(supply.warehouse.map((w) => [w.item_code, w.on_hand])),
-    reserved,
   });
   const {keep, skipped} = splitForSave(recs);
 
@@ -124,7 +115,7 @@ export async function decideRecommendations(
     p_stores: scope,
   });
   if (error) {
-    const code = (['remark_required', 'bad_qty', 'over_warehouse', 'edit_one', 'already_received', 'already_arrived'] as const).find((c) => (error.message ?? '').includes(c));
+    const code = (['remark_required', 'bad_qty', 'over_warehouse', 'edit_one', 'already_received', 'already_arrived', 'already_decided'] as const).find((c) => (error.message ?? '').includes(c));
     if (code) throw new RestockError(code);
     throw new Error(`decide_recommendations failed: ${error.message}`);
   }

@@ -169,6 +169,77 @@ export async function listPurchaseOrders(companyId: string, date: string, storeS
   return rows;
 }
 
+/** One row of the Orders list (Dec 9 first-glance plan, P3): a PO with when it left, when it arrives, and its job. */
+export type OrderRow = PoListRow & {
+  shippedOn: string | null;
+  arrivesOn: string | null;
+  /** Sent with a line nobody has recorded yet: the Record received job (no arrival estimate since Dec 10). */
+  arrivedUnrecorded: boolean;
+  /** Shipments to the same store on the same day that aren't on this PO (sent straight from Inventory). */
+  sentWithoutPo: number;
+};
+
+/** Every PO, newest first, as one list (no month and day drill): the Orders page. Company and store-scope fenced. */
+export async function listOrders(companyId: string, today: string, storeScope?: string[] | null): Promise<{configured: boolean; rows: OrderRow[]}> {
+  if (!nichidoConfigured()) return {configured: false, rows: []};
+  const scope = storeScope ?? null;
+  const [pos, stores] = await Promise.all([
+    fetchAllRows('purchase_orders', (from, to) => {
+      let q = db().from('purchase_orders').select(PO_COLS).eq('company_id', companyId); // pagination-ok: paged by fetchAllRows (.range below)
+      if (scope) q = q.in('store_code', scope);
+      return q.order('po_no', {ascending: false}).range(from, to);
+    }) as unknown as Promise<PoRow[]>,
+    getGlStores(companyId),
+  ]);
+  const lines = await linesFor(companyId, pos.map((p) => p.id), 'id,po_id,qty,unit_price,shipment_id,received_qty,shipments(shipped_on,arrives_on)');
+  const byPo = new Map<string, LineRow[]>();
+  for (const l of lines) byPo.set(l.po_id, [...(byPo.get(l.po_id) ?? []), l]);
+  const nameOf = new Map(stores.map((s) => [s.store_code, s.name]));
+
+  // Same-day shipments to the PO's store that no PO line points at (Q1 default: show the PO, mention the rest).
+  const onPo = new Set(lines.map((l) => l.shipment_id));
+  const days = [...new Set(lines.map((l) => one(l.shipments)?.shipped_on).filter(Boolean) as string[])];
+  const storeCodes = [...new Set(pos.map((p) => p.store_code))];
+  const sameDay =
+    days.length && storeCodes.length
+      ? ((await fetchAllRows('shipments', (from, to) =>
+          db().from('shipments').select('id,store_code,shipped_on').eq('company_id', companyId).in('store_code', storeCodes).in('shipped_on', days).is('cancelled_at', null).order('id').range(from, to), // pagination-ok: paged by fetchAllRows (.range below)
+        )) as unknown as Array<{id: string; store_code: string; shipped_on: string}>)
+      : [];
+  const extra = new Map<string, number>();
+  for (const s of sameDay) if (!onPo.has(s.id)) extra.set(`${s.store_code}|${s.shipped_on}`, (extra.get(`${s.store_code}|${s.shipped_on}`) ?? 0) + 1);
+
+  const rows = pos
+    .map((p): OrderRow => {
+      const ls = byPo.get(p.id) ?? [];
+      const lite = ls.map((l) => ({qty: l.qty, unitPrice: num(l.unit_price), receivedQty: l.received_qty}));
+      const ships = ls.map((l) => one(l.shipments)).filter(Boolean) as Array<{shipped_on: string; arrives_on: string}>;
+      const shippedOn = ships.length ? ships.map((x) => x.shipped_on).sort()[0] : null;
+      const arrivesOn = ships.length ? ships.map((x) => x.arrives_on).sort().at(-1)! : null;
+      const unrecorded = lite.some((l) => l.receivedQty == null);
+      return {
+        id: p.id,
+        poNo: p.po_no,
+        number: poNumber(p.po_no),
+        storeCode: p.store_code,
+        storeName: nameOf.get(p.store_code) ?? null,
+        cycle: one(p.restock_runs)?.cycle ?? '',
+        createdAt: p.created_at,
+        date: p.po_date,
+        status: poStatus(lite),
+        lines: lite.length,
+        receivedLines: lite.filter((l) => l.receivedQty != null).length,
+        approvedTotal: approvedTotal(lite),
+        shippedOn,
+        arrivesOn,
+        arrivedUnrecorded: unrecorded, // no delivery-time estimate (Dec 10): sent and not recorded
+        sentWithoutPo: shippedOn ? (extra.get(`${p.store_code}|${shippedOn}`) ?? 0) : 0,
+      };
+    })
+    .filter((r) => r.lines > 0);
+  return {configured: true, rows};
+}
+
 /** The store's BA on a date: the directory first (store_bas), else the name on its latest form. */
 async function consultantOn(companyId: string, store: string, date: string): Promise<string | null> {
   const supa = db();
@@ -288,8 +359,8 @@ export async function getPurchaseOrder(companyId: string, id: string, storeScope
 
 /**
  * A run's lines that are on a PO: recommendation id → its PO. `locked` = the stock was
- * received or is due to have arrived, so the owner can no longer change the line (its
- * shipment can't be cancelled).
+ * received, so the owner can no longer change the line. (No arrival estimate since Dec 10:
+ * a sent line can be changed, cancelling its shipment, until what arrived is recorded.)
  */
 export async function runPoLinks(companyId: string, runId: string): Promise<Map<string, {poId: string; number: string; locked: boolean}>> {
   if (!nichidoConfigured()) return new Map();
@@ -297,14 +368,8 @@ export async function runPoLinks(companyId: string, runId: string): Promise<Map<
     db().from('purchase_orders').select('id,po_no').eq('company_id', companyId).eq('run_id', runId).order('id').range(from, to), // pagination-ok: paged by fetchAllRows (.range below)
   )) as unknown as Array<{id: string; po_no: number}>;
   const numberOf = new Map(pos.map((p) => [p.id, poNumber(p.po_no)]));
-  const lines = await linesFor(companyId, pos.map((p) => p.id), 'id,po_id,recommendation_id,received_qty,shipments(arrives_on)');
-  const today = manilaDate();
-  return new Map(
-    lines.map((l) => {
-      const arrives = one(l.shipments)?.arrives_on;
-      return [l.recommendation_id, {poId: l.po_id, number: numberOf.get(l.po_id) ?? '', locked: l.received_qty != null || (arrives != null && arrives <= today)}];
-    }),
-  );
+  const lines = await linesFor(companyId, pos.map((p) => p.id), 'id,po_id,recommendation_id,received_qty');
+  return new Map(lines.map((l) => [l.recommendation_id, {poId: l.po_id, number: numberOf.get(l.po_id) ?? '', locked: l.received_qty != null}]));
 }
 
 /** Store of a PO (for scope checks), or null. */

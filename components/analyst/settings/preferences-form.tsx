@@ -1,5 +1,6 @@
 'use client';
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {useState} from 'react';
 import {Bell, CalendarClock, Check, RotateCcw, SlidersHorizontal, Sparkles, User} from 'lucide-react';
 import {CATEGORY_ORDER, parseRecipients, type Cadence, type Focus} from '@/src/preferences';
@@ -135,7 +136,7 @@ export function PreferencesForm() {
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted-foreground">Send on</span>
-                <select
+                <NativeSelect
                   className={selectInput}
                   value={prefs.delivery.day}
                   onChange={(e) => update((p) => ({...p, delivery: {...p.delivery, day: e.target.value}}))}
@@ -145,7 +146,7 @@ export function PreferencesForm() {
                       {d}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted-foreground">at</span>

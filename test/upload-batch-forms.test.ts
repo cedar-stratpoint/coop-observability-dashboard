@@ -1,5 +1,38 @@
 import {describe, expect, it} from 'vitest';
-import {batchReadiness, groupForms, scanOrder, scanPosition, storeConflict, type BatchPageInfo} from '../src/upload-batch';
+import {batchReadiness, groupForms, isLiveProcessing, isSingleFormUpload, scanOrder, scanPosition, scanPageLabel, scanPageNumber, STALE_PROCESSING_MS, storeConflict, type BatchPageInfo} from '../src/upload-batch';
+
+describe('isLiveProcessing', () => {
+  const now = Date.parse('2026-11-09T12:00:00Z');
+  const at = (minsAgo: number) => new Date(now - minsAgo * 60_000).toISOString();
+  it('is false for any non-processing status', () => {
+    expect(isLiveProcessing({status: 'needs_review', created_at: at(0)}, now)).toBe(false);
+    expect(isLiveProcessing({status: 'committed', created_at: at(999)}, now)).toBe(false);
+  });
+  it('is true for a recently-created processing page (still reading)', () => {
+    expect(isLiveProcessing({status: 'processing', created_at: at(2)}, now)).toBe(true);
+  });
+  it('is false for a page stuck processing past the stale window (orphaned read)', () => {
+    expect(isLiveProcessing({status: 'processing', created_at: at(STALE_PROCESSING_MS / 60_000 + 1)}, now)).toBe(false);
+    expect(isLiveProcessing({status: 'processing', created_at: at(24 * 60)}, now)).toBe(false); // a day old
+  });
+  it('treats an unparseable timestamp as live, so the gate is never relaxed by mistake', () => {
+    expect(isLiveProcessing({status: 'processing', created_at: 'not-a-date'}, now)).toBe(true);
+  });
+});
+
+describe('scanPageLabel', () => {
+  it('labels a split sheet by its scan position, not a form page', () => {
+    expect(scanPageLabel('Scan2026-10-30_171554 (page 50 of 98).pdf').title).toBe('Page 50 of 98');
+    expect(scanPageLabel('whole-form.pdf')).toEqual({title: 'whole-form.pdf', sub: null, index: 0});
+  });
+});
+
+describe('scanPageNumber', () => {
+  it('reads the sheet position in the scan, or null for a whole file', () => {
+    expect(scanPageNumber('Scan2026-10-30_171554 (page 52 of 98).pdf')).toBe(52);
+    expect(scanPageNumber('whole-form.pdf')).toBeNull();
+  });
+});
 
 describe('scanPosition', () => {
   it('reads where a split page sat in its scan', () => {
@@ -66,5 +99,21 @@ describe('batchReadiness store-change guard', () => {
       pages: [info({uploadId: 'a', page: 1, detectedStore: '473'}), info({uploadId: 'b', page: 2, detectedStore: '473'})],
     });
     expect(r.ready).toBe(true);
+  });
+});
+
+describe('isSingleFormUpload', () => {
+  it('shows the Form pages strip for one store’s form, two-sided included', () => {
+    expect(isSingleFormUpload({totalPages: 5, scans: 1, forms: 1})).toBe(true);
+    expect(isSingleFormUpload({totalPages: 10, scans: 1, forms: 1})).toBe(true);
+    expect(isSingleFormUpload({totalPages: 0, scans: 1, forms: 0})).toBe(true); // nothing read yet
+  });
+  it('hides it for a big scan before any page number restarts (pages read out of order)', () => {
+    expect(isSingleFormUpload({totalPages: 98, scans: 1, forms: 1})).toBe(false);
+    expect(isSingleFormUpload({totalPages: 11, scans: 1, forms: 1})).toBe(false);
+  });
+  it('hides it for several scans or a restart', () => {
+    expect(isSingleFormUpload({totalPages: 6, scans: 2, forms: 1})).toBe(false);
+    expect(isSingleFormUpload({totalPages: 8, scans: 1, forms: 2})).toBe(false);
   });
 });

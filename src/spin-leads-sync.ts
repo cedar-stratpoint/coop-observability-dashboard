@@ -78,10 +78,12 @@ export function splitContact(contact: string): {email: string | null; instagram:
  */
 export function newSpinLeadRows(
   remote: RemoteSpinLead[],
-  existing: {email: string | null; instagram: string | null}[],
+  existing: {email: string | null; instagram: string | null; /** Set on a lead added by hand (RET-19). */ addedBy?: string | null}[],
 ): SpinLeadInsert[] {
   const known = new Set<string>();
   for (const e of existing) {
+    // A hand-added lead is not a booth spin: the real spin of the same person must still come in.
+    if (e.addedBy) continue;
     if (e.email) known.add(`e:${e.email.toLowerCase()}`);
     if (e.instagram) known.add(`i:${e.instagram.toLowerCase()}`);
   }
