@@ -4,8 +4,8 @@ import {EXPLORE_EXAMPLES} from '../src/chat/explore/examples';
 import {validateExploreSql} from '../src/chat/explore/parse';
 
 describe('EXP-02 the worked examples pass the real validator', () => {
-  it('EXP-02 there are 18 examples', () => {
-    expect(EXPLORE_EXAMPLES).toHaveLength(18);
+  it('EXP-02 there are 19 examples', () => {
+    expect(EXPLORE_EXAMPLES).toHaveLength(19);
   });
   it.each(EXPLORE_EXAMPLES.map((e) => [e.id, e.sql]))('EXP-02 %s is accepted', async (_id, sql) => {
     const v = await validateExploreSql(sql);

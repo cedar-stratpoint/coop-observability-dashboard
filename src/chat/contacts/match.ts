@@ -5,6 +5,7 @@
 // shared blocking keys, and a key shared by too many records is skipped (and said), so a very common pet name cannot blow up the work.
 // The points are the owner's starting weights; they are tuned later on pairs the owner labels (WEIGHTS and TIERS are the only knobs).
 import {emailKey, phoneKey, type ContactSource} from '../../contacts-merge';
+import {leadHandle} from '../../lead-handle';
 import type {SpinLead} from '../../spin-leads-types';
 import type {ClarifyResult} from '../clarify';
 import {editDistance} from '../product-resolve';
@@ -64,7 +65,7 @@ const nameAllowed = (len: number): number => (len >= 8 ? 2 : len >= 5 ? 1 : 0);
 function toRecs(src: PeopleSource): Rec[] {
   const out: Rec[] = [];
   (src.website ?? []).forEach((c, i) => out.push({id: `w${i}`, source: 'website', name: [c.firstName, c.lastName].filter(Boolean).join(' ') || null, email: c.email, mobile: c.phone, ig: null, pet: c.petName}));
-  src.leads.forEach((l, i) => out.push({id: `b${i}`, source: 'booth', name: l.name ?? null, email: l.email, mobile: l.mobile, ig: l.instagram, pet: l.pet, ref: l}));
+  src.leads.forEach((l, i) => out.push({id: `b${i}`, source: 'booth', name: l.name ?? null, email: l.email, mobile: l.mobile, ig: leadHandle(l), pet: l.pet, ref: l}));
   (src.lazada ?? []).forEach((c, i) => out.push({id: `l${i}`, source: 'lazada', name: c.name, email: null, mobile: c.phone, ig: null, pet: null}));
   return out;
 }

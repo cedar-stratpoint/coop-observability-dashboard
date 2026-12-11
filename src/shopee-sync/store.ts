@@ -10,6 +10,8 @@ export interface JobPatch {
   heartbeatAt?: string;
   finishedAt?: string | null;
   awaitingSince?: string | null;
+  /** Set once, at the first claim (orders_periods). */
+  ordersPeriods?: {from: string; to: string}[] | null;
 }
 
 export interface SyncStore {

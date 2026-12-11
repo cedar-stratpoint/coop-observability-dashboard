@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "test/chat-markdown.test.tsx"
+        ],
+        "createdAt": "2026-12-01T03:17:04.630Z",
+        "reason": "Claude triage: security test fixture asserting markdown images are NOT rendered (exfiltration guard); no real <img> ships"
+      }
+    ]
+  }
+}

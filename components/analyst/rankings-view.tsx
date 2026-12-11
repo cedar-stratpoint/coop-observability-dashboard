@@ -23,7 +23,6 @@ import {paginate} from '@/src/pos-sales-compute';
 import {
   filterByName,
   RANKINGS_DEFAULT_PAGE_SIZE,
-  RANKINGS_PAGE_SIZES,
   rankingsHref,
   sortRows,
   type RankingsSort,
@@ -35,7 +34,7 @@ import {Card, CardContent} from '@/components/ui/card';
 import {Eyebrow, MockNote} from './sections';
 import {SegmentedControl} from './segmented-control';
 import {RefreshControl} from './refresh-control';
-import {Pagination} from './pagination';
+import {PagerBar} from './pager-bar';
 
 type Tab = 'products' | 'bundles';
 type ProductKey = 'name' | 'units' | 'bundledUnits' | 'revenue';
@@ -367,21 +366,6 @@ function RankingPanel<T extends {name: string}, K extends keyof T & string>({
                 </button>
               )}
             </div>
-            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="max-md:sr-only">Per page</span>
-              <select
-                value={cfg.size}
-                onChange={(e) => patch({size: Number(e.target.value)})}
-                aria-label="Rows per page"
-                className="h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-              >
-                {RANKINGS_PAGE_SIZES.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
         </div>
 
@@ -439,13 +423,17 @@ function RankingPanel<T extends {name: string}, K extends keyof T & string>({
               </table>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {info.from + 1} to {Math.min(info.to + 1, filteredCount)} of {filteredCount}
-                {searching && ` matching`}
-              </p>
-              <Pagination page={info.page} pageCount={info.totalPages} onPage={(p) => patch({page: p}, true)} label={`${noun} rankings pagination`} />
-            </div>
+            <PagerBar
+              className="mt-4"
+              page={info.page}
+              pageCount={info.totalPages}
+              total={filteredCount}
+              size={cfg.size}
+              onPage={(p) => patch({page: p}, true)}
+              onSize={(n) => patch({size: n})}
+              noun={searching ? 'matching' : undefined}
+              label={`${noun} rankings pagination`}
+            />
           </>
         )}
       </CardContent>

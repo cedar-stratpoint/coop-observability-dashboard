@@ -133,7 +133,7 @@
    Light-first (Coop is a light product); a warm dark variant backs the toggle. ── */
 :root {
   --radius: 0.875rem;                 /* Coop cards ~14px */
-  --background: #F8F4F1;              /* warm bone canvas */
+  --background: #F6F2EC;              /* warm bone canvas (Nov 30: a touch deeper so white cards lift) */
   --foreground: #1B1A16;             /* warm near-black ink */
   --card: #FFFFFF;
   --card-foreground: #1B1A16;
@@ -144,20 +144,20 @@
   --secondary: #EEEAE2;             /* warm secondary surface */
   --secondary-foreground: #2A2A24;
   --muted: #F1ECE4;
-  --muted-foreground: #8A857A;      /* warm gray */
+  --muted-foreground: #67625A;      /* warm gray: 5.4:1 on the canvas, 6:1 on cards (was 3.4:1) */
   --accent: #E7EFE8;               /* pale green hover surface */
   --accent-foreground: #2E5A45;
-  --destructive: #B4462F;          /* warm clay */
-  --border: #E7E1D8;               /* warm hairline */
-  --input: #E7E1D8;
+  --destructive: #A8412B;          /* warm clay */
+  --border: #DAD2C5;               /* warm hairline (1.5:1 on cards; was 1.3) */
+  --input: #DAD2C5;
   --ring: #3F6E56;
-  --sidebar: #F8F4F1;
+  --sidebar: #F6F2EC;
   --sidebar-foreground: #33322B;
   --sidebar-primary: #3F6E56;
   --sidebar-primary-foreground: #F7F5EF;
   --sidebar-accent: #E4EEE6;       /* active nav highlight */
   --sidebar-accent-foreground: #2E5A45;
-  --sidebar-border: #E7E1D8;
+  --sidebar-border: #DAD2C5;
   --sidebar-ring: #3F6E56;
   --chart-1: #3F6E56;
   --chart-2: #6E9E80;
@@ -168,17 +168,25 @@
   --sage: #BFD8C6;                 /* soft chart-bar fill */
   --card-warm: #FBF9F7;
   --amber-bg: #FBF6E7;             /* REVIEW REQUIRED tag bg */
-  --amber-fg: #9A7B2E;
+  --amber-fg: #7F6420;             /* 5.2:1 on --amber-bg (was 3.6) */
   --bhr-warn: #7A5F18;              /* Business Health Report: amber text that clears 4.5:1 on --amber-bg */
   /* Categorical (earthy, coop-aligned) — used only where hues must be distinct. */
   --cat-1: #3F6E56; /* green */
   --cat-2: #C9873F; /* clay  */
   --cat-3: #7FB08E; /* sage  */
   --cat-4: #B8894F; /* tan   */
+  /* Spreadsheet viewer sheet tabs (Dec 1): four hues told apart at a glance, in light and dark. */
+  --sheet-1: #336C4F; /* green: the sheet Coop loads into Sales */
+  --sheet-2: #2F6496; /* blue: the categories sheet */
+  --sheet-3: #7B4B8F; /* plum */
+  --sheet-4: #B0602A; /* clay */
   /* Status — always shipped with an icon + label, never a series. */
-  --status-good: #3B7A5A;
-  --status-warn: #B4780A;
-  --status-crit: #B4462F;
+  /* Light-mode status inks darkened to clear AA as text (Nov 30; dark mode already did). */
+  --status-good: #336C4F;
+  --status-warn: #8F5E0B;
+  --status-crit: #A8412B;
+  /* Elevation: light mode lifts surfaces with a soft shadow; dark mode with lighter fills. */
+  --elev-1: 0 1px 2px -1px rgb(40 32 20 / 0.08), 0 2px 8px -3px rgb(40 32 20 / 0.06);
   /* Restock hit or miss charts (validated: lightness, chroma, colour-blind separation;
      the status trio fails as a chart set). Rejected = miss with a hatch, always labelled. */
   --hit: #008673;
@@ -228,9 +236,14 @@
   --cat-2: #D08B4A;
   --cat-3: #9CC9A8;
   --cat-4: #C79A5E;
+  --sheet-1: #4FAE7C;
+  --sheet-2: #6FA3D6;
+  --sheet-3: #B88BD0;
+  --sheet-4: #D98B52;
   --status-good: #4FAE7C;
   --status-warn: #D8A33E;
   --status-crit: #E0876B;
+  --elev-1: 0 0 #0000;
   --hit: #1AA58C;
   --miss: #D2733A;
   --miss-soft: #3A2A1E;
@@ -289,6 +302,49 @@ html.coop-splash-seen .coop-splash { display: none; }
   animation: coop-shine 3.4s ease-in-out infinite;
 }
 
+/* "Back keeps your place": the row or tile you came back to is marked for ~1.4s, then fades
+   (components/analyst/back-nav.tsx sets data-kept on → fading → removed).
+   - Tiles (data-kept-tile: rounded cards) get a ring that settles around the card: a soft halo
+     contracts onto a crisp 1px primary ring in 320ms (strong ease-out), like focus landing.
+   - List rows (tr, li) get a light tint and a hairline inset ring, nothing outside the row so a
+     clipped list never cuts it.
+   The settle is the only motion, and reduced motion drops it (the mark just appears). The end
+   frame equals the static "on" value so the 900ms fade always starts from where it settled.
+   !important beats each element's own transition-colors/shadow duration (150ms). */
+[data-kept] {
+  transition-property: background-color, box-shadow, border-color !important;
+  transition-duration: 900ms !important;
+  transition-timing-function: ease-out !important;
+}
+[data-kept='on'] {
+  transition-duration: 0s !important;
+  background-color: color-mix(in oklab, var(--primary) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 45%, transparent);
+}
+[data-kept='on'][data-kept-tile] {
+  background-color: color-mix(in oklab, var(--primary) 5%, var(--card));
+  border-color: var(--primary);
+  box-shadow:
+    0 0 0 1px var(--primary),
+    0 0 0 5px color-mix(in oklab, var(--primary) 16%, transparent);
+  animation: coop-kept-settle 320ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes coop-kept-settle {
+  from {
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--primary) 0%, transparent),
+      0 0 0 12px color-mix(in oklab, var(--primary) 0%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 1px var(--primary),
+      0 0 0 5px color-mix(in oklab, var(--primary) 16%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-kept='on'][data-kept-tile] { animation: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .coop-intro-rise,
   .coop-app-in,
@@ -340,6 +396,36 @@ html.coop-splash-seen .coop-splash { display: none; }
   animation: gl-progress-slide 1.4s ease-in-out infinite;
 }
 
+/* The "reading" bar: a FULL ochre track with a soft highlight gliding across it, so an
+   in-progress read reads as a filled, working bar (not a partial sliver). Transform-only
+   sheen (cheap, no layout). Under reduced motion the full fill stays and the sheen is dropped. */
+@keyframes gl-reading-sheen {
+  0%   { transform: translateX(-130%) skewX(-16deg); }
+  100% { transform: translateX(320%) skewX(-16deg); }
+}
+.gl-reading-bar {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--primary) 60%, black 6%),
+    var(--primary) 50%,
+    color-mix(in oklab, var(--primary) 64%, white 22%)
+  );
+}
+.gl-reading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, white 42%, transparent), transparent);
+  transform: translateX(-130%) skewX(-16deg);
+  animation: gl-reading-sheen 1.5s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-reading-bar::after { animation: none; display: none; }
+}
+
 /* Reduced motion, app-wide. Only 15 of ~80 animating components carry their own
    motion-reduce variant, so collapse every transition and animation here instead
    (the slide-in drawers, dialogs, hover tweens). Final states still apply, so
@@ -382,5 +468,220 @@ td.bhr-flash { box-shadow: inset 0 0 0 3px var(--primary); background: var(--acc
 @keyframes bhr-tgt-pulse { 50% { box-shadow: inset 0 0 0 3px var(--primary), 0 0 0 4px var(--accent); } }
 @media (prefers-reduced-motion: reduce) { td.bhr-tgt { animation: none; } }
 
+/* View Transitions (Nov 27, row-removal plan P2): grid cards glide to their new spot with the
+   app's strong ease-out; a card that is gone fades. Only pages that call viewTransition()
+   (Uploads tiles, the scan triage board) start one. */
+::view-transition-group(*) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: 180ms; animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* Page review feedback (Nov 29): a check that draws itself, one soft ring, and an indeterminate
+   sweep for "Reopening" and "Opening the next page". Static under reduced motion. */
+.handoff-check { stroke-dasharray: 1; stroke-dashoffset: 1; animation: handoff-draw 380ms cubic-bezier(0.23, 1, 0.32, 1) 140ms forwards; }
+@keyframes handoff-draw { to { stroke-dashoffset: 0; } }
+.handoff-ring { opacity: 0; animation: handoff-ring 900ms cubic-bezier(0.23, 1, 0.32, 1) 320ms both; }
+@keyframes handoff-ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(1.65); opacity: 0; } }
+.review-sweep { animation: review-sweep 1.15s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@keyframes review-sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) {
+  .handoff-check { animation: none; stroke-dashoffset: 0; }
+  .handoff-ring { display: none; }
+  .review-sweep { animation: none; width: 100%; opacity: 0.45; }
+}
+
+/* "Scan filed" (peak-end plan P1, Nov 30), seen about once per scan: three sheets drop into the
+   tray 70ms apart, the "Counted" stamp presses down, one ring. Transform + opacity only, done in
+   ~1s; a click on the card (data-skip) or reduced motion shows the finished picture. */
+.filed-sheet { animation: filed-drop 420ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--i) * 70ms + 80ms) both; }
+@keyframes filed-drop { from { transform: translateY(-34px); opacity: 0; } to { transform: none; opacity: 1; } }
+.filed-stamp { animation: filed-stamp 260ms cubic-bezier(0.23, 1, 0.32, 1) 520ms both; }
+@keyframes filed-stamp { from { transform: scale(1.45) rotate(-8deg); opacity: 0; } 55% { opacity: 1; } to { transform: none; opacity: 1; } }
+.filed-ring { transform-box: fill-box; transform-origin: center; animation: filed-ring 700ms cubic-bezier(0.23, 1, 0.32, 1) 700ms both; }
+@keyframes filed-ring { from { transform: scale(0.92); opacity: 0.8; } to { transform: scale(1.5); opacity: 0; } }
+/* The tally rises in as its numbers start counting, so it never reads "0 pages". */
+.filed-tally { animation: filed-rise 280ms cubic-bezier(0.23, 1, 0.32, 1) 600ms both; }
+/* Month counted rises in after the tally has counted (P4). */
+.filed-month { animation: filed-rise 320ms cubic-bezier(0.23, 1, 0.32, 1) 1250ms both; }
+@keyframes filed-rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+.filed[data-skip] .filed-sheet, .filed[data-skip] .filed-stamp, .filed[data-skip] .filed-ring, .filed[data-skip] .filed-tally, .filed[data-skip] .filed-month { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .filed-sheet, .filed-stamp, .filed-ring, .filed-tally, .filed-month { animation: none; }
+}
+
+/* "Cleared" flags state (Nov 30): when the reviewer clears the last flag, the card rises and the
+   three ticks draw in turn. Arriving at an empty list shows it still. */
+.cleared[data-celebrate] { animation: filed-rise 320ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.cleared[data-celebrate] .cleared-tick { stroke-dasharray: 1; stroke-dashoffset: 1; animation: cleared-draw 260ms cubic-bezier(0.23, 1, 0.32, 1) calc(160ms + var(--i) * 110ms) forwards; }
+@keyframes cleared-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cleared[data-celebrate], .cleared[data-celebrate] .cleared-tick { animation: none; stroke-dashoffset: 0; }
+}
+
+/* Skeletons (Nov 30). One light sweep crosses the whole layout (every bone shares a gradient fixed
+   to the viewport, so it reads as one wipe, not 40 blinking blocks), and the shell waits ~180ms
+   before fading in, so a fast page never flashes a skeleton. Reduced motion: no sweep. */
+:root { --skel-shine: rgb(255 255 255 / 0.6); }
+.dark { --skel-shine: rgb(255 255 255 / 0.055); }
+.skel-shell { animation: skel-in 220ms cubic-bezier(0.23, 1, 0.32, 1) 180ms both; }
+@keyframes skel-in { from { opacity: 0; } to { opacity: 1; } }
+.skel-bone {
+  background-color: var(--muted);
+  background-image: linear-gradient(100deg, transparent 35%, var(--skel-shine) 50%, transparent 65%);
+  background-size: 200vw 100%;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  animation: skel-wipe 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes skel-wipe { from { background-position: 120vw 0; } to { background-position: -120vw 0; } }
+@media (prefers-reduced-motion: reduce) {
+  /* The delayed fade stays (opacity only, and it's what stops the flash); the sweep goes. */
+  .skel-bone { animation: none; background-image: none; }
+}
+
+/* Numbers in tables line up and never shift as they change (owner QA, Nov 30). */
+table { font-variant-numeric: tabular-nums; }
+
+/* Tab content (UnderlineTabs' TabPanel, Nov 30): fades up a touch when the tab changes, so a
+   switch reads as a change of view, not a snap. Opacity only under reduced motion. */
+.tab-panel-in { animation: tab-panel-in 280ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+/* A page whose tabs are separate views (Restock): everything after the tab bar fades up. */
+.tab-page > :not(:first-child), .tab-page > :first-child > [data-tabs] ~ * { animation: tab-panel-in 280ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes tab-panel-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Scan progress strip, Mac-dock magnification (owner QA, Nov 30; components/analyst/scan-progress.tsx).
+   The tile under the pointer grows most, its neighbours less, the next ones a touch. Each item
+   is the strip's full height with no gaps, so moving along never drops the hover. */
+.dock-item { position: relative; display: flex; align-items: center; flex: 1 1 0; min-width: 2px; height: 100%; padding: 0 1px;
+  transition: flex-grow 260ms cubic-bezier(0.23, 1, 0.32, 1); }
+.dock-bar { display: block; width: 100%; height: 6px; border-radius: 2px; background: var(--bar);
+  transition: height 260ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease-out, box-shadow 150ms ease-out; }
+.dock-item[data-current] > .dock-bar { height: 10px; }
+.dock-item:focus-visible > .dock-bar { box-shadow: 0 0 0 2px var(--ring); }
+@media (hover: hover) and (pointer: fine) {
+  .dock > .dock-item:is(:hover, :focus-visible) { flex-grow: 3.4; }
+  .dock > .dock-item:is(:hover, :focus-visible) > .dock-bar { height: 18px; background: var(--bar-hot); }
+  .dock > .dock-item:has(+ .dock-item:is(:hover, :focus-visible)),
+  .dock > .dock-item:is(:hover, :focus-visible) + .dock-item { flex-grow: 2.1; }
+  .dock > .dock-item:has(+ .dock-item:is(:hover, :focus-visible)) > .dock-bar,
+  .dock > .dock-item:is(:hover, :focus-visible) + .dock-item > .dock-bar { height: 13px; }
+  .dock > .dock-item:has(+ .dock-item + .dock-item:is(:hover, :focus-visible)),
+  .dock > .dock-item:is(:hover, :focus-visible) + .dock-item + .dock-item { flex-grow: 1.4; }
+  .dock > .dock-item:has(+ .dock-item + .dock-item:is(:hover, :focus-visible)) > .dock-bar,
+  .dock > .dock-item:is(:hover, :focus-visible) + .dock-item + .dock-item > .dock-bar { height: 9px; }
+  .dock > a.dock-item { cursor: pointer; }
+}
+@media (prefers-reduced-motion: reduce) { .dock-item, .dock-bar { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel-in, .tab-page > :not(:first-child), .tab-page > :first-child > [data-tabs] ~ * { animation: tab-panel-fade 160ms ease-out both; }
+  @keyframes tab-panel-fade { from { opacity: 0; } to { opacity: 1; } }
+}
+
+/* Cards lift off the canvas in light mode (Nov 30, light/dark balance): the shared Card and the
+   hand-built `border bg-card` surfaces get the same soft shadow; dark mode sets it to none.
+   In the base layer, so any shadow utility (hover lifts) and the return ring still win. */
+@layer base {
+  /* Through Tailwind's --tw-shadow, so a ring-1 edge (the shared Card) and the shadow combine. */
+  [data-slot='card'], .bg-card.border { --tw-shadow: var(--elev-1); box-shadow: var(--elev-1); }
+}
+
+/* PO form paper (Nov 30): the picked line rings out once so the eye lands on it. */
+.po-mark-picked { animation: po-mark-pulse 900ms cubic-bezier(0.23, 1, 0.32, 1) 1; }
+@keyframes po-mark-pulse { from { outline: 2px solid color-mix(in oklab, currentColor 45%, transparent); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 7px; } }
+@media (prefers-reduced-motion: reduce) { .po-mark-picked { animation: none; } }
+
+/* Sign-in button working state (app/signin/google-button.tsx, Dec 3): a thin arc turns around
+   the G while Google opens, and the label fades up when it changes. Reduced motion: the arc
+   breathes (opacity only) instead of turning, and the label just swaps. */
+@keyframes signin-ring-turn { to { transform: rotate(360deg); } }
+@keyframes signin-ring-breathe { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes signin-label-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: none; }
+}
+.signin-ring { opacity: 0; transition: opacity 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+[data-working] .signin-ring { opacity: 1; animation: signin-ring-turn 0.8s linear infinite; }
+[data-working] .signin-label { animation: signin-label-in 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) {
+  [data-working] .signin-ring { animation: signin-ring-breathe 0.9s ease-in-out infinite alternate; }
+  [data-working] .signin-label { animation: none; }
+}
+
+/* Count › Decide › Ship › Receive (Dec 9 first-glance plan, D4). Each step is a link in its job
+   colour (--step-c, tint --step-t): on hover or focus it fills with that colour and its words swap
+   to where it goes. Both labels share one grid cell, so the step is always as wide as the longer
+   one and nothing beside it shifts. Pointer devices only get the hover; a tap just opens the page. */
+.gl-steps { --step-ink: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.gl-step { display: inline-flex; align-items: center; gap: 8px; width: 10.5rem; height: 32px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); white-space: nowrap; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), border-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 250ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+/* Dec 10 (owner: steps and filter pills still looked the same): a step is a filled block in its own colour with no
+   outline; a filter stays a white outlined pill. The step you're on is solid in its colour. */
+.gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 16%, var(--card)); border-color: transparent; color: color-mix(in oklab, var(--step-c) 45%, var(--foreground)); }
+.dark .gl-step:not([data-on]):not([data-filled]) { background: color-mix(in oklab, var(--step-c) 24%, var(--card)); }
+.gl-step:not([data-on]):not([data-filled]) .gl-step-k { background: color-mix(in oklab, var(--step-c) 30%, var(--card)); }
+/* Hover / keyboard focus on a step you can go to: stronger fill, an outline in the step's colour and a 1px lift, so it
+   reads as pressable and still differs from the solid step you're on (Dec 10, owner: "the hover state should at least be
+   distinguishable"). Same selector weight as the rest state above, so it wins. */
+@media (hover: hover) and (pointer: fine) {
+  a.gl-step:not([data-on]):not([data-filled]):hover { background: color-mix(in oklab, var(--step-c) 34%, var(--card)); border-color: var(--step-c); color: var(--foreground); transform: translateY(-1px); box-shadow: 0 4px 10px -4px color-mix(in oklab, var(--step-c) 55%, transparent); }
+  a.gl-step:not([data-on]):not([data-filled]):hover .gl-step-k { background: var(--step-c); color: var(--step-ink); }
+}
+a.gl-step:not([data-on]):not([data-filled]):focus-visible { background: color-mix(in oklab, var(--step-c) 34%, var(--card)); border-color: var(--step-c); color: var(--foreground); }
+a.gl-step:not([data-on]):not([data-filled]):focus-visible .gl-step-k { background: var(--step-c); color: var(--step-ink); }
+a.gl-step:not([data-on]):not([data-filled]):active { transform: scale(0.97); }
+.gl-step-k { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--step-t); color: var(--step-c); flex: none; transition: background-color 250ms cubic-bezier(0.23, 1, 0.32, 1), color 250ms cubic-bezier(0.23, 1, 0.32, 1); }
+.gl-step b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gl-step[data-on] { border-color: var(--step-c); background: var(--step-c); color: var(--step-ink); box-shadow: 0 2px 6px -2px color-mix(in oklab, var(--step-c) 45%, transparent); }
+.gl-step[data-on] b { color: var(--step-ink); }
+.gl-step[data-on] .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+.gl-step-sw { display: grid; justify-items: start; overflow: hidden; height: 20px; line-height: 20px; min-width: 0; flex: 1; }
+.gl-step-sw > span { grid-area: 1 / 1; white-space: nowrap; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 220ms cubic-bezier(0.23, 1, 0.32, 1); }
+.gl-step-go { transform: translateY(100%); opacity: 0; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.gl-step-go svg { width: 13px; height: 13px; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1); }
+a.gl-step { text-decoration: none; transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 150ms cubic-bezier(0.23, 1, 0.32, 1); outline: none; }
+a.gl-step .gl-step-k { transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+a.gl-step:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--step-c) 35%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  a.gl-step:hover { background: var(--step-c); border-color: var(--step-c); color: var(--step-ink); }
+  a.gl-step:hover .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+  a.gl-step:hover .gl-step-rest { transform: translateY(-100%); opacity: 0; }
+  a.gl-step:hover .gl-step-go { transform: none; opacity: 1; }
+  a.gl-step:hover .gl-step-go svg { transform: translateX(2px); }
+}
+a.gl-step:focus-visible { background: var(--step-c); border-color: var(--step-c); color: var(--step-ink); }
+a.gl-step:focus-visible .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+a.gl-step:focus-visible .gl-step-rest { transform: translateY(-100%); opacity: 0; }
+a.gl-step:focus-visible .gl-step-go { transform: none; opacity: 1; }
+a.gl-step:active { transform: scale(0.97); }
+.dark .gl-steps { --step-ink: var(--background); }
+/* The filled form (NextDecide): solid in the step's colour at rest, a touch deeper on hover. */
+a.gl-step[data-filled] { width: auto; background: var(--step-c); border-color: var(--step-c); color: var(--step-ink); }
+a.gl-step[data-filled] .gl-step-k { background: var(--step-ink); color: var(--step-c); }
+@media (hover: hover) and (pointer: fine) {
+  a.gl-step[data-filled]:hover { background: color-mix(in oklab, var(--step-c) 88%, var(--foreground)); }
+}
+.gl-step-chev { color: var(--muted-foreground); opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) {
+  .gl-step-sw > span { transition: opacity 150ms; }
+  .gl-step-go, a.gl-step:hover .gl-step-rest, a.gl-step:focus-visible .gl-step-rest { transform: none; }
+  a.gl-step:active { transform: none; }
+}
+
 /* Sales week sync strip (SALES-WEEK-01 W2): the step in progress breathes a soft ring; off under reduced motion (the dot's colour still says "now"). */
 @keyframes sync-step-pulse { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 40%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent); } }
+
+/* Sync strip connector (owner 2026-12-11: "I imagined the green on the line moving while syncing"): inside the slice of the item in
+   progress (or the whole line before the size is known) a soft green band travels left to right, 1.8s ease-in-out, transform only.
+   The slice itself is a faint green so the place of the current item reads even between sweeps. Reduced motion: no band, a brighter
+   static slice instead. */
+.sync-line-slice { background: color-mix(in oklab, var(--primary) 22%, transparent); }
+.sync-line-sweep {
+  background: linear-gradient(90deg, transparent, var(--primary) 50%, transparent);
+  animation: sync-line-sweep 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  will-change: transform;
+}
+@keyframes sync-line-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-line-slice { background: color-mix(in oklab, var(--primary) 50%, transparent); }
+  .sync-line-sweep { display: none; }
+}

@@ -22,7 +22,6 @@ const lines = (over: Partial<Parameters<typeof itemStoreLines>[0]> = {}) =>
     openFlagStores: new Set(),
     counts: new Map([['1', count(8)]]),
     shipments: [],
-    warehouse: 1000,
     saved: new Map(),
     ...over,
   });
@@ -70,14 +69,13 @@ describe('itemStoreLines', () => {
     expect(sendOf(b)).toBeNull();
   });
 
-  it('caps the stores together at the warehouse', () => {
+  it('gives every store its full need: no warehouse cap (Dec 10)', () => {
     const ls = lines({
       history: [{storeCode: '1', units: [47, 76, 46]}, {storeCode: '2', units: [47, 76, 46]}],
       counts: new Map([['1', count(8)], ['2', count(8)]]),
-      warehouse: 207,
     });
-    expect(ls.map((l) => l.suggested)).toEqual([104, 103]);
-    expect(ls.every((l) => l.warehouseShort)).toBe(true);
+    expect(ls.map((l) => l.suggested)).toEqual([207, 207]);
+    expect(ls.some((l) => l.warehouseShort)).toBe(false);
   });
 
   it('shows the saved line and decision over the live numbers', () => {
@@ -89,15 +87,14 @@ describe('itemStoreLines', () => {
     expect(sendOf(l)).toBe(150);
   });
 
-  it('takes approved units off the warehouse before capping the rest', () => {
-    const saved = new Map<string, SavedLine>([['1', {id: 'r1', suggested: 150, rawSend: 207, warehouseShort: true, holds: [], decision: 'approved', finalQty: 150, remark: null}]]);
+  it("an approved line elsewhere doesn't lower another store's suggestion", () => {
+    const saved = new Map<string, SavedLine>([['1', {id: 'r1', suggested: 150, rawSend: 207, warehouseShort: false, holds: [], decision: 'approved', finalQty: 150, remark: null}]]);
     const ls = lines({
       history: [{storeCode: '1', units: [47, 76, 46]}, {storeCode: '2', units: [47, 76, 46]}],
       counts: new Map([['1', count(8)], ['2', count(8)]]),
-      warehouse: 200,
       saved,
     });
-    expect(ls.find((l) => l.storeCode === '2')).toMatchObject({saved: false, suggested: 50, warehouseShort: true});
+    expect(ls.find((l) => l.storeCode === '2')).toMatchObject({saved: false, suggested: 207, warehouseShort: false});
   });
 });
 

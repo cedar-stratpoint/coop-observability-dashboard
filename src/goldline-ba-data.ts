@@ -4,7 +4,7 @@ import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {getGlStores, glTags} from './goldline-ref-data';
 import {runChecks} from './goldline-checks-data';
-import {cleanName, normName, resolveBa, shouldRecordBa, type StoreBa} from './goldline-ba';
+import {cleanName, normName, resolveBa, sameBaPerson, shouldRecordBa, typedBaPlan, type StoreBa} from './goldline-ba';
 import {baScores, baTags, type BaScore, type FlagCause} from './goldline-checks';
 
 // The BA directory (A1): every BA (bas) and who covers which store from when
@@ -47,6 +47,36 @@ async function knownBas(companyId: string): Promise<string[]> {
   return rows.map((r) => r.name);
 }
 
+/** Rename a roster BA and the name on every count and check saved under it, in one transaction
+ *  (rename_ba, p9_rename_ba.sql). Throws BaError with a message the screen can show. */
+export async function renameBa(companyId: string, from: string, to: string): Promise<{name: string; counts: number; checks: number}> {
+  if (!nichidoConfigured()) throw new BaError('The database is not connected.');
+  const {data, error} = await db().rpc('rename_ba', {p_company: companyId, p_from: from, p_to: to});
+  if (error) {
+    const msg = error.message ?? '';
+    if (msg.includes('ba_exists')) throw new BaError(`A BA named “${cleanName(to)}” is already on the list.`);
+    if (msg.includes('ba_not_found')) throw new BaError(`“${from}” is no longer on the BA list.`);
+    if (msg.includes('name_invalid')) throw new BaError('Enter the BA’s full name.');
+    throw new Error(`rename_ba failed: ${msg}`);
+  }
+  const r = data as {name: string; counts: number; checks: number};
+  return {name: r.name, counts: Number(r.counts) || 0, checks: Number(r.checks) || 0};
+}
+
+/**
+ * The BA to save when the reviewer TYPED the name (QA Nov 29): their spelling wins. When exactly one
+ * roster BA is the same person under another spelling, the roster (and everything saved under it)
+ * takes the typed spelling, for roles that see every store; a store-scoped role's spelling is saved
+ * on its form without renaming the shared roster. Returns the name to save and any rename made.
+ */
+export async function adoptTypedBa(companyId: string, typed: string, scope: string[] | null): Promise<{name: string; renamedFrom: string | null}> {
+  const plan = typedBaPlan(typed, await knownBas(companyId));
+  if (plan.kind !== 'respell') return {name: plan.name, renamedFrom: null};
+  if (scope) return {name: plan.to, renamedFrom: null};
+  const r = await renameBa(companyId, plan.from, plan.to);
+  return {name: r.name, renamedFrom: plan.from};
+}
+
 /**
  * The BA to save on a form: the written name recognised among the store's BAs, then
  * every known BA, else kept as a new BA; with no name, the store's BA on the last day.
@@ -85,12 +115,15 @@ export async function learnFormBa(companyId: string, input: {store: string; peri
 /** Each store's current BA, and every BA name, for the review screen's BA field. Cached:
  *  it's read on every scan navigation (store + BA views), BA data changes only when a form
  *  is saved/committed (which revalidates glTags.uploads), and a 60s window covers the rest. */
-export async function getCurrentBas(companyId: string): Promise<{byStore: Record<string, string>; names: string[]}> {
-  if (!nichidoConfigured()) return {byStore: {}, names: []};
+/** byStore: each store's current BA. names: every BA ever assigned to a store (the reader's hint).
+ *  roster: every recorded BA, assigned or not, for the pickers (QA Nov 29: "Vanessa Diumampo" had no
+ *  store, so the BA picker couldn't offer her). */
+export async function getCurrentBas(companyId: string): Promise<{byStore: Record<string, string>; names: string[]; roster: string[]}> {
+  if (!nichidoConfigured()) return {byStore: {}, names: [], roster: []};
   return unstable_cache(
     async () => {
       try {
-        const dir = await getStoreBas(companyId);
+        const [dir, known] = await Promise.all([getStoreBas(companyId), knownBas(companyId)]);
         const byStore: Record<string, string> = {};
         const names = new Set<string>();
         for (const [store, rows] of dir) {
@@ -98,13 +131,13 @@ export async function getCurrentBas(companyId: string): Promise<{byStore: Record
           const cur = rows.find((r) => r.ended_on == null);
           if (cur) byStore[store] = cur.name;
         }
-        return {byStore, names: [...names].sort()};
+        return {byStore, names: [...names].sort(), roster: [...new Set([...known, ...names])].sort()};
       } catch (e) {
         console.error('getCurrentBas', e);
-        return {byStore: {}, names: [] as string[]};
+        return {byStore: {}, names: [] as string[], roster: [] as string[]};
       }
     },
-    ['gl-current-bas', companyId],
+    ['gl-current-bas-v2', companyId],
     {tags: [glTags.uploads(companyId), glTags.stores(companyId)], revalidate: 60},
   )();
 }
@@ -158,7 +191,9 @@ export async function getBaDirectory(companyId: string, scope: string[] | null):
 async function baId(companyId: string, name: string, by: string | null): Promise<{id: string; name: string}> {
   const supa = db();
   const all = (await fetchAllRows('bas', (from, to) => supa.from('bas').select('id,name').eq('company_id', companyId).order('id').range(from, to))) as unknown as Array<{id: string; name: string}>;
-  const hit = all.find((b) => normName(b.name) === normName(name));
+  // The same person under another spelling is the same BA, not a new one (exactly one match).
+  const alike = all.filter((b) => sameBaPerson(b.name, name));
+  const hit = all.find((b) => normName(b.name) === normName(name)) ?? (alike.length === 1 ? alike[0] : undefined);
   if (hit) return hit;
   const res = await supa.from('bas').insert({company_id: companyId, name, created_by: by}).select('id,name').single();
   if (res.error) throw new Error(`add BA failed: ${res.error.message}`);
@@ -233,7 +268,8 @@ export async function getBaScorecard(companyId: string, scope: string[] | null):
   const [stores, flags, forms] = await Promise.all([
     getGlStores(companyId),
     fetchAllRows('flags', (from, to) => {
-      let q = supa.from('flags').select('store_code,period_end,consultant,cause').eq('company_id', companyId); // pagination-ok: paged by fetchAllRows (.range below)
+      // A check withdrawn by a reopen doesn't count (Nov 27); every other one does, resolved too.
+      let q = supa.from('flags').select('store_code,period_end,consultant,cause').eq('company_id', companyId).not('status', 'in', '(withdrawn,disregarded)'); // pagination-ok: paged by fetchAllRows (.range below)
       if (scope) q = q.in('store_code', scope);
       return q.order('id').range(from, to);
     }) as unknown as Promise<Array<{store_code: string; period_end: string; consultant: string | null; cause: FlagCause}>>,

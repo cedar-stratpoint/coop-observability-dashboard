@@ -14,7 +14,7 @@ import {fakeCrmClient} from './support/crm-fixtures';
 const NOW = new Date('2026-10-07T04:00:00Z');
 const web = (o: Partial<EnrichedCustomer>): EnrichedCustomer => ({shopifyCustomerId: 'w', email: null, firstName: null, lastName: null, phone: null, ordersCount: null, totalSpent: null, membershipTier: null, petName: null, petBirthday: null, emailMarketingState: null, createdAt: '2026-07-01T00:00:00Z', updatedAt: null, orderCount: 0, spent: 0, spendYtd: 0, firstOrderAt: null, lastOrderAt: null, firstOrderCode: null, codesUsed: null, ...o});
 const lead = (o: Partial<SpinLead>): SpinLead => ({email: null, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: null, collectedAt: '2026-09-26T02:00:00Z', ...o});
-const contact = (o: Partial<CustomerContact>): CustomerContact => ({id: Math.random().toString(36), email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false, contactedAt: '2026-10-01T02:00:00Z', createdBy: '', ...o});
+const contact = (o: Partial<CustomerContact>): CustomerContact => ({id: Math.random().toString(36), email: null, instagram: null, mobile: null, channel: 'instagram', note: null, replied: false, outcome: null, contactedAt: '2026-10-01T02:00:00Z', createdBy: '', ...o});
 const pet = (name: string, type: string): PawsportHolder['pet'] => ({name, type, breed: null, oneWord: null, birthday: null, furparent: null, instagram: null, photoUrl: null});
 const holder = (o: Partial<PawsportHolder>): PawsportHolder => ({shopifyCustomerId: 'gid://shopify/Customer/1', email: null, phone: null, number: 'ZMY26-AAAA-0001', issuedAt: '2026-09-12T03:00:00Z', pet: pet('Mimi', 'cat'), route: 'qr', ...o});
 
@@ -226,5 +226,116 @@ describe('review 4-6: contacted includes replied with a day; caveats on no match
     expect(readContactsInput({mode: 'people', contacted_since: '2026-02-30'})).toEqual({error: expect.stringMatching(/real PH day/)});
     expect(readContactsInput({mode: 'people', contact_status: 'not_contacted', contacted_since: '2026-11-01'})).toEqual({error: expect.stringMatching(/cannot go with contact_status not_contacted/)});
     expect(readCustomersInput({contact_status: 'unknown', contacted_since: '2026-11-01'})).toEqual({error: expect.stringMatching(/cannot go with contact_status unknown/)});
+  });
+});
+
+describe('RET-19: liked, wrong IG, fixed handles, hand-added leads', () => {
+  const R19: LeadsSource = {
+    events: EVENT_SRC.events,
+    leads: [
+      lead({email: 'li@example.com', instagram: 'li.cat'}),
+      lead({instagram: 'oldhandle', instagramFixed: 'newhandle', leadId: 'l2'}),
+      lead({instagram: 'wrongone', leadId: 'l3'}),
+      lead({email: 'hand@example.com', prize: 'None', campaign: 'circuit-makati', addedBy: 'syl@example.com'}),
+    ],
+    facts: {
+      ...FACTS,
+      log: {
+        rows: [
+          contact({email: 'li@example.com', outcome: 'liked'}),
+          contact({instagram: 'oldhandle', outcome: 'invalid_handle'}), // old handle, fixed since: ignored
+          contact({instagram: 'newhandle', outcome: 'liked', contactedAt: '2026-10-02T02:00:00Z'}),
+          contact({instagram: 'wrongone', outcome: 'invalid_handle'}),
+        ],
+        legacy: false,
+      },
+    },
+  };
+  const list = (input: Record<string, unknown>) => {
+    const r = listEventLeads(contactsReq({mode: 'list_leads', ...input}) as never, R19);
+    if (!('table' in r)) throw new Error(JSON.stringify(r));
+    return r;
+  };
+  it('accepts liked and invalid_handle filters and counts them', () => {
+    expect(readContactsInput({mode: 'people', contact_status: 'liked'})).toMatchObject({filter: {contact_status: 'liked'}});
+    expect(readContactsInput({mode: 'people', contact_status: 'invalid_handle'})).toMatchObject({filter: {contact_status: 'invalid_handle'}});
+    expect(list({}).model.counts).toMatchObject({status_liked: 2, status_invalid_handle: 1, status_not_contacted: 1});
+  });
+  it('filters by liked / invalid_handle and adds a result column', () => {
+    const liked = list({contact_status: 'liked'});
+    expect(liked.table.rows.map((r) => r.result)).toEqual(['Liked, no reply', 'Liked, no reply']);
+    expect(liked.table.columns.map((c) => c.key)).toContain('result');
+    expect(list({contact_status: 'invalid_handle'}).table.rows.map((r) => r.instagram)).toEqual(['wrongone']);
+  });
+  it('a fixed handle matches like the Event leads page: shows the handle in use, was, and source', () => {
+    const rows = list({}).table.rows;
+    const fixed = rows.find((r) => r.instagram === 'newhandle');
+    expect(fixed).toMatchObject({was: 'oldhandle', contact_status: 'liked', source: 'booth'});
+    expect(rows.find((r) => r.email === 'hand@example.com')).toMatchObject({source: 'added by hand', was: null});
+  });
+  it('the status rule names all six states', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/liked/);
+    expect(rule).toMatch(/invalid_handle/);
+  });
+});
+
+describe('RET-19 fix round: people and matches modes honour a fixed handle like the page', () => {
+  const FIXED_SRC: PeopleSource = {
+    website: [],
+    lazada: [],
+    leads: [lead({instagram: 'oldhandle', instagramFixed: 'newhandle'})],
+    facts: {
+      ...FACTS,
+      log: {rows: [contact({instagram: 'oldhandle', outcome: 'invalid_handle'}), contact({instagram: 'newhandle', outcome: 'liked'})], legacy: false},
+    },
+  };
+  it('people: the row shows the handle in use and reads the liked log (the old wrong-IG log is ignored)', () => {
+    const rows = people({source: 'booth'}, FIXED_SRC).table.rows;
+    expect(rows).toMatchObject([{instagram: '@newhandle', contact_status: 'liked'}]);
+  });
+  it('people: an old-handle log still counts as a contact for a fixed lead', () => {
+    const src: PeopleSource = {...FIXED_SRC, facts: {...FACTS, log: {rows: [contact({instagram: 'oldhandle', outcome: null})], legacy: false}}};
+    expect(people({source: 'booth'}, src).table.rows).toMatchObject([{contact_status: 'contacted'}]);
+  });
+  it('matches: a booth lead is keyed on the handle in use', async () => {
+    const {matchPeople: matchContacts} = await import('../src/chat/contacts/match');
+    const req = readContactsInput({mode: 'matches', scope: 'sources', a: 'booth', b: 'booth', min_tier: 'weak'});
+    if ('error' in req || req.mode !== 'matches') throw new Error('bad');
+    const two: PeopleSource = {website: [], lazada: [], leads: [lead({instagram: 'oldhandle', instagramFixed: 'same.person'}), lead({email: 'x@example.com', instagram: 'same.person'})], facts: FACTS};
+    const r = matchContacts(req, two as never);
+    expect('table' in r && r.table.rows.length).toBeGreaterThan(0);
+  });
+});
+
+describe('RET-19 fix round 2: a person with two fixed leads honours every original handle', () => {
+  const src = (rows: CustomerContact[]): PeopleSource => ({
+    website: [],
+    lazada: [],
+    leads: [
+      lead({email: 'two@example.com', instagram: 'old.one', instagramFixed: 'new.one'}),
+      lead({email: 'two@example.com', instagram: 'old.two', instagramFixed: 'new.two', collectedAt: '2026-09-26T03:00:00Z'}),
+    ],
+    facts: {...FACTS, log: {rows, legacy: false}},
+  });
+  it('a log under either old handle counts', () => {
+    for (const h of ['old.one', 'old.two']) {
+      expect(people({source: 'booth'}, src([contact({instagram: h, outcome: 'liked'})])).table.rows[0]).toMatchObject({contact_status: 'liked'});
+    }
+  });
+  it('a Wrong IG log on either old handle is ignored', () => {
+    for (const h of ['old.one', 'old.two']) {
+      expect(people({source: 'booth'}, src([contact({instagram: h, outcome: 'invalid_handle'})])).table.rows[0]).toMatchObject({contact_status: 'not_contacted'});
+    }
+  });
+});
+
+describe('RET-19 fix wave M1: hand-added leads without an event are not booth leads', () => {
+  it('Ask Coop leaves a lead added by hand (campaign added-by-hand) out of an event running that day', () => {
+    const src: LeadsSource = {...EVENT_SRC, leads: [...EVENT_SRC.leads, lead({email: 'hand@example.com', prize: 'None', campaign: 'added-by-hand', addedBy: 'syl@example.com'})]};
+    const before = listEventLeads(contactsReq({mode: 'list_leads'}) as never, EVENT_SRC);
+    const after = listEventLeads(contactsReq({mode: 'list_leads'}) as never, src);
+    if (!('model' in before) || !('model' in after)) throw new Error('expected lists');
+    expect(after.model.counts.in_event).toBe(before.model.counts.in_event);
   });
 });

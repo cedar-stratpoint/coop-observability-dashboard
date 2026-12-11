@@ -57,12 +57,12 @@ export function InfoTip({text, className}: {text: string; className?: string}) {
 
 /** The ⓘ for a longer explainer (a list of what each value means): a popover that opens on hover or on a tap, so a phone can read it
  *  too, and stays open while the pointer is over it. Scales in from its trigger. */
-export function InfoPop({label, children, className}: {label: string; children: React.ReactNode; className?: string}) {
+export function InfoPop({label, children, className, delay = 120}: {label: string; children: React.ReactNode; className?: string; delay?: number}) {
   return (
     <Popover.Root>
       <Popover.Trigger
         openOnHover
-        delay={120}
+        delay={delay}
         aria-label={label}
         className={cn(
           'inline-flex items-center rounded-full align-middle text-muted-foreground/55 outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40 data-[popup-open]:text-foreground',

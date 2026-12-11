@@ -2,11 +2,14 @@ import 'server-only';
 import {unstable_cache} from 'next/cache';
 import {nichidoConfigured, nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {applyStoreRegistry, assignBlankFormRuns, reconcileYears, segmentBundle, type ClassifiedPage, type FormGroup} from './goldline-segment';
+import {applyStoreRegistry, assignBlankFormRuns, formAnchor, formRunOf, inheritFormStores, isMatchablePageKey, reconcileYears, segmentBundle, type ClassifiedPage, type FormGroup} from './goldline-segment';
 import {diffExtractions, type DiffRow, type ExtractionDiff} from './goldline-dup-diff';
-import {knownStoreCodes} from './goldline-store-registry';
+import {knownStores} from './goldline-store-registry';
+import {formConsultants, reconcileBaNames} from './goldline-ba-reconcile';
 import {glTags} from './goldline-ref-data';
 import {uploadSource} from './goldline-upload-groups';
+import {familyOf, type BatchLink} from './upload-drops';
+import {scanPosition} from './upload-batch';
 import type {FormVersion} from './goldline-extract';
 
 // Phase 2 — the store-day triage board. Reads the Phase 0/1 classification that the
@@ -32,6 +35,10 @@ export type TriageForm = {
   flags: string[];
   uploadIds: string[];
   batchId: string | null;
+  // 'form' = a single store's batch (opens in batch-review to commit together). 'scan' = part
+  // of a server-ingested scan (open each page in the per-file review, never batch-review).
+  // null when the form's pages don't all share one batch.
+  batchKind: 'form' | 'scan' | null;
   needsReview: number; // pages awaiting human review
   committed: number; // pages already committed
 };
@@ -99,16 +106,18 @@ export function toClassifiedPage(u: UploadClsRow): ClassifiedPage {
   };
 }
 
-function toTriageForm(g: FormGroup, byId: Map<string, UploadClsRow>): TriageForm {
+function toTriageForm(g: FormGroup, byId: Map<string, UploadClsRow>, batchKinds: Map<string, 'form' | 'scan'>, baOf?: Map<string, string | null>): TriageForm {
   const ids = g.slots.flatMap((s) => s.ids);
   const rows = ids.map((id) => byId.get(id)).filter((r): r is UploadClsRow => Boolean(r));
   const first = rows[0]?.classification as Record<string, unknown> | undefined;
   const batchIds = new Set(rows.map((r) => r.batch_id).filter(Boolean));
+  const batchId = batchIds.size === 1 ? [...batchIds][0] : null;
   return {
     key: g.key,
     storeCode: g.store_code,
     storeName: (first?.store_name as string) ?? null,
-    consultant: (first?.consultant as string) ?? null,
+    // The form's agreed BA (formConsultants) when known, else what its first page read.
+    consultant: (ids.map((id) => baOf?.get(id)).find((n): n is string => Boolean(n)) ?? (first?.consultant as string)) ?? null,
     periodStart: g.period_start,
     periodEnd: g.period_end,
     version: g.version,
@@ -117,7 +126,8 @@ function toTriageForm(g: FormGroup, byId: Map<string, UploadClsRow>): TriageForm
     duplicates: g.duplicates.map((d) => ({page: d.page, count: d.ids.length})),
     flags: g.flags,
     uploadIds: ids,
-    batchId: batchIds.size === 1 ? [...batchIds][0] : null,
+    batchId,
+    batchKind: batchId ? batchKinds.get(batchId) ?? 'form' : null,
     needsReview: rows.filter((r) => r.status === 'needs_review').length,
     committed: rows.filter((r) => r.status === 'committed').length,
   };
@@ -127,21 +137,67 @@ function toTriageForm(g: FormGroup, byId: Map<string, UploadClsRow>): TriageForm
  * Build the triage board for a company from its classified inventory-PDF uploads.
  * With `source` given, scopes to one scan drop (every page whose filename shares that
  * source name) — the per-scan "forms found" view. The company-wide inbox omits it.
+ * With `batchId` also given, scopes to ONE upload of that scan (one drop), so re-uploads of
+ * the same file don't aggregate into one inflated view; omit it for the legacy by-filename view.
  */
-export async function triageBoard(companyId: string, opts?: {source?: string}): Promise<TriageResult> {
+export async function triageBoard(companyId: string, opts?: {source?: string; batchId?: string}): Promise<TriageResult> {
   if (!nichidoConfigured()) return mockTriage();
   const source = opts?.source ?? null;
+  const batchId = opts?.batchId ?? null;
   // Cached so back-navigation and repeat opens don't re-read + re-segment every time. Any
   // write to uploads (upload, assign, re-read, delete) revalidates glTags.uploads, so an
   // edit still shows immediately; the 30s window only covers idle repeat views.
   return unstable_cache(
-    () => loadTriageBoard(companyId, source),
-    ['gl-triage', companyId, source ?? 'all'],
+    () => loadTriageBoard(companyId, source, batchId),
+    ['gl-triage', companyId, source ?? 'all', batchId ?? 'all'],
     {tags: [glTags.uploads(companyId)], revalidate: 30},
   )();
 }
 
-async function loadTriageBoard(companyId: string, source: string | null): Promise<TriageResult> {
+/** The ordered upload ids for one scope within a scan, computed the same way the board groups
+ *  so the per-file review's ‹ › arrows step through exactly that store's (or BA's) pages. Store
+ *  scope = every page of that store's forms; BA scope = every page under that canonical BA. */
+export async function scanScopeIds(
+  companyId: string,
+  source: string,
+  scope: {kind: 'store'; code: string} | {kind: 'ba'; name: string},
+  knownBas: string[] = [],
+): Promise<Set<string>> {
+  const board = await triageBoard(companyId, {source});
+  let forms = board.forms;
+  if (scope.kind === 'store') {
+    forms = forms.filter((f) => f.storeCode === scope.code);
+  } else {
+    const canon = reconcileBaNames(board.forms.map((f) => f.consultant), knownBas, {foldFirstName: true});
+    const nameOf = (c: string | null) => (c?.trim() ? canon.get(c.trim()) ?? c.trim() : 'No BA on the form');
+    forms = forms.filter((f) => nameOf(f.consultant) === scope.name);
+  }
+  return new Set(forms.flatMap((f) => f.uploadIds));
+}
+
+/** Map each batch id the rows touch to its kind ('form' | 'scan'), so a form card can link to
+ *  batch-review (a store's form) or the per-file review (a scan's page). Chunked by id so a big
+ *  inbox never over-long a single `in()`. */
+async function loadBatchKinds(
+  supa: ReturnType<typeof nichidoDb>,
+  companyId: string,
+  rows: Array<{batch_id: string | null}>,
+): Promise<Map<string, 'form' | 'scan'>> {
+  const ids = [...new Set(rows.map((r) => r.batch_id).filter((b): b is string => Boolean(b)))];
+  const out = new Map<string, 'form' | 'scan'>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    // pagination-ok: bounded to <=200 explicit ids per chunk.
+    const res = await supa.from('upload_batches').select('id,kind').eq('company_id', companyId).in('id', chunk);
+    if (res.error) throw new Error(`upload_batches kind read failed: ${res.error.message}`);
+    for (const b of (res.data ?? []) as Array<{id: string; kind: string}>) {
+      out.set(b.id, b.kind === 'scan' ? 'scan' : 'form');
+    }
+  }
+  return out;
+}
+
+async function loadTriageBoard(companyId: string, source: string | null, batchId: string | null = null): Promise<TriageResult> {
   const supa = nichidoDb();
   // Scope the read to one scan at the DB so opening a scan reads its own pages, not the
   // whole company's classified pages. The pages are "<source> (page N of M).pdf", so a
@@ -149,27 +205,52 @@ async function loadTriageBoard(companyId: string, source: string | null): Promis
   // the exact uploadSource filter below still narrows it, so this only ever over-matches,
   // never under-matches). LIKE metacharacters in the source are escaped.
   const likePrefix = source ? `${source.replace(/[\\%_]/g, (c) => `\\${c}`)} (page%` : null;
+  // A view of one upload covers every group store sorting split off it.
+  const family = batchId
+    ? familyOf(
+        (await fetchAllRows('upload_batches', (from, to) =>
+          supa.from('upload_batches').select('id,parent_batch_id').eq('company_id', companyId).order('id').range(from, to),
+        )) as unknown as BatchLink[],
+        batchId,
+      )
+    : null;
   const all = (await fetchAllRows('uploads', (from, to) => {
     let q = supa
-      .from('uploads')
+      .from('uploads') // pagination-ok: paged by fetchAllRows via .range(from, to) below
       .select(UPLOAD_CLS_COLS)
       .eq('company_id', companyId)
       .eq('kind', 'inventory_pdf')
       .not('classified_at', 'is', null);
     if (likePrefix) q = q.like('filename', likePrefix);
+    if (family) q = q.in('batch_id', family);
     return q.order('created_at', {ascending: false}).range(from, to);
   })) as unknown as UploadClsRow[];
-  const rows = source ? all.filter((r) => uploadSource(r.filename) === source) : all;
+  const bySource = source ? all.filter((r) => uploadSource(r.filename) === source) : all;
+  // batchId (when the view is scoped to one upload drop) pins it to that single batch, so
+  // re-uploads of the same scan file don't pile into one view.
+  const rows = family ? bySource.filter((r) => r.batch_id != null && family.includes(r.batch_id)) : bySource;
 
   const byId = new Map(rows.map((r) => [r.id, r]));
   // Re-snap store codes against the current registry, then reconcile OCR year noise
   // (the handwritten year is the noisiest field) to the bundle's dominant year before
   // grouping — so neither a drifted store code ("DS 5300") nor a misread year spins a
   // page off into its own fake form. Snapped pages are flagged on their form.
-  const known = await knownStoreCodes(companyId);
+  const known = await knownStores(companyId);
   // Scan order first (blank-store runs need it), snap stores, then cut blank runs into
   // forms, then reconcile years, then group.
-  const pages = assignBlankFormRuns(applyStoreRegistry(inScanOrder(rows).map(toClassifiedPage), known));
+  // Pages with no sure code take the one their own physical form read (QA Nov 26).
+  const posOf = (p: ClassifiedPage) => scanPosition(byId.get(p.id)?.filename ?? '');
+  const storeName = new Map(known.map((s) => [s.code, s.name]));
+  // Pages with no sure code take the one their own physical form read, and the pages of one form
+  // agree on one BA name (QA Nov 26).
+  const filed = formConsultants(
+    inheritFormStores(applyStoreRegistry(inScanOrder(rows).map(toClassifiedPage), known), posOf),
+    posOf,
+    [],
+    (c) => storeName.get(c) ?? null,
+  );
+  const baOf = new Map(filed.map((p) => [p.id, p.consultant]));
+  const pages = assignBlankFormRuns(filed);
   const {forms, sales, blanks, unplaceable} = segmentBundle(reconcileYears(pages));
 
   const parked: ParkedPage[] = [
@@ -179,9 +260,13 @@ async function loadTriageBoard(companyId: string, source: string | null): Promis
   ];
   const inventoryPages = forms.reduce((n, g) => n + g.slots.reduce((m, s) => m + s.ids.length, 0), 0);
 
+  // Each batch's kind ('form' vs server-ingested 'scan') so a form card links to the right
+  // place: batch-review for a single store's form, the per-file review for a scan's page.
+  const batchKinds = await loadBatchKinds(supa, companyId, rows);
+
   return {
     configured: true,
-    forms: forms.map((g) => toTriageForm(g, byId)),
+    forms: forms.map((g) => toTriageForm(g, byId, batchKinds, baOf)),
     parked,
     totals: {forms: forms.length, inventoryPages, sales: sales.length, blank: blanks.length, unplaceable: unplaceable.length},
     mock: false,
@@ -196,32 +281,43 @@ export type DuplicateMatch = {
   createdAt: string;
   committed: boolean;
   diff: ExtractionDiff | null; // null if either side has no extraction to compare
+  /** Set when the match went through another page of this form (a store-less page 2 to 5 follows
+   *  the form's page that has the store, normally page 1): that page's number. */
+  via: number | null;
 };
+
+type DupRow = UploadClsRow & {page_key: string | null};
+const DUP_COLS = `${UPLOAD_CLS_COLS},page_key`;
+type Supa = ReturnType<typeof nichidoDb>;
 
 /**
  * Phase 2 — for an upload that shares a page_key with earlier uploads (a re-upload or
  * an in-bundle duplicate), return the most recent prior one plus a diff of its extracted
  * counts against this upload's. Flag-only: the reviewer decides which to keep. Empty
  * when the upload has no page_key or no prior match.
+ *
+ * A store-less page (pages 2 to 5 never print the store) has no key of its own, so it follows
+ * its physical form (QA Nov 30): when the form's page with the store matches an earlier upload,
+ * this page matches the same page number of that earlier form.
  */
 export async function duplicateMatchFor(companyId: string, uploadId: string): Promise<DuplicateMatch | null> {
   if (!nichidoConfigured()) return null;
   const supa = nichidoDb();
-  const self = await supa.from('uploads').select('page_key').eq('company_id', companyId).eq('id', uploadId).maybeSingle();
+  const self = await supa.from('uploads').select(DUP_COLS).eq('company_id', companyId).eq('id', uploadId).maybeSingle();
   if (self.error) throw new Error(`uploads read failed: ${self.error.message}`);
-  const pageKey = (self.data as {page_key: string | null} | null)?.page_key ?? null;
-  if (!pageKey) return null;
+  const row = (self.data as DupRow | null) ?? null;
+  if (!row) return null;
 
-  const priors = await supa
-    .from('uploads')
-    .select('id,filename,status,created_at')
-    .eq('company_id', companyId)
-    .eq('page_key', pageKey)
-    .neq('id', uploadId)
-    .order('created_at', {ascending: false})
-    .limit(1);
-  if (priors.error) throw new Error(`uploads duplicate read failed: ${priors.error.message}`);
-  const prior = (priors.data ?? [])[0] as {id: string; filename: string; status: string; created_at: string} | undefined;
+  // Store-less pages saved a shared `unknown-store|…` key that matched every store's same page;
+  // those never match directly (QA Nov 30). They go through their form instead.
+  let prior: DupRow | null = null;
+  let via: number | null = null;
+  if (isMatchablePageKey(row.page_key)) {
+    prior = await latestWithKey(supa, companyId, row.page_key, uploadId);
+  } else {
+    const hit = await priorThroughForm(supa, companyId, row);
+    if (hit) ({prior, via} = hit);
+  }
   if (!prior) return null;
 
   const [curExt, priorExt] = await Promise.all([
@@ -237,7 +333,77 @@ export async function duplicateMatchFor(companyId: string, uploadId: string): Pr
     createdAt: prior.created_at,
     committed: prior.status === 'committed',
     diff,
+    via,
   };
+}
+
+/** The most recent other upload saved with this page key, or null. */
+async function latestWithKey(supa: Supa, companyId: string, pageKey: string, excludeId: string): Promise<DupRow | null> {
+  const res = await supa
+    .from('uploads')
+    .select(DUP_COLS)
+    .eq('company_id', companyId)
+    .eq('page_key', pageKey)
+    .neq('id', excludeId)
+    .order('created_at', {ascending: false})
+    .limit(1);
+  if (res.error) throw new Error(`uploads duplicate read failed: ${res.error.message}`);
+  return ((res.data ?? [])[0] as DupRow | undefined) ?? null;
+}
+
+/**
+ * A store-less page's earlier copy, found through its form: this page's form (one scan drop's run of
+ * rising page numbers) → the form's page that has a store key → the latest other upload of that page
+ * → that upload's form → its page with this page number. Null at the first step that finds nothing.
+ */
+async function priorThroughForm(supa: Supa, companyId: string, row: DupRow): Promise<{prior: DupRow; via: number} | null> {
+  if (row.page_kind === 'sales' || !row.page_no || row.page_no < 2 || row.page_no > 5) return null;
+  let batches: BatchLink[] | null = null;
+  const batchLinks = async () =>
+    (batches ??= (await fetchAllRows('upload_batches', (from, to) =>
+      supa.from('upload_batches').select('id,parent_batch_id').eq('company_id', companyId).order('id').range(from, to),
+    )) as unknown as BatchLink[]);
+
+  const mine = await dropPages(supa, companyId, row, batchLinks);
+  const run = runOf(mine, row.id);
+  if (!run) return null;
+  const keyOf = new Map(mine.map((r) => [r.id, r.page_key]));
+  const anchor = formAnchor(run, row.id, (p) => keyOf.get(p.id));
+  if (!anchor) return null;
+
+  const priorAnchor = await latestWithKey(supa, companyId, anchor.key, anchor.page.id);
+  if (!priorAnchor) return null;
+  const theirs = await dropPages(supa, companyId, priorAnchor, batchLinks);
+  const twin = runOf(theirs, priorAnchor.id)?.find((p) => p.page === row.page_no && p.id !== row.id);
+  const prior = twin ? theirs.find((r) => r.id === twin.id) : undefined;
+  return prior ? {prior, via: anchor.page.page} : null;
+}
+
+/** The form (run of pages) `id` sits in, among one scan drop's pages. */
+function runOf(rows: DupRow[], id: string): ClassifiedPage[] | null {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return formRunOf(inScanOrder(rows).map(toClassifiedPage), id, (p) => scanPosition(byId.get(p.id)?.filename ?? ''));
+}
+
+/** Every classified page of the scan drop `row` came in with: same scan name, same upload drop
+ *  (a re-upload under the same name is another drop). Empty for a file that isn't a scan page. */
+async function dropPages(supa: Supa, companyId: string, row: DupRow, batchLinks: () => Promise<BatchLink[]>): Promise<DupRow[]> {
+  const pos = scanPosition(row.filename);
+  if (!pos) return [];
+  const likePrefix = `${pos.source.replace(/[\\%_]/g, (c) => `\\${c}`)} (page%`;
+  const family = row.batch_id ? familyOf(await batchLinks(), row.batch_id) : null;
+  const rows = (await fetchAllRows('uploads', (from, to) => {
+    let q = supa
+      .from('uploads') // pagination-ok: paged by fetchAllRows via .range(from, to) below
+      .select(DUP_COLS)
+      .eq('company_id', companyId)
+      .eq('kind', 'inventory_pdf')
+      .not('classified_at', 'is', null)
+      .like('filename', likePrefix);
+    q = family ? q.in('batch_id', family) : q.is('batch_id', null);
+    return q.order('id').range(from, to);
+  })) as unknown as DupRow[];
+  return rows.filter((r) => scanPosition(r.filename)?.source === pos.source);
 }
 
 /** The extraction rows (for the diff) of one upload, or null if none staged. */
@@ -270,6 +436,7 @@ function mockTriage(): TriageResult {
     flags: [],
     uploadIds: [],
     batchId: null,
+    batchKind: null,
     needsReview: 5,
     committed: 0,
     ...p,

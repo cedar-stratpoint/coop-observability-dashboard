@@ -2,8 +2,10 @@
 import {missingClosedDays} from './missing-days';
 import {cloudLogin, sameEmail} from './routing';
 import {isOnline, staleSweep} from './rules';
+import type {ReportPeriod} from '../shopee-import/pipeline';
 import {syncGate} from './service';
-import {isActive, type DayResult, type Heartbeat, type Job, type JobStatus, type LoginState} from './types';
+import {progressView} from './activity-model';
+import {isActive, type Heartbeat, type Job, type JobStatus, type LoginState, type ProgressView} from './types';
 
 /** The server is Asleep (idle, wakes for a job), Online (seen within 2 minutes), or Offline (a job waited for it and it did not come). */
 export type CloudState = 'asleep' | 'online' | 'offline';
@@ -23,11 +25,14 @@ export interface SyncJobView {
   days: string[];
   status: JobStatus;
   error: string | null;
-  progress: Record<string, DayResult>;
+  /** State, server time and a fixed short phrase per key; never the worker's note or import ids (activity-model.ts progressView). */
+  progress: Record<string, ProgressView>;
   createdAt: string;
   finishedAt: string | null;
   /** When it paused for an admin to sign in (drives the 60-minute expiry text). */
   awaitingSince: string | null;
+  /** The job's My Orders pieces (dates only), fixed at the first claim. */
+  ordersPeriods?: {from: string; to: string}[] | null;
 }
 export interface ShopeeSyncStatus {
   signedInAs: string;
@@ -53,7 +58,7 @@ export interface ShopeeSyncStatus {
   missingDays: string[];
   /** Missing closed days beyond the 31 one job can carry. */
   moreMissing: number;
-  canSync: {ok: true; days: number; refresh?: boolean} | {ok: false; reason: string};
+  canSync: {ok: true; days: number; refresh?: boolean; /** Closed weeks whose sales are in but whose Ads/SKU files this sync will load. */ reportWeeks?: number} | {ok: false; reason: string};
 }
 
 export interface StatusInput {
@@ -64,6 +69,7 @@ export interface StatusInput {
   remoteUrl: string | null;
   jobs: readonly Job[];
   loadedDays: readonly string[];
+  reportPeriods: readonly ReportPeriod[];
 }
 
 export function buildSyncStatus(i: StatusInput): ShopeeSyncStatus {
@@ -74,11 +80,11 @@ export function buildSyncStatus(i: StatusInput): ShopeeSyncStatus {
     const s = swept.get(j.id);
     return s ? {...j, status: s.to, error: s.error, finishedAt: j.finishedAt ?? i.now.toISOString()} : j;
   });
-  const view = (j: Job): SyncJobView => ({id: j.id, requestedBy: j.requestedBy, mine: sameEmail(j.requestedBy, me), days: j.days, status: j.status, error: j.error, progress: j.progress, createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince});
+  const view = (j: Job): SyncJobView => ({id: j.id, requestedBy: j.requestedBy, mine: sameEmail(j.requestedBy, me), days: j.days, status: j.status, error: j.error, progress: progressView(j.progress), createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince, ordersPeriods: j.ordersPeriods?.map((p) => ({from: p.from, to: p.to})) ?? null});
   const sorted = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const current = sorted.find((j) => j.status === 'queued' || isActive(j.status));
   const last = sorted.find((j) => j.status !== 'queued' && !isActive(j.status));
-  const gate = syncGate({now: i.now, jobs, heartbeat: i.heartbeat, loadedDays: i.loadedDays});
+  const gate = syncGate({now: i.now, jobs, heartbeat: i.heartbeat, loadedDays: i.loadedDays, reportPeriods: i.reportPeriods});
   const cl = cloudLogin(i.heartbeat, i.now);
   const online = isOnline(i.heartbeat?.lastSeen ?? null, i.now);
   const waited = jobs.some((j) => (j.status === 'queued' && i.now.getTime() - Date.parse(j.createdAt) > WAKE_GRACE_MS) || (j.status === 'expired' && j.error === 'worker offline' && i.now.getTime() - Date.parse(j.finishedAt ?? j.createdAt) < 3_600_000));
@@ -97,6 +103,6 @@ export function buildSyncStatus(i: StatusInput): ShopeeSyncStatus {
     loadedThrough: i.loadedDays.reduce<string | null>((max, d) => (max === null || d > max ? d : max), null),
     missingDays: missing.days,
     moreMissing: missing.more,
-    canSync: gate.ok ? {ok: true, days: gate.days.length, ...(gate.refresh ? {refresh: true} : {})} : {ok: false, reason: gate.error},
+    canSync: gate.ok ? {ok: true, days: gate.days.length, ...(gate.refresh ? {refresh: true} : {}), ...(gate.reportWeeks.length ? {reportWeeks: gate.reportWeeks.length} : {})} : {ok: false, reason: gate.error},
   };
 }

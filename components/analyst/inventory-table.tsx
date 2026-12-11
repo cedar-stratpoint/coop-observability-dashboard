@@ -18,15 +18,14 @@ import {compareByCategory, filterInventoryRows} from '@/src/pos-inventory-comput
 import {renameProductAction, repriceProductAction, setListingAction, setStockAction} from '@/src/pos-actions';
 import {voidLastAddAction} from '@/src/pos-stock-intake-actions';
 import {TransferModal} from './transfer-stock-button';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 import type {InventoryRow} from '@/src/pos-inventory-data';
 import type {ForecastStatus} from '@/src/pos-forecast-compute';
-import {STATUS} from '@/src/inventory-status';
 import {ModalShell, useModalExit} from './modal-shell';
+import {STATUS} from '@/src/inventory-status';
 
 type SortKey = 'category' | 'name' | 'status' | 'price' | 'thisMonth' | 'lastMonth' | 'threeMo' | 'stock' | 'office' | 'cover' | 'reorder';
 
-const PAGE_SIZE = 12; // rows per page on the merged product table
 
 const STATUS_RANK: Record<ForecastStatus, number> = {out: 0, low: 1, healthy: 2};
 const fmt1 = (n: number) => (Math.round(n * 10) / 10).toLocaleString();
@@ -53,6 +52,7 @@ export function InventoryTable({rows: initialRows, usingMock}: {rows: InventoryR
   const [moveStockRow, setMoveStockRow] = useState<InventoryRow | null>(null);
   const [editStockRow, setEditStockRow] = useState<InventoryRow | null>(null);
   const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('zoomy-inventory-products');
 
   const outCount = useMemo(() => rows.filter((r) => r.status === 'out').length, [rows]);
 
@@ -91,10 +91,10 @@ export function InventoryTable({rows: initialRows, usingMock}: {rows: InventoryR
   // result set changes (filter/search/sort), and clamp so a shrunk set never leaves
   // us stranded past the last page.
   useEffect(() => setPage(1), [line, sub, status, loc, search, showOut, sort]);
-  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(sorted.length / size));
   const safePage = Math.min(page, pageCount);
-  const from = (safePage - 1) * PAGE_SIZE;
-  const paged = sorted.slice(from, from + PAGE_SIZE);
+  const from = (safePage - 1) * size;
+  const paged = sorted.slice(from, from + size);
 
   // Numeric/severity columns default high-to-low (dir -1); name/category low-to-high.
   function toggleSort(key: SortKey) {
@@ -203,12 +203,20 @@ export function InventoryTable({rows: initialRows, usingMock}: {rows: InventoryR
       </Card>
 
       {sorted.length > 0 && (
-        <div className="mt-4 flex flex-col-reverse items-center justify-between gap-3 sm:flex-row">
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Showing {from + 1}–{Math.min(from + PAGE_SIZE, sorted.length)} of {sorted.length}
-          </p>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Products pagination" />
-        </div>
+        <PagerBar
+          className="mt-4"
+          page={safePage}
+          pageCount={pageCount}
+          total={sorted.length}
+          size={size}
+          onPage={setPage}
+          onSize={(n) => {
+            setSize(n);
+            setPage(1);
+          }}
+          noun="products"
+          label="Products pagination"
+        />
       )}
 
       {editing && (

@@ -128,10 +128,11 @@ describe('size and caching', () => {
   // Ask Coop leads P1 (2026-10-19): +the `contacts` topic (explore only). Budget was 7,210; measured 7,387, plus 3%.
   // Calculation guardrail (2026-10-22): THINK-03 allows shown arithmetic. Budget was 7,610; measured 7,612 (26,642 characters), now 7,660.
   // RET-18 P2 (2026-11-26): +3 contacts-topic lines (PawSport, status words, unknown is not never). Measured 7,724, now 7,780.
-  it('the explore variant fits its budget (7,780) and puts sql-explore after dashboard-composition', () => {
+  // RET-19 (2026-12-01): +4 contacts-topic lines (statuses, Liked / Wrong IG chips, fixed handles, hand-added leads). Measured 7,978, now 8,200.
+  it('the explore variant fits its budget (8,200) and puts sql-explore after dashboard-composition', () => {
     const tokens = estimateTokens(exploreText);
     console.log(`explore skill: ${exploreText.length} characters, about ${tokens} tokens`);
-    expect(tokens).toBeLessThan(7780);
+    expect(tokens).toBeLessThan(8200);
     expect(exploreText.indexOf('## Topic: dashboard-composition')).toBeGreaterThan(-1);
     expect(exploreText.indexOf('## Topic: dashboard-composition')).toBeLessThan(exploreText.indexOf('## Topic: sql-explore'));
     expect([...EXPLORE_TOPICS]).toEqual(['sql-explore', 'contacts']);

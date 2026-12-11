@@ -5,7 +5,7 @@ import {matchLeadsToOrders} from '@/src/lead-order-match';
 import {getCrmOrders} from '@/src/crm-data';
 import {getCustomerContactLog} from '@/src/customer-contacts-data';
 import {getCustomerLinks} from '@/src/customer-links-data';
-import {contactsOf} from '@/src/person-identity';
+import {contactsOf, isStaleContact} from '@/src/person-identity';
 import {leadPerson, leadStatuses} from '@/src/spin-leads-types';
 import type {CustomerContact} from '@/src/customer-contacts';
 import {reportsViewerEmail} from '@/src/reports-session';
@@ -60,8 +60,9 @@ export default async function Page() {
   // (logRead false) the whole log is unread.
   const histories: Record<string, CustomerContact[] | null> = {};
   if (contacts) for (const l of leads) {
-    const mine = contactsOf(leadPerson(l), contacts, links ?? [], read);
-    if (mine === null || mine.length > 0) histories[leadKey(l)] = mine;
+    const person = leadPerson(l);
+    const mine = contactsOf(person, contacts, links ?? [], read);
+    if (mine === null || mine.length > 0) histories[leadKey(l)] = mine && mine.map((c) => (isStaleContact(person, c) ? {...c, oldHandle: true} : c));
   }
   return (
     <div className="space-y-6 p-6 md:p-10">

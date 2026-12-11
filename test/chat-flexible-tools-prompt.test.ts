@@ -39,6 +39,6 @@ describe('no variant says a single product cannot be compared across channels', 
 
 describe('the cached Explore prompt did not grow for these tools (budget 14,400, was 14,396 before this change)', () => {
   it('stays at or below its size before shopify_query and compare_sku', () => {
-    expect(estimateTokens(buildStaticSystem({tools: true, explore: true}))).toBeLessThanOrEqual(14_600); // 14,396 before those tools; 14,435 after the 2026-11-05 catalog (plan tables, /health-report); 14,556 after RET-18 P2 (PawSport + status lines in the contacts topic)
+    expect(estimateTokens(buildStaticSystem({tools: true, explore: true}))).toBeLessThanOrEqual(15_100); // 15,008 after RET-19 (contacts topic: Liked / Wrong IG, fixed handles, hand-added leads; example E19), same raise as test/chat-catalog-prompt.test.ts; 14,396 before those tools; 14,435 after the 2026-11-05 catalog (plan tables, /health-report); 14,556 after RET-18 P2 (PawSport + status lines in the contacts topic)
   });
 });

@@ -117,3 +117,13 @@ export function watsonsName(raw: string): string {
     });
 }
 const SMALL_WORDS = new Set(['and', 'or', 'of', 'the', 'with', 'w', 'n', 'for', 'in', 'to']);
+
+/** What the drawer's SKU linking count counts (owner decision, Dec 1): decisions a person has to
+ *  make, the same ones the page's tiles show. Watsons SKUs that sold in the window and aren't
+ *  linked (Check Coop's match, Choose our item, Rejected), and written-in products still waiting
+ *  for a link. "No units sold" and catalog items with no Watsons SKU aren't counted: there is
+ *  often nothing to do there. Pure. */
+export function skuTodo(rows: Array<StatusInput & {units: number}>, writtenIn: Array<{status: string}>): {skus: number; writtenIn: number} {
+  const skus = rows.filter((r) => !r.linked && r.units > 0).length;
+  return {skus, writtenIn: writtenIn.filter((e) => e.status === 'open').length};
+}

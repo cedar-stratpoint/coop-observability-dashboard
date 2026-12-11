@@ -1,4 +1,6 @@
 'use client';
+import {PageHeader} from '@/components/analyst/page-header';
+import {CalendarRange} from 'lucide-react';
 
 // Goldline Restock · Hit or miss. Every line the owner decides on the Restock run is a hit
 // (approved as is) or a miss (edited or rejected) for Coop's number. The board answers:
@@ -9,10 +11,12 @@
 // two charts), two validated colors (--hit, --miss; rejected is the miss color hatched and
 // always labelled), thin marks, hover tooltips, and a table view for both charts.
 
+import {RestockBody} from '@/components/analyst/restock-tab-switch';
+import {RESTOCK_PAGE} from '@/components/analyst/goldline-restock-run';
 import {useMemo, useState} from 'react';
 import Link from 'next/link';
 import {usePathname, useRouter} from 'next/navigation';
-import {Info, Target} from 'lucide-react';
+import {ArrowDown, ArrowUp, Info, Target} from 'lucide-react';
 import {Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis} from 'recharts';
 import type {HitRateData} from '@/src/goldline-hit-rate-data';
 import {
@@ -22,7 +26,8 @@ import {
   change,
   deltaVsPrevious,
   filterLines,
-  latestRemarks,
+  isHit,
+  missDirection,
   mostMissed,
   OTHER_LINE,
   tally,
@@ -32,11 +37,14 @@ import {
 import {Card, CardContent} from '@/components/ui/card';
 import {NativeSelect} from '@/components/ui/native-select';
 import {ChartContainer, ChartTooltip, type ChartConfig} from '@/components/ui/chart';
-import {Metric} from '@/components/analyst/metric';
+import {BarKey, GuidePop, SplitBar, type Segment} from '@/components/analyst/glance';
+import {Hint} from '@/components/analyst/goldline-combo-chart';
+import {Tooltip} from '@base-ui/react/tooltip';
 import {SegmentedControl} from '@/components/analyst/segmented-control';
 import {fmtDay, ToneChip} from '@/components/analyst/goldline-ops-shared';
+import {TableScroll} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
-import {GL_SCROLL_ROW_MOBILE, GL_TILES_MOBILE} from '@/src/goldline-ui';
+import {GL_SCROLL_ROW_MOBILE} from '@/src/goldline-ui';
 
 export type HitRateViewData = HitRateData & {nav: React.ReactNode};
 
@@ -52,7 +60,7 @@ const runLabel = (cycle: string) =>
 const DECISION_CHIP = {edited: {label: 'Edited', tone: 'var(--status-warn)'}, rejected: {label: 'Rejected', tone: 'var(--status-crit)'}} as const;
 
 const chartConfig = {
-  rate: {label: 'Hit rate', color: 'var(--hit)'},
+  rate: {label: 'As suggested', color: 'var(--hit)'},
   hits: {label: 'Hits', color: 'var(--hit)'},
   edited: {label: 'Edited', color: 'var(--miss)'},
   rejected: {label: 'Rejected', color: 'var(--miss)'},
@@ -65,6 +73,7 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
   const [line, setLine] = useState('');
   const [by, setBy] = useState('');
   const [showTable, setShowTable] = useState(false);
+  const [chart, setChart] = useState<'rate' | 'mix'>('rate');
 
   const storeName = (code: string) => data.storeNames[code] ?? `Store ${code}`;
   const itemName = (code: string) => data.itemNames[code] ?? code;
@@ -92,20 +101,12 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
   };
 
   return (
-    <div className="mx-auto flex max-w-7xl min-w-0 flex-col gap-6 px-4 py-6 *:min-w-0">
-      <header className="flex flex-col gap-3">
-        <div className="flex items-baseline gap-3">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Restock</h1>
-          <Link href="/stock" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-            Inventory
-          </Link>
-        </div>
+    <div className={RESTOCK_PAGE}>
+      <header className="flex flex-col gap-5">
+        <PageHeader icon={CalendarRange} title="Restock" subtitle="What to send each store this half month" />
         {data.nav}
-        <p className="max-w-[70ch] text-sm text-muted-foreground text-pretty">
-          Every line approved as is on the Restock run is a hit for Coop&apos;s number; every line edited or rejected is a miss. Lines waiting for a decision, held or covered
-          don&apos;t count.
-        </p>
       </header>
+      <RestockBody tab="hits">
 
       {!data.configured ? (
         <Empty icon={<Info className="size-6 text-muted-foreground" aria-hidden />} title="Restock isn't connected">
@@ -123,14 +124,14 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
         <>
           <div className="flex flex-wrap items-center gap-2" aria-label="Filters">
             <div className={GL_SCROLL_ROW_MOBILE}>
-              <SegmentedControl<RangeKey>
+              <SegmentedControl<RangeKey> pill
                 ariaLabel="Runs"
                 value={rangeKey}
                 onChange={setRange}
                 options={[
-                  {value: '6', label: 'Last 6 runs'},
-                  {value: '12', label: 'Last 12 runs'},
-                  {value: 'all', label: 'All runs'},
+                  {value: '6', label: 'Last 6 runs', hint: 'About three months of runs'},
+                  {value: '12', label: 'Last 12 runs', hint: 'About six months of runs'},
+                  {value: 'all', label: 'All runs', hint: 'Every run since the first decision'},
                 ]}
               />
             </div>
@@ -160,54 +161,55 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
                 ))}
               </NativeSelect>
             )}
+            <GuidePop label="How hits are counted" align="end" className="ml-auto">
+              <p className="mb-2 font-medium text-foreground">Every decided line on a Restock run counts once.</p>
+              <ul className="flex flex-col gap-1.5">
+                <li className="flex items-start gap-2">
+                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full bg-[var(--hit)]" /> <span><b>Hit</b>: approved as is. Coop&apos;s number was right.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-full bg-[var(--miss)]" /> <span><b>Miss</b>: edited or rejected. The owner changed Coop&apos;s number.</span>
+                </li>
+              </ul>
+              <p className="mt-2 text-muted-foreground">Lines still waiting, held back or covered by stock don&apos;t count either way.</p>
+            </GuidePop>
           </div>
 
-          <section aria-label="Summary" className={cn('grid grid-cols-2 gap-4 lg:grid-cols-4', GL_TILES_MOBILE)}>
-            <Metric
-              label="Hit rate"
-              value={pct(t.rate)}
-              valueClassName="text-[var(--hit)]"
-              sub={
-                <>
-                  {num(t.hits)} of {num(t.decided)} lines
-                  {delta && runs.length > 1 && (
-                    <>
-                      {' '}
-                      · latest run {pct(delta.latest)}
-                      {delta.points != null && delta.points !== 0 && (
-                        <span className={cn('font-medium', delta.points > 0 ? 'text-[var(--status-good)]' : 'text-[var(--status-crit)]')}>
-                          {' '}
-                          {delta.points > 0 ? 'up' : 'down'} {Math.abs(delta.points)} pts
-                        </span>
-                      )}
-                    </>
-                  )}
-                </>
+          <Hero lines={shown} runs={runs} delta={delta} />
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <Panel
+              title="Run by run"
+              legend={
+                <SegmentedControl<'rate' | 'mix'> pill
+                  ariaLabel="Chart"
+                  value={chart}
+                  onChange={setChart}
+                  options={[
+                    {value: 'rate', label: 'As suggested', dot: 'var(--hit)', hint: 'The share of lines approved with Coop’s number, each half month'},
+                    {value: 'mix', label: 'Decisions', dot: 'var(--miss)', hint: 'Hits, edits and rejections per run'},
+                  ]}
+                />
               }
-            />
-            <Metric label="Hits" value={num(t.hits)} sub="approved as is" />
-            <Metric label="Misses" value={num(t.misses)} sub={`${num(t.edited)} edited · ${num(t.rejected)} rejected`} />
-            <Metric label="Units changed" value={num(t.tooHigh + t.tooLow)} sub={`Coop too high ${num(t.tooHigh)} · too low ${num(t.tooLow)}`} />
-          </section>
-
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            <Panel title="Hit rate by run" legend={<Swatch kind="hit" label="Hit rate" />}>
-              <RateChart runs={runs} />
-            </Panel>
-            <Panel title="Decisions per run" legend={<><Swatch kind="hit" label="Hit" /><Swatch kind="miss" label="Edited" /><Swatch kind="rejected" label="Rejected" /></>}>
-              <MixChart runs={runs} />
-            </Panel>
-          </div>
-          <div className="-mt-2">
-            <button type="button" onClick={() => setShowTable((v) => !v)} aria-expanded={showTable} className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              {showTable ? 'Hide the table' : 'Show both charts as a table'}
-            </button>
-            {showTable && <RunTable runs={runs} />}
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Where Coop misses, by product line" legend={<><Swatch kind="miss" label="Too high" /><Swatch kind="hit" label="Too low" /></>}>
-              <LineTable lines={shown} />
+            >
+              <div key={chart} className="tab-panel-in">
+                {chart === 'rate' ? <RateChart runs={runs} /> : <MixChart runs={runs} />}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {chart === 'mix' ? (
+                  <span className="flex flex-wrap items-center gap-3">
+                    <Swatch kind="hit" label="Hit" />
+                    <Swatch kind="miss" label="Edited" />
+                    <Swatch kind="rejected" label="Rejected" />
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">Hover a run for its numbers</span>
+                )}
+                <button type="button" onClick={() => setShowTable((v) => !v)} aria-expanded={showTable} className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                  {showTable ? 'Hide the table' : 'Show as a table'}
+                </button>
+              </div>
+              {showTable && <RunTable runs={runs} />}
             </Panel>
             <Panel title="Stores" legend={<span className="text-xs text-muted-foreground">lowest hit rate first</span>}>
               <StoreTable lines={shown} storeName={storeName} />
@@ -215,15 +217,16 @@ export function GoldlineHitRate({data}: {data: HitRateViewData}) {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Most missed items">
-              <MissedTable lines={shown} itemName={itemName} />
+            <Panel title="Where Coop misses, by product line" legend={<><Swatch kind="miss" label="Too high" /><Swatch kind="hit" label="Too low" /></>}>
+              <LineTable lines={shown} />
             </Panel>
-            <Panel title="Owner's remarks">
-              <Remarks lines={shown} itemName={itemName} storeName={storeName} />
+            <Panel title="Misses to learn from" legend={<span className="text-xs text-muted-foreground">most missed first</span>}>
+              <MissList lines={shown} itemName={itemName} storeName={storeName} />
             </Panel>
           </div>
         </>
       )}
+      </RestockBody>
     </div>
   );
 }
@@ -277,7 +280,7 @@ function RunTooltip({active, payload}: {active?: boolean; payload?: Array<{paylo
   return (
     <div className="grid gap-0.5 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md tabular-nums">
       <span className="font-medium">{r.label} run</span>
-      <span>Hit rate {pct(r.rate)}</span>
+      <span>{pct(r.rate)} as suggested</span>
       <span className="text-muted-foreground">
         {num(r.hits)} hits · {num(r.edited)} edited · {num(r.rejected)} rejected
       </span>
@@ -291,8 +294,8 @@ function RunTable({runs}: {runs: RunTally[]}) {
       <table className="w-full border-collapse text-sm tabular-nums">
         <thead>
           <tr className="border-b border-border bg-muted/40 text-left text-[11px] tracking-wide text-muted-foreground uppercase">
-            <th className="py-2 pr-3 pl-4 font-medium">Run</th>
-            <th className="py-2 pr-3 text-right font-medium">Hit rate</th>
+            <th className="py-2 pr-3 pl-4 font-medium">Half month</th>
+            <th className="py-2 pr-3 text-right font-medium">As suggested</th>
             <th className="py-2 pr-3 text-right font-medium">Hits</th>
             <th className="py-2 pr-3 text-right font-medium">Edited</th>
             <th className="py-2 pr-3 text-right font-medium">Rejected</th>
@@ -320,64 +323,95 @@ function RunTable({runs}: {runs: RunTally[]}) {
 
 // ── Tables ──────────────────────────────────────────────────────────────────────────
 
-const TH = 'py-2 pr-3 text-[11px] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase';
+const TH = 'py-2 pr-3 text-xs font-medium whitespace-nowrap text-muted-foreground';
 const TD = 'py-2 pr-3 align-middle';
 
-function RateBar({rate}: {rate: number | null}) {
-  return (
-    <span className="flex min-w-[7rem] items-center gap-2">
+function RateBar({rate, hint}: {rate: number | null; hint?: React.ReactNode}) {
+  const bar = (
+    <span className={cn('flex min-w-[7rem] items-center gap-2', hint && 'cursor-help')} tabIndex={hint ? 0 : undefined}>
       <span className="relative h-2 flex-1 rounded-full bg-muted" aria-hidden>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--hit)]" style={{width: `${Math.round((rate ?? 0) * 100)}%`}} />
+        <span className="absolute inset-y-0 left-0 origin-left rounded-full bg-[var(--hit)] transition-transform duration-[450ms] ease-[cubic-bezier(0.23,1,0.32,1)] starting:scale-x-0 motion-reduce:transition-none" style={{width: `${Math.round((rate ?? 0) * 100)}%`}} />
       </span>
       <span className="w-9 text-right tabular-nums">{pct(rate)}</span>
     </span>
   );
+  return hint ? <Hint hint={hint}>{bar}</Hint> : bar;
 }
 
+/**
+ * Product lines, misses first. Lines that hit every time fold into one line (11 of 13 read
+ * "100% · 0 of N" with an empty chart), and "units off" shows only where Coop missed. Dec 3 audit.
+ */
 function LineTable({lines}: {lines: DecidedLine[]}) {
   const rows = byProductLine(lines);
+  const [showHits, setShowHits] = useState(false);
+  const missed = rows.filter((r) => r.misses > 0);
+  const hits = rows.filter((r) => r.misses === 0);
+  const shown = showHits ? [...missed, ...hits] : missed;
   const max = Math.max(1, ...rows.flatMap((r) => [r.tooHigh, r.tooLow]));
+  const names = hits.slice(0, 3).map((r) => r.key);
   return (
-    <div className="overflow-x-auto">
+    <TableScroll label="Where Coop misses, by product line">
       <table className="w-full border-collapse text-sm tabular-nums">
         <thead>
           <tr className="border-b border-border text-left">
-            <th className={TH}>Product line</th>
-            <th className={TH}>Hit rate</th>
-            <th className={cn(TH, 'text-right')}>Misses</th>
-            <th className={cn(TH, 'text-center')}>Units off: too high · too low</th>
+            <th scope="col" className={TH}>Product line</th>
+            <th scope="col" className={TH}>As suggested</th>
+            <th scope="col" className={cn(TH, 'text-right')}>Misses</th>
+            <th scope="col" className={cn(TH, 'text-center')}>Units off: too high · too low</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-b border-border/60 last:border-0">
-              <td className={cn(TD, 'max-w-[16rem]')}>{r.key}</td>
+          {shown.map((r) => (
+            <tr key={r.key} className="border-b border-border/60 transition-colors duration-150 last:border-0 pointer-fine:hover:bg-muted/40">
+              <th scope="row" className={cn(TD, 'max-w-[16rem] text-left font-normal')}>{r.key}</th>
               <td className={TD}>
-                <RateBar rate={r.rate} />
+                <RateBar rate={r.rate} hint={<><b>{r.key}</b>: {num(r.hits)} of {num(r.decided)} lines kept Coop&apos;s number.</>} />
               </td>
               <td className={cn(TD, 'text-right whitespace-nowrap')}>
                 {num(r.misses)} of {num(r.decided)}
               </td>
-              <td className={cn(TD, 'pr-0')} title={`Coop too high ${r.tooHigh} units · too low ${r.tooLow} units`}>
-                <span className="grid min-w-[8rem] grid-cols-[1fr_1px_1fr] items-center">
-                  <span className="flex justify-end">
-                    <span className="block h-2 rounded-l-full bg-[var(--miss)]" style={{width: `${(r.tooHigh / max) * 100}%`}} />
-                  </span>
-                  <span className="h-4 bg-muted-foreground/50" aria-hidden />
-                  <span className="flex">
-                    <span className="block h-2 rounded-r-full bg-[var(--hit)]" style={{width: `${(r.tooLow / max) * 100}%`}} />
-                  </span>
-                </span>
-                <span className="flex justify-between text-[11px] text-muted-foreground">
-                  <span>{num(r.tooHigh)}</span>
-                  <span>{num(r.tooLow)}</span>
-                </span>
+              <td className={cn(TD, 'pr-0')} title={r.misses > 0 ? `Coop too high ${r.tooHigh} units · too low ${r.tooLow} units` : undefined}>
+                {r.misses > 0 && (
+                  <>
+                    <span className="grid min-w-[8rem] grid-cols-[1fr_1px_1fr] items-center">
+                      <span className="flex justify-end">
+                        <span className="block h-2 rounded-l-full bg-[var(--miss)]" style={{width: `${(r.tooHigh / max) * 100}%`}} />
+                      </span>
+                      <span className="h-4 bg-muted-foreground/50" aria-hidden />
+                      <span className="flex">
+                        <span className="block h-2 rounded-r-full bg-[var(--hit)]" style={{width: `${(r.tooLow / max) * 100}%`}} />
+                      </span>
+                    </span>
+                    <span className="flex justify-between text-[11px] text-muted-foreground">
+                      <span>{num(r.tooHigh)}</span>
+                      <span>{num(r.tooLow)}</span>
+                    </span>
+                  </>
+                )}
               </td>
             </tr>
           ))}
+          {hits.length > 0 && (
+            <tr>
+              <td colSpan={4} className={cn(TD, 'pt-3 text-xs text-muted-foreground')}>
+                <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-[var(--hit)]" />
+                {missed.length ? `${num(hits.length)} more ${hits.length === 1 ? 'line' : 'lines'}` : `Every line (${num(hits.length)})`} hit every time
+                {!showHits && names.length > 0 && (
+                  <span>
+                    {' '}({names.join(', ')}
+                    {hits.length > names.length ? `, and ${num(hits.length - names.length)} more` : ''})
+                  </span>
+                )}{' '}
+                <button type="button" onClick={() => setShowHits((v) => !v)} aria-expanded={showHits} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+                  {showHits ? 'Hide them' : 'Show them'}
+                </button>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -389,7 +423,7 @@ function StoreTable({lines, storeName}: {lines: DecidedLine[]; storeName: (c: st
         <thead>
           <tr className="border-b border-border text-left">
             <th className={TH}>Store</th>
-            <th className={TH}>Hit rate</th>
+            <th className={TH}>As suggested</th>
             <th className={cn(TH, 'text-right')}>Decided</th>
             <th className={cn(TH, 'text-right')}>Misses</th>
           </tr>
@@ -403,8 +437,8 @@ function StoreTable({lines, storeName}: {lines: DecidedLine[]; storeName: (c: st
                   {storeName(r.key)}
                 </Link>
               </td>
-              <td className={TD}>
-                <RateBar rate={r.rate} />
+              <td className={cn(TD, 'relative z-10')}>
+                <RateBar rate={r.rate} hint={<><b>{storeName(r.key)}</b>: {num(r.hits)} of {num(r.decided)} lines kept Coop&apos;s number. Click the row for its lines.</>} />
               </td>
               <td className={cn(TD, 'text-right')}>{num(r.decided)}</td>
               <td className={cn(TD, 'text-right')}>{num(r.misses)}</td>
@@ -416,61 +450,142 @@ function StoreTable({lines, storeName}: {lines: DecidedLine[]; storeName: (c: st
   );
 }
 
-function MissedTable({lines, itemName}: {lines: DecidedLine[]; itemName: (c: string) => string}) {
-  const rows = mostMissed(lines, 6);
-  if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">No misses in view. Every decided line was approved as is.</p>;
+/**
+ * The answer first (Dec 9, owner: "modern and aesthetic… tooltips and guides"): the hit rate large,
+ * how it moved since the run before, what happened to Coop's numbers as one bar, and which way
+ * the misses leaned. Every figure explains itself on hover or focus.
+ */
+function Hero({lines, runs, delta}: {lines: DecidedLine[]; runs: RunTally[]; delta: ReturnType<typeof deltaVsPrevious>}) {
+  const t = tally(lines);
+  const prev = runs.length > 1 ? runs[runs.length - 2] : null;
+  const last = runs.length ? runs[runs.length - 1] : null;
+  const highLines = lines.filter((l) => missDirection(l) === 'too_high').length;
+  const lowLines = lines.filter((l) => missDirection(l) === 'too_low').length;
+  const segments: Segment[] = [
+    {key: 'hit', value: t.hits, color: 'var(--hit)', label: 'approved as is', hint: <><b>{num(t.hits)} hits.</b> The owner approved Coop&apos;s number without changing it.</>},
+    {key: 'edited', value: t.edited, color: 'var(--miss)', label: 'edited', hint: <><b>{num(t.edited)} edited.</b> The owner sent a different number than Coop suggested.</>},
+    {key: 'rejected', value: t.rejected, color: 'var(--miss)', hatch: true, label: 'rejected', hint: <><b>{num(t.rejected)} rejected.</b> The owner sent nothing for a line Coop suggested.</>},
+  ];
+  const max = Math.max(1, t.tooHigh, t.tooLow);
+  const up = delta?.points != null && delta.points > 0;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-sm tabular-nums">
-        <thead>
-          <tr className="border-b border-border text-left">
-            <th className={TH}>Item</th>
-            <th className={cn(TH, 'text-right')}>Missed</th>
-            <th className={cn(TH, 'text-right')}>Typical change</th>
-            <th className={TH}>Latest remark</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.itemCode} className="border-b border-border/60 last:border-0">
-              <td className={TD}>
-                {itemName(r.itemCode)} <span className="font-mono text-xs text-muted-foreground">{r.itemCode}</span>
-              </td>
-              <td className={cn(TD, 'text-right whitespace-nowrap')}>
-                {num(r.missed)} of {num(r.decided)}
-              </td>
-              <td className={cn(TD, 'text-right')}>{signed(r.typicalChange)}</td>
-              <td className={cn(TD, 'max-w-[18rem] text-xs text-muted-foreground italic')}>{r.latestRemark ?? ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Card className="py-0">
+      <CardContent className="grid gap-6 p-5 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center lg:gap-12">
+        <Tooltip.Provider delay={350} closeDelay={60}>
+          <div className="flex flex-col items-start gap-1.5">
+            <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Approved as suggested</span>
+            <Hint hint={<>Of the <b>{num(t.decided)}</b> lines decided in view, <b>{num(t.hits)}</b> kept Coop&apos;s number. Higher means Coop is learning what each store needs.</>}>
+              <button type="button" className="cursor-help rounded-md font-heading text-6xl leading-none font-semibold tracking-tight tabular-nums text-[var(--hit)] outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {pct(t.rate)}
+              </button>
+            </Hint>
+            <span className="text-sm text-muted-foreground">
+              <b className="font-medium text-foreground tabular-nums">{num(t.hits)}</b> of {num(t.decided)} lines kept Coop&apos;s number
+            </span>
+            {delta?.points != null && delta.points !== 0 && prev && last && (
+              <Hint hint={<>The {runLabel(last.cycle)} run hit <b>{pct(last.rate)}</b>, {up ? 'up' : 'down'} from <b>{pct(prev.rate)}</b> on the {runLabel(prev.cycle)} run.</>}>
+                <button
+                  type="button"
+                  className={cn(
+                    'mt-1 inline-flex cursor-help items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    up ? 'bg-[color-mix(in_oklab,var(--status-good)_14%,transparent)] text-[var(--status-good)]' : 'bg-[color-mix(in_oklab,var(--status-crit)_14%,transparent)] text-[var(--status-crit)]',
+                  )}
+                >
+                  {up ? <ArrowUp className="size-3" aria-hidden /> : <ArrowDown className="size-3" aria-hidden />}
+                  {Math.abs(delta.points)} pts since the last run
+                </button>
+              </Hint>
+            )}
+          </div>
+        </Tooltip.Provider>
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-medium text-muted-foreground">What happened to Coop&apos;s numbers</span>
+            <SplitBar segments={segments} label="Hits, edits and rejections" />
+            <BarKey segments={segments} />
+          </div>
+          {t.misses > 0 && (
+            <Tooltip.Provider delay={250} closeDelay={60}>
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium text-muted-foreground">When Coop missed, it was</span>
+                <div className="grid grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)] items-center gap-2">
+                  <Hint hint={<>On <b>{num(highLines)}</b> {highLines === 1 ? 'line' : 'lines'}, Coop suggested <b>{num(t.tooHigh)}</b> more units than the owner sent.</>}>
+                    <button type="button" aria-label={`Too high by ${t.tooHigh} units`} className="group/d flex cursor-help items-center justify-end gap-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground"><b className="font-medium text-foreground">{num(t.tooHigh)}</b> too high</span>
+                      <span className="block h-2.5 origin-right rounded-l-full bg-[var(--miss)] transition-transform duration-[450ms] ease-[cubic-bezier(0.23,1,0.32,1)] starting:scale-x-0 motion-reduce:transition-none pointer-fine:group-hover/d:scale-y-125" style={{width: `${(t.tooHigh / max) * 60}%`, minWidth: t.tooHigh ? 4 : 0}} />
+                    </button>
+                  </Hint>
+                  <span className="h-6 bg-border" aria-hidden />
+                  <Hint hint={<>On <b>{num(lowLines)}</b> {lowLines === 1 ? 'line' : 'lines'}, Coop suggested <b>{num(t.tooLow)}</b> fewer units than the owner sent.</>}>
+                    <button type="button" aria-label={`Too low by ${t.tooLow} units`} className="group/d flex cursor-help items-center gap-2 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <span className="block h-2.5 origin-left rounded-r-full bg-[var(--hit)] transition-transform duration-[450ms] ease-[cubic-bezier(0.23,1,0.32,1)] starting:scale-x-0 motion-reduce:transition-none pointer-fine:group-hover/d:scale-y-125" style={{width: `${(t.tooLow / max) * 60}%`, minWidth: t.tooLow ? 4 : 0}} />
+                      <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground"><b className="font-medium text-foreground">{num(t.tooLow)}</b> too low</span>
+                    </button>
+                  </Hint>
+                </div>
+              </div>
+            </Tooltip.Provider>
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
-function Remarks({lines, itemName, storeName}: {lines: DecidedLine[]; itemName: (c: string) => string; storeName: (c: string) => string}) {
-  const rows = latestRemarks(lines, 6);
-  if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">No remarks yet. Edits and rejections each carry one.</p>;
+const when = (l: DecidedLine) => (l.decidedAt ?? l.runDate) || '';
+
+/**
+ * The items Coop missed most, each with its latest miss and what the owner said (Dec 9: "Most missed
+ * items" and "Owner's remarks" repeated the same lines in two cards; now one list).
+ */
+function MissList({lines, itemName, storeName}: {lines: DecidedLine[]; itemName: (c: string) => string; storeName: (c: string) => string}) {
+  const rows = mostMissed(lines, 6).map((r) => ({
+    ...r,
+    latest: lines.filter((l) => l.itemCode === r.itemCode && !isHit(l)).sort((a, b) => when(b).localeCompare(when(a)))[0],
+  }));
+  if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">No misses in view. Every decided line was approved as is.</p>;
   return (
-    <ul className="flex flex-col">
-      {rows.map((l) => {
-        const chip = DECISION_CHIP[l.decision as 'edited' | 'rejected'];
-        const final = l.decision === 'rejected' ? 0 : (l.finalQty ?? 0);
-        return (
-          <li key={`${l.cycle}|${l.storeCode}|${l.itemCode}`} className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 border-b border-border/60 py-2.5 last:border-0">
-            <span className="text-xs text-muted-foreground tabular-nums">{fmtDay((l.decidedAt ?? l.runDate).slice(0, 10))}</span>
-            <span className="min-w-0 text-sm">
-              {storeName(l.storeCode)} · {itemName(l.itemCode)} <ToneChip tone={chip.tone}>{chip.label}</ToneChip>
-              <span className="block text-xs text-muted-foreground italic">{l.remark}</span>
-            </span>
-            <span className="text-sm whitespace-nowrap tabular-nums" title={`Change ${signed(change(l))}`}>
-              {num(l.suggested ?? 0)} → {num(final)}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <Tooltip.Provider delay={350} closeDelay={60}>
+      <ul className="flex flex-col">
+        {rows.map((r) => {
+          const l = r.latest;
+          const chip = l ? DECISION_CHIP[l.decision as 'edited' | 'rejected'] : null;
+          const final = l ? (l.decision === 'rejected' ? 0 : (l.finalQty ?? 0)) : 0;
+          return (
+            <li key={r.itemCode} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 rounded-lg border-b border-border/60 px-2 py-3 transition-colors duration-150 last:border-0 pointer-fine:hover:bg-muted/40">
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="truncate text-sm font-medium" title={itemName(r.itemCode)}>
+                  {itemName(r.itemCode)} <span className="font-mono text-xs font-normal text-muted-foreground">{r.itemCode}</span>
+                </span>
+                {l && (
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    {chip && <ToneChip tone={chip.tone}>{chip.label}</ToneChip>}
+                    <span>{storeName(l.storeCode)}</span>
+                    <span aria-hidden>·</span>
+                    <span className="tabular-nums">{fmtDay(when(l).slice(0, 10))}</span>
+                  </span>
+                )}
+                {l?.remark?.trim() && <span className="text-xs text-foreground/80 italic">&ldquo;{l.remark.trim()}&rdquo;</span>}
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                {l && (
+                  <Hint hint={<>Coop suggested <b>{num(l.suggested ?? 0)}</b>; the owner sent <b>{num(final)}</b>.</>}>
+                    <button type="button" className="cursor-help rounded-md text-sm font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      {num(l.suggested ?? 0)} <span className="text-muted-foreground">→</span> {num(final)}
+                    </button>
+                  </Hint>
+                )}
+                <Hint hint={<>Coop missed this item on <b>{num(r.missed)}</b> of the <b>{num(r.decided)}</b> times it was decided{r.typicalChange ? `, typically by ${num(Math.abs(r.typicalChange))} ${r.typicalChange < 0 ? 'too many' : 'too few'}` : ''}.</>}>
+                  <button type="button" className="cursor-help rounded-md text-[11px] tabular-nums text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    missed {num(r.missed)} of {num(r.decided)}
+                  </button>
+                </Hint>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Tooltip.Provider>
   );
 }
 
@@ -484,7 +599,9 @@ function Panel({title, legend, children}: {title: string; legend?: React.ReactNo
           <h2 className="text-sm font-semibold">{title}</h2>
           {legend && <span className="flex flex-wrap items-center gap-3">{legend}</span>}
         </div>
-        {children}
+        <Tooltip.Provider delay={350} closeDelay={60}>
+          {children}
+        </Tooltip.Provider>
       </CardContent>
     </Card>
   );

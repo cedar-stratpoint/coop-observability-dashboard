@@ -1,0 +1,38 @@
+// One place for how a contact Result looks: the Log dialog (selected choice, history badge) and the leads status chip read it,
+// so Liked / Replied / Wrong IG keep the same icon and colour everywhere. Full class strings, so Tailwind sees them.
+import {Heart, Reply, TriangleAlert} from 'lucide-react';
+import type {ContactOutcome} from '@/src/customer-contacts';
+
+export const OUTCOME_UI: Readonly<
+  Record<
+    ContactOutcome,
+    {
+      icon: typeof Heart;
+      /** Text colour only (the history badge). */
+      text: string;
+      /** The status chip: border, fill and text. */
+      chip: string;
+      /** The selected Result choice in the Log dialog. */
+      on: string;
+    }
+  >
+> = {
+  liked: {
+    icon: Heart,
+    text: 'text-[var(--status-good)]',
+    chip: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
+    on: 'border-[var(--status-good)] bg-[var(--status-good)]/10 text-[var(--status-good)]',
+  },
+  replied: {
+    icon: Reply,
+    text: 'text-[var(--status-good)]',
+    chip: 'border-[var(--status-good)]/30 bg-[var(--status-good)]/10 text-[var(--status-good)]',
+    on: 'border-[var(--status-good)] bg-[var(--status-good)]/10 text-[var(--status-good)]',
+  },
+  invalid_handle: {
+    icon: TriangleAlert,
+    text: 'text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
+    chip: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
+    on: 'border-[var(--amber-fg)] bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
+  },
+};

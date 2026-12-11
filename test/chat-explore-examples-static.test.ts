@@ -47,8 +47,8 @@ function selectItems(sql: string): string[] {
 }
 
 describe('the examples', () => {
-  it('ids are exactly E01 to E18, unique, each with a question and teaches', () => {
-    expect(EXPLORE_EXAMPLES.map((e) => e.id)).toEqual(Array.from({length: 18}, (_, i) => `E${String(i + 1).padStart(2, '0')}`));
+  it('ids are exactly E01 to E19, unique, each with a question and teaches', () => {
+    expect(EXPLORE_EXAMPLES.map((e) => e.id)).toEqual(Array.from({length: 19}, (_, i) => `E${String(i + 1).padStart(2, '0')}`));
     for (const e of EXPLORE_EXAMPLES) {
       expect(e.question.length, e.id).toBeGreaterThan(0);
       expect(e.teaches.length, e.id).toBeGreaterThan(0);

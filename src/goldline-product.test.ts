@@ -231,3 +231,67 @@ describe('review fixes', () => {
     expect(s.soldByMonth.get('2026-08')).toBe(38); // counts fallback
   });
 });
+
+// Dec 9 audit: Reconcile said 0 sold, the product page said 1 to 11 under "sales report".
+// The real cases from Nichido Staging, as fixtures.
+describe('Inventory says vs Watsons says (Dec 9)', () => {
+  const sep = (end: string, onHand: number, delivery = 0) => c(end.replace(/-\d+$/, end.endsWith('15') ? '-01' : '-16'), end, onHand, delivery);
+  const LOADED = new Set(['2026-07', '2026-08', '2026-09']);
+  const one = (input: Partial<StoreInput>, now = new Date('2026-10-20T00:00:00Z')) =>
+    buildProductPage([buildStoreProduct({storeCode: '854', storeName: 'GAISANO-DAVAO 2', counts: [], sales: [], ...input}, ITEM)], now, LOADED);
+  const row = (page: ReturnType<typeof buildProductPage>, m: string) => page.soldTable.find((r) => r.month === m)!;
+
+  it('Chill Pill at 854: 11 from counts, Watsons file in with no sale reads 0, and they differ', () => {
+    // Sales only in 2025, so the store has rows (source "sales") but none for Sep 2026.
+    const sales = [{period_start: '2025-11-01', period_end: '2025-11-30', units: 2}];
+    const page = one({counts: [sep('2026-09-15', 48, 20), sep('2026-09-30', 37)], sales}, new Date('2026-10-05T00:00:00Z'));
+    const r = row(page, '2026-09');
+    expect(r).toMatchObject({counted: 11, watsons: 0, watsonsState: 'none', source: 'counts', sold: 11, differ: true, deliveryLag: false});
+    expect(r.math).toEqual([
+      expect.objectContaining({fromDay: 'Sep 15', fromOnHand: 48, toDay: 'Sep 30', toOnHand: 37, delivered: 0, change: 11, skipped: false}),
+    ]);
+    expect(page.chart.find((m) => m.key === '2026-09')?.soldSource).toBe('counts');
+  });
+
+  it('BB Cream at 2166: stock rose but by less than delivered, 3 fewer than expected', () => {
+    const page = one({counts: [sep('2026-09-15', 9), sep('2026-09-30', 21, 15)]}, new Date('2026-10-05T00:00:00Z'));
+    const r = row(page, '2026-09');
+    expect(r.counted).toBe(3);
+    expect(r.math[0]).toMatchObject({fromOnHand: 9, toOnHand: 21, delivered: 15, change: 3});
+  });
+
+  it('Malibu at 473: Aug from Watsons, Sep from counts with a delivery likely not counted, Oct not in yet', () => {
+    const sales = [{period_start: '2026-08-01', period_end: '2026-08-31', units: 1}];
+    const page = one({counts: [sep('2026-09-15', 5), sep('2026-09-30', 5, 5), sep('2026-10-15', 10)], sales});
+    expect(row(page, '2026-08')).toMatchObject({source: 'sales', sold: 1, watsons: 1, watsonsState: 'recorded', counted: null, differ: false});
+    const s = row(page, '2026-09');
+    expect(s).toMatchObject({source: 'counts', counted: 5, watsons: 0, watsonsState: 'none', deliveryLag: true, differ: true});
+    expect(s.math[0].lag).toEqual({day: 'Oct 15', onHand: 10});
+    // Oct: the count rose with nothing delivered (skipped), and Watsons' Oct file isn't in.
+    const o = row(page, '2026-10');
+    expect(o).toMatchObject({counted: null, watsons: null, watsonsState: 'not_loaded', partial: true});
+    expect(o.math[0]).toMatchObject({skipped: true, fromOnHand: 5, toOnHand: 10});
+  });
+
+  it('a product with no Watsons SKU says not linked, never 0', () => {
+    const page = one({counts: [sep('2026-09-15', 10), sep('2026-09-30', 7)], sales: null}, new Date('2026-10-05T00:00:00Z'));
+    expect(row(page, '2026-09')).toMatchObject({watsonsState: 'not_linked', watsons: null, counted: 3, differ: false});
+  });
+
+  it('without a month index, a missing Watsons row is "not in yet", not 0', () => {
+    const s = buildStoreProduct({storeCode: '1', storeName: null, counts: [sep('2026-09-15', 10), sep('2026-09-30', 7)], sales: []}, ITEM);
+    expect(buildProductPage([s], new Date('2026-10-05T00:00:00Z')).soldTable.find((r) => r.month === '2026-09')).toMatchObject({watsonsState: 'not_loaded', watsons: null});
+  });
+
+  it('all stores: biggest gaps first, five shown, the rest counted', () => {
+    const stores = Array.from({length: 7}, (_, i) =>
+      buildStoreProduct({storeCode: String(i + 1), storeName: `S${i + 1}`, counts: [sep('2026-09-15', 20), sep('2026-09-30', 20 - (i + 1))], sales: []}, ITEM),
+    );
+    const r = buildProductPage(stores, new Date('2026-10-05T00:00:00Z'), LOADED).soldTable.find((x) => x.month === '2026-09')!;
+    expect(r.counted).toBe(28);
+    expect(r.watsons).toBe(0);
+    expect(r.math).toEqual([]);
+    expect(r.gaps?.top.map((g) => g.code)).toEqual(['7', '6', '5', '4', '3']);
+    expect(r.gaps?.more).toBe(2);
+  });
+});

@@ -1,7 +1,7 @@
+import {NativeSelect} from '@/components/ui/native-select';
 import {cn} from '@/lib/utils';
 
-/** One labelled dropdown. Native select on purpose: it is the control every
- * admin already knows, and it works on a phone without a popover library. */
+/** One labelled dropdown, on the app's own styled select (Nov 30: no browser-drawn menus). */
 export function FilterSelect({
   label,
   value,
@@ -21,7 +21,7 @@ export function FilterSelect({
   return (
     <label className={cn('flex items-center gap-1.5 text-xs text-muted-foreground', disabled && 'opacity-60')} title={title}>
       {label}
-      <select
+      <NativeSelect
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
@@ -36,7 +36,7 @@ export function FilterSelect({
             {l}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 }

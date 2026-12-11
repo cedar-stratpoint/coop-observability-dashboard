@@ -4,7 +4,7 @@ import {fetchAllRows} from './pos-fetch-paginate';
 import {getGlCatalog, getGlStores} from './goldline-ref-data';
 import {monthCoverage, type FlagStatus, type MonthCoverage} from './goldline-checks-data';
 import type {AdjustmentReason} from './goldline-flags-writes';
-import {basOf, baTags, type BaMonth, type FlagCause, type FlagKind} from './goldline-checks';
+import {basOf, baTags, countsAgainstBa, type BaMonth, type FlagCause, type FlagKind} from './goldline-checks';
 import {itemDisplayName} from './goldline-item-name';
 
 // Reads for the flag queue (F7) and adjustments (F5). Flags are written by the checks
@@ -38,6 +38,8 @@ export type FlagRow = {
   remarkBy: string | null;
   remarkedAt: string | null;
   resolvedAt: string | null;
+  /** Set when an admin disregarded it (Dec 1): it stays listed but doesn't count. */
+  disregarded: {by: string | null; at: string | null; reason: string | null} | null;
   createdAt: string;
 };
 export type AdjustmentRow = {
@@ -75,7 +77,8 @@ export async function getFlagsData(companyId: string, scope: string[] | null): P
     getGlCatalog(companyId),
     getGlStores(companyId),
     fetchAllRows('flags', (from, to) => {
-      let q = supa.from('flags').select('*').eq('company_id', companyId); // pagination-ok: paged by fetchAllRows (.range below)
+      // A check withdrawn by a reopen (Nov 27) is not listed and doesn't count; the hub keeps it under Cleared.
+      let q = supa.from('flags').select('*').eq('company_id', companyId).neq('status', 'withdrawn'); // pagination-ok: paged by fetchAllRows (.range below)
       if (scope) q = q.in('store_code', scope);
       return q.order('created_at', {ascending: false}).order('id').range(from, to);
     }) as unknown as Promise<Array<Record<string, unknown>>>,
@@ -95,8 +98,9 @@ export async function getFlagsData(companyId: string, scope: string[] | null): P
   const prod = new Map(catalog.map((p) => [p.item_code, p]));
   const storeName = new Map(stores.map((s) => [s.store_code, s.name]));
   const tiles = baTags(
-    // Every flag counts, resolved ones too (Oct 26: no admin step, the form was wrong when written).
-    flags.map((f) => ({store_code: f.store_code as string, period_end: f.period_end as string, consultant: (f.consultant as string | null) ?? null, cause: f.cause as FlagCause})),
+    // Every flag counts, resolved ones too (Oct 26: the form was wrong when written), except one an
+    // admin disregarded (Dec 1). A disregarded flag is still listed on the form, marked.
+    flags.filter((f) => countsAgainstBa(f.status as string)).map((f) => ({store_code: f.store_code as string, period_end: f.period_end as string, consultant: (f.consultant as string | null) ?? null, cause: f.cause as FlagCause})),
     forms.map((r) => ({store_code: r.store_code, month: r.period_end.slice(0, 7), consultant: r.consultant})),
   ).map((t) => ({...t, storeName: storeName.get(t.store_code) ?? null}));
   // Item names lead everywhere (item codes repeat on the form); the code only tells two
@@ -126,6 +130,10 @@ export async function getFlagsData(companyId: string, scope: string[] | null): P
       remarkBy: (f.remark_by as string | null) ?? null,
       remarkedAt: (f.remarked_at as string | null) ?? null,
       resolvedAt: f.status === 'resolved' ? ((f.closed_at as string | null) ?? null) : null,
+      disregarded:
+        f.status === 'disregarded'
+          ? {by: (f.disregarded_by as string | null) ?? null, at: (f.disregarded_at as string | null) ?? null, reason: (f.disregard_reason as string | null) ?? null}
+          : null,
       createdAt: f.created_at as string,
     })),
     adjustments: adjustments.map((a) => ({
@@ -214,6 +222,7 @@ export async function getFormPages(companyId: string, scope: string[] | null, in
         .select('id,kind,item_code,period_start,period_end,status')
         .eq('company_id', companyId)
         .eq('store_code', input.store)
+        .neq('status', 'withdrawn')
         .gte('period_end', start)
         .lte('period_end', end)
         .order('id')

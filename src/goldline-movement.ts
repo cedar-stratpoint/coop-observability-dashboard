@@ -117,30 +117,47 @@ export function storeMovement(counts: Count[]): {latest: Count | null; cycleDays
   return {latest, cycleDays, counts: sorted.length, items};
 }
 
+/** The half month a date falls in: the 1st to the 15th, or the 16th to the month's last day. */
+export function halfMonthOf(iso: string): {start: string; end: string} {
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const d = Number(iso.slice(8, 10));
+  const ym = iso.slice(0, 7);
+  if (d <= 15) return {start: `${ym}-01`, end: `${ym}-15`};
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {start: `${ym}-16`, end: `${ym}-${String(last).padStart(2, '0')}`};
+}
+
 /**
- * The company's current form period: among periods ending in the last ~2 cycles of
- * the newest one, the one the most stores counted (ties → the later one). One store
- * with an odd or mistyped period can't make every other store look "missing".
+ * The company's current form period (Dec 9 first-glance plan, P5): the newest half month that at
+ * least two stores have a count in (one store when only one counts at all). It used to be the period
+ * the most stores counted, which lagged: with half the stores on Oct 1 to 15 it still said Sep 16 to
+ * 30, and called a store with an October count "missing" for September. Requiring two stores still
+ * stops one store's odd or mistyped period from making every other store look missing.
  */
 export function pickCurrentPeriod(snaps: Array<{store_code: string; period_start: string; period_end: string}>): {start: string; end: string} | null {
   if (!snaps.length) return null;
-  const newest = snaps.reduce((m, s) => (s.period_end > m ? s.period_end : m), snaps[0].period_end);
-  const stores = new Map<string, {start: string; end: string; stores: Set<string>}>();
+  const buckets = new Map<string, {start: string; end: string; stores: Set<string>}>();
   for (const s of snaps) {
-    if (daysBetween(s.period_end, newest) > 31) continue;
-    const k = `${s.period_start}|${s.period_end}`;
-    const e = stores.get(k) ?? {start: s.period_start, end: s.period_end, stores: new Set<string>()};
+    const h = halfMonthOf(s.period_end);
+    const e = buckets.get(h.start) ?? {...h, stores: new Set<string>()};
     e.stores.add(s.store_code);
-    stores.set(k, e);
+    buckets.set(h.start, e);
   }
-  const best = [...stores.values()].sort((a, b) => b.stores.size - a.stores.size || b.end.localeCompare(a.end))[0];
+  const all = new Set(snaps.map((s) => s.store_code)).size;
+  const need = Math.min(2, all);
+  const best = [...buckets.values()].sort((a, b) => b.start.localeCompare(a.start)).find((b) => b.stores.size >= need);
   return best ? {start: best.start, end: best.end} : null;
 }
 
-/** A store's latest count is "this period" if it ends within 3 days of the period end. */
+/** A store's latest count is "this period" if it ends inside it or later (without a start: within 3 days of its end). */
 export const PERIOD_TOLERANCE_DAYS = 3;
-export const isCurrentCount = (countEnd: string | null | undefined, period: {end: string} | null) =>
-  Boolean(countEnd && period && Math.abs(daysBetween(countEnd, period.end)) <= PERIOD_TOLERANCE_DAYS);
+export const isCurrentCount = (countEnd: string | null | undefined, period: {start?: string; end: string} | null) =>
+  Boolean(
+    countEnd &&
+      period &&
+      (period.start ? countEnd >= period.start : Math.abs(daysBetween(countEnd, period.end)) <= PERIOD_TOLERANCE_DAYS),
+  );
 
 // ── Store health ─────────────────────────────────────────────────────────────
 

@@ -1,5 +1,6 @@
 'use client';
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {useEffect, useId, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import {AlertCircle, Boxes, Check, Pencil, Plus, Undo2, X} from 'lucide-react';
@@ -583,7 +584,7 @@ function EditCell({
 /** Inline Line picker — a native select of the static product lines. */
 function LineSelect({value, onChange}: {value: string; onChange: (line: string) => void}) {
   return (
-    <select
+    <NativeSelect
       value={value}
       onChange={(e) => onChange(e.target.value)}
       aria-label="Product line"
@@ -595,7 +596,7 @@ function LineSelect({value, onChange}: {value: string; onChange: (line: string) 
           {lineLabel(l)}
         </option>
       ))}
-    </select>
+    </NativeSelect>
   );
 }
 
@@ -615,7 +616,7 @@ function CategorySelect({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <select
+      <NativeSelect
         value={category}
         onChange={(e) => onChange(e.target.value, e.target.value === SUBCATEGORY_CATEGORY ? subcategory : '')}
         aria-label="POS category"
@@ -627,9 +628,9 @@ function CategorySelect({
             {c}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       {category === SUBCATEGORY_CATEGORY && (
-        <select
+        <NativeSelect
           value={subcategory}
           onChange={(e) => onChange(category, e.target.value)}
           aria-label="POS subcategory"
@@ -641,7 +642,7 @@ function CategorySelect({
               {s}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       )}
     </div>
   );
@@ -706,7 +707,7 @@ function NewProductForm({
           />
         </Field>
         <Field label="Line">
-          <select
+          <NativeSelect
             value={line}
             onChange={(e) => setLine(e.target.value)}
             className="h-8 w-32 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
@@ -717,10 +718,10 @@ function NewProductForm({
                 {lineLabel(l)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field label="Category">
-          <select
+          <NativeSelect
             value={category}
             onChange={(e) => {
               setCategory(e.target.value);
@@ -734,11 +735,11 @@ function NewProductForm({
                 {c}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         {category === SUBCATEGORY_CATEGORY && (
           <Field label="Subcategory">
-            <select
+            <NativeSelect
               value={subcategory}
               onChange={(e) => setSubcategory(e.target.value)}
               className="h-8 w-40 rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
@@ -749,7 +750,7 @@ function NewProductForm({
                   {s}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
         )}
         <Field label="Emoji">

@@ -5,6 +5,7 @@
 // src/crm-compute.ts (COHORT_FIELD_SPEC), always shown by their plain labels; the rule is read back as a sentence (ruleText) and
 // previewed with the SAME evaluator the page uses (matchesCohort over the page's rows): count + repeat buyer rate vs the 25% target.
 // The server action validates everything again (createCohort / updateCohort). 9B's "Adjust the rule" opens this pre-filled.
+import {NativeSelect} from '@/components/ui/native-select';
 import {useEffect, useId, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {Plus, Users, X} from 'lucide-react';
@@ -190,13 +191,13 @@ export function CohortBuilderDialog({
               return (
                 <li key={i} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 sm:grid-cols-[2.5rem_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto]">
                   <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{i === 0 ? 'Where' : 'And'}</span>
-                  <select aria-label="Field" value={c.f} onChange={(e) => setCond(i, blankCond(e.target.value as CohortField))} className={control}>
+                  <NativeSelect aria-label="Field" value={c.f} onChange={(e) => setCond(i, blankCond(e.target.value as CohortField))} className={control}>
                     {COHORT_FIELDS.map((f) => (
                       <option key={f} value={f}>
                         {COHORT_FIELD_SPEC[f].label}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <button
                     type="button"
                     onClick={() => removeCond(i)}
@@ -205,21 +206,21 @@ export function CohortBuilderDialog({
                   >
                     <X className="size-3.5" />
                   </button>
-                  <select aria-label="Operator" value={c.op} onChange={(e) => setCond(i, {...c, op: e.target.value as CohortOp})} className={cn(control, 'col-start-2 sm:col-start-auto')}>
+                  <NativeSelect aria-label="Operator" value={c.op} onChange={(e) => setCond(i, {...c, op: e.target.value as CohortOp})} className={cn(control, 'col-start-2 sm:col-start-auto')}>
                     {spec.ops.map((o) => (
                       <option key={o} value={o}>
                         {COHORT_OP_LABEL[o]}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   {spec.type === 'enum' ? (
-                    <select aria-label="Value" value={c.v} onChange={(e) => setCond(i, {...c, v: e.target.value})} className={cn(control, 'col-start-2 sm:col-start-auto')}>
+                    <NativeSelect aria-label="Value" value={c.v} onChange={(e) => setCond(i, {...c, v: e.target.value})} className={cn(control, 'col-start-2 sm:col-start-auto')}>
                       {Object.entries(spec.values ?? {}).map(([v, l]) => (
                         <option key={v} value={v}>
                           {l}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   ) : (
                     <input
                       aria-label="Value"

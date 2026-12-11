@@ -1,5 +1,6 @@
 'use client';
 
+import {NativeSelect} from '@/components/ui/native-select';
 import {useMemo, useRef, useState, type ReactNode} from 'react';
 import {Check, Copy, Info} from 'lucide-react';
 import type {SpinLead} from '@/src/spin-leads-types';
@@ -7,10 +8,9 @@ import {matchesLeadSearch, prizeTally, inDayRange} from '@/src/spin-leads-types'
 import {leadKey, treatPhrase, type LeadMatch} from '@/src/lead-order-match';
 import {formatPeso} from '@/src/pos-format';
 import {manilaDayKey} from '@/src/pos-sales-compute';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 import {cn} from '@/lib/utils';
 
-const PAGE_SIZE = 10;
 
 /** What the lead gave us to reach them: an email, or (Sep 27 onwards) an Instagram handle. */
 const contactOf = (l: SpinLead) => l.email ?? (l.instagram ? `@${l.instagram}` : '—');
@@ -39,6 +39,7 @@ function stamp(iso: string): string {
  */
 export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; orders: number; matches?: Record<string, LeadMatch>; list?: ReactNode}) {
   const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('zoomy-spin-leads', 10);
   const [copied, setCopied] = useState(false);
   const [prize, setPrize] = useState('all');
   // Collected range (PH days, inclusive): 'all' on either end = open on that side.
@@ -80,10 +81,10 @@ export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; 
 
   // Clamp rather than reset: a filter change rewinds to page 1 through its own
   // handler, and this keeps the view valid if the list shrinks under it anyway.
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / size));
   const current = Math.min(page, pageCount);
-  const start = (current - 1) * PAGE_SIZE;
-  const rows = filtered.slice(start, start + PAGE_SIZE);
+  const start = (current - 1) * size;
+  const rows = filtered.slice(start, start + size);
   // Handle-only leads have no email to paste into a mailing list.
   const emails = filtered.flatMap((l) => (l.email ? [l.email] : []));
 
@@ -99,11 +100,13 @@ export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; 
 
 
   if (leads.length === 0) {
-    return (
+    const empty = (
       <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-6 text-center text-xs text-muted-foreground">
         No spin-the-wheel leads captured on these dates.
       </div>
     );
+    // The Event leads page's list carries "+ Add lead": keep it reachable when there is no lead yet (RET-19).
+    return list ? <div className="flex flex-col gap-6">{empty}{list}</div> : empty;
   }
 
   return (
@@ -216,12 +219,20 @@ export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; 
           )}
         </div>
         {filtered.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {start + 1}&ndash;{start + rows.length} of {filtered.length}
-            </span>
-            <Pagination page={current} pageCount={pageCount} onPage={setPage} label="Contacts pagination" />
-          </div>
+          <PagerBar
+            className="mt-3"
+            page={current}
+            pageCount={pageCount}
+            total={filtered.length}
+            size={size}
+            onPage={setPage}
+            onSize={(n) => {
+              setSize(n);
+              setPage(1);
+            }}
+            noun="leads"
+            label="Contacts pagination"
+          />
         )}
       </div>}
     </div>
@@ -319,7 +330,7 @@ function Filter({label, value, onChange, options}: {label: string; value: string
   return (
     <label className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs text-muted-foreground focus-within:text-foreground">
       <span className="sr-only sm:not-sr-only">{label}</span>
-      <select
+      <NativeSelect
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={`Filter contacts by ${label.toLowerCase()}`}
@@ -328,7 +339,7 @@ function Filter({label, value, onChange, options}: {label: string; value: string
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 }

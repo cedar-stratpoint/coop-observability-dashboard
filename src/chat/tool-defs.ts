@@ -196,7 +196,7 @@ const listCrmOrders: ToolDefinition = {
 
 // RET-18 P2: the team's contact status and PawSport, the same three filters on list_crm_customers and contacts (src/chat/contacts/status.ts).
 const FACT_PROPS = {
-  contact_status: {type: 'string', enum: [...CONTACT_STATUSES], description: 'The team\'s own contact log (automated emails never count): not_contacted, contacted, replied, unknown (could not be told; never "not contacted"), or all.'},
+  contact_status: {type: 'string', enum: [...CONTACT_STATUSES], description: 'The team\'s own contact log (automated emails never count): not_contacted, contacted (no reply yet), liked (liked a post or story, no reply), invalid_handle (Wrong / can\'t find IG), replied, unknown (could not be told; never "not contacted"), or all.'},
   has_pawsport: {type: 'string', enum: [...HAS_PAWSPORT], description: 'PawSport (pet passport, the raffle entry): yes, no, unknown (Shopify unread; never "no"), or all.'},
   contacted_since: {type: 'string', description: 'Only people with a team-logged contact on or after this PH day (YYYY-MM-DD); with contact_status replied, a replied one ("who replied this week"). "" for no filter.'},
 } as const;

@@ -1,20 +1,22 @@
 'use client';
 
+import {PagerBar} from '@/components/analyst/pager-bar';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import Link from 'next/link';
 import {AlertDialog} from '@base-ui/react/alert-dialog';
 import {AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, Loader2, Plus, RotateCcw, Sparkles, Trash2, Upload, X} from 'lucide-react';
-import {useUploadQueue, type QueueItem} from '@/components/analyst/upload-queue';
-import {eta, groupLabel, groupQueueItems, itemCategory, itemLabel, itemPercent, summarize, CATEGORY_LABEL, FILTER_ORDER, type ItemCategory, type QueueGroup} from '@/components/analyst/upload-queue-format';
-import {batchCoverage, FORM_PAGES, groupForms, MAX_BATCH_FILES, scanPageLabel, scanPosition} from '@/src/upload-batch';
+import {useUploadQueue, type PriorScan, type QueueItem, type ServerBatchState} from '@/components/analyst/upload-queue';
+import {eta, groupLabel, groupQueueItems, itemCategory, itemLabel, itemPercent, summarize, uploadStatus, uploadType, CATEGORY_LABEL, type ItemCategory, type QueueGroup, type UploadStatusFacet, type UploadType} from '@/components/analyst/upload-queue-format';
+import {batchCoverage, FORM_PAGES, groupForms, isSingleFormUpload, MAX_BATCH_FILES, scanPageLabel, scanPosition} from '@/src/upload-batch';
 import {reconcileBaNames} from '@/src/goldline-ba-reconcile';
 import {FileTypeBadge} from '@/components/analyst/file-type-badge';
+import {LEAVE_MS, leaveRow, reducedMotion} from '@/components/analyst/leaving';
+import {planServerScans} from '@/components/analyst/server-scan-plan';
 import {VersionPill} from '@/components/analyst/version-pill';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
 import type {FormVersion} from '@/src/goldline-extract';
 import {UploadIllustration} from '@/components/analyst/upload-illustration';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
-import {Pagination} from '@/components/analyst/pagination';
 import type {SplitForm, StoreOption} from '@/src/goldline-data';
 import {Card, CardContent} from '@/components/ui/card';
 import {Button, buttonVariants} from '@/components/ui/button';
@@ -43,6 +45,17 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
   // accidental click shouldn't start processing a 100-page scan.
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // When files are added, bring the tray into view. Typing a name first pushes the tray below
+  // the tall drop zone, so a drop looked like it did nothing (user report 2026-11-23).
+  const trayRef = useRef<HTMLDivElement>(null);
+  const prevPending = useRef(0);
+  useEffect(() => {
+    const grew = pending.length > prevPending.current;
+    prevPending.current = pending.length;
+    if (!grew || !trayRef.current) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    trayRef.current.scrollIntoView({block: 'nearest', behavior: reduce ? 'auto' : 'smooth'});
+  }, [pending.length]);
   const running = Boolean(q?.items.some((i) => i.state === 'running'));
   useEffect(() => {
     if (!running) return;
@@ -55,23 +68,53 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
   const s = summarize(q.items, now);
   const busy = s.running + s.waiting > 0;
   const hasItems = q.items.length > 0;
+  // Server-driven path (P2): the whole scan is uploaded once and read server-side. While the
+  // PDF is uploading / being split (before the first page rows arrive) show a dedicated
+  // status; once rows arrive they render in the normal list, polled live.
+  const serverMode = q.serverMode;
+  const sb = q.serverBatch;
+  const serverUploading = serverMode && Boolean(sb) && (sb!.phase === 'uploading' || sb!.phase === 'ingesting' || (sb!.phase === 'reading' && !hasItems));
   const pdfItems = q.items.filter((i) => i.kind === 'pdf' && i.state !== 'cancelled');
-  const coverage = batchCoverage(pdfItems.filter((i) => i.state === 'done').map((i) => ({page: i.page ?? null})));
+  const donePdf = pdfItems.filter((i) => i.state === 'done');
+  const coverage = batchCoverage(donePdf.map((i) => ({page: i.page ?? null})));
+  // The Form-pages (1 to 5) coverage + "uploaded twice" guard assume a batch is ONE store's
+  // form. A whole multi-store scan (the server-driven path) holds ~50 forms, so a 1-to-5 tally
+  // across it false-flags every page as a duplicate. Only show the widget for a single form; the
+  // scan's forms board handles per-form coverage. groupForms starts a new form at each page-
+  // number drop, so >1 group means a multi-store scan. Order by scan position first so the drops
+  // reflect the physical page sequence.
+  // Big uploads are decided by size up front (Nov 24): pages finish reading out of order, so
+  // the restart that proves several forms can arrive late, and the strip used to flash.
+  const singleForm = isSingleFormUpload({
+    totalPages: Math.max(sb?.totalPages ?? 0, pdfItems.length),
+    scans: q.serverRun?.length ?? 1,
+    forms: groupForms(
+      [...donePdf]
+        .sort((a, b) => (scanPosition(a.name)?.index ?? 0) - (scanPosition(b.name)?.index ?? 0))
+        .map((i) => ({page: i.page ?? null})),
+    ).length,
+  });
   const startedAt = Math.min(...q.items.map((i) => i.startedAt ?? Infinity));
   const left = busy ? eta(Number.isFinite(startedAt) ? startedAt : null, s.percent, now) : null;
   const canReview = !busy && Boolean(q.batch.id) && s.readyForReview > 0;
   // Page numbers restarting (…5, 1…) mean the scan holds several stores' forms; they're
   // split into one batch each once every page is read (q.forms).
-  const manyForms = Boolean(q.forms) || groupForms(pdfItems.filter((i) => i.state === 'done').map((i) => ({page: i.page ?? null}))).length > 1;
+  // Several stores in one scan: on the server path the batch page splits by form, so the
+  // uploader just shows the single live list and routes to review — no client-side split UI.
+  const manyForms = !serverMode && (Boolean(q.forms) || groupForms(pdfItems.filter((i) => i.state === 'done').map((i) => ({page: i.page ?? null}))).length > 1);
 
   // Stage the chosen files (append + de-dupe) instead of reading them straight away — a
   // 98-page scan shouldn't start processing the instant a file is picked, and the user
   // can review the selection, add more, or drop any before confirming.
   const pick = (files: FileList | null | undefined) => {
     if (!files?.length || disabled) return;
+    // Copy the files out NOW. A FileList is live: clearing the input below empties it, and
+    // React may run the updater later (it does when another render is queued, e.g. right
+    // after typing the upload's name), so the pick vanished (user report 2026-11-25).
+    const picked = Array.from(files);
     setPending((prev) => {
       const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
-      return [...prev, ...Array.from(files).filter((f) => !seen.has(`${f.name}:${f.size}`))];
+      return [...prev, ...picked.filter((f) => !seen.has(`${f.name}:${f.size}`))];
     });
     if (inputRef.current) inputRef.current.value = '';
   };
@@ -112,13 +155,25 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
           onChange={(e) => pick(e.target.files)}
         />
 
+        {/* Idle, the drop zone speaks for itself (Dec 9): no heading or ⓘ over it. */}
+        {(serverUploading || hasItems) && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
-            <h2 className="font-heading text-base font-semibold">{!hasItems ? 'Add files' : q.forms ? `${q.forms.length} forms in this scan` : manyForms ? 'Several forms in this scan' : 'This store’s form'}</h2>
-            <p className="text-xs text-muted-foreground">
-              {hasItems ? (
+            <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
+              <span>{serverUploading ? ((q.serverRun?.length ?? 1) > 1 ? `Uploading ${q.serverRun!.length} scans` : 'Uploading scan') : !hasItems ? 'Add files' : (q.serverRun?.length ?? 1) > 1 ? `${q.serverRun!.length} scans` : q.forms ? `${q.forms.filter((f) => !f.unsorted).length} forms in this scan` : manyForms ? 'Several forms in this scan' : 'This store’s form'}</span>
+            </h2>
+            <p className="text-xs text-muted-foreground empty:hidden">
+              {serverUploading ? (
+                sb!.phase === 'uploading'
+                  ? `${sb!.part && sb!.part.total > 1 ? `Scan ${sb!.part.index} of ${sb!.part.total}` : 'The whole scan'} is ${Math.round(sb!.uploadFrac * 100)}% uploaded. Keep this page open until the upload finishes.`
+                  : sb!.part && sb!.part.index < sb!.part.total
+                    ? `Scan ${sb!.part.index} of ${sb!.part.total} uploaded. Keep this page open for the next one.`
+                  : sb!.phase === 'ingesting'
+                    ? 'Uploaded. Splitting it into pages…'
+                    : 'Uploaded. Reading starts in a moment…'
+              ) : hasItems ? (
                 busy ? (
-                  `Reading ${s.done} of ${s.total} done${left ? ` · ${left}` : ''}. You can keep working; progress follows you.`
+                  `${sb?.part && sb.part.total > 1 ? `Scan ${sb.part.index} of ${sb.part.total}: reading` : 'Reading'} ${s.done} of ${s.total} done${left ? ` · ${left}` : ''}. You can keep working; progress follows you.`
                 ) : (
                   // Colour-coded so the split reads on first glance: green for what came
                   // through, neutral for pages set aside (sales/blank), red only for real
@@ -147,9 +202,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                     .
                   </>
                 )
-              ) : (
-                `One store’s form, or many stores scanned into one PDF: Coop splits it into one form per store. Up to ${MAX_BATCH_FILES} pages, 25 MB per page (a whole multi-page scan can be much larger).`
-              )}
+              ) : null}
             </p>
           </div>
           {hasItems && !busy && (
@@ -158,6 +211,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
             </Button>
           )}
         </div>
+        )}
 
         {!configured && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">Uploads aren&apos;t configured for this environment yet.</p>}
         {configured && !canEdit && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Your role can view uploads but not add them.</p>}
@@ -172,7 +226,31 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
           </p>
         )}
 
-        {!hasItems ? (
+        {/* Optional name for the drop: on the server-driven path it's stored on every page, so
+            the scan tile and header read it instead of the file name. Hidden once files are in. */}
+        {q.serverUpload && !serverUploading && !hasItems && configured && canEdit && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              Name this upload <span className="font-normal text-muted-foreground/70">(optional)</span>
+            </span>
+            <input
+              type="text"
+              value={q.uploadName}
+              onChange={(e) => q.setUploadName(e.target.value)}
+              disabled={disabled}
+              maxLength={120}
+              placeholder="e.g. October Watsons batch"
+              className={fieldCls}
+            />
+            <span className="text-[11px] text-muted-foreground">
+              Shown on the scan tile and header. Leave blank to use the file name.
+            </span>
+          </label>
+        )}
+
+        {serverUploading ? (
+          <ServerUploadStatus sb={sb!} files={q.serverRun ?? []} />
+        ) : !hasItems ? (
           <div
             role="button"
             tabIndex={disabled ? -1 : 0}
@@ -187,7 +265,9 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
             }}
             {...dropProps}
             className={cn(
-              'group flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center outline-none transition-[background-color,border-color] duration-150 ease-out focus-visible:ring-3 focus-visible:ring-ring/40',
+              'group flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 text-center outline-none',
+              pending.length > 0 ? 'py-4' : 'py-10',
+              ' transition-[background-color,border-color] duration-150 ease-out focus-visible:ring-3 focus-visible:ring-ring/40',
               dragging ? 'border-primary bg-primary/5' : 'border-border hover:border-foreground/30 hover:bg-muted/40',
               disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
             )}
@@ -196,11 +276,11 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
               <span className="flex size-11 items-center justify-center rounded-full bg-primary/15 text-primary">
                 <Loader2 className="size-5 animate-spin" aria-hidden />
               </span>
-            ) : (
+            ) : pending.length === 0 ? (
               <UploadIllustration active={dragging} className="mb-1" />
-            )}
+            ) : null}
             <span className="text-sm">
-              <span className="font-medium">{q.preparing ? 'Preparing pages…' : dragging ? 'Drop to add them' : 'Drop files here'}</span>
+              <span className="font-medium">{q.preparing ? 'Preparing pages…' : dragging ? 'Drop to add them' : pending.length > 0 ? 'Drop more files here' : 'Drop files here'}</span>
               {!dragging && !q.preparing && (
                 <>
                   <span className="text-muted-foreground"> or </span>
@@ -208,17 +288,32 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                 </>
               )}
             </span>
-            <span className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <FileTypeBadge filename="x.pdf" /> Inventory form (pages or whole form)
+            {pending.length === 0 && (
+              // What each file does, at a glance (Dec 9): the kind, then where it goes.
+              <span className="grid w-full max-w-2xl gap-2 sm:grid-cols-3">
+                {[
+                  {file: 'x.pdf', kind: 'Inventory form', where: 'Read, then you review', tone: 'var(--status-warn)'},
+                  {file: 'x.csv', kind: 'POS sales export', where: 'Saved right away', tone: 'var(--status-good)'},
+                  {file: 'x.xlsx', kind: 'Watsons, one month', where: 'Saved right away', tone: 'var(--status-good)'},
+                ].map((k) => (
+                  <span key={k.file} className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2 text-left">
+                    <FileTypeBadge filename={k.file} />
+                    <span className="flex min-w-0 flex-col leading-tight">
+                      <span className="truncate text-xs font-medium text-foreground">{k.kind}</span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <span aria-hidden className="size-1.5 rounded-full" style={{background: k.tone}} />
+                        {k.where}
+                      </span>
+                    </span>
+                  </span>
+                ))}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <FileTypeBadge filename="x.csv" /> POS sales export
+            )}
+            {pending.length === 0 && (
+              <span className="text-[11px] text-muted-foreground">
+                One PDF can hold many stores · up to {MAX_BATCH_FILES} pages · 25 MB a page
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <FileTypeBadge filename="x.xlsx" /> POS Sales Data (Watsons, one month)
-              </span>
-            </span>
+            )}
           </div>
         ) : (
           <>
@@ -274,8 +369,9 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
               )}
             </fieldset>
 
-            {/* Form pages coverage. */}
-            {pdfItems.length > 0 && (
+            {/* Form pages coverage — single-form batches only (a multi-store scan has ~50 forms,
+                where a whole-batch 1-to-5 tally is meaningless; the forms board covers those). */}
+            {pdfItems.length > 0 && singleForm && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Form pages">
                 <span className="mr-1 text-muted-foreground">Form pages</span>
                 {FORM_PAGES.map((n) => {
@@ -310,12 +406,19 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
             </>
             )}
 
+            {q.priorScans.length > 0 && (
+              <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border" aria-label="Earlier scans in this upload">
+                {q.priorScans.map((p, i) => (
+                  <PriorScanRow key={p.batchId} p={p} index={i + 1} total={q.serverRun?.length ?? q.priorScans.length + 1} />
+                ))}
+              </ul>
+            )}
             <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border" aria-label="Files in this batch">
               {groupQueueItems(q.items, now).map((g) =>
                 g.isSplit ? (
-                  <GroupRow key={g.key} g={g} batchId={manyForms ? null : (q.batch.id ?? null)} now={now} api={q} />
+                  <GroupRow key={g.key} g={g} batchId={manyForms ? null : (q.batch.id ?? null)} now={now} api={q} serverMode={serverMode} />
                 ) : (
-                  <FileRow key={g.items[0].id} i={g.items[0]} batchId={manyForms ? null : (q.batch.id ?? null)} now={now} onRetry={() => q.retry(g.items[0].id)} onCancel={() => q.cancel(g.items[0].id)} onRemove={() => q.remove(g.items[0].id)} />
+                  <FileRow key={g.items[0].id} i={g.items[0]} batchId={manyForms ? null : (q.batch.id ?? null)} now={now} serverMode={serverMode} onRetry={() => q.retry(g.items[0].id)} onCancel={() => q.cancel(g.items[0].id)} onRemove={() => q.remove(g.items[0].id)} />
                 ),
               )}
             </ul>
@@ -341,9 +444,9 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
         {/* Staging tray: the files picked but not yet submitted. Shown on screen so the
             user can add more (drop/browse above) or remove any, then confirm with Upload. */}
         {pending.length > 0 && (
-          <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3.5">
+          <div ref={trayRef} className="flex scroll-mb-6 flex-col gap-3 rounded-xl border border-border bg-muted/20 p-3.5">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="text-sm font-medium">
+              <span className="text-sm font-medium" aria-live="polite">
                 {pending.length} {pending.length === 1 ? 'file' : 'files'} ready to upload
               </span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -398,9 +501,11 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                       </div>
                       <AlertDialog.Description className="text-sm text-muted-foreground">
                         This starts reading {pending.length === 1 ? 'it' : 'them'} now.{' '}
-                        {pending.some((f) => f.name.toLowerCase().endsWith('.pdf'))
-                          ? 'A multi-page PDF is split into pages and read in the background. '
-                          : ''}
+                        {pending.length > 1 && planServerScans(pending, q.serverUpload, q.uploadName).kind === 'server'
+                          ? 'Each PDF is uploaded as its own scan, one after another, and read on the server. Keep this page open until the last one has uploaded. '
+                          : pending.some((f) => f.name.toLowerCase().endsWith('.pdf'))
+                            ? 'A multi-page PDF is split into pages and read in the background. '
+                            : ''}
                         You can keep working while it runs.
                       </AlertDialog.Description>
                       <div className="flex flex-wrap justify-end gap-2">
@@ -427,60 +532,162 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
   );
 }
 
+// Server-driven upload (P2): the scan PDFs are going to storage / being split, before the
+// per-page rows arrive. The file still uploads FROM THIS BROWSER, so the one thing the user
+// must do is keep the page open until every PDF is up; after that the reading lives on the
+// server and leaving is safe. That instruction leads, in the warning colour, until it's true.
+function ServerUploadStatus({sb, files}: {sb: ServerBatchState; files: {name: string; size: number}[]}) {
+  const total = Math.max(sb.part?.total ?? 1, files.length || 1);
+  const current = sb.part?.index ?? 1;
+  const pct = sb.phase === 'uploading' ? Math.round(sb.uploadFrac * 100) : 100;
+  const uploadsLeft = sb.phase === 'uploading' || current < total;
+  const step = sb.phase === 'uploading' ? 'Uploading' : sb.phase === 'ingesting' ? 'Splitting into pages' : 'Starting the read';
+  const many = total > 1;
+  return (
+    <div className="flex flex-col gap-3">
+      <div
+        role="status"
+        className={cn(
+          'flex items-start gap-3 rounded-xl border px-4 py-3.5 transition-colors duration-200 ease-out',
+          uploadsLeft
+            ? 'border-[color:var(--status-warn)]/40 bg-[color:var(--status-warn)]/10'
+            : 'border-[color:var(--status-good)]/35 bg-[color:var(--status-good)]/10',
+        )}
+      >
+        {uploadsLeft ? (
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" style={{color: 'var(--status-warn)'}} aria-hidden />
+        ) : (
+          <Check className="mt-0.5 size-4 shrink-0" style={{color: 'var(--status-good)'}} aria-hidden />
+        )}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-sm font-semibold">
+            {uploadsLeft ? 'Keep this page open' : many ? 'All scans uploaded' : 'Scan uploaded'}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {uploadsLeft
+              ? many
+                ? `The scans upload from this browser, one after another. Once scan ${total} of ${total} is up, reading carries on on the server and you can leave.`
+                : 'The scan uploads from this browser. Once it is up, reading carries on on the server and you can leave.'
+              : 'Reading carries on on the server. You can leave this page or refresh; it won\u2019t stop.'}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 px-4 py-4">
+        {many && (
+          <ol className="flex flex-col gap-1.5" aria-label="Scans in this upload">
+            {files.map((f, i) => {
+              const n = i + 1;
+              const state = n < current ? 'up' : n === current ? 'now' : 'next';
+              return (
+                <li key={`${f.name}-${i}`} className="flex items-center gap-2.5 text-sm">
+                  <span
+                    className={cn(
+                      'grid size-5 shrink-0 place-items-center rounded-full font-mono text-[10px] font-semibold',
+                      state === 'up' ? 'bg-[color:var(--status-good)]/15 text-[color:var(--status-good)]' : state === 'now' ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground',
+                    )}
+                  >
+                    {state === 'up' ? <Check className="size-3" aria-hidden /> : n}
+                  </span>
+                  <span className={cn('min-w-0 flex-1 truncate', state === 'next' && 'text-muted-foreground')} title={f.name}>{f.name}</span>
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {state === 'up' ? 'uploaded' : state === 'now' ? (sb.phase === 'uploading' ? `${pct}%` : step.toLowerCase()) : 'waiting'}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <div className="flex items-center gap-2.5">
+          <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden />
+          <span className="text-sm font-medium">{many ? `Scan ${current} of ${total} · ${step.toLowerCase()}` : step === 'Uploading' ? 'Uploading scan' : step}</span>
+          <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{pct}%</span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Upload progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          className="h-2 w-full overflow-hidden rounded-full bg-muted"
+        >
+          <div
+            className={cn('h-full min-w-[0.5rem] rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none', sb.phase !== 'uploading' && 'gl-progress-fill')}
+            style={{width: `${pct}%`}}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // How many per-page rows to show at once when a scan group is expanded — a 98-page
 // scan paginates instead of unrolling the whole list.
 const PAGES_PER_VIEW = 12;
 const VERSION_FILTER_ORDER: FormVersion[] = ['legacy', 'v1', 'v2'];
 
-// The two live lifecycle states a page can be filtered by, shown only while a scan is still
-// reading. "Done" isn't here — it's just the terminal outcome chips (Read / Sales / …).
-type ProgressFilter = 'processing' | 'waiting';
-type StatusFilter = 'all' | ItemCategory | ProgressFilter;
-const PROGRESS_FILTER_ORDER: ProgressFilter[] = ['processing', 'waiting'];
-const PROGRESS_LABEL: Record<ProgressFilter, string> = {processing: 'Processing', waiting: 'Waiting'};
-const isProcessing = (i: QueueItem) => i.state === 'running';
-const isWaiting = (i: QueueItem) => i.state === 'queued' || i.state === 'waiting_period';
+// Three orthogonal facets, the same as the scan-detail view (no chip means two things at
+// once): TYPE (what the page is), STATUS (where it is in the lifecycle), and form VERSION.
+const TYPE_FILTER_ORDER: UploadType[] = ['inventory', 'sales', 'blank'];
+const TYPE_LABEL: Record<UploadType, string> = {inventory: 'Inventory form', sales: 'Sales report', blank: 'Blank page'};
+// Live states (Waiting, Processing) sit first; they vanish once a scan finishes.
+const STATUS_FILTER_ORDER: UploadStatusFacet[] = ['waiting', 'processing', 'needs_review', 'failed', 'set_aside', 'cancelled'];
+const STATUS_LABEL: Record<UploadStatusFacet, string> = {waiting: 'Waiting', processing: 'Processing', needs_review: 'Needs review', failed: 'Couldn’t read', set_aside: 'Set aside', cancelled: 'Cancelled'};
+const STATUS_DOT: Record<UploadStatusFacet, string> = {
+  waiting: 'var(--muted-foreground)',
+  processing: 'var(--muted-foreground)',
+  needs_review: 'var(--status-warn)',
+  failed: 'var(--status-crit)',
+  set_aside: 'var(--version-legacy, #6d4c9a)',
+  cancelled: 'var(--muted-foreground)',
+};
 
 // A multi-page scan collapses to ONE row: the source PDF, an aggregate "N of M read"
 // line and progress, with a chevron to expand the per-page rows. Keeps a 98-page
 // upload from flooding the list (plan §06 UX). Collapsed by default; the expanded
 // per-page rows are paged so even a 98-page scan stays navigable.
-function GroupRow({g, batchId, now, api}: {g: QueueGroup; batchId: string | null; now: number; api: NonNullable<ReturnType<typeof useUploadQueue>>}) {
+function GroupRow({g, batchId, now, api, serverMode = false}: {g: QueueGroup; batchId: string | null; now: number; api: NonNullable<ReturnType<typeof useUploadQueue>>; serverMode?: boolean}) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | UploadType>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | UploadStatusFacet>('all');
   const [versionFilter, setVersionFilter] = useState<'all' | FormVersion>('all');
-  // How many pages fall in each plain-language bucket, for the filter chips + counts.
-  const counts = useMemo(() => {
-    const c = {} as Record<ItemCategory, number>;
+
+  // Facet 1 — TYPE (what the page is). A page still reading, or one that couldn't be read,
+  // has no type and no chip here; it is found under Status.
+  const typeCounts = useMemo(() => {
+    const c = {} as Record<string, number>;
     for (const i of g.items) {
-      const k = itemCategory(i);
-      c[k] = (c[k] ?? 0) + 1;
+      const t = uploadType(i);
+      if (t) c[t] = (c[t] ?? 0) + 1;
     }
     return c;
   }, [g.items]);
-  const present = FILTER_ORDER.filter((c) => (counts[c] ?? 0) > 0);
-  // Lifecycle chips — only the live states (waiting, processing). They appear only while the
-  // scan is still being read and vanish once every page is done, so they never clutter a
-  // finished scan (Hick's Law). "Done" is just the terminal buckets above, so it isn't a chip.
-  const progressCounts = {
-    processing: g.items.filter((i) => isProcessing(i)).length,
-    waiting: g.items.filter((i) => isWaiting(i)).length,
-  };
-  const progressPresent = PROGRESS_FILTER_ORDER.filter((p) => progressCounts[p] > 0);
-  // A live filter whose pages all finished (the scan caught up): fall back to All so the list
-  // doesn't read as empty.
+  const typesPresent = TYPE_FILTER_ORDER.filter((t) => (typeCounts[t] ?? 0) > 0);
+
+  // Facet 2 — STATUS (lifecycle). Live states (Waiting, Processing) appear only while the
+  // scan is still reading and vanish once every page is done, so they never clutter a
+  // finished scan (Hick's Law).
+  const statusCounts = useMemo(() => {
+    const c = {} as Record<string, number>;
+    for (const i of g.items) c[uploadStatus(i)] = (c[uploadStatus(i)] ?? 0) + 1;
+    return c;
+  }, [g.items]);
+  const statusesPresent = STATUS_FILTER_ORDER.filter((s) => (statusCounts[s] ?? 0) > 0);
+  // A live status filter whose pages all finished (the scan caught up): fall back to All so
+  // the list doesn't read as empty.
   useEffect(() => {
-    if ((filter === 'processing' || filter === 'waiting') && progressCounts[filter] === 0) setFilter('all');
-  }, [filter, progressCounts.processing, progressCounts.waiting]);
-  // Read pages by form version, for the version filter. Only read inventory pages carry a
-  // version, so this is a sub-filter of "Read" (a sales/blank page has none).
+    if ((statusFilter === 'processing' || statusFilter === 'waiting') && (statusCounts[statusFilter] ?? 0) === 0) setStatusFilter('all');
+  }, [statusFilter, statusCounts.processing, statusCounts.waiting]);
+
+  // Facet 3 — form VERSION, a sub-filter of inventory forms (only they carry a version).
   const versionCounts = useMemo(() => {
     const c = {} as Record<string, number>;
-    for (const i of g.items) if (itemCategory(i) === 'success' && i.formVersion && i.formVersion !== 'unknown') c[i.formVersion] = (c[i.formVersion] ?? 0) + 1;
+    for (const i of g.items) if (uploadType(i) === 'inventory' && i.formVersion && i.formVersion !== 'unknown') c[i.formVersion] = (c[i.formVersion] ?? 0) + 1;
     return c;
   }, [g.items]);
   const versionsPresent = VERSION_FILTER_ORDER.filter((v) => (versionCounts[v] ?? 0) > 0);
+
   // Pages the user just hit retry on: keep them in view while they re-read (even under a
   // filter they no longer match) so the row shows "Retrying…" in place instead of popping
   // out the instant the icon is clicked.
@@ -489,21 +696,21 @@ function GroupRow({g, batchId, now, api}: {g: QueueGroup; batchId: string | null
     setRetrying((s) => new Set(s).add(id));
     api.retry(id);
   };
-  // Status and version filters combine (AND): a page shows when it matches both. A page the
-  // user just retried stays in view while it re-reads, even if it no longer matches.
-  const matchStatus = (i: QueueItem) => {
-    if (filter === 'all') return true;
-    if (filter === 'processing') return isProcessing(i) || retrying.has(i.id);
-    if (filter === 'waiting') return isWaiting(i);
-    return itemCategory(i) === filter || (retrying.has(i.id) && itemCategory(i) === 'working');
-  };
-  const matchVersion = (i: QueueItem) => versionFilter === 'all' || (itemCategory(i) === 'success' && i.formVersion === versionFilter);
-  const filtered = g.items.filter((i) => matchStatus(i) && matchVersion(i));
+  // The three facets combine (AND). A page the user just retried stays in view while it
+  // re-reads, counted as Processing, even if it no longer matches the chosen filter.
+  const matchType = (i: QueueItem) => typeFilter === 'all' || uploadType(i) === typeFilter;
+  const matchStatus = (i: QueueItem) => statusFilter === 'all' || uploadStatus(i) === statusFilter || (retrying.has(i.id) && statusFilter === 'processing');
+  const matchVersion = (i: QueueItem) => versionFilter === 'all' || (uploadType(i) === 'inventory' && i.formVersion === versionFilter);
+  const filtered = g.items.filter((i) => matchType(i) && matchStatus(i) && matchVersion(i));
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGES_PER_VIEW));
   const safePage = Math.min(page, pageCount);
   const shown = filtered.slice((safePage - 1) * PAGES_PER_VIEW, safePage * PAGES_PER_VIEW);
-  const choose = (f: StatusFilter) => {
-    setFilter(f);
+  const chooseType = (t: 'all' | UploadType) => {
+    setTypeFilter(t);
+    setPage(1);
+  };
+  const chooseStatus = (s: 'all' | UploadStatusFacet) => {
+    setStatusFilter(s);
     setPage(1);
   };
   const chooseVersion = (v: 'all' | FormVersion) => {
@@ -543,27 +750,33 @@ function GroupRow({g, batchId, now, api}: {g: QueueGroup; batchId: string | null
       </button>
       {open && (
         <div className="flex flex-col border-t border-border bg-muted/20">
-          {/* Filter chips — status on one row, form version on a second (they combine). Each
-              row appears only when there's more than one thing to sort between. A labeled
-              column makes each row read as a control; failures are tinted, versions get a
-              colored dot that matches their pill. */}
-          {(present.length + progressPresent.length >= 2 || versionsPresent.length >= 2) && (
+          {/* Filter chips — three orthogonal facets (Type, Status, Version), matching the
+              scan-detail view. Each row appears only when there's more than one value to sort
+              between; the rows combine with AND. Status values carry a colored dot. */}
+          {(typesPresent.length >= 2 || statusesPresent.length >= 2 || versionsPresent.length >= 2) && (
             <div className="flex flex-col gap-2.5 border-b border-border px-4 py-3.5">
-              {present.length + progressPresent.length >= 2 && (
-                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter pages by status">
-                  <span className="w-14 shrink-0 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Show</span>
-                  <FilterChip active={filter === 'all'} onClick={() => choose('all')}>
+              {typesPresent.length >= 2 && (
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter pages by type">
+                  <span className="w-14 shrink-0 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Type</span>
+                  <FilterChip active={typeFilter === 'all'} onClick={() => chooseType('all')}>
                     All <span className="tabular-nums opacity-70">{g.items.length}</span>
                   </FilterChip>
-                  {/* Live states first (only while reading), then the terminal outcomes. */}
-                  {progressPresent.map((p) => (
-                    <FilterChip key={p} active={filter === p} onClick={() => choose(p)}>
-                      {PROGRESS_LABEL[p]} <span className="tabular-nums opacity-70">{progressCounts[p]}</span>
+                  {typesPresent.map((t) => (
+                    <FilterChip key={t} active={typeFilter === t} onClick={() => chooseType(t)}>
+                      {TYPE_LABEL[t]} <span className="tabular-nums opacity-70">{typeCounts[t]}</span>
                     </FilterChip>
                   ))}
-                  {present.map((c) => (
-                    <FilterChip key={c} active={filter === c} tone={c === 'failed' ? 'crit' : 'default'} onClick={() => choose(c)}>
-                      {CATEGORY_LABEL[c]} <span className="tabular-nums opacity-70">{counts[c]}</span>
+                </div>
+              )}
+              {statusesPresent.length >= 2 && (
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter pages by status">
+                  <span className="w-14 shrink-0 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Status</span>
+                  <FilterChip active={statusFilter === 'all'} onClick={() => chooseStatus('all')}>
+                    All <span className="tabular-nums opacity-70">{g.items.length}</span>
+                  </FilterChip>
+                  {statusesPresent.map((s) => (
+                    <FilterChip key={s} active={statusFilter === s} dotColor={STATUS_DOT[s]} onClick={() => chooseStatus(s)}>
+                      {STATUS_LABEL[s]} <span className="tabular-nums opacity-70">{statusCounts[s]}</span>
                     </FilterChip>
                   ))}
                 </div>
@@ -585,17 +798,10 @@ function GroupRow({g, batchId, now, api}: {g: QueueGroup; batchId: string | null
           )}
           <ul className="flex flex-col divide-y divide-border pl-3" aria-label={`Pages of ${g.source}`}>
             {shown.map((i) => (
-              <FileRow key={i.id} i={i} batchId={batchId} now={now} retrying={retrying.has(i.id)} onRetry={() => handleRetry(i.id)} onCancel={() => api.cancel(i.id)} onRemove={() => api.remove(i.id)} />
+              <FileRow key={i.id} i={i} batchId={batchId} now={now} serverMode={serverMode} retrying={retrying.has(i.id)} onRetry={() => handleRetry(i.id)} onCancel={() => api.cancel(i.id)} onRemove={() => api.remove(i.id)} />
             ))}
           </ul>
-          {pageCount > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
-              <span className="text-[11px] text-muted-foreground tabular-nums">
-                Showing {(safePage - 1) * PAGES_PER_VIEW + 1} to {Math.min(safePage * PAGES_PER_VIEW, filtered.length)} of {filtered.length}
-              </span>
-              <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label={`Pages of ${g.source}`} />
-            </div>
-          )}
+          <PagerBar page={safePage} pageCount={pageCount} total={filtered.length} size={PAGES_PER_VIEW} onPage={setPage} noun="pages" label={`Pages of ${g.source}`} className="px-3.5 py-2" />
         </div>
       )}
     </li>
@@ -615,7 +821,7 @@ function CategoryPill({cat}: {cat: ItemCategory}) {
   );
 }
 
-function FileRow({i, batchId, now, onRetry, onCancel, onRemove, retrying = false}: {i: QueueItem; batchId: string | null; now: number; onRetry: () => void; onCancel: () => void; onRemove: () => void; retrying?: boolean}) {
+function FileRow({i, batchId, now, onRetry, onCancel, onRemove, retrying = false, serverMode = false}: {i: QueueItem; batchId: string | null; now: number; onRetry: () => void; onCancel: () => void; onRemove: () => void; retrying?: boolean; serverMode?: boolean}) {
   const pct = itemPercent(i, now);
   const failed = i.state === 'failed';
   const done = i.state === 'done';
@@ -627,8 +833,24 @@ function FileRow({i, batchId, now, onRetry, onCancel, onRemove, retrying = false
   // commit"), so there is one place to review. The whole row is the target (stretched
   // link), so there's no small "Open" to aim for.
   const href = done && i.uploadId && i.kind === 'pdf' ? (batchId ? `/uploads/batch/${batchId}?page=${i.uploadId}` : `/uploads/${i.uploadId}`) : null;
+  // Remove from the list (Nov 27): the row fades and folds, the rows below slide up, and
+  // focus moves to the next row's first control instead of falling to the page.
+  const rowRef = useRef<HTMLLIElement>(null);
+  const [out, setOut] = useState(false);
+  const leave = () => {
+    if (out) return;
+    const li = rowRef.current;
+    const next = (li?.nextElementSibling ?? li?.previousElementSibling) as HTMLElement | null;
+    setOut(true);
+    window.setTimeout(() => {
+      next?.querySelector<HTMLElement>('a, button')?.focus({preventScroll: true});
+      onRemove();
+    }, reducedMotion() ? 0 : LEAVE_MS);
+  };
   return (
-    <li
+    <li ref={rowRef} className={leaveRow(out)}>
+    <div className={cn('min-h-0 min-w-0', out && 'overflow-hidden')}>
+    <div
       className={cn(
         'relative flex items-center gap-3.5 px-4 py-3.5 transition-colors duration-300 ease-out',
         i.state === 'cancelled' && 'opacity-50',
@@ -711,17 +933,19 @@ function FileRow({i, batchId, now, onRetry, onCancel, onRemove, retrying = false
             <RotateCcw className="size-3.5" />
           </Button>
         )}
-        {(i.state === 'running' || i.state === 'queued' || i.state === 'waiting_period') && (
+        {!serverMode && (i.state === 'running' || i.state === 'queued' || i.state === 'waiting_period') && (
           <Button variant="ghost" size="icon-sm" aria-label={`Cancel ${i.name}`} onClick={onCancel}>
             <X className="size-3.5" />
           </Button>
         )}
-        {(failed || i.state === 'cancelled') && (
-          <Button variant="ghost" size="icon-sm" aria-label={`Remove ${i.name} from the list`} onClick={onRemove}>
+        {!serverMode && (failed || i.state === 'cancelled') && (
+          <Button variant="ghost" size="icon-sm" aria-label={`Remove ${i.name} from the list`} onClick={leave}>
             <Trash2 className="size-3.5" />
           </Button>
         )}
       </div>
+    </div>
+    </div>
     </li>
   );
 }
@@ -774,14 +998,17 @@ const STORES_PER_PAGE = 6;
 function FormsPanel({forms, splitting, busy, stores}: {forms: SplitForm[] | null; splitting: boolean; busy: boolean; stores: StoreOption[]}) {
   const [page, setPage] = useState(1);
   const nameOf = useMemo(() => new Map(stores.map((s) => [s.code, s.name])), [stores]);
+  // Real forms are what the panel lists; the origin "needs sorting" lane is surfaced apart.
+  const realForms = useMemo(() => (forms ?? []).filter((f) => !f.unsorted), [forms]);
+  const unsorted = forms?.find((f) => f.unsorted) ?? null;
   const groups = useMemo<StoreGroup[]>(() => {
     if (!forms) return [];
     // One canonical BA spelling across the scan, so "LEONISA RAMOS" and "Leonisa Ramo"
     // read as one person (no registry here — cluster the written names among themselves).
-    const baCanon = reconcileBaNames(forms.map((f) => f.consultant));
+    const baCanon = reconcileBaNames(realForms.map((f) => f.consultant));
     const canonBa = (c: string | null) => (c?.trim() ? baCanon.get(c.trim()) ?? c.trim() : null);
     const by = new Map<string, StoreGroup>();
-    for (const f of forms) {
+    for (const f of realForms) {
       const key = f.storeCode ?? '__nostore__';
       const g =
         by.get(key) ??
@@ -791,7 +1018,7 @@ function FormsPanel({forms, splitting, busy, stores}: {forms: SplitForm[] | null
     }
     // Forms missing a store come first (they need one picked), then stores A→Z.
     return [...by.values()].sort((a, b) => (a.code === null ? -1 : b.code === null ? 1 : a.name.localeCompare(b.name)));
-  }, [forms, nameOf]);
+  }, [forms, nameOf, realForms]);
 
   if (!forms) {
     return (
@@ -804,7 +1031,7 @@ function FormsPanel({forms, splitting, busy, stores}: {forms: SplitForm[] | null
     );
   }
 
-  const blank = forms.filter((f) => !f.storeCode).length;
+  const blank = realForms.filter((f) => !f.storeCode).length;
   const pageCount = Math.max(1, Math.ceil(groups.length / STORES_PER_PAGE));
   const safePage = Math.min(page, pageCount);
   const shown = groups.slice((safePage - 1) * STORES_PER_PAGE, safePage * STORES_PER_PAGE);
@@ -814,6 +1041,12 @@ function FormsPanel({forms, splitting, busy, stores}: {forms: SplitForm[] | null
       <p className="text-xs text-muted-foreground">
         Each form is its own review, grouped by store. {blank ? `${blank} ${blank === 1 ? 'form has' : 'forms have'} no store written on page 1; pick the store when you review ${blank === 1 ? 'it' : 'them'}.` : 'Store and period were read from each page 1. Check them when you review.'}
       </p>
+      {unsorted && unsorted.files > 0 && (
+        <p className="flex items-center gap-2 rounded-xl border border-dashed border-border px-3.5 py-2.5 text-xs text-muted-foreground">
+          <AlertTriangle className="size-3.5 shrink-0" style={{color: 'var(--status-warn)'}} aria-hidden />
+          {unsorted.files} {unsorted.files === 1 ? 'page' : 'pages'} could not be placed into a form (lone or unreadable pages). They stay in the batch to sort by hand.
+        </p>
+      )}
 
       {shown.map((g) => (
         <section key={g.key} className="flex flex-col gap-1.5" aria-label={g.name}>
@@ -848,14 +1081,37 @@ function FormsPanel({forms, splitting, busy, stores}: {forms: SplitForm[] | null
         </section>
       ))}
 
-      {pageCount > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {groups.length} stores · page {safePage} of {pageCount}
-          </span>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Forms by store" />
-        </div>
-      )}
+      <PagerBar page={safePage} pageCount={pageCount} total={groups.length} size={STORES_PER_PAGE} onPage={setPage} noun={groups.length === 1 ? 'store' : 'stores'} label="Forms by store" />
     </div>
+  );
+}
+
+/** A compact row for an earlier scan of a multi-scan upload: it keeps reading on the server after
+ *  the next scan starts, so the panel keeps showing it (Nov 26: a 2-scan drop showed only the
+ *  second). Links to that scan's own page once its pages exist. */
+function PriorScanRow({p, index, total}: {p: PriorScan; index: number; total: number}) {
+  const href = p.source ? `/uploads/scan/${encodeURIComponent(p.source)}?batch=${encodeURIComponent(p.batchId)}` : null;
+  const counts = p.total === 0 ? 'Splitting into pages…' : `${p.read} of ${p.total} read${p.setAside ? ` · ${p.setAside} set aside` : ''}${p.failed ? ` · ${p.failed} failed` : ''}`;
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <FileTypeBadge filename={p.name} />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-sm font-medium">{p.name}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          Scan {index} of {total} · {counts}
+        </span>
+      </div>
+      {p.settled ? (
+        <Check className="size-4 shrink-0" style={{color: 'var(--status-good)'}} aria-label="All pages read" />
+      ) : (
+        <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label="Reading" />
+      )}
+      {href && (
+        <Link href={href} className={cn(buttonVariants({variant: 'ghost', size: 'sm'}), 'shrink-0')}>
+          Open
+          <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      )}
+    </li>
   );
 }

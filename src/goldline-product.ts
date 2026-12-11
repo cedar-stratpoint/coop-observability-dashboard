@@ -22,6 +22,7 @@
 
 import {onHandOf, type InventoryRowIn} from './goldline-inventory';
 import {storeMovement, type ItemMovement} from './goldline-movement';
+import {manilaDate} from './goldline-supply';
 import type {ChartMonth} from './pos-product-detail';
 
 export type ItemCount = InventoryRowIn & {period_start: string; period_end: string};
@@ -59,6 +60,33 @@ export type StoreProduct = {
   deliveryByMonth: Map<string, {qty: number; latest: string}>;
   countLines: CountLine[]; // newest first
   registerCheck: boolean | null; // last 3 months: counts matched the register? null = can't tell
+  linked: boolean; // the item has a Watsons SKU
+  countedByMonth: Map<string, number>; // "Inventory says": worked out from the counts
+  watsonsByMonth: Map<string, number>; // "Watsons says": whole-month sales rows that exist
+  cycles: CountCycle[]; // the stretches between counts, for the hover math
+};
+
+/** Where a month's "sold" (chart bar, Sold last month) came from. */
+export type MonthSource = 'sales' | 'counts' | 'mixed';
+/** What Watsons says for a month: a sale count, none in a file that's in, file not in yet, or no SKU. */
+export type WatsonsState = 'recorded' | 'none' | 'not_loaded' | 'not_linked';
+
+/** One store's line in the all-stores hover: the biggest gaps first. */
+export type StoreGap = {code: string; name: string | null; counted: number | null; watsons: number | null; math: CycleMath[]};
+
+export type SoldRow = {
+  month: string;
+  label: string;
+  sold: number | null; // what the chart and Sold last month use (Watsons where it has a row, else counts)
+  partial: boolean;
+  source: MonthSource | null;
+  counted: number | null; // Inventory says
+  watsons: number | null; // Watsons says (null when not linked or the month's file isn't in)
+  watsonsState: WatsonsState;
+  differ: boolean; // both known and not equal (any difference)
+  deliveryLag: boolean;
+  math: CycleMath[]; // one store: the stretches behind `counted`
+  gaps: {top: StoreGap[]; more: number} | null; // all stores: biggest gaps first
 };
 
 export type ProductPage = {
@@ -67,7 +95,7 @@ export type ProductPage = {
   hasLastYear: boolean;
   runsOutMonthLabel: string | null; // first forecast month the projection hits 0
   lastCountedWeeksAgo: number | null;
-  soldTable: Array<{month: string; label: string; sold: number | null; partial: boolean}>; // newest first
+  soldTable: SoldRow[]; // newest first
 };
 
 const DAY = 86_400_000;
@@ -100,8 +128,27 @@ export function countLabel(periodEnd: string): string {
  * the count rose with no delivery is skipped, never read as zero sales.
  */
 export function countedSoldByMonth(counts: ItemCount[]): Map<string, number> {
-  const sorted = [...counts].sort((a, b) => a.period_end.localeCompare(b.period_end));
   const out = new Map<string, number>();
+  for (const cy of countCycles(counts)) if (!cy.skipped) spreadByMonth(out, cy.from.end, cy.to.end, cy.change);
+  roundMonths(out);
+  return out;
+}
+
+/** One stretch between two counts with an on-hand figure: the math behind "sold". */
+export type CountCycle = {
+  from: {label: string; end: string; onHand: number};
+  to: {label: string; end: string; onHand: number};
+  delivered: number; // this count's delivery plus any carried from a count with no on hand
+  change: number; // from + delivered − to (pieces gone; negative = the count rose)
+  skipped: boolean; // change < 0: left out, never read as zero sales
+  months: Array<{month: string; units: number}>; // the change spread by days (unrounded)
+};
+
+/** The stretches between consecutive counts (sorted by period end), each with its math.
+ *  Same rules as countedSoldByMonth, which adds up the ones not skipped. */
+export function countCycles(counts: ItemCount[]): CountCycle[] {
+  const sorted = [...counts].sort((a, b) => a.period_end.localeCompare(b.period_end));
+  const out: CountCycle[] = [];
   let prev: {onHand: number; end: string} | null = null;
   let carried = 0;
   for (const c of sorted) {
@@ -111,15 +158,73 @@ export function countedSoldByMonth(counts: ItemCount[]): Map<string, number> {
       continue;
     }
     if (prev) {
-      const sold = prev.onHand + carried + (c.delivery ?? 0) - oh;
-      if (sold >= 0) spreadByMonth(out, prev.end, c.period_end, sold);
+      const delivered = carried + (c.delivery ?? 0);
+      const change = prev.onHand + delivered - oh;
+      const shares = new Map<string, number>();
+      if (change >= 0) spreadByMonth(shares, prev.end, c.period_end, change);
+      out.push({
+        from: {label: countLabel(prev.end), end: prev.end, onHand: prev.onHand},
+        to: {label: countLabel(c.period_end), end: c.period_end, onHand: oh},
+        delivered,
+        change,
+        skipped: change < 0,
+        months: change >= 0 ? [...shares.entries()].map(([month, units]) => ({month, units})) : [{month: monthOf(c.period_end), units: 0}],
+      });
     }
     carried = 0;
     prev = {onHand: oh, end: c.period_end};
   }
-  roundMonths(out);
   return out;
 }
+
+/** A stretch that counted pieces as gone right after a delivery, then the very next count
+ *  rose with nothing delivered: the delivery was likely not on the shelf yet when counted
+ *  (Malibu at 473, Sep 2026: 5 delivered, on hand stayed 5, then back to 10 on Oct 15). */
+export const deliveryLagAfter = (cycles: CountCycle[], i: number): CountCycle | null => {
+  const cy = cycles[i];
+  const next = cycles[i + 1];
+  return cy && next && !cy.skipped && cy.delivered > 0 && cy.change > 0 && next.skipped && next.delivered === 0 ? next : null;
+};
+
+/** One readable line set per stretch, for the hover math (shared by the product page and
+ *  Reconcile). `month` picks the share that falls in that month when a stretch spans two. */
+export type CycleMath = {
+  fromDay: string; // 'Sep 15'
+  fromOnHand: number;
+  toDay: string;
+  toOnHand: number;
+  delivered: number;
+  change: number;
+  skipped: boolean;
+  share: {units: number; month: string; split: boolean} | null; // whole units in `month`
+  lag: {day: string; onHand: number} | null; // the next count rose with nothing delivered
+};
+
+/** The stretches behind one month's "Inventory says", plus a skipped one in that month. */
+export function monthCycleMath(cycles: CountCycle[], month: string): CycleMath[] {
+  const out: CycleMath[] = [];
+  cycles.forEach((cy, i) => {
+    const inMonth = cy.months.find((m) => m.month === month);
+    if (!inMonth) return;
+    const lag = deliveryLagAfter(cycles, i);
+    out.push({
+      fromDay: dayLabel(cy.from.end),
+      fromOnHand: cy.from.onHand,
+      toDay: dayLabel(cy.to.end),
+      toOnHand: cy.to.onHand,
+      delivered: cy.delivered,
+      change: cy.change,
+      skipped: cy.skipped,
+      share: cy.skipped ? null : {units: Math.round(inMonth.units), month: monthShort(month), split: cy.months.length > 1},
+      lag: lag ? {day: dayLabel(lag.to.end), onHand: lag.to.onHand} : null,
+    });
+  });
+  return out;
+}
+
+/** True when some stretch in the month likely counted a delivery that wasn't shelved yet. */
+export const monthHasDeliveryLag = (cycles: CountCycle[], month: string) =>
+  cycles.some((cy, i) => cy.months.some((m) => m.month === month) && deliveryLagAfter(cycles, i) != null);
 
 /** Add `units` sold between two count dates (exclusive → inclusive) to months, by days. */
 function spreadByMonth(into: Map<string, number>, fromEnd: string, toEnd: string, units: number) {
@@ -230,6 +335,74 @@ export function buildStoreProduct(input: StoreInput, itemCode: string): StorePro
       onHand: onHandOf(c).onHand,
     })),
     registerCheck,
+    linked: input.sales !== null,
+    countedByMonth: countedSold,
+    watsonsByMonth: salesSold,
+    cycles: countCycles(counts),
+  };
+}
+
+/** What Watsons says for one store and month. `loaded` = months whose whole Watsons file is in. */
+function watsonsFor(s: StoreProduct, m: string, loaded: Set<string> | null): {state: WatsonsState; units: number | null} {
+  if (!s.linked) return {state: 'not_linked', units: null};
+  const units = s.watsonsByMonth.get(m);
+  if (units != null) return {state: units > 0 ? 'recorded' : 'none', units};
+  // No row: a file that's in means Watsons sold none here. With no month index, assume not in.
+  if (loaded?.has(m)) return {state: 'none', units: 0};
+  return {state: 'not_loaded', units: null};
+}
+
+const GAPS_SHOWN = 5;
+
+/** One "How many sold" row: both sides, where the chart's figure came from, and the math. */
+function soldRow(stores: StoreProduct[], m: string, sold: number | null, partial: boolean, label: string, loaded: Set<string> | null): SoldRow {
+  const per = stores.map((s) => {
+    const w = watsonsFor(s, m, loaded);
+    const counted = s.countedByMonth.has(m) ? (s.countedByMonth.get(m) as number) : null;
+    const src: SoldSource | null = s.watsonsByMonth.has(m) ? 'sales' : counted != null ? 'counts' : null;
+    return {s, w, counted, src};
+  });
+  const srcs = new Set(per.map((p) => p.src).filter((x): x is SoldSource => x != null));
+  const source: MonthSource | null = srcs.size === 0 ? null : srcs.size === 2 ? 'mixed' : [...srcs][0];
+  const counted = sumOrNull(per.map((p) => p.counted));
+  const states = new Set(per.map((p) => p.w.state));
+  // All stores share the SKU and the month index, so the states only differ by row presence.
+  const watsonsState: WatsonsState = states.has('not_linked')
+    ? 'not_linked'
+    : states.has('not_loaded') && !states.has('recorded') && !states.has('none')
+      ? 'not_loaded'
+      : states.has('recorded')
+        ? 'recorded'
+        : states.has('none')
+          ? 'none'
+          : 'not_loaded';
+  const watsons = watsonsState === 'not_linked' || watsonsState === 'not_loaded' ? null : per.reduce((a, p) => a + (p.w.units ?? 0), 0);
+  const single = stores.length === 1;
+  let gaps: SoldRow['gaps'] = null;
+  if (!single) {
+    const ranked = per
+      .filter((p) => p.counted != null || (p.w.units ?? 0) > 0)
+      .map((p) => ({p, gap: Math.abs((p.counted ?? 0) - (p.w.units ?? 0))}))
+      .filter((x) => x.gap > 0)
+      .sort((a, b) => b.gap - a.gap || a.p.s.storeCode.localeCompare(b.p.s.storeCode, undefined, {numeric: true}));
+    gaps = {
+      top: ranked.slice(0, GAPS_SHOWN).map(({p}) => ({code: p.s.storeCode, name: p.s.storeName, counted: p.counted, watsons: p.w.units, math: monthCycleMath(p.s.cycles, m)})),
+      more: Math.max(0, ranked.length - GAPS_SHOWN),
+    };
+  }
+  return {
+    month: m,
+    label,
+    sold,
+    partial,
+    source,
+    counted,
+    watsons,
+    watsonsState,
+    differ: counted != null && watsons != null && counted !== watsons,
+    deliveryLag: stores.some((s) => monthHasDeliveryLag(s.cycles, m)),
+    math: single ? monthCycleMath(stores[0].cycles, m) : [],
+    gaps,
   };
 }
 
@@ -257,7 +430,8 @@ function storeForecast(s: StoreProduct, future: string[]): Array<number | null> 
 const sumOrNull = (xs: Array<number | null>) => (xs.some((x) => x != null) ? xs.reduce<number>((a, b) => a + (b ?? 0), 0) : null);
 
 /** The 6-month chart and page numbers for one store, or several added up. */
-export function buildProductPage(stores: StoreProduct[], now: Date = new Date()): ProductPage {
+/** `loaded`: months whose whole Watsons file is in (YYYY-MM), so a missing row reads as 0. */
+export function buildProductPage(stores: StoreProduct[], now: Date = new Date(), loaded: Set<string> | null = null): ProductPage {
   const latestEnd = stores.map((s) => s.latestEnd).filter((x): x is string => !!x).sort().pop() ?? null;
   if (!latestEnd) return {chart: [], currentMonth: null, hasLastYear: false, runsOutMonthLabel: null, lastCountedWeeksAgo: null, soldTable: []};
   const cur = monthOf(latestEnd);
@@ -275,12 +449,17 @@ export function buildProductPage(stores: StoreProduct[], now: Date = new Date())
     return {qty: ds.reduce((a, d) => a + d.qty, 0), dateLabel: dayLabel(ds.map((d) => d.latest).sort().pop() as string)};
   };
 
+  // The latest month is still open when its last count is the first-half (A) count.
+  const partial = (m: string) => m === cur && Number(latestEnd.slice(8, 10)) <= 16;
+  const rows = new Map(real.map((m) => [m, soldRow(stores, m, soldIn(m), partial(m), monthLong(m), loaded)]));
+
   const chart: ChartMonth[] = real.map((m, i) => ({
     key: m,
     label: monthShort(m).toUpperCase(),
     isForecast: false,
     isCurrent: i === real.length - 1,
     sold: soldIn(m),
+    soldSource: rows.get(m)?.source ?? undefined,
     soldForecast: null,
     soldLastYear: lyIn(m),
     stockEnd: sumOrNull(stores.map((s) => stockAt(s, m))),
@@ -340,16 +519,13 @@ export function buildProductPage(stores: StoreProduct[], now: Date = new Date())
     });
   });
 
-  // The latest month is still open when its last count is the first-half (A) count.
-  const partial = (m: string) => m === cur && Number(latestEnd.slice(8, 10)) <= 16;
-
   return {
     chart,
     currentMonth: cur,
     hasLastYear: chart.some((c) => (c.soldLastYear ?? 0) > 0),
     runsOutMonthLabel,
     lastCountedWeeksAgo: Math.max(0, Math.floor((now.getTime() - Date.parse(`${latestEnd}T00:00:00Z`)) / (7 * DAY))),
-    soldTable: [...real].reverse().map((m) => ({month: m, label: monthLong(m), sold: soldIn(m), partial: partial(m)})),
+    soldTable: [...real].reverse().map((m) => rows.get(m) as SoldRow),
   };
 }
 
@@ -385,6 +561,7 @@ export type ProductInfo = {
   price: number | null;
   bestseller: boolean;
   skuLinked: boolean;
+  skuCode?: string | null; // the Watsons SKU, for the hover
 };
 
 type Status = ItemMovement['status'];
@@ -394,12 +571,13 @@ export type ProductViewData = {
   item: ProductInfo;
   stores: Array<{code: string; name: string | null}>;
   store: string | null; // null = all stores
+  asOf: string; // today (YYYY-MM-DD): "likely out" when a store's stock-out date has passed
   chart: ChartMonth[];
   hasLastYear: boolean;
   lastCountedWeeksAgo: number | null;
   runsOutMonthLabel: string | null;
   soldTable: ProductPage['soldTable'];
-  soldLastMonth: {label: string; sold: number | null} | null;
+  soldLastMonth: {label: string; sold: number | null; source: MonthSource | null} | null;
   totals: ProductTotals;
   single: {
     storeName: string | null;
@@ -411,6 +589,7 @@ export type ProductViewData = {
     deadStock: boolean;
     latestEnd: string | null;
     missingFromLatest: boolean;
+    cycleDays: number | null; // the store's count cycle (the order tops up 2 of them)
     source: SoldSource;
     registerCheck: boolean | null;
     countLines: CountLine[];
@@ -425,6 +604,9 @@ export type ProductViewData = {
     status: Status;
     deadStock: boolean; // on hand, nothing sold in the last 2 cycles
     latestEnd: string | null;
+    missingFromLatest: boolean; // the store counted since, without this item
+    cycleDays: number | null; // the store's count cycle (its order tops up 2 of them)
+    storeLatestEnd: string | null; // the store's latest count of any item
   }>;
 };
 
@@ -432,23 +614,25 @@ export type ProductViewData = {
  * The page for `requested` store (when it's one of the caller's), else the only store,
  * else all stores added up.
  */
-export function productView(item: ProductInfo, inputs: StoreInput[], requested: string | null | undefined, now: Date = new Date()): ProductViewData {
+/** `loadedMonths`: months (YYYY-MM) whose whole Watsons file is in. */
+export function productView(item: ProductInfo, inputs: StoreInput[], requested: string | null | undefined, now: Date = new Date(), loadedMonths: string[] | null = null): ProductViewData {
   const all = inputs.map((s) => buildStoreProduct(s, item.itemCode));
   const single = all.find((s) => s.storeCode === requested) ?? (all.length === 1 ? all[0] : null);
   const scoped = single ? [single] : all;
-  const page = buildProductPage(scoped, now);
+  const page = buildProductPage(scoped, now, loadedMonths ? new Set(loadedMonths) : null);
   const totals = productTotals(scoped);
   const lastMonth = page.soldTable[1] ?? null;
   return {
     item,
     stores: all.map((s) => ({code: s.storeCode, name: s.storeName})),
     store: single?.storeCode ?? null,
+    asOf: manilaDate(now), // today in Manila, not UTC (before 8 am the UTC date is yesterday)
     chart: page.chart,
     hasLastYear: page.hasLastYear,
     lastCountedWeeksAgo: page.lastCountedWeeksAgo,
     runsOutMonthLabel: page.runsOutMonthLabel,
     soldTable: page.soldTable,
-    soldLastMonth: lastMonth ? {label: lastMonth.label, sold: lastMonth.sold} : null,
+    soldLastMonth: lastMonth ? {label: lastMonth.label, sold: lastMonth.sold, source: lastMonth.source} : null,
     totals,
     single: single
       ? {
@@ -461,6 +645,7 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
           deadStock: single.movement?.deadStock ?? false,
           latestEnd: single.latestEnd,
           missingFromLatest: single.missingFromLatest,
+          cycleDays: single.cycleDays,
           source: single.source,
           registerCheck: single.registerCheck,
           countLines: single.countLines,
@@ -478,6 +663,9 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
           status: s.movement?.status ?? 'not_counted',
           deadStock: s.movement?.deadStock ?? false,
           latestEnd: s.latestEnd,
+          missingFromLatest: s.missingFromLatest,
+          cycleDays: s.cycleDays,
+          storeLatestEnd: inputs.find((i) => i.storeCode === s.storeCode)?.storeLatestEnd ?? null,
         })),
   };
 }

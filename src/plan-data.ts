@@ -9,7 +9,8 @@ import {getDigests} from './data';
 import {getPosEvents, getPosOrders} from './pos-sales';
 import {getCrmOrdersForPlan} from './crm-data';
 import {getMarketplaceDaily} from './marketplace-daily-data';
-import {dailyRowsToDigests} from './daily-sales-digests';
+import {dailyRowsToDigests, ordersRowsToDigests} from './daily-sales-digests';
+import {getShopeeOrdersDaily} from './shopee-orders-data';
 import {rollupChannels} from './period-rollup';
 import {phDay} from './custom-range';
 import {fetchAllRows} from './pos-fetch-paginate';
@@ -92,16 +93,18 @@ export async function getGmvActualsSynced(months: readonly string[], nowKey: str
   if (usingPlanMock() || months.length === 0) return {gmv: noGmvActuals(months), webSyncedAt: null, webNet: months.map(() => GAP), mpSplit: months.map(() => null)};
   const today = phDay(Date.now());
   const fromDay = `${months[0].slice(0, 7)}-01`;
-  const [orders, events, digests, daily, crm] = await Promise.all([
+  const [orders, events, digests, daily, crm, shopeeOrders] = await Promise.all([
     soft(getPosOrders, 'pos_orders'), soft(getPosEvents, 'pos_events'), soft(getDigests, 'digest_archive'), soft(getMarketplaceDaily, 'marketplace_daily_sales'),
     soft(() => getCrmOrdersForPlan(fromDay, opts), 'crm orders'),
+    soft(getShopeeOrdersDaily, 'marketplace_orders_daily'),
   ]);
   const pos = orders && events ? {orders, events} : null;
-  // Same definition as the Sales page: stored digests' per-day figures plus the backend's per-day rows, merged by rollupChannels.
+  // Same definition as the Sales page: stored digests' per-day figures plus the backend's per-day rows and Shopee's My Orders days (D1, plan
+  // 2026-12-10: GMV is Gross, so Shopee's order-price Gross where an order file exists), merged by rollupChannels. Never Net.
   let buckets = null;
   if (digests && fromDay <= today) {
     try {
-      buckets = rollupChannels({fromDay, toDay: today, channels: ['shopee', 'lazada'], granularity: 'month', digests: [...digests, ...dailyRowsToDigests(daily ?? [])], website: null, offline: null});
+      buckets = rollupChannels({fromDay, toDay: today, channels: ['shopee', 'lazada'], granularity: 'month', digests: [...digests, ...dailyRowsToDigests(daily ?? []), ...ordersRowsToDigests(shopeeOrders ?? [])], website: null, offline: null});
     } catch (error) {
       console.warn(`plan actuals: marketplace rollup failed: ${error instanceof Error ? error.message : String(error)}`);
     }

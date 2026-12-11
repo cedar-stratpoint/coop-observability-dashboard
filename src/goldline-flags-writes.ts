@@ -16,7 +16,7 @@ export class FlagError extends Error {}
 async function flagFor(companyId: string, id: string, scope: string[] | null) {
   const res = await db()
     .from('flags')
-    .select('id,store_code,item_code,period_start,period_end,status')
+    .select('id,store_code,item_code,period_start,period_end,status,disregarded_from')
     .eq('company_id', companyId)
     .eq('id', id)
     .maybeSingle();
@@ -45,6 +45,39 @@ export async function remarkFlag(companyId: string, scope: string[] | null, inpu
     .eq('company_id', companyId)
     .eq('id', input.id);
   if (res.error) throw new Error(`remark failed: ${res.error.message}`);
+}
+
+/**
+ * Disregard one of Coop's checks (owner QA, Dec 1): it stops counting on the BA scorecard. The
+ * reason, who and when are kept; "Count it again" (restoreFlag) puts it back as it was. Only an
+ * open or resolved check can be disregarded (a withdrawn one already doesn't count).
+ */
+export async function disregardFlag(companyId: string, scope: string[] | null, input: {id: string; reason: string; by: string | null}) {
+  const f = await flagFor(companyId, input.id, scope);
+  if (f.status === 'disregarded') throw new FlagError('This flag is already disregarded.');
+  if (f.status === 'withdrawn') throw new FlagError('This flag no longer counts: its page was reopened.');
+  const now = new Date().toISOString();
+  const res = await db()
+    .from('flags')
+    .update({status: 'disregarded', disregarded_from: f.status, disregarded_by: input.by, disregarded_at: now, disregard_reason: input.reason, updated_at: now})
+    .eq('company_id', companyId)
+    .eq('id', input.id)
+    .eq('status', f.status);
+  if (res.error) throw new Error(`disregard failed: ${res.error.message}`);
+}
+
+/** Count a disregarded flag again, with the status it had before. The reason stays on record. */
+export async function restoreFlag(companyId: string, scope: string[] | null, input: {id: string}) {
+  const f = await flagFor(companyId, input.id, scope);
+  if (f.status !== 'disregarded') throw new FlagError('This flag already counts.');
+  const back = (f as {disregarded_from?: string | null}).disregarded_from === 'resolved' ? 'resolved' : 'open';
+  const res = await db()
+    .from('flags')
+    .update({status: back, disregarded_from: null, updated_at: new Date().toISOString()})
+    .eq('company_id', companyId)
+    .eq('id', input.id)
+    .eq('status', 'disregarded');
+  if (res.error) throw new Error(`restore failed: ${res.error.message}`);
 }
 
 /** Log stock that left without a sale (F5), then re-run that store's checks. */

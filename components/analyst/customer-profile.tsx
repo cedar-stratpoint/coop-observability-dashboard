@@ -90,7 +90,7 @@ const btn =
 const pill = 'rounded-full px-2 py-0.5 text-xs font-medium';
 
 /** Copy text, then say "Copied" for a moment. Nothing else happens: no link is opened, nothing is sent. */
-export function CopyButton({text, children, className}: {text: string; children: React.ReactNode; className?: string}) {
+export function CopyButton({text, children, className, disabled}: {text: string; children: React.ReactNode; className?: string; disabled?: boolean}) {
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (!done) return;
@@ -100,6 +100,7 @@ export function CopyButton({text, children, className}: {text: string; children:
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={() => navigator.clipboard?.writeText(text).then(() => setDone(true), () => undefined)}
       className={cn(btn, className)}
     >

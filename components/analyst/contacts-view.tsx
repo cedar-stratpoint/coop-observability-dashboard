@@ -9,13 +9,14 @@
 // many people are reachable (the reason to open this page at all), and the
 // filters are phrased as outreach questions — which list, and can I actually
 // contact them — rather than as database fields.
+import {NativeSelect} from '@/components/ui/native-select';
 import {useMemo, useState} from 'react';
 import {Globe, Mail, PartyPopper, Phone, ShoppingBag, Users} from 'lucide-react';
 import {Card, CardContent} from '@/components/ui/card';
 import {cn} from '@/lib/utils';
 import {Metric} from './metric';
 import {Eyebrow} from './sections';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 import {RefreshControl} from './refresh-control';
 import {
   contactTotals,
@@ -25,7 +26,6 @@ import {
   type UnifiedContact,
 } from '@/src/contacts-merge';
 
-const PER_PAGE = 25;
 
 const SOURCE_META: Record<ContactSource, {label: string; short: string; className: string}> = {
   website: {
@@ -79,7 +79,7 @@ function Select({
   return (
     <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
       {label}
-      <select
+      <NativeSelect
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
@@ -92,7 +92,7 @@ function Select({
             {l}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   );
 }
@@ -107,13 +107,14 @@ export function ContactsView({
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState(EMPTY_CONTACT_FILTER);
   const [page, setPage] = useState(1);
+  const [size, setSize] = usePageSize('zoomy-contacts');
 
   const totals = useMemo(() => contactTotals(contacts), [contacts]);
   const rows = useMemo(() => filterContacts(contacts, filter, q), [contacts, filter, q]);
 
-  const pageCount = Math.max(1, Math.ceil(rows.length / PER_PAGE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
   const safePage = Math.min(page, pageCount);
-  const shown = rows.slice((safePage - 1) * PER_PAGE, safePage * PER_PAGE);
+  const shown = rows.slice((safePage - 1) * size, safePage * size);
 
   const set = (next: Partial<typeof filter>) => {
     setFilter({...filter, ...next});
@@ -371,13 +372,21 @@ export function ContactsView({
           </CardContent>
         </Card>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">
-            Showing {rows.length ? (safePage - 1) * PER_PAGE + 1 : 0}–
-            {Math.min(safePage * PER_PAGE, rows.length)} of {rows.length.toLocaleString()} · newest
-            contact first · orders and spend combine every list
-          </p>
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Contact pagination" />
+        <div className="mt-3 flex flex-col gap-2">
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={rows.length}
+            size={size}
+            onPage={setPage}
+            onSize={(n) => {
+              setSize(n);
+              setPage(1);
+            }}
+            noun="contacts"
+            label="Contact pagination"
+          />
+          <p className="text-xs text-muted-foreground">Newest contact first · orders and spend combine every list</p>
         </div>
       </section>
 

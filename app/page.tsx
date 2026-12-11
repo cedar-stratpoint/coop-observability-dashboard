@@ -22,6 +22,8 @@ import {periodDays, phDay} from '@/src/custom-range';
 import {loadSalesRange} from '@/src/sales-range-load';
 import {SalesRangeView} from '@/components/analyst/sales-range-view';
 import {getMarketplaceDaily} from '@/src/marketplace-daily-data';
+import {getShopeeOrdersDaily} from '@/src/shopee-orders-data';
+import {ordersDaySales} from '@/src/daily-sales-digests';
 import {overlayShopeeFacts} from '@/src/shopee-facts-overlay';
 import {getShopeeSyncStatus} from '@/src/shopee-sync-data';
 
@@ -53,15 +55,16 @@ async function offlineKpis(): Promise<SalesKpis | null> {
 async function weekSources(lazadaDays: {fromDay: string; toDay: string}): Promise<WeekSources> {
   const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
   const toDay = lazadaDays.toDay < phDay(Date.now()) ? lazadaDays.toDay : phDay(Date.now());
-  const [daily, posOrders, eventCostRows, websiteOrders, lazada] = await Promise.all([
+  const [daily, posOrders, eventCostRows, websiteOrders, lazada, shopeeOrders] = await Promise.all([
     soft(getMarketplaceDaily()),
     soft(getPosOrders()),
     soft(getEventCostRows()),
     crmConfigured() ? soft(getCrmOrders()) : Promise.resolve(null),
     soft(getLazadaLive(lazadaDays.fromDay, toDay)),
+    soft(getShopeeOrdersDaily()),
   ]);
   const days = lazada?.digest.daily?.lazada;
-  return {daily: daily ?? [], posOrders, eventCostRows, websiteOrders, lazadaLive: days ? {fromDay: lazadaDays.fromDay, toDay, days} : null};
+  return {daily: daily ?? [], posOrders, eventCostRows, websiteOrders, lazadaLive: days ? {fromDay: lazadaDays.fromDay, toDay, days} : null, shopeeOrders: shopeeOrders ? shopeeOrders.map(ordersDaySales) : null};
 }
 
 // Today's revenue (Manila day) vs the owner-set goal, for the landing's compact

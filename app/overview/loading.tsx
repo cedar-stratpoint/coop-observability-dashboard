@@ -1,5 +1,5 @@
-import {PageSkeleton} from '@/components/analyst/page-skeleton';
+import {OverviewSkeleton} from '@/components/analyst/skeletons';
 
 export default function Loading() {
-  return <PageSkeleton label="overview" chart rows={5} />;
+  return <OverviewSkeleton />;
 }

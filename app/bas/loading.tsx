@@ -1,5 +1,5 @@
-import {PageSkeleton} from '@/components/analyst/page-skeleton';
+import {BasSkeleton} from '@/components/analyst/skeletons';
 
 export default function Loading() {
-  return <PageSkeleton label="BAs" />;
+  return <BasSkeleton />;
 }

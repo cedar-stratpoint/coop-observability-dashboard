@@ -32,3 +32,31 @@ export function writeError(r: {error: {message?: string; code?: string} | null; 
   if (r.status === 404 && !r.error.code && !r.error.message) return {code: 'PGRST205', message: 'table not found (HTTP 404, empty body)'};
   return {message: r.error.message ?? '', ...(r.error.code ? {code: r.error.code} : {})};
 }
+
+/** The column a "does not exist" / schema-cache error names (`column "x"`, `column t.x`, `'x' column`), lower-cased; null when it names none. */
+export function missingColumnName(error: DbError | null | undefined): string | null {
+  const m = /could not find the '([^']+)' column/i.exec(error?.message ?? '') ?? /column\s+(?:"?[\w]+"?\.)?"?([\w]+)"?(?:\s+of relation\s+\S+)?\s+does not exist/i.exec(error?.message ?? '');
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** The SQL file that adds each spin_wheel_leads column the app writes. */
+const SPIN_LEADS_COLUMN_FILE: Record<string, string> = {
+  added_by: 'spin_wheel_leads_fixes.sql',
+  instagram_fixed: 'spin_wheel_leads_fixes.sql',
+  fixed_by: 'spin_wheel_leads_fixes.sql',
+  fixed_at: 'spin_wheel_leads_fixes.sql',
+  name: 'spin_wheel_leads_name.sql',
+  pet: 'spin_wheel_leads_instagram.sql',
+  instagram: 'spin_wheel_leads_instagram.sql',
+};
+
+/**
+ * "Not set up yet" for a write to spin_wheel_leads that hit a missing column: names the SQL file of the column that is really
+ * missing (not always the first one), or the bare column when no file is known.
+ */
+export function spinLeadsNotSetUp(what: string, error: DbError): string {
+  const col = missingColumnName(error);
+  const file = col ? SPIN_LEADS_COLUMN_FILE[col] : undefined;
+  if (file) return `${what} is not set up yet in this environment (supabase/${file} has not been applied). Nothing was saved.`;
+  return `${what} cannot be saved: a column is missing${col ? `: ${col}` : ''}. Nothing was saved.`;
+}

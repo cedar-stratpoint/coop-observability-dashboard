@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {packPage, parseDraft, readingId, unpackPage} from './review-draft';
+import {packPage, pageEdited, parseDraft, readingId, unpackPage} from './review-draft';
 
 const reading = [
   {item_code: 'A', stockroom: 47, drawer: 52, selling_area: 33, delivery: null, ending_on_hand: 162, confidence: 0.5},
@@ -38,5 +38,18 @@ describe('review drafts', () => {
     expect(unpackPage(reading, {reading: readingId(reading), values: [[1, 2, 3, 4, 5]], resolved: []})).toBeNull();
     const ok = unpackPage(reading, {reading: readingId(reading), values: reading.map(() => [1, null, null, null, 1]), resolved: [0, 9, -1]});
     expect([...(ok?.resolved ?? [])]).toEqual([0]);
+  });
+});
+
+describe('pageEdited (the leave guard asks only for real changes)', () => {
+  const original = [{item_code: 'A', drawer: 8, ending_on_hand: 8}, {item_code: 'B', drawer: null, ending_on_hand: 3}];
+  it('no change, or only the same values, is not an edit', () => {
+    expect(pageEdited(original, original.map((r) => ({...r})))).toBe(false);
+  });
+  it('a changed count is an edit', () => {
+    expect(pageEdited(original, [{...original[0], drawer: 9}, original[1]])).toBe(true);
+  });
+  it('an added product is an edit', () => {
+    expect(pageEdited(original, [...original, {item_code: 'C', added: true}])).toBe(true);
   });
 });

@@ -6,12 +6,12 @@
 import {cn} from '@/lib/utils';
 
 function Bar({className}: {className?: string}) {
-  return <div className={cn('rounded-md bg-muted motion-safe:animate-pulse', className)} />;
+  return <div aria-hidden className={cn('skel-bone rounded-md', className)} />;
 }
 
 export function BatchReviewSkeleton() {
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 pt-6 pb-6" role="status" aria-busy="true" aria-label="Loading this form">
+    <div className="skel-shell mx-auto flex w-full max-w-[140rem] flex-col gap-5 px-4 pt-6 pb-6 xl:px-6" role="status" aria-busy="true" aria-label="Loading this form">
       {/* Header: back link + title */}
       <div className="flex flex-col gap-2">
         <Bar className="h-3 w-28" />

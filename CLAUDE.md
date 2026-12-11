@@ -8,6 +8,12 @@ Coop / BrandOS dashboard (Next.js App Router, Google sign-in). Reads the Supabas
 
 Workspace-wide conventions (Supabase/MCP targets, deployments, environments, design skills) live in the parent `../CLAUDE.md` — read it too. **All UI work here must use the design skills** (`emil-design-eng`, `impeccable`, `design-taste-frontend`) per the workspace guidance.
 
+# Design system (mandatory for any UI change)
+
+- **`DESIGN.md` (repo root) is the design system: read it before building or changing any UI**, and follow it over general taste. It holds the tokens, the components to reuse, the motion values, the patterns the owner approved (page anatomy; steps vs filters vs figures; save → result → leave → toast with Undo; hover cards beside the data) and the pre-ship checklist.
+- **`test/design-system-guard.test.ts` enforces the checkable rules** (no dashes in UI text, no native select/date/confirm, no bare `title=""`, no `transition-all`, no side stripes, chart hover cards via `ChartHoverCard`). It is a ratchet over `test/design-baseline.json`: a file's count may only go down. Fix a failure; never raise the baseline. After cleaning old cases, lower it with `UPDATE_DESIGN_BASELINE=1 npx vitest run test/design-system-guard.test.ts`.
+- When the owner corrects a UI, add the rule to `DESIGN.md` (and the lesson to `.claude/skills/coop-design/references/owner-corrections.md`) in the same session. A pattern needed twice becomes a shared component listed in `DESIGN.md`.
+
 # Changelog
 
 - **`CHANGELOG.md`** (repo root) is the running history of notable dashboard changes. **For any question about history, "what changed", when/why a feature or decision landed, or to log new work, read and update `CHANGELOG.md`** (the git log holds the finer-grained history). Add new entries at the top under the current date and capture the decision, not just the change. POS-side history lives in `../zoomy-pos/CHANGELOG.md`.

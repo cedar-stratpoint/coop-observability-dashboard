@@ -29,6 +29,24 @@ export const CHANNEL_LABEL: Readonly<Record<ContactChannel, string>> = Object.fr
   email: 'Email (by hand)',
   other: 'Other',
 });
+/**
+ * The Contact Result (RET-19, supabase/customer_contacts_outcome.sql): what came back from a contact. null = no reply yet.
+ * `replied` on a contact stays as the derived boolean `outcome === 'replied'` for older callers.
+ */
+export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle'] as const;
+export type ContactOutcome = (typeof CONTACT_OUTCOMES)[number];
+export const OUTCOME_LABEL: Readonly<Record<ContactOutcome, string>> = Object.freeze({
+  liked: 'Liked, no reply',
+  replied: 'Replied',
+  invalid_handle: "Wrong / can't find IG",
+});
+const NO_REPLY_LABEL = 'No reply yet';
+/** The label of a result; null = "No reply yet". */
+export const outcomeLabel = (o: ContactOutcome | null): string => (o ? OUTCOME_LABEL[o] : NO_REPLY_LABEL);
+/** The outcome of a stored row: the column when valid, else (column missing / older row) replied -> 'replied'. */
+const outcomeOfRow = (outcome: unknown, replied: unknown): ContactOutcome | null =>
+  (CONTACT_OUTCOMES as readonly unknown[]).includes(outcome) ? (outcome as ContactOutcome) : replied === true ? 'replied' : null;
+
 /** Characters; the table checks the same limit. */
 export const CONTACT_NOTE_MAX = 500;
 
@@ -43,9 +61,13 @@ export type CustomerContact = {
   mobile: string | null;
   channel: ContactChannel;
   note: string | null;
+  /** Derived: outcome === 'replied'. */
   replied: boolean;
+  outcome: ContactOutcome | null;
   contactedAt: string;
   createdBy: string;
+  /** Display only, set by the leads page: an invalid_handle log on a handle since fixed (kept in the history, not counted). */
+  oldHandle?: boolean;
 };
 
 export type ContactResult = {ok: true} | {ok: false; error: string};
@@ -58,6 +80,7 @@ export type NewContactRow = {
   contact_instagram?: string;
   contact_mobile?: string;
   replied?: true;
+  outcome?: ContactOutcome;
   /** Only for a past day ("When"); otherwise the database's now(). */
   contacted_at?: string;
   channel: ContactChannel;
@@ -70,7 +93,9 @@ export type ContactInput = {
   mobile: string | null;
   channel: ContactChannel;
   note: string | null;
+  /** Derived: outcome === 'replied'. */
   replied: boolean;
+  outcome: ContactOutcome | null;
   /** Set only when the "When" day is before today (PH): noon PH that day. Absent = now. */
   contactedAt?: string;
 };
@@ -86,16 +111,19 @@ export interface ContactLogDeps {
 const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
 const SIGN_IN = 'Sign in again to log contacts.';
 const LEAD_KEYS_NOT_SET_UP = 'Logging by Instagram or mobile, and "they replied", is not set up yet in this environment (supabase/customer_contacts_lead_keys.sql has not been applied). Nothing was saved.';
+const OUTCOME_NOT_SET_UP = 'Logging "Liked" or "Wrong IG" is not set up yet in this environment (supabase/customer_contacts_outcome.sql has not been applied). Nothing was saved.';
 const CHANNEL_NOT_ENABLED = "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql). Nothing was saved.";
 /** The pre-7B channel check refused the row (Postgres check_violation 23514 on customer_contacts_channel_check). */
 const isOldChannelCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_channel_check/.test(e.message);
 /** The pre-RET-17 NOT NULL on customer_email refused a row without an email (Postgres not_null_violation 23502). */
 const isOldEmailNotNull = (e: DbError): boolean => e.code === '23502' && /customer_email/.test(e.message);
+/** Wrong IG is about a handle: it cannot be logged on someone who has none (it would sit on their email and mark nobody's handle). */
+export const NEEDS_INSTAGRAM = 'Wrong IG needs an Instagram handle.';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HANDLE = /^[a-z0-9._]{1,30}$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const fail = (error: string): ContactResult => ({ok: false, error});
+const fail = (error: string): {ok: false; error: string} => ({ok: false, error});
 
 /** The keys of a person a contact can be logged against. */
 export type ContactKeys = {email: string | null; instagram: string | null; mobile: string | null};
@@ -160,9 +188,44 @@ export function readContactInput(input: unknown, now: Date = new Date()): Contac
   const note = typeof o.note === 'string' ? o.note.trim() : '';
   if (note.length > CONTACT_NOTE_MAX) return {error: `Keep the note to ${CONTACT_NOTE_MAX} characters.`};
   if (o.replied !== undefined && o.replied !== null && typeof o.replied !== 'boolean') return {error: '"They replied" must be yes or no.'};
+  if (o.outcome !== undefined && o.outcome !== null && !(CONTACT_OUTCOMES as readonly unknown[]).includes(o.outcome)) return {error: `Pick a result: ${CONTACT_OUTCOMES.join(', ')}.`};
+  // The legacy `replied: true` means 'replied'; when both are given, `outcome` wins.
+  const outcome: ContactOutcome | null = (o.outcome as ContactOutcome | undefined | null) ?? (o.replied === true ? 'replied' : null);
+  if (outcome === 'invalid_handle' && !instagram) return {error: NEEDS_INSTAGRAM};
   const when = readContactedAt(o.contactedAt, now);
   if ('error' in when) return when;
-  return {email, instagram, mobile, channel: o.channel as ContactChannel, note: note || null, replied: o.replied === true, ...(when.at ? {contactedAt: when.at} : {})};
+  return {email, instagram, mobile, channel: o.channel as ContactChannel, note: note || null, replied: outcome === 'replied', outcome, ...(when.at ? {contactedAt: when.at} : {})};
+}
+
+/** The row a validated input writes; one place so a single log and a bulk log write the same shape. */
+function rowOf(v: ContactInput, by: string): NewContactRow {
+  return {
+    customer_email: v.email,
+    ...(v.instagram ? {contact_instagram: v.instagram} : {}),
+    ...(v.mobile ? {contact_mobile: v.mobile} : {}),
+    ...(v.outcome === 'replied' ? {replied: true as const} : {}),
+    ...(v.outcome ? {outcome: v.outcome} : {}),
+    ...(v.contactedAt ? {contacted_at: v.contactedAt} : {}),
+    channel: v.channel,
+    note: v.note,
+    created_by: by,
+  };
+}
+
+/** The same row without `outcome`: 'replied' still saves through the old `replied` column before customer_contacts_outcome.sql. */
+const withoutOutcome = (row: NewContactRow): NewContactRow => {
+  const {outcome: _omit, ...rest} = row;
+  return rest;
+};
+
+/** The message for a failed insert (single or bulk); nothing was saved in either case. */
+function insertFailure(error: DbError, outcome: ContactOutcome | null): {ok: false; error: string} {
+  if (isMissingTable(error)) return fail(NOT_SET_UP);
+  if (isMissingColumn(error) && (outcome === 'liked' || outcome === 'invalid_handle')) return fail(OUTCOME_NOT_SET_UP);
+  if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
+  if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
+  console.warn(`customer_contacts insert failed: ${error.code ?? ''} ${error.message}`);
+  return fail('Saving the contact failed. Nothing was saved; try again.');
 }
 
 export async function logContactWith(deps: ContactLogDeps, input: unknown, now: Date = new Date()): Promise<ContactResult> {
@@ -170,22 +233,118 @@ export async function logContactWith(deps: ContactLogDeps, input: unknown, now: 
   if ('error' in v) return fail(v.error);
   const by = await deps.actor();
   if (!by) return fail(SIGN_IN);
-  const error = await deps.insert({
-    customer_email: v.email,
-    ...(v.instagram ? {contact_instagram: v.instagram} : {}),
-    ...(v.mobile ? {contact_mobile: v.mobile} : {}),
-    ...(v.replied ? {replied: true as const} : {}),
-    ...(v.contactedAt ? {contacted_at: v.contactedAt} : {}),
-    channel: v.channel,
-    note: v.note,
-    created_by: by,
-  });
-  if (!error) return {ok: true};
-  if (isMissingTable(error)) return fail(NOT_SET_UP);
-  if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
-  if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
-  console.warn(`customer_contacts insert failed: ${error.code ?? ''} ${error.message}`);
-  return fail('Saving the contact failed. Nothing was saved; try again.');
+  const row = rowOf(v, by);
+  let error = await deps.insert(row);
+  if (error && isMissingColumn(error) && v.outcome === 'replied') error = await deps.insert(withoutOutcome(row));
+  return error ? insertFailure(error, v.outcome) : {ok: true};
+}
+
+/** The most people one bulk log (and one undo) takes. */
+export const BULK_MAX = 500;
+
+/**
+ * The rows of a bulk log (RET-19 D4): each person goes through the same checks as a single log (loggableKeys, then
+ * readContactInput), so a junk handle or "N/A" mobile never blocks a good email and legacy behaves the same. A person with no
+ * loggable key is skipped and counted. The shared fields (channel, note, day, result) are checked once: a bad one is an error.
+ */
+export function buildBulkRows(
+  people: unknown,
+  input: {channel?: unknown; note?: unknown; outcome?: unknown; contactedAt?: unknown},
+  legacy: boolean,
+  by: string,
+  now: Date = new Date(),
+): {rows: NewContactRow[]; skipped: number; noInstagram: number} | {error: string} {
+  // Client-sent: anything can arrive, so a malformed list is an error result, never a throw.
+  if (!Array.isArray(people) || !people.every((p) => typeof p === 'object' && p !== null && !Array.isArray(p))) return {error: 'Select at least one person.'};
+  if (people.length === 0) return {error: 'Select at least one person.'};
+  if (people.length > BULK_MAX) return {error: `Select up to ${BULK_MAX} at a time.`};
+  const rows: NewContactRow[] = [];
+  let skipped = 0;
+  let noInstagram = 0;
+  const wrongIg = input.outcome === 'invalid_handle';
+  // One person, one row. People are the same person when linked, directly or through others, by an email or an Instagram handle
+  // (connected components, so input order never matters). A mobile does not link: a household phone can belong to two customers.
+  // The row uses the first member, in input order, that has a loggable key.
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = parent.get(x) ?? x;
+    while (r !== (parent.get(r) ?? r)) r = parent.get(r) ?? r;
+    parent.set(x, r);
+    return r;
+  };
+  let all = (people as ContactKeys[]).map((p) => loggableKeys(p, legacy));
+  // Wrong IG (I1): a person with no loggable handle is left out and counted, not a failure for everyone else.
+  if (wrongIg) {
+    const withIg = all.filter((k) => k.instagram);
+    noInstagram = all.length - withIg.length;
+    skipped += noInstagram;
+    all = withIg;
+  }
+  for (const k of all) {
+    const ids = [k.email && `e:${k.email}`, k.instagram && `i:${k.instagram}`].filter((x): x is string => !!x);
+    for (const id of ids) parent.set(find(id), find(ids[0]));
+  }
+  const done = new Set<string>();
+  for (const k of all) {
+    if (!k.email && !k.instagram && !k.mobile) {
+      skipped++;
+      continue;
+    }
+    const first = k.email ? `e:${k.email}` : k.instagram ? `i:${k.instagram}` : null;
+    if (first) {
+      const root = find(first);
+      if (done.has(root)) continue;
+      done.add(root);
+    }
+    const v = readContactInput({...input, ...k}, now);
+    if ('error' in v) return {error: v.error};
+    rows.push(rowOf(v, by));
+  }
+  if (rows.length === 0) return {error: wrongIg ? 'None of the selected have an Instagram handle to mark as wrong.' : 'None of the selected have an email, Instagram or mobile to log a contact against.'};
+  return {rows, skipped, noInstagram};
+}
+
+export type BulkLogResult = {ok: true; logged: number; skipped: number; /** Of `skipped`, the ones with no Instagram handle (Wrong IG only). */ noInstagram: number; ids: string[]} | {ok: false; error: string};
+export type UndoResult = {ok: true; undone: number} | {ok: false; error: string};
+
+export interface BulkContactDeps {
+  actor: ContactLogDeps['actor'];
+  /** ONE insert for every row (all or nothing); returns the new ids so the log can be undone. */
+  insertMany: (rows: NewContactRow[]) => Promise<{error: DbError | null; ids: string[]}>;
+  /** Deletes those ids ONLY where created_by is `by`; returns how many rows went. */
+  deleteOwnMany: (ids: string[], by: string) => Promise<{error: DbError | null; deleted: number}>;
+}
+
+export async function logContactsWith(
+  deps: BulkContactDeps,
+  people: unknown,
+  input: Parameters<typeof buildBulkRows>[1],
+  legacy: boolean,
+  now: Date = new Date(),
+): Promise<BulkLogResult> {
+  const by = await deps.actor();
+  if (!by) return fail(SIGN_IN);
+  const built = buildBulkRows(people, input, legacy, by, now);
+  if ('error' in built) return fail(built.error);
+  let r = await deps.insertMany(built.rows);
+  const outcome = built.rows[0].outcome ?? (built.rows[0].replied ? 'replied' : null);
+  if (r.error && isMissingColumn(r.error) && outcome === 'replied') r = await deps.insertMany(built.rows.map(withoutOutcome));
+  if (r.error) return insertFailure(r.error, outcome);
+  return {ok: true, logged: built.rows.length, skipped: built.skipped, noInstagram: built.noInstagram, ids: r.ids};
+}
+
+/** Undo a bulk log: delete-own, so only rows the caller logged go; returns how many. */
+export async function undoContactsWith(deps: BulkContactDeps, ids: unknown): Promise<UndoResult> {
+  if (!Array.isArray(ids) || ids.length > BULK_MAX || !ids.every((i) => typeof i === 'string' && UUID.test(i))) return fail('Those contacts could not be found.');
+  const by = await deps.actor();
+  if (!by) return fail(SIGN_IN);
+  if (ids.length === 0) return {ok: true, undone: 0};
+  const {error, deleted} = await deps.deleteOwnMany(ids as string[], by);
+  if (error) {
+    console.warn(`customer_contacts undo failed: ${error.code ?? ''} ${error.message}`);
+    return fail('Undoing the log failed; delete the contacts one by one from each person.');
+  }
+  return {ok: true, undone: deleted};
 }
 
 /** Delete-own: the delete is filtered by id AND the caller's email, so another person's row matches nothing and stays. */
@@ -221,7 +380,8 @@ export async function loadContactRows(makePage: MakePage): Promise<CustomerConta
       mobile: phoneKey(r.contact_mobile as string | null),
       channel: r.channel as ContactChannel,
       note: (r.note as string | null) ?? null,
-      replied: r.replied === true,
+      replied: outcomeOfRow(r.outcome, r.replied) === 'replied',
+      outcome: outcomeOfRow(r.outcome, r.replied),
       contactedAt: String(r.contacted_at),
       createdBy: String(r.created_by),
     }));
@@ -258,8 +418,23 @@ export function withColumnFallback(primary: MakePage, legacy: MakePage, onFallba
 export type ContactLog = {rows: CustomerContact[]; legacy: boolean};
 
 /** {@link loadContactRows} through {@link withColumnFallback}, saying whether the legacy select was used. Null = unreadable. */
-export async function loadContactLog(primary: MakePage, legacy: MakePage): Promise<ContactLog | null> {
+export async function loadContactLog(primary: MakePage, legacy: MakePage, withoutOutcome?: MakePage): Promise<ContactLog | null> {
   let usedLegacy = false;
-  const rows = await loadContactRows(withColumnFallback(primary, legacy, () => (usedLegacy = true)));
+  const onLegacy = () => (usedLegacy = true);
+  // RET-19: `primary` selects `outcome`; `withoutOutcome` (the RET-17 select) is tried before `legacy`, so a database with the
+  // lead-key columns but not the outcome column is not read as legacy.
+  const make = withoutOutcome ? withColumnFallback(primary, withColumnFallback(withoutOutcome, legacy, onLegacy)) : withColumnFallback(primary, legacy, onLegacy);
+  const rows = await loadContactRows(make);
   return rows === null ? null : {rows, legacy: usedLegacy};
+}
+
+/** The toast line after a bulk log: how many were logged and what was skipped (no Instagram for Wrong IG, else no contact info). */
+export function bulkLoggedText(res: {logged: number; skipped: number; noInstagram?: number}): string {
+  const noIg = res.noInstagram ?? 0;
+  const other = res.skipped - noIg;
+  return [
+    `${res.logged.toLocaleString()} logged`,
+    noIg > 0 ? `${noIg.toLocaleString()} skipped: no Instagram` : '',
+    other > 0 ? `${other.toLocaleString()} skipped: no contact info` : '',
+  ].filter(Boolean).join(' · ');
 }

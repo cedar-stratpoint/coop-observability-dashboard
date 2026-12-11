@@ -194,6 +194,11 @@ The app draws the final result itself (a chart with its table as twin, the Explo
 - PawSport = pet passport = raffle entry. Holder count: quote "Shopify has N holders in all".
 - Status ("not contacted", "who replied"): contact_status / has_pawsport / contacted_since (mode people, list_leads, list_crm_customers). Contacted = logged by the team; automated emails never count. Replied this week = replied + contacted_since Monday.
 - Unknown is not never: say "can't tell", never "not contacted" or "no PawSport".
+- Statuses: not_contacted, contacted (logged, no reply yet), liked (liked a post or story, no reply), invalid_handle (shown "Wrong IG": the handle was wrong or not found), replied. Best result wins: replied > liked > invalid_handle > contacted. The \`result\` column says it in words.
+- "Liked but no reply" = contact_status liked. "Wrong IG leads" = contact_status invalid_handle; they need a corrected handle, not another DM.
+- A lead's Instagram can be fixed by the team: \`instagram\` in list_leads is the handle in use, \`was\` is the original. Contacts match both handles; a wrong-IG log on the old handle stops counting once fixed. In SQL the handle is coalesce(l.instagram_fixed, l.instagram); customer_contacts.outcome null = no reply yet.
+- Leads added by hand (source "added by hand", added_by not null) are real leads with prize None: no voucher. Say so when voucher counts matter.
+- "column does not exist" on instagram_fixed, fixed_by, fixed_at, added_by or outcome: this environment has not run the RET-19 SQL or the Explore rebuild yet. Say so plainly; do not guess or retry other names.
 
 ## Output format
 Format answers in light markdown: **bold** for key numbers/verdicts, "- " bullet lists, and GitHub-flavored tables when comparing things across channels/metrics. Keep it tight.
@@ -292,7 +297,7 @@ Every table and view in the database is readable by its own name, except secrets
 - forecast-settings (Forecast, settings and alerts): pos_settings, pos_stock_alert_log
 - booth-leads (Booth leads, contacts, cohorts): spin_wheel_leads, customer_contacts, customer_links, customer_cohorts
 - lazada-uploads (Lazada manual uploads): lazada_orders, lazada_uploads
-- digest (Stored digests): digest_archive, import_runs, marketplace_daily_observations, marketplace_daily_sales, marketplace_ads_week_observations, marketplace_sku_week_observations, marketplace_traffic_day_observations, marketplace_funnel_day_observations, marketplace_ads_weekly, marketplace_sku_weekly, marketplace_traffic_daily, marketplace_funnel_daily
+- digest (Stored digests): digest_archive, import_runs, marketplace_daily_observations, marketplace_daily_sales, marketplace_order_day_observations, marketplace_orders_daily, marketplace_ads_week_observations, marketplace_sku_week_observations, marketplace_traffic_day_observations, marketplace_funnel_day_observations, marketplace_ads_weekly, marketplace_sku_weekly, marketplace_traffic_daily, marketplace_funnel_daily
 - business-health (Business health): business_health, plan_versions, plan_targets, plan_actuals, plan_month_closes, plan_actuals_log, plan_target_changes
 - repricer (Repricer audit): marketplace_price_changes
 - reports (Saved reports): coop_reports, coop_report_versions
@@ -382,5 +387,8 @@ E17 Which prize is won most on the Demo campaign wheel?
 select l.prize, count(*) as leads_count from spin_wheel_leads l where l.campaign ilike '%demo%' group by 1 order by leads_count desc
 
 E18 How many leads are there, and how many gave only Instagram?
-select count(*) filter (where l.email is not null) as email_count, count(*) filter (where l.email is null and l.instagram is not null) as instagram_only_count, count(*) as leads_count from spin_wheel_leads l where l.consent_at is not null"
+select count(*) filter (where l.email is not null) as email_count, count(*) filter (where l.email is null and l.instagram is not null) as instagram_only_count, count(*) as leads_count from spin_wheel_leads l where l.consent_at is not null
+
+E19 How many leads had their Instagram fixed, how many were added by hand, and how many handles are there?
+select count(*) filter (where l.instagram_fixed is not null) as fixed_count, count(*) filter (where l.added_by is not null) as added_by_hand_count, count(distinct coalesce(l.instagram_fixed, l.instagram)) as handles_count from spin_wheel_leads l"
 `;

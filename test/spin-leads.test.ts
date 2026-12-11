@@ -75,6 +75,14 @@ describe('event card lead helpers', () => {
     expect(leadsInDays(leads, [], manilaDayKey)).toEqual([]);
     expect(prizeTally(leads)).toEqual([{prize: '35% Off', count: 2}, {prize: 'Zoomy! Bandana', count: 1}]);
   });
+  // RET-19 fix wave M1: a lead added by hand (campaign 'added-by-hand') is not a booth lead of an event running that day.
+  it('leaves hand-added leads out of an event, unless an event was picked for them', () => {
+    const [a, b] = asLeads();
+    const day = manilaDayKey(a.collectedAt);
+    const byHand = {...b, collectedAt: a.collectedAt, campaign: 'added-by-hand', addedBy: 'me@x.com'};
+    const picked = {...b, collectedAt: a.collectedAt, campaign: 'some-event', addedBy: 'me@x.com'};
+    expect(leadsInDays([a, byHand, picked], [day], manilaDayKey)).toEqual([a, picked]);
+  });
 });
 
 // Oct 2026 onwards: a Name column, and no Picky eater column.
@@ -84,5 +92,24 @@ describe('spin-the-wheel CSV import, name layout', () => {
 '@zo3_.png,"Akira, Zelda, Mochi / Cats",Zoe Taylor Go,,₱300 Off,oct-market,"Oct 22, 2026, 8:12 PM","Oct 22, 2026, 8:12 PM"
 `);
     expect(rows[0]).toMatchObject({instagram: 'zo3_.png', name: 'Zoe Taylor Go', picky: null, pet: 'Akira, Zelda, Mochi / Cats'});
+  });
+});
+
+// RET-19 Task 2
+import {leadHandle, leadPerson} from '../src/spin-leads-types';
+describe('lead fixed handle', () => {
+  const base: SpinLead = {email: null, instagram: 'karlasy', name: null, pet: null, picky: null, mobile: null, prize: 'None', campaign: null, collectedAt: '2026-11-01T00:00:00Z'};
+  const fixed = {...base, instagramFixed: 'karla.sy', fixedBy: 'a@z.ph', fixedAt: '2026-11-02T00:00:00Z', addedBy: null};
+  it('handle in use is the fix, else the original', () => {
+    expect(leadHandle(fixed)).toBe('karla.sy');
+    expect(leadHandle(base)).toBe('karlasy');
+    expect(leadHandle({...base, instagram: null})).toBeNull();
+  });
+  it('person carries the fix as instagram and the original as instagramAlts', () => {
+    expect(leadPerson(fixed)).toMatchObject({instagram: 'karla.sy', instagramAlts: ['karlasy']});
+  });
+  it('legacy rows (no new keys) and a fix equal to the original behave as before', () => {
+    expect(leadPerson(base)).toEqual({email: null, instagram: 'karlasy', mobile: null, instagramAlts: []});
+    expect(leadPerson({...fixed, instagramFixed: 'karlasy'})).toMatchObject({instagram: 'karlasy', instagramAlts: []});
   });
 });

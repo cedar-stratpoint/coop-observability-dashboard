@@ -1,16 +1,22 @@
 'use client';
 
-import {useMemo, useState, useTransition} from 'react';
+import {PageHeader} from '@/components/analyst/page-header';
+import {InfoTip} from '@/components/analyst/info-tip';
+import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
+import {useMemo, useRef, useState, useTransition} from 'react';
+import {useSlideOnChange} from '@/components/analyst/leaving';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
 import {useRouter} from 'next/navigation';
-import {ArrowDown, ArrowUp, Search} from 'lucide-react';
+import {ArrowDown, ArrowUp, Check, Search, Store} from 'lucide-react';
+import {SegmentedControl} from '@/components/analyst/segmented-control';
 import type {SalesSummary, StoreRollup} from '@/src/goldline-analytics';
 import type {StoreScope} from '@/src/goldline-ref-data';
 import {setStoreScopeAction} from '@/app/stores/actions';
 import {NativeSelect} from '@/components/ui/native-select';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
-import {Pagination} from '@/components/analyst/pagination';
 import {cn} from '@/lib/utils';
-import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
+import {Exception, RowMenu, TableScroll} from '@/components/analyst/table-parts';
+import {GL_PAGE, titleName} from '@/src/goldline-ui';
 
 // Store leaderboard for the active company: sales rolled up per store (from sales),
 // searchable and sortable, with each store's scope (F2, S2): in scope when it sold in
@@ -18,9 +24,10 @@ import {GL_PAGE, GL_TILES_MOBILE, titleName} from '@/src/goldline-ui';
 // the latest 3 loaded months, unless an admin switches it always in or always out.
 // The restock (P3) only suggests for stores in scope.
 
-const PAGE_SIZE = 25;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtMonth = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const fullMonth = (ym: string) => `${FULL[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 /** The 3 months the rule looks at, from the latest loaded month: "Jul to Sep 2026". */
 const windowOf = (end: string | null) => {
   if (!end) return null;
@@ -32,6 +39,8 @@ const windowOf = (end: string | null) => {
 };
 type ScopeFilter = 'all' | 'in' | 'out';
 const peso = (n: number) => `₱${Math.round(n).toLocaleString()}`;
+/** Headline figures: "₱12.4M", "48.2K". The exact value rides in the tile's title. */
+const compact = (n: number) => new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 1}).format(n);
 type SortKey = 'gross' | 'units' | 'net' | 'name';
 
 export function GoldlineStoresView({
@@ -41,6 +50,9 @@ export function GoldlineStoresView({
   scope = [],
   canEditScope = false,
   initialSort = 'gross',
+  latestEnd = null,
+  months = [],
+  month = null,
 }: {
   company?: string;
   stores: StoreRollup[];
@@ -48,6 +60,12 @@ export function GoldlineStoresView({
   scope?: StoreScope[];
   canEditScope?: boolean;
   initialSort?: SortKey;
+  /** The latest loaded period's end, for the restock rule's 3-month window. */
+  latestEnd?: string | null;
+  /** Months with sales, newest first (YYYY-MM); empty hides the month picker. */
+  months?: string[];
+  /** The month in view (YYYY-MM), or null for every month on file. */
+  month?: string | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -59,6 +77,16 @@ export function GoldlineStoresView({
   const [sort, setSort] = useState<SortKey>(initialSort);
   const [asc, setAsc] = useState(initialSort === 'name');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize('stores-leaderboard');
+  const [loadingMonth, startMonth] = useTransition();
+
+  function pickMonth(next: string) {
+    const qs = new URLSearchParams();
+    if (next) qs.set('month', next);
+    if (sort !== 'gross') qs.set('sort', sort);
+    const q = qs.toString();
+    startMonth(() => router.push(q ? `/stores?${q}` : '/stores', {scroll: false}));
+  }
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -74,18 +102,29 @@ export function GoldlineStoresView({
     });
   }, [stores, query, sort, asc, scopeFilter, scope.length, scopeOf]);
 
-  function changeScope(store: string, value: 'auto' | 'in' | 'out') {
+  // Dec 10 motion pass, part 3: a scope change confirms in a toast with Undo, and when the store leaves the current
+  // Restock filter the rows below glide up instead of jumping.
+  const {toasts, push: toast, dismiss} = useToasts();
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const armBody = useSlideOnChange(bodyRef, scope);
+  function changeScope(store: string, value: 'auto' | 'in' | 'out', undoing = false) {
+    const sc = scopeOf.get(store);
+    const was: 'auto' | 'in' | 'out' = sc?.override == null ? 'auto' : sc.override ? 'in' : 'out';
+    const name = titleName(stores.find((x) => x.store_code === store)?.name ?? `store ${store}`);
     setNotice(null);
     start(async () => {
       const res = await setStoreScopeAction({company: company ?? null, store, scope: value});
-      setNotice(res.ok ? {ok: true, text: value === 'auto' ? 'Restock follows sales again.' : value === 'in' ? 'This store always gets restock.' : 'This store never gets restock.'} : {ok: false, text: res.error});
+      if (!res.ok) return setNotice({ok: false, text: res.error});
+      const text = value === 'auto' ? `${name}: restock follows sales again.` : value === 'in' ? `${name} always gets restock.` : `${name} never gets restock.`;
+      toast({kind: 'ok', text: undoing ? `Undone. ${text}` : text, ...(undoing ? {} : {action: {label: 'Undo', onClick: () => changeScope(store, was, true)}})});
+      armBody();
       router.refresh();
     });
   }
 
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const safePage = Math.min(page, pageCount);
-  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   function toggleSort(key: SortKey) {
     if (key === sort) setAsc((a) => !a);
@@ -97,11 +136,12 @@ export function GoldlineStoresView({
   }
 
   const showRegion = stores.some((s) => s.region);
+  const restockWindow = windowOf(latestEnd ?? summary.periodEnd);
   const rankOf = useMemo(() => new Map([...stores].sort((a, b) => b.gross - a.gross).map((s, i) => [s.store_code, i + 1])), [stores]);
   const topGross = Math.max(1, ...stores.map((s) => s.gross));
 
   const Th = ({label, k, right}: {label: string; k: SortKey; right?: boolean}) => (
-    <th aria-sort={sort === k ? (asc ? 'ascending' : 'descending') : undefined} className={cn('h-10 px-3 font-medium', right ? 'text-right' : 'text-left')}>
+    <th scope="col" aria-sort={sort === k ? (asc ? 'ascending' : 'descending') : undefined} className={cn('h-10 px-3 font-medium', right ? 'text-right' : 'text-left')}>
       <button
         type="button"
         onClick={() => toggleSort(k)}
@@ -115,86 +155,83 @@ export function GoldlineStoresView({
 
   return (
     <div className={GL_PAGE}>
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-xl font-semibold tracking-tight">Stores</h1>
-        <p className="text-sm text-muted-foreground">
-          Sales by store for the current period
-          {summary.periodStart && summary.periodEnd ? ` (${fmtMonth(summary.periodStart)} to ${fmtMonth(summary.periodEnd)})` : ''}.
-        </p>
-      </header>
+      {/* Page anatomy (Dec 10, coop-design): header with the month as its action, one row of figure pills
+          (were four tiles), then the leaderboard. */}
+      <PageHeader
+        icon={Store}
+        title="Stores"
+        subtitle={
+          month ? (
+            <>Sales by store in {fullMonth(month)}</>
+          ) : (
+            <>Sales by store, every month on file{summary.periodStart && summary.periodEnd ? ` (${fmtMonth(summary.periodStart)} to ${fmtMonth(summary.periodEnd)})` : ''}</>
+          )
+        }
+        actions={
+          months.length > 0 && (
+            <NativeSelect value={month ?? ''} onChange={(e) => pickMonth(e.target.value)} aria-label="Show sales for one month" className={cn('min-w-40', month && 'border-primary/50')}>
+              <option value="">All months</option>
+              {months.map((m) => (
+                <option key={m} value={m}>
+                  {fullMonth(m)}
+                </option>
+              ))}
+            </NativeSelect>
+          )
+        }
+        stats={[
+          {key: 'stores', value: stores.length, label: stores.length === 1 ? 'store' : 'stores', hint: `${stores.length.toLocaleString()} stores with sales${month ? ' this month' : ' on file'}.`},
+          {key: 'gross', value: `₱${compact(summary.gross)}`, label: 'gross sales', hint: <>{peso(summary.gross)}{stores.length > 0 ? <>, {peso(summary.gross / stores.length)} per store</> : null}</>},
+          {key: 'units', value: compact(summary.units), label: 'units', hint: <>{summary.units.toLocaleString()} units{stores.length > 0 ? `, ${Math.round(summary.units / stores.length).toLocaleString()} per store` : ''}</>},
+          {key: 'net', value: `₱${compact(summary.net)}`, label: 'net of VAT', hint: <>{peso(summary.net)}{summary.gross > 0 ? `, ${Math.round((summary.net / summary.gross) * 100)}% of gross` : ''}</>},
+        ]}
+      />
 
-      {scope.length > 0 && (
-        <section aria-label="Which stores get restock" className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5 text-sm sm:flex-row sm:items-center sm:gap-6">
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 font-medium">
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="size-2 rounded-full" style={{background: 'var(--status-good)'}} />
-              {inCount.toLocaleString()} get restock
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-              <span aria-hidden className="size-2 rounded-full bg-muted-foreground/60" />
-              {(scope.length - inCount).toLocaleString()} paused
-            </span>
-          </p>
-          <p className="text-muted-foreground">
-            Coop only suggests restock for stores that are still selling: at least one sale in the last 3 months of Watsons data
-            {windowOf(summary.periodEnd) ? ` (${windowOf(summary.periodEnd)})` : ''}. A store with no sales then is paused. If you know better (a paused store is open again, or a selling store is closing), set it by hand in the Restock column.
-          </p>
-        </section>
-      )}
-
-      <div className={cn("grid grid-cols-2 gap-4 sm:grid-cols-4", GL_TILES_MOBILE)}>
-        <Stat label="Stores" value={stores.length.toLocaleString()} />
-        <Stat label="Gross sales" value={peso(summary.gross)} />
-        <Stat label="Units" value={summary.units.toLocaleString()} />
-        <Stat label="Net of VAT" value={peso(summary.net)} />
-      </div>
-
-      <Card>
+      <Card aria-busy={loadingMonth} className={cn('transition-opacity duration-200', loadingMonth && 'opacity-60')}>
         <CardHeader className="gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle>Leaderboard</CardTitle>
-            <div className="flex flex-wrap items-center gap-2">
-            {scope.length > 0 && (
-              <div role="group" aria-label="Restock" className="flex gap-1.5">
-                {(
-                  [
-                    ['all', 'All'],
-                    ['in', `Get restock ${inCount}`],
-                    ['out', `Paused ${scope.length - inCount}`],
-                  ] as Array<[ScopeFilter, string]>
-                ).map(([v, label]) => (
-                  <button
-                    key={v}
-                    type="button"
-                    aria-pressed={scopeFilter === v}
-                    onClick={() => {
-                      setScopeFilter(v);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      'h-7 rounded-full border px-3 text-xs font-medium transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97]',
-                      scopeFilter === v ? 'border-primary bg-primary text-primary-foreground' : 'border-border hover:border-foreground/30',
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search store…"
-                className="h-8 w-56 rounded-md border border-border bg-background pr-2 pl-7 text-sm"
-              />
+            <div className="flex flex-col gap-0.5">
+              <CardTitle className="inline-flex items-center gap-2">
+                Leaderboard
+                {scope.length > 0 && (
+                  <InfoTip text={`Coop restocks stores with a sale in the last 3 months${restockWindow ? ` (${restockWindow})` : ''}. The rest are paused.${canEditScope ? " Override a store from its ⋯ menu." : ''}`} />
+                )}
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">Ranked by gross sales. Sort by any column.</p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {scope.length > 0 && (
+                <SegmentedControl<ScopeFilter> pill
+                  ariaLabel="Filter by restock"
+                  value={scopeFilter}
+                  onChange={(v) => {
+                    setScopeFilter(v);
+                    setPage(1);
+                  }}
+                  options={[
+                    {value: 'all', label: 'All', count: scope.length, hint: 'Every store with sales on file.'},
+                    {value: 'in', label: 'Get restock', count: inCount, dot: 'var(--status-good)', hint: 'Sold in the last 3 months, or set to always on. Coop suggests restock for these.'},
+                    {value: 'out', label: 'Paused', count: scope.length - inCount, dot: 'var(--muted-foreground)', hint: 'No sales in the last 3 months, or set to never. No restock suggested.'},
+                  ]}
+                />
+              )}
+              <div className="relative max-sm:w-full">
+                <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Search stores"
+                  placeholder="Search store or code"
+                  className="h-8 w-60 rounded-full border border-border bg-background pr-3 pl-8 text-sm outline-none transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/80 pointer-fine:hover:border-foreground/25 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 max-sm:w-full"
+                />
+              </div>
             </div>
           </div>
+          <ToastStack toasts={toasts} dismiss={dismiss} />
           {notice && (
             <p role="status" className={cn('text-xs', notice.ok ? 'text-muted-foreground' : 'text-destructive')}>
               {notice.text}
@@ -204,39 +241,48 @@ export function GoldlineStoresView({
         <CardContent className="flex flex-col gap-3">
           {pageRows.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              No stores yet. Upload a POS sales CSV to populate this.
+              {/* A search or filter that matches nothing isn't an empty company (Dec 10 QA stories). */}
+              {stores.length === 0 ? 'No stores yet. Upload a POS sales CSV to populate this.' : 'No store matches. Try the store code, or show all stores.'}
             </p>
           ) : (
-            <div className="-mx-(--card-spacing) overflow-x-auto">
+            <TableScroll label="Stores, ranked by gross sales" className="-mx-(--card-spacing)">
               <table className="w-full min-w-[46rem] border-collapse text-sm">
                 <thead>
                   <tr className="border-y border-border/70 bg-muted/30 text-xs text-muted-foreground">
-                    <th className="h-10 w-12 pr-1 pl-(--card-spacing) text-right font-medium" title="Rank by gross sales">
+                    <th scope="col" className="h-10 w-12 pr-1 pl-(--card-spacing) text-right font-medium" title="Rank by gross sales">
                       #
                     </th>
                     <Th label="Store" k="name" />
-                    {showRegion && <th className="h-10 px-3 text-left font-medium">Region</th>}
                     <Th label="Units" k="units" right />
                     <Th label="Gross" k="gross" right />
                     <Th label="Net of VAT" k="net" right />
-                    <th className="h-10 px-3 text-right font-medium">SKUs</th>
-                    {scope.length > 0 && <th className="h-10 pr-(--card-spacing) pl-3 text-left font-medium">Restock</th>}
+                    <th scope="col" className="h-10 px-3 text-right font-medium">SKUs</th>
+                    {scope.length > 0 && canEditScope && (
+                      <th scope="col" className="h-10 w-10 pr-(--card-spacing)">
+                        <span className="sr-only">More actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={bodyRef}>
                   {pageRows.map((s) => {
                     const sc = scopeOf.get(s.store_code);
                     const out = scope.length > 0 && sc != null && !sc.in_scope;
                     return (
-                      <tr key={s.store_code} className={cn('border-b border-border/40 transition-colors duration-150 last:border-0 hover:bg-muted/30', out && 'text-muted-foreground')}>
-                        <td className="py-2.5 pr-1 pl-(--card-spacing) text-right font-mono text-xs tabular-nums text-muted-foreground">{rankOf.get(s.store_code)}</td>
-                        <td className="max-w-[22rem] px-3 py-2.5">
+                      <tr key={s.store_code} data-flip-key={s.store_code} className={cn('border-b border-border/40 transition-colors duration-150 last:border-0 hover:bg-muted/30', out && 'text-muted-foreground')}>
+                        <td className="py-2.5 pr-1 pl-(--card-spacing) text-right">
+                          <Rank n={rankOf.get(s.store_code) ?? 0} />
+                        </td>
+                        <th scope="row" className="max-w-[24rem] px-3 py-2.5 text-left font-normal">
                           <span className="flex min-w-0 items-baseline gap-2" title={s.name}>
                             <span className={cn('truncate', !out && 'text-foreground')}>{titleName(s.name)}</span>
-                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{s.store_code}</span>
+                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                              {s.store_code}
+                              {showRegion && s.region ? ` · ${s.region}` : ''}
+                            </span>
                           </span>
-                        </td>
-                        {showRegion && <td className="px-3 py-2.5 text-xs text-muted-foreground">{s.region ?? '—'}</td>}
+                          {scope.length > 0 && <ScopeLine sc={sc} />}
+                        </th>
                         <td className="px-3 py-2.5 text-right tabular-nums">{s.units.toLocaleString()}</td>
                         <td className="px-3 py-2.5 text-right">
                           {/* The bar is the store's gross against the top store's: rank at a glance. */}
@@ -249,9 +295,9 @@ export function GoldlineStoresView({
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{peso(s.net)}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{s.skuCount}</td>
-                        {scope.length > 0 && (
-                          <td className="py-2 pr-(--card-spacing) pl-3">
-                            <ScopeCell sc={sc} canEdit={canEditScope} pending={pending} onChange={(v) => changeScope(s.store_code, v)} />
+                        {scope.length > 0 && canEditScope && (
+                          <td className="py-2 pr-(--card-spacing) pl-1 text-right">
+                            {sc && <ScopeMenu name={titleName(s.name)} sc={sc} pending={pending} onChange={(v) => changeScope(s.store_code, v)} />}
                           </td>
                         )}
                       </tr>
@@ -259,55 +305,69 @@ export function GoldlineStoresView({
                   })}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           )}
-          <Pagination page={safePage} pageCount={pageCount} onPage={setPage} className="pt-1" />
+          <PagerBar
+            page={safePage}
+            pageCount={pageCount}
+            total={rows.length}
+            size={pageSize}
+            onPage={setPage}
+            onSize={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            noun={rows.length === 1 ? 'store' : 'stores'}
+            label="Store pages"
+          />
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function Stat({label, value}: {label: string; value: string}) {
+
+
+/** The top three ranks get a filled badge; the rest stay quiet. */
+function Rank({n}: {n: number}) {
+  if (n >= 1 && n <= 3)
+    return (
+      <span className="inline-grid size-6 place-items-center rounded-full bg-primary/15 font-mono text-[11px] font-semibold text-primary tabular-nums">
+        {n}
+      </span>
+    );
+  return <span className="font-mono text-xs text-muted-foreground tabular-nums">{n}</span>;
+}
+
+/**
+ * Restock, said only when it isn't the usual (on, following sales): table audit, Dec 3. The Restock
+ * column read "On · Follow sales" on 301 of 326 stores; now a paused or hand-set store gets one line
+ * under its name.
+ */
+function ScopeLine({sc}: {sc: StoreScope | undefined}) {
+  if (!sc) return null;
+  if (sc.override == null && sc.in_scope) return null;
+  const why = sc.override != null ? 'set by hand' : sc.last_sale_month ? `no sales since ${fmtMonth(sc.last_sale_month)}` : 'no sales on file';
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-1 py-1">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        <span className="font-heading text-lg font-semibold tabular-nums">{value}</span>
-      </CardContent>
-    </Card>
+    <Exception className="inline-flex items-center gap-1.5">
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{background: sc.in_scope ? 'var(--status-good)' : 'var(--muted-foreground)'}} />
+      {sc.in_scope ? 'Restock always on' : 'Restock paused'} · {why}
+    </Exception>
   );
 }
 
-function ScopeCell({sc, canEdit, pending, onChange}: {sc: StoreScope | undefined; canEdit: boolean; pending: boolean; onChange: (v: 'auto' | 'in' | 'out') => void}) {
-  if (!sc) return <span className="text-xs text-muted-foreground">—</span>;
-  // Say why only when it isn't the usual case (on, following sales).
-  const why = sc.override != null ? 'set by hand' : sc.sold_recently ? null : sc.last_sale_month ? `no sales since ${fmtMonth(sc.last_sale_month)}` : 'no sales on file';
-  const status = (
-    <span className="flex min-w-0 flex-col">
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{background: sc.in_scope ? 'var(--status-good)' : 'var(--muted-foreground)'}} />
-        <span className={sc.in_scope ? 'text-foreground' : 'text-muted-foreground'}>{sc.in_scope ? 'On' : 'Paused'}</span>
-      </span>
-      {why && <span className="pl-3 text-[11px] whitespace-nowrap text-muted-foreground">{why}</span>}
-    </span>
-  );
-  if (!canEdit) return status;
+/** The store's restock setting, a rare change, in the row's ⋯ menu (was a dropdown on every row). */
+function ScopeMenu({name, sc, pending, onChange}: {name: string; sc: StoreScope; pending: boolean; onChange: (v: 'auto' | 'in' | 'out') => void}) {
+  const now = sc.override == null ? 'auto' : sc.override ? 'in' : 'out';
+  const opt = (v: 'auto' | 'in' | 'out', label: string) => ({label, icon: now === v ? Check : undefined, disabled: pending || now === v, onClick: () => onChange(v)});
   return (
-    <span className="flex items-center justify-between gap-3">
-      {status}
-      <NativeSelect
-        aria-label="Restock setting"
-        title="Follow sales: on when the store sold in the last 3 months. Always on or never: your choice overrides the sales."
-        value={sc.override == null ? 'auto' : sc.override ? 'in' : 'out'}
-        disabled={pending}
-        onChange={(e) => onChange(e.target.value as 'auto' | 'in' | 'out')}
-        className="h-7 w-[8.5rem] border-transparent bg-transparent text-xs text-muted-foreground shadow-none hover:border-border hover:text-foreground focus-visible:text-foreground"
-      >
-        <option value="auto">Follow sales</option>
-        <option value="in">Always on</option>
-        <option value="out">Never</option>
-      </NativeSelect>
-    </span>
+    <RowMenu
+      name={name}
+      items={[
+        opt('auto', 'Restock: follow sales (sold in the last 3 months)'),
+        opt('in', 'Restock: always on'),
+        opt('out', 'Restock: never'),
+      ]}
+    />
   );
 }

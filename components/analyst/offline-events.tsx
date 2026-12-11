@@ -19,13 +19,11 @@ import {Card, CardContent} from '@/components/ui/card';
 import {Eyebrow, MockNote} from './sections';
 import {RefreshControl} from './refresh-control';
 import {SegmentedControl} from './segmented-control';
-import {Pagination} from './pagination';
+import {PagerBar, usePageSize} from './pager-bar';
 import {EventForm} from './event-form';
 import {EventStatusPill, eventDates} from './event-parts';
 
 // Page sizes are multiples of 12 so tiles always fill whole rows at 2, 3 or 4 across.
-const PAGE_SIZES = [12, 24, 48] as const;
-type PageSize = (typeof PAGE_SIZES)[number];
 
 type EventsView = 'tiles' | 'table';
 // Per-browser convenience only: which layout this viewer last picked. Storage can
@@ -75,7 +73,7 @@ export function OfflineEventsView({
   const [when, setWhen] = useState<EventWhen>('all');
   const [sort, setSort] = useState<EventSort>('recent');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSize>(12);
+  const [pageSize, setPageSize] = usePageSize('zoomy-offline-events');
   useEffect(() => { setPage(1); }, [query, when, sort, pageSize]);
 
   // Every event, for the form's live "runs alongside" note.
@@ -189,22 +187,17 @@ export function OfflineEventsView({
           )}
 
           {matches > 0 && (
-            <div className="mt-6 grid grid-cols-1 items-center gap-3 border-t pt-4 sm:grid-cols-[1fr_auto_1fr]">
-              <p className="text-xs tabular-nums text-muted-foreground max-sm:text-center">
-                Showing {(safePage - 1) * pageSize + 1} to {Math.min(safePage * pageSize, matches)} of {matches}{' '}
-                {matches === 1 ? 'event' : 'events'}
-              </p>
-              <Pagination page={safePage} pageCount={pageCount} onPage={setPage} label="Events pagination" alwaysShow />
-              <div className="flex items-center gap-2 sm:justify-self-end max-sm:justify-center">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Per page</span>
-                <SegmentedControl
-                  ariaLabel="Events per page"
-                  options={PAGE_SIZES.map((n) => ({value: String(n), label: String(n)}))}
-                  value={String(pageSize)}
-                  onChange={(v) => setPageSize(Number(v) as PageSize)}
-                />
-              </div>
-            </div>
+            <PagerBar
+              className="mt-6 border-t pt-4"
+              page={safePage}
+              pageCount={pageCount}
+              total={matches}
+              size={pageSize}
+              onPage={setPage}
+              onSize={setPageSize}
+              noun={matches === 1 ? 'event' : 'events'}
+              label="Events pagination"
+            />
           )}
         </>
       )}

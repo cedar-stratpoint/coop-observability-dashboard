@@ -34,6 +34,16 @@ export const CAUSE_OF: Record<Exclude<FlagKind, 'sales_gap'>, FlagCause> = {
   row_math: 'incorrect_total',
   zero_or_below: 'padding',
 };
+/** Reopen for review (Nov 27): of the checks that just stopped firing, the ids that came from the
+ *  reopened page. They close as 'withdrawn' and stop counting against the BA; the rest resolve. */
+export function withdrawnBy(stopped: ReadonlyArray<{id: string; source_upload_id: string | null}>, uploadId: string): string[] {
+  return stopped.filter((f) => f.source_upload_id === uploadId).map((f) => f.id);
+}
+
+/** Whether a stored check counts on the BA scorecard: every one does (open or resolved, Oct 26)
+ *  except one withdrawn by a reopen, or one an admin disregarded (owner QA, Dec 1). */
+export const countsAgainstBa = (status: string | null | undefined) => status !== 'withdrawn' && status !== 'disregarded';
+
 /** A sales gap is named by its direction: POS sold more than the counts show is padding. */
 export const gapCause = (gap: number): FlagCause => (gap < 0 ? 'padding' : 'incorrect_total');
 
@@ -117,7 +127,8 @@ function extraNum(r: CountRow, key: string): number | null {
  * Row math, only when an ending is written and the inputs are. Version-aware:
  * - V1 / V2 (and older rows): ending (col 5) = stockroom + drawer + selling area; the
  *   delivery column is not part of it (Justin, Q23, answered Oct 27).
- * - Legacy (7-column deducted, counts live in `extra`): ending = beginning + delivery
+ * - Legacy filed as stockroom / drawer / selling: the same three-location sum as V1/V2.
+ * - Legacy on the printed model (7-column deducted, counts live in `extra`): ending = beginning + delivery
  *   − deducted (using the written "beginning + delivery" when present, else computing
  *   it), so Legacy forms are validated even though they have no three-location split.
  * Returns the written ending vs the expected one, or null when consistent / not enough
@@ -125,7 +136,10 @@ function extraNum(r: CountRow, key: string): number | null {
  */
 export function rowMathOff(r: CountRow): {written: number; counted: number} | null {
   if (r.ending_on_hand == null) return null;
-  if (r.form_version === 'legacy') {
+  // A Legacy row filed as stockroom / drawer / selling (the way consultants fill it) is checked
+  // like V1/V2 below; only a Legacy row on the printed deducted model uses the deducted math.
+  const located = r.stockroom != null || r.drawer != null || r.selling_area != null;
+  if (r.form_version === 'legacy' && !located) {
     const bd = extraNum(r, 'begin_plus_delivery');
     const dp = extraNum(r, 'deducted_pcs');
     const b = extraNum(r, 'beginning');

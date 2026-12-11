@@ -41,6 +41,7 @@ export function DuplicateBanner({match}: {match: DuplicateMatch}) {
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             A scan of the same store, period and page came in on {whenLabel(match.createdAt)}
+            {match.via != null && `, matched through page ${match.via} of this form, which has the store`}
             {diff == null
               ? '. The counts can’t be compared yet.'
               : identical

@@ -77,6 +77,20 @@ export function batchReadiness(input: {
   return {ready: true};
 }
 
+/**
+ * "Commit all" on a grouped upload (Nov 25): may this form commit without opening it?
+ * Exactly the single-form rules (batchReadiness), except low-confidence rows. Nobody has
+ * checked those, so a form with any is `flagged`, committed only when the person asks for
+ * it in the confirm. Anything else that would stop a single commit stops this one too.
+ */
+export type BulkVerdict = {state: 'ready'} | {state: 'flagged'; rows: number} | {state: 'blocked'; reason: string};
+export function bulkVerdict(input: {storeCode: string; periodStart: string; periodEnd: string; pages: BatchPageInfo[]}): BulkVerdict {
+  const r = batchReadiness({...input, pages: input.pages.map((p) => ({...p, resolved: p.flagged}))});
+  if (!r.ready) return {state: 'blocked', reason: r.reason};
+  const rows = input.pages.filter((p) => p.status === 'needs_review').reduce((n, p) => n + p.flagged, 0);
+  return rows ? {state: 'flagged', rows} : {state: 'ready'};
+}
+
 /** "store-a.pdf" → "store-a (page 2 of 5).pdf" for pages split out of a multi-page PDF. */
 export function splitName(original: string, index: number, total: number): string {
   const dot = original.toLowerCase().endsWith('.pdf') ? original.length - 4 : original.length;
@@ -93,11 +107,35 @@ export function scanPosition(filename: string): {source: string; index: number} 
 
 /** A human label for a file: a page split from a scan reads "Page 10 of 98" (with the raw
  *  filename kept as a sub-line); a whole form or sales export keeps its own already-human
- *  name and has no sub-line. `index` is the page's position for sorting (0 when not a split
- *  page, so whole-file uploads sort first). */
+ *  name and has no sub-line. Named "Page" (not "Sheet"): reviewers think of the scan as
+ *  pages, and the form's template page is shown separately ("Inventory form · page 2 of 5").
+ *  `index` is the position for sorting (0 when not a split page, so whole files sort first). */
 export function scanPageLabel(filename: string): {title: string; sub: string | null; index: number} {
   const m = /^(.*) \(page (\d+) of (\d+)\)\.pdf$/i.exec(filename);
   return m ? {title: `Page ${m[2]} of ${m[3]}`, sub: filename, index: Number(m[2])} : {title: filename, sub: null, index: 0};
+}
+
+/** The scanned sheet's position in its source scan ("… (page 52 of 98).pdf" → 52), or null
+ *  for a whole-file upload. Lets a chip name the physical page it is (e.g. "P.52") so every
+ *  sheet stays identifiable back to the scan, not reduced to a local 1/2/3 ordinal. */
+export function scanPageNumber(filename: string): number | null {
+  const n = scanPageLabel(filename).index;
+  return n > 0 ? n : null;
+}
+
+/** A single page's read finishes in well under this; a page still 'processing' past it is an
+ *  orphaned extraction (its reader died without writing back), not a live one. Measured from
+ *  the upload's creation, the closest "processing since" signal the row carries. */
+export const STALE_PROCESSING_MS = 30 * 60 * 1000;
+
+/** Whether a page is still being actively read: 'processing' and recent. A page stuck in
+ *  'processing' past STALE_PROCESSING_MS is treated as orphaned so it no longer gates the
+ *  batch, letting a scan split (and later commit) instead of one dead read freezing it all.
+ *  An unparseable timestamp is treated as live, so an ambiguous case never relaxes the gate. */
+export function isLiveProcessing(p: {status: string; created_at: string}, now: number = Date.now()): boolean {
+  if (p.status !== 'processing') return false;
+  const started = Date.parse(p.created_at);
+  return Number.isFinite(started) ? now - started < STALE_PROCESSING_MS : true;
 }
 
 /**
@@ -126,6 +164,19 @@ export function scanOrder<T extends {filename: string; created_at: string}>(page
  * the review asks to remove the copy. Pages the reader couldn't number stay with the
  * form they sit in.
  */
+/** One store's form is 5 printed pages; scanned two-sided with blank backs, 10. */
+export const MAX_SINGLE_FORM_PAGES = 10;
+
+/**
+ * Whether the Form pages (1 to 5) strip applies: only to an upload that can be ONE store's
+ * form. Decided from what is known up front (pages in the upload, files dropped), so a big
+ * scan never shows the strip while its pages are still being read out of order; a page
+ * number restarting (several forms) hides it too.
+ */
+export function isSingleFormUpload(u: {totalPages: number; scans: number; forms: number}): boolean {
+  return u.scans <= 1 && u.totalPages <= MAX_SINGLE_FORM_PAGES && u.forms <= 1;
+}
+
 export function groupForms<T extends {page: number | null}>(ordered: T[]): T[][] {
   const forms: T[][] = [];
   let last: number | null = null;

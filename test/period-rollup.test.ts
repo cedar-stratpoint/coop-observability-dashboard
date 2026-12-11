@@ -143,7 +143,7 @@ describe('SALES-GN-01: gross next to net (revenue)', () => {
     expect(by.offline).toMatchObject({revenue: 750, gross: 800});
     expect(by.website).toMatchObject({revenue: 515.5, gross: 550.5});
   });
-  it('Shopee and Lazada gross is their stored revenue (their own sales totals; owner 2026-12-04 / 12-07)', () => {
+  it('Shopee and Lazada gross is their stored revenue when no My Orders day is in the dates (their own sales totals; owner 2026-12-04 / 12-07; Shopee order days: test/shopee-orders-sales.test.ts)', () => {
     for (const granularity of ['total', 'week', 'month'] as const)
       for (const b of all({granularity}))
         for (const ch of ['shopee', 'lazada'] as const) {

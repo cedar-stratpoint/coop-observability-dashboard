@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import {useMemo, useState, useTransition} from 'react';
-import {useRouter} from 'next/navigation';
+import {createContext, useCallback, useContext, useMemo, useRef, useState, useTransition} from 'react';
+import {usePathname, useRouter, useSearchParams} from 'next/navigation';
+import {leaveList, useReturnTrip} from '@/components/analyst/back-nav';
 import {AlertDialog} from '@base-ui/react/alert-dialog';
-import {AlertTriangle, Check, Loader2, MapPin, Pencil, Search, Store, User} from 'lucide-react';
+import {AlertTriangle, CalendarDays, Check, ChevronRight, Loader2, MapPin, Pencil, Search, Store, User} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent} from '@/components/ui/card';
+import {ResultChip} from '@/components/analyst/result-chip';
 import {cn} from '@/lib/utils';
 import {toneText} from '@/src/review-confidence';
 import {GL_PAGE} from '@/src/goldline-ui';
@@ -14,6 +16,14 @@ import type {StoreOption} from '@/src/goldline-data';
 import type {TriageForm, TriageResult} from '@/src/goldline-triage-data';
 import {fmtTriagePeriod, FLAG_LABEL, flagTone, VERSION_LABEL} from '@/src/goldline-triage-format';
 import {assignFormStoreAction} from '@/app/uploads/actions';
+import {ToastStack, useToasts} from '@/components/analyst/toast-stack';
+import {LAND_MS, reducedMotion, useHeldData, vtName, workMinimum} from '@/components/analyst/leaving';
+
+/** Told when a form's store is confirmed, so the board can say so (the card itself moves away). */
+const StoreAssigned = createContext<((a: {code: string; name: string; form: TriageForm}) => void) | null>(null);
+/** Which card's store picker is open: one at a time, so opening another closes the first. */
+const OpenPicker = createContext<{key: string | null; set: (key: string | null) => void} | null>(null);
+import {VersionPill} from '@/components/analyst/version-pill';
 
 const INVENTORY_PAGES = [1, 2, 3, 4, 5];
 const TONE_VAR = {good: 'var(--status-good)', warn: 'var(--status-warn)', crit: 'var(--status-crit)', info: 'var(--primary)'} as const;
@@ -41,59 +51,79 @@ function statusOf(f: TriageForm): FormStatus {
  *  which of pages 1 to 5 came through, and one clear state. Click opens it to review. */
 /** The shared inner of a form card: store line, period, BA, page coverage, version/flags.
  *  The wrapper (a Link to review, or the needs-a-store picker) is chosen by FormCard. */
-function CardBody({form, s}: {form: TriageForm; s: FormStatus}) {
+function CardBody({form, s, hideStatus = false}: {form: TriageForm; s: FormStatus; hideStatus?: boolean}) {
   const dupPages = new Set(form.duplicates.map((d) => d.page));
+  const received = INVENTORY_PAGES.filter((p) => form.present.includes(p)).length;
   const unreadable = !form.storeCode;
   const extraFlags = form.flags.filter((fl) => fl !== 'unknown-store' && fl !== 'store-unmatched' && fl !== 'incomplete');
   return (
     <>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className={cn('truncate font-heading text-[15px] font-semibold tracking-tight', unreadable && 'text-[color:var(--status-crit)]')}>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className={cn('text-[0.9375rem] leading-snug font-semibold tracking-tight', unreadable && 'text-[color:var(--status-crit)]')}>
             {form.storeName ?? (form.storeCode ? `Store ${form.storeCode}` : 'Store not readable')}
-            {form.storeName && form.storeCode ? <span className="font-mono text-xs font-normal text-muted-foreground"> · {form.storeCode}</span> : null}
+            {form.storeName && form.storeCode ? <span className="font-normal whitespace-nowrap text-muted-foreground tabular-nums"> · {form.storeCode}</span> : null}
           </div>
-          <div className="mt-1 truncate font-mono text-[11.5px] text-muted-foreground tabular-nums">{fmtTriagePeriod(form.periodStart, form.periodEnd)}</div>
+          {/* Period and BA on one quiet line, the same weight as the Per file meta line. */}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <CalendarDays aria-hidden className="size-3 shrink-0 opacity-70" />
+              {fmtTriagePeriod(form.periodStart, form.periodEnd)}
+            </span>
+            {form.consultant ? (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <User aria-hidden className="size-3 shrink-0 opacity-70" />
+                <span className="truncate">{form.consultant}</span>
+              </span>
+            ) : null}
+          </div>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={tint(s.tone)}>
-          <span aria-hidden className="size-1.5 rounded-full" style={{background: TONE_VAR[s.tone]}} />
-          {s.label}
-        </span>
+        {!hideStatus && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={tint(s.tone)}>
+            <span aria-hidden className="size-1.5 rounded-full" style={{background: TONE_VAR[s.tone]}} />
+            {s.label}
+          </span>
+        )}
       </div>
 
-      {form.consultant ? (
-        <div className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-          <User className="size-3 shrink-0 opacity-70" /> {form.consultant}
+      {/* Page coverage: pages 1 to 5 in one tray (the same tray as the view tabs and pager).
+          Came through = green, missing = faded, duplicate = red ring. The caption says what
+          the numbers are without hovering (QA, Nov 25). */}
+      <div className="flex flex-col gap-1.5">
+        <div aria-hidden className="flex items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
+          <span className="font-medium">Pages received</span>
+          <span className="tabular-nums">
+            {received} of 5
+            {dupPages.size > 0 ? <span style={{color: toneText(TONE_VAR.crit)}}> · {dupPages.size} scanned twice</span> : null}
+          </span>
         </div>
-      ) : null}
-
-      {/* Page coverage: 5 cells, filled = present, dashed = missing, ring = duplicate. */}
-      <div className="flex items-center gap-1.5" aria-label="Page coverage">
-        {INVENTORY_PAGES.map((p) => {
-          const present = form.present.includes(p);
-          const dup = dupPages.has(p);
-          return (
-            <span
-              key={p}
-              title={`Page ${p}${dup ? ' (duplicate)' : present ? '' : ' (missing)'}`}
-              className="flex h-7 min-w-0 flex-1 items-center justify-center rounded-md font-mono text-[11px] font-medium tabular-nums"
-              style={
-                dup
-                  ? {...tint('crit'), boxShadow: `inset 0 0 0 1.5px ${TONE_VAR.crit}`}
-                  : present
-                    ? {background: 'color-mix(in oklab, var(--status-good) 16%, transparent)', color: toneText(TONE_VAR.good)}
-                    : {color: 'var(--muted-foreground)', boxShadow: 'inset 0 0 0 1px var(--border)', opacity: 0.6}
-              }
-            >
-              {p}
-            </span>
-          );
-        })}
+        <div className="grid grid-cols-5 gap-1 rounded-xl bg-muted/70 p-1 ring-1 ring-border/70 ring-inset" aria-label={`Pages received: ${received} of 5${dupPages.size ? `, ${dupPages.size} scanned twice` : ''}`}>
+          {INVENTORY_PAGES.map((p) => {
+            const present = form.present.includes(p);
+            const dup = dupPages.has(p);
+            return (
+              <span
+                key={p}
+                title={`Page ${p}${dup ? ' (duplicate)' : present ? '' : ' (missing)'}`}
+                className={cn('flex h-7 min-w-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums', !present && !dup && 'text-muted-foreground/45')}
+                style={
+                  dup
+                    ? {...tint('crit'), boxShadow: `inset 0 0 0 1.5px ${TONE_VAR.crit}`}
+                    : present
+                      ? {background: 'color-mix(in oklab, var(--status-good) 18%, var(--background))', color: toneText(TONE_VAR.good), boxShadow: '0 1px 2px rgb(0 0 0 / 0.06)'}
+                      : undefined
+                }
+              >
+                {p}
+              </span>
+            );
+          })}
+        </div>
       </div>
 
       {(VERSION_LABEL[form.version] || extraFlags.length > 0) && (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">{VERSION_LABEL[form.version]}</span>
+          <VersionPill version={form.version} />
           {extraFlags.map((fl) => (
             <span key={fl} className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium" style={tint(flagTone(fl))}>
               {FLAG_LABEL[fl] ?? fl}
@@ -107,9 +137,12 @@ function CardBody({form, s}: {form: TriageForm; s: FormStatus}) {
 
 /** The single-tap store picker for a "needs a store" form: search the registry and pick;
  *  the chosen store is stamped onto the form's pages so it leaves "needs a store". */
-function StorePicker({company, form, stores}: {company: string; form: TriageForm; stores: StoreOption[]}) {
+function StorePicker({company, form, stores, loud}: {company: string; form: TriageForm; stores: StoreOption[]; loud: boolean}) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const shared = useContext(OpenPicker);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = shared ? shared.key === form.key : localOpen;
+  const setOpen = (v: boolean) => (shared ? shared.set(v ? form.key : null) : setLocalOpen(v));
   const [q, setQ] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -117,44 +150,72 @@ function StorePicker({company, form, stores}: {company: string; form: TriageForm
     const t = q.trim().toLowerCase();
     return stores.filter((s) => !t || s.code.toLowerCase().includes(t) || s.name.toLowerCase().includes(t)).slice(0, 8);
   }, [q, stores]);
+  const assigned = useContext(StoreAssigned);
+  // Dec 10 motion pass, part 3: only the picked store shows it's saving (every row spun before), then the picker
+  // lands on "✓ <store>" for a beat before the form moves on.
+  const [picking, setPicking] = useState<string | null>(null);
+  const [landedAs, setLandedAs] = useState<string | null>(null);
   const pick = (code: string) =>
     start(async () => {
       setErr(null);
+      setPicking(code);
+      const t0 = performance.now();
       const res = await assignFormStoreAction({company, uploadIds: form.uploadIds, storeCode: code});
+      await workMinimum(t0);
+      setPicking(null);
       if (res.ok) {
+        const name = stores.find((s) => s.code === code)?.name ?? '';
+        setLandedAs(name || `store ${code}`);
+        if (!reducedMotion()) await new Promise((r) => setTimeout(r, LAND_MS));
+        setLandedAs(null);
         setOpen(false);
+        assigned?.({code, name, form});
         router.refresh();
       } else setErr(res.error);
     });
 
+  if (landedAs) {
+    return (
+      <ResultChip size="md" className="self-start">
+        {landedAs}
+      </ResultChip>
+    );
+  }
+
   if (!open) {
     return (
+      // Quiet when Coop read a store to confirm; filled only when the store can't be read at all or
+      // the form has a second problem, so those stand out of the group (Dec 3 UI/UX laws audit, 07).
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="group inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold transition-[transform,box-shadow,border-color] duration-150 ease-out hover:-translate-y-0.5 hover:border-[color:var(--status-crit)] hover:shadow-md active:translate-y-0 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[color:var(--status-crit)]/35 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
-        style={{...tint('crit'), borderColor: 'color-mix(in oklab, var(--status-crit) 28%, transparent)'}}
+        className={cn(
+          'group inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-[transform,border-color,background-color] duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-3 motion-reduce:transition-none',
+          loud
+            ? 'border-transparent bg-[var(--status-crit)] text-background hover:bg-[color-mix(in_oklab,var(--status-crit)_80%,var(--foreground))] focus-visible:ring-[color:var(--status-crit)]/35'
+            : 'border-border bg-transparent text-foreground hover:border-foreground/25 hover:bg-muted focus-visible:ring-ring/40',
+        )}
       >
-        <MapPin className="size-3.5 transition-transform duration-150 ease-out group-hover:-rotate-6 motion-reduce:transition-none" /> Confirm store
+        <MapPin className="size-3.5 transition-transform duration-150 ease-out group-hover:-rotate-6 motion-reduce:transition-none" /> {loud ? 'Pick the store' : 'Confirm store'}
       </button>
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-2.5">
-      <div className="flex items-center gap-2 rounded-md border border-border px-2">
-        <Search className="size-3.5 shrink-0 text-muted-foreground" />
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3 shadow-sm">
+      <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 transition-[border-color,box-shadow] focus-within:border-foreground/25 focus-within:ring-2 focus-within:ring-ring/25">
+        <Search className="size-4 shrink-0 text-muted-foreground" />
         {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
         <input
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search store by name or code…"
-          className="h-8 w-full bg-transparent text-sm outline-none"
+          className="h-9 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
         />
       </div>
-      <div className="flex max-h-44 flex-col gap-0.5 overflow-y-auto">
+      <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto">
         {matches.length === 0 ? (
-          <span className="px-2 py-1.5 text-xs text-muted-foreground">No store matches that.</span>
+          <span className="px-2 py-3 text-center text-xs text-muted-foreground">No store matches that.</span>
         ) : (
           matches.map((st) => (
             <button
@@ -162,18 +223,22 @@ function StorePicker({company, form, stores}: {company: string; form: TriageForm
               type="button"
               disabled={pending}
               onClick={() => pick(st.code)}
-              className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted disabled:opacity-60"
+              className="group/opt flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none disabled:opacity-60"
             >
-              <span className="min-w-0 truncate">
-                {st.name} <span className="font-mono text-xs text-muted-foreground">· {st.code}</span>
-              </span>
-              {pending ? <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" /> : <Check className="size-3.5 shrink-0 text-muted-foreground opacity-0" />}
+              <MapPin aria-hidden className="size-3.5 shrink-0 text-muted-foreground/55 transition-colors group-hover/opt:text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate font-medium">{st.name}</span>
+              <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{st.code}</span>
+              {picking === st.code && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
             </button>
           ))
         )}
       </div>
-      {err && <span className="px-1 text-xs text-[color:var(--status-crit)]">{err}</span>}
-      <button type="button" onClick={() => setOpen(false)} className="self-start px-1 text-xs text-muted-foreground hover:text-foreground">
+      {err && <span className="px-1.5 text-xs text-[color:var(--status-crit)]">{err}</span>}
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="self-start rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
         Cancel
       </button>
     </div>
@@ -196,7 +261,7 @@ function looksDifferent(readName: string | null, storeName: string): boolean {
  *  for the group's code; the user keeps it or picks another and ticks which forms to point
  *  at it — so a wrongly-grouped form (a different store read under the same code) can be
  *  left out instead of mis-stamped. Reuses the per-form assign action, applied in bulk. */
-function GroupStoreDialog({company, group, stores, onClose}: {company: string; group: {code: string; name: string | null; forms: TriageForm[]}; stores: StoreOption[]; onClose: () => void}) {
+function GroupStoreDialog({company, group, stores, onClose, onDone}: {company: string; group: {code: string; name: string | null; forms: TriageForm[]}; stores: StoreOption[]; onClose: () => void; onDone?: () => void}) {
   const router = useRouter();
   const [q, setQ] = useState('');
   const suggested = useMemo(() => stores.find((s) => s.code === group.code) ?? null, [stores, group.code]);
@@ -224,6 +289,7 @@ function GroupStoreDialog({company, group, stores, onClose}: {company: string; g
     setPending(false);
     const bad = results.find((r) => !r.ok);
     if (bad && !bad.ok) return setErr(bad.error);
+    onDone?.();
     onClose();
     router.refresh();
   }
@@ -324,39 +390,68 @@ function GroupStoreDialog({company, group, stores, onClose}: {company: string; g
   );
 }
 
-function FormCard({form, stores, canEdit, company}: {form: TriageForm; stores: StoreOption[]; canEdit: boolean; company: string}) {
+function FormCard({form, stores, canEdit, company, baScope}: {form: TriageForm; stores: StoreOption[]; canEdit: boolean; company: string; baScope?: string | null}) {
   const s = statusOf(form);
   const needsStore = s.rank === 0;
-  const href = form.batchId ? `/uploads/batch/${form.batchId}` : form.uploadIds[0] ? `/uploads/${form.uploadIds[0]}` : '#';
+  // A single store's form batch opens in batch-review (store, period, every page, commit all).
+  // A scan's pages (one big multi-store batch) are never "one store's form", so open the first
+  // page in the per-file review instead; the scan is worked from this triage board. The review
+  // stays inside the filter the reviewer chose: a BA when drilled into one, else this store, so
+  // its ‹ › arrows, Back and breadcrumb cover just that store's / BA's pages.
+  const scopeQs = baScope ? `&ba=${encodeURIComponent(baScope)}` : form.storeCode ? `&store=${encodeURIComponent(form.storeCode)}` : '';
+  const href =
+    form.batchId && form.batchKind !== 'scan'
+      ? `/uploads/batch/${form.batchId}`
+      : form.uploadIds[0]
+        ? `/uploads/${form.uploadIds[0]}?from=file${scopeQs}`
+        : '#';
 
   // A "needs a store" form the user can fix gets the inline picker (not a link), so the
   // whole form is filed with one tap instead of opening the batch to type a store.
   if (needsStore && canEdit && stores.length > 0) {
     return (
-      <div className="flex flex-col gap-3.5 rounded-xl border border-border bg-card p-4 shadow-sm">
-        <CardBody form={form} s={s} />
-        <StorePicker company={company} form={form} stores={stores} />
+      <div className="flex h-full flex-col gap-3.5 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5" style={{viewTransitionName: vtName('form', form.key)}}>
+        <CardBody form={form} s={s} hideStatus />
+        <div className="mt-auto flex flex-col">
+          <StorePicker
+            company={company}
+            form={form}
+            stores={stores}
+            // Loud only when there's nothing to confirm (no store read at all) or a second real problem;
+            // an FYI like "Year auto-corrected" (info tone) doesn't count.
+            loud={(!form.storeCode && !form.storeName) || form.flags.some((fl) => fl !== 'unknown-store' && fl !== 'store-unmatched' && fl !== 'incomplete' && flagTone(fl) !== 'info')}
+          />
+        </div>
       </div>
     );
   }
   return (
     <Link
       href={href}
-      className="group flex flex-col gap-3.5 rounded-xl border border-border bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-md focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
+      data-row
+      data-kept-id={form.uploadIds.join(' ') || undefined}
+      data-kept-tile
+      style={{viewTransitionName: vtName('form', form.key)}}
+      onClick={() => leaveList('scan', form.uploadIds[0] ?? null, href)}
+      className="group flex h-full flex-col gap-3.5 rounded-2xl border border-border bg-card p-4 shadow-sm transition-[border-color,background-color,box-shadow,transform] duration-150 ease-out hover:border-foreground/20 hover:shadow-md active:scale-[0.99] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/40 motion-reduce:transition-none sm:p-5"
     >
       <CardBody form={form} s={s} />
-      <span className="self-end whitespace-nowrap text-[11px] font-medium text-[color:var(--primary)] opacity-0 transition-opacity group-hover:opacity-100">Review →</span>
+      <span className="mt-auto inline-flex items-center gap-0.5 self-end text-xs font-medium text-muted-foreground transition-colors duration-150 group-hover:text-foreground">
+        Review
+        <ChevronRight aria-hidden className="size-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transition-none" />
+      </span>
     </Link>
   );
 }
 
 export function TriageBoard({
-  data,
+  data: fresh,
   company,
   scan,
   stores = [],
   canEdit = false,
   embedded = false,
+  baScope = null,
 }: {
   data: TriageResult;
   company: string;
@@ -364,7 +459,14 @@ export function TriageBoard({
   stores?: StoreOption[];
   canEdit?: boolean;
   embedded?: boolean;
+  /** The BA the board is drilled into (`?view=store&ba=…`), if any: a form opened from here
+   *  reviews inside that BA's pages, not this store's. */
+  baScope?: string | null;
 }) {
+  useReturnTrip('scan');
+  // Filing a store moves its card to another section: keep the board as it is until the
+  // refresh lands, then swap in a View Transition so the card visibly travels (Nov 27).
+  const {shown: data, arm: armMove} = useHeldData(fresh);
   const {needsStore, groups, singles, counts, storeCount, n} = useMemo(() => {
     const withStatus = data.forms.map((f) => ({f, s: statusOf(f)}));
     const counts = {ready: 0, needsStore: 0, incomplete: 0, committed: 0};
@@ -419,8 +521,23 @@ export function TriageBoard({
 
   // One jump-and-filter pill per section, in the same order they appear below, so the whole
   // scan's stores read at a glance and a deep-down store is one tap away instead of a long
-  // scroll. Keys: 'needs-store', a store code, or 'singles'.
-  const [storeFilter, setStoreFilter] = useState<string | null>(null);
+  // scroll. Keys: 'needs-store', a store code, or 'singles'. Kept in the URL (`?store=`) so a
+  // page opened from a card and Back'd out of lands back on the same filtered view, and a
+  // filtered board is a shareable link.
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const storeFilter = searchParams.get('store');
+  const setStoreFilter = useCallback(
+    (key: string | null) => {
+      const params = new URLSearchParams(searchParams);
+      if (key) params.set('store', key);
+      else params.delete('store');
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, {scroll: false});
+    },
+    [router, pathname, searchParams],
+  );
   const sections = useMemo(() => {
     const list: Array<{key: string; label: string; count: number; tone?: Tone}> = [];
     if (needsStore.length > 0) list.push({key: 'needs-store', label: 'Needs a store', count: needsStore.length, tone: 'crit'});
@@ -430,12 +547,33 @@ export function TriageBoard({
   }, [needsStore, groups, singles, storeByCode]);
   // Ignore a filter whose section no longer exists (data changed under it) so nothing blanks out.
   const activeFilter = storeFilter && sections.some((s) => s.key === storeFilter) ? storeFilter : null;
+  // Confirming a store moves the card out of "Needs a store", so say it worked and offer to
+  // follow it to its store (or to One-off stores when it is that store's only form).
+  const {toasts, push, dismiss} = useToasts();
+  const [pickerKey, setPickerKey] = useState<string | null>(null);
+  const openPicker = useMemo(() => ({key: pickerKey, set: setPickerKey}), [pickerKey]);
+  // The sections as they are when Show is clicked (after the board refreshed with the move).
+  const sectionsNow = useRef(sections);
+  sectionsNow.current = sections;
+  const onAssigned = useCallback(
+    ({code, name, form}: {code: string; name: string; form: TriageForm}) => {
+      armMove();
+      const label = form.storeName ?? (form.storeCode ? `Store ${form.storeCode}` : 'this form');
+      push({
+        kind: 'ok',
+        text: `Store ${code}${name ? ` · ${name}` : ''} set for ${label} (${fmtTriagePeriod(form.periodStart, form.periodEnd)})`,
+        action: {label: 'Show', onClick: () => setStoreFilter(sectionsNow.current.some((x) => x.key === code) ? code : 'singles')},
+      });
+    },
+    [push, setStoreFilter, armMove],
+  );
 
   const t = data.totals;
+  // Forms "Commit all" can take: one store's form batch with pages still to commit.
 
   const summaryLine =
     n > 0 ? (
-      <p className="text-[15px] text-muted-foreground">
+      <p className={cn('text-muted-foreground', embedded ? 'text-sm' : 'text-[15px]')}>
         <span className="font-semibold text-foreground">{n}</span> {n === 1 ? 'form' : 'forms'} across{' '}
         <span className="font-semibold text-foreground">{storeCount}</span> {storeCount === 1 ? 'store' : 'stores'}
         {scan ? ' in this scan, sorted so the ones that need you come first.' : ', sorted so the ones that need you come first.'}
@@ -457,9 +595,11 @@ export function TriageBoard({
   );
 
   return (
+    <StoreAssigned.Provider value={onAssigned}>
+    <OpenPicker.Provider value={openPicker}>
     <div className={embedded ? 'flex flex-col gap-6' : GL_PAGE}>
       {embedded ? (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2.5">
           {summaryLine}
           {pills}
         </div>
@@ -514,10 +654,15 @@ export function TriageBoard({
 
           {needsStore.length > 0 && (!activeFilter || activeFilter === 'needs-store') && (
             <section className="flex flex-col gap-3">
-              <GroupHeading title="Needs a store" count={needsStore.length} tone="crit" />
+              <GroupHeading
+                title="Needs a store"
+                count={needsStore.length}
+                tone="crit"
+                note="Coop couldn't match the store on page 1. Confirm it to file the pages."
+              />
               <FormGrid>
                 {needsStore.map((f) => (
-                  <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} />
+                  <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} baScope={baScope} />
                 ))}
               </FormGrid>
             </section>
@@ -538,7 +683,7 @@ export function TriageBoard({
                 />
                 <FormGrid>
                   {g.forms.map((f) => (
-                    <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} />
+                    <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} baScope={baScope} />
                   ))}
                 </FormGrid>
               </section>
@@ -550,7 +695,7 @@ export function TriageBoard({
               {(activeFilter === 'singles' || needsStore.length > 0 || groups.length > 0) && <GroupHeading title="One-off stores" count={singles.length} />}
               <FormGrid>
                 {singles.map((f) => (
-                  <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} />
+                  <FormCard key={f.key} form={f} stores={stores} canEdit={canEdit} company={company} baScope={baScope} />
                 ))}
               </FormGrid>
             </section>
@@ -558,53 +703,39 @@ export function TriageBoard({
         </div>
       )}
 
-      {data.parked.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5">
-            <h2 className="font-heading text-sm font-semibold tracking-tight">Set aside</h2>
-            <span className="text-xs text-muted-foreground tabular-nums">{data.parked.length}</span>
-          </div>
-          <Card>
-            <CardContent className="flex flex-col gap-1.5 py-3 text-sm">
-              {data.parked.map((p) => (
-                <div key={p.uploadId} className="flex items-center justify-between gap-3">
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">{p.filename || 'Scanned page'}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {p.kind === 'sales' ? 'Sales report (out of scope)' : p.kind === 'blank' ? 'Blank page' : 'Needs placing'}
-                  </span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </section>
-      )}
-
-      {editGroup && <GroupStoreDialog company={company} group={editGroup} stores={stores} onClose={() => setEditGroup(null)} />}
+      {editGroup && <GroupStoreDialog company={company} group={editGroup} stores={stores} onClose={() => setEditGroup(null)} onDone={armMove} />}
+      <ToastStack toasts={toasts} dismiss={dismiss} />
     </div>
+    </OpenPicker.Provider>
+    </StoreAssigned.Provider>
   );
 }
 
 function FormGrid({children}: {children: React.ReactNode}) {
-  return <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>;
+  // Max 3 across (not 4) so each card is wide enough to show the full store name without
+  // truncating, with generous whitespace between.
+  // Cards stretch to their row's tallest (the action pinned to the bottom) so a row of tiles
+  // reads as one even band, whatever each card's flags.
+  return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{children}</div>;
 }
 
 /** A store (or triage bucket) heading above its cards: the store name once, its code, and
  *  how many forms sit under it — so repeated periods of one store read as one store. */
-function GroupHeading({title, code, count, countLabel = 'form', tone, onEditStore, linked}: {title: string; code?: string; count: number; countLabel?: string; tone?: Tone; onEditStore?: () => void; linked?: boolean}) {
+function GroupHeading({title, code, count, countLabel = 'form', tone, onEditStore, linked, note}: {title: string; code?: string; count: number; countLabel?: string; tone?: Tone; onEditStore?: () => void; linked?: boolean; note?: string}) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-border pb-1.5">
-      <h3 className="flex min-w-0 items-baseline gap-2">
-        <span
-          className={cn('truncate font-heading text-sm font-semibold tracking-tight', tone === 'crit' && 'text-[color:var(--status-crit)]')}
-        >
-          {title}
-        </span>
-        {code && <span className="shrink-0 font-mono text-xs font-normal text-muted-foreground">· {code}</span>}
-      </h3>
-      <div className="flex shrink-0 items-center gap-3">
-        <span className="text-xs text-muted-foreground tabular-nums">
+    <div className="flex items-center justify-between gap-3" style={{viewTransitionName: vtName('group', code ?? title)}}>
+      <div className="flex min-w-0 flex-col gap-1">
+      <h3 className="flex min-w-0 items-center gap-2">
+        {tone === 'crit' && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{background: TONE_VAR.crit}} />}
+        <span className={cn('truncate text-sm font-semibold tracking-tight', tone === 'crit' && 'text-[color:var(--status-crit)]')}>{title}</span>
+        {code && <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">· {code}</span>}
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
           {count} {count === 1 ? countLabel.replace(/s$/, '') : countLabel.endsWith('s') ? countLabel : `${countLabel}s`}
         </span>
+      </h3>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-3">
         {onEditStore &&
           (linked ? (
             <button
@@ -639,7 +770,7 @@ function StorePill({active, tone, onClick, children}: {active: boolean; tone?: T
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+        'inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none',
         tone === 'crit'
           ? active
             ? 'border-[color:var(--status-crit)] bg-[color:var(--status-crit)]/15 text-[color:var(--status-crit)]'

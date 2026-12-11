@@ -2,6 +2,7 @@ import {getDataContext} from '@/src/active-context';
 import {canEditData} from '@/src/company';
 import {goldlineConfigured, listStores, listUploads} from '@/src/goldline-data';
 import {UploadsView} from '@/components/analyst/uploads-view';
+import {NO_JOBS, stockJobs} from '@/src/goldline-stock-jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,11 @@ export default async function Page(props: {searchParams: Promise<{status?: strin
       </div>
     );
   }
-  const [uploads, stores] = await Promise.all([listUploads(ctx.companyId), listStores(ctx.companyId)]);
+  const [uploads, stores, jobs] = await Promise.all([
+    listUploads(ctx.companyId),
+    listStores(ctx.companyId),
+    ctx.companyId === 'zoomy' ? Promise.resolve(null) : stockJobs(ctx.companyId, ctx.storeScope ?? null).catch(() => NO_JOBS),
+  ]);
   // ?status=needs_review (e.g. from Inventory's "Review" link) pre-sets the filter.
   const {status} = await props.searchParams;
   const STATUSES = ['needs_review', 'committed', 'processing', 'failed', 'rejected'] as const;
@@ -32,6 +37,7 @@ export default async function Page(props: {searchParams: Promise<{status?: strin
       uploads={uploads}
       initialStatus={initialStatus}
       stores={stores}
+      jobs={jobs ?? undefined}
     />
   );
 }

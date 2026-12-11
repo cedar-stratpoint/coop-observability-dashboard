@@ -19,6 +19,7 @@
 import type {EnrichedCustomer} from './crm-compute';
 import type {LazadaCustomer} from './lazada-types';
 import type {SpinLead} from './spin-leads-types';
+import {leadHandle} from './lead-handle';
 
 export type ContactSource = 'website' | 'booth' | 'lazada';
 
@@ -53,6 +54,8 @@ export type UnifiedContact = {
   names: string[];
   emails: string[];
   mobiles: string[];
+  /** RET-19: the original handle of a booth lead whose handle was fixed (the team's log may still sit under it). */
+  instagramAlts?: string[];
 };
 
 /**
@@ -89,6 +92,7 @@ type Incoming = {
   tier?: string | null;
   prize?: string | null;
   instagram?: string | null;
+  instagramAlt?: string | null;
   campaign?: string | null;
   pet?: string | null;
   lastSeen?: string | null;
@@ -137,11 +141,12 @@ export function mergeContacts(
       // A handle-only lead has no email or phone to merge on, so it stands alone;
       // the handle is at least something to show as its headline.
       // ponytail: handle isn't an identity key; add one if the same handle spins at several events.
-      name: l.instagram ? `@${l.instagram}` : null,
+      name: leadHandle(l) ? `@${leadHandle(l)}` : null,
       email: l.email,
       mobile: l.mobile,
       prize: l.prize,
-      instagram: l.instagram?.trim().replace(/^@/, '') || null,
+      instagram: leadHandle(l)?.trim().replace(/^@/, '') || null, // the handle in use (RET-19: a team fix wins over the original)
+      instagramAlt: l.instagramFixed && l.instagramFixed !== l.instagram ? l.instagram?.trim().replace(/^@/, '') || null : null,
       campaign: l.campaign,
       pet: l.pet,
       lastSeen: l.collectedAt,
@@ -236,6 +241,7 @@ export function mergeContacts(
       names: distinct(records.map((r) => r.name)),
       emails: distinct(records.map((r) => r.email)),
       mobiles: distinct(records.map((r) => r.mobile)),
+      instagramAlts: distinct(records.map((r) => r.instagramAlt)),
     });
   }
 

@@ -1,5 +1,7 @@
 'use client';
 
+import {clearStepNav, useStepNavTarget} from '@/components/analyst/step-pending';
+import {InventorySkeleton, OrdersSkeleton, OverviewSkeleton, RestockSkeleton, UploadsSkeleton} from '@/components/analyst/skeletons';
 import {useEffect, useState} from 'react';
 import Link from 'next/link';
 import {usePathname, useSearchParams} from 'next/navigation';
@@ -13,6 +15,7 @@ import {ViewSwitcher} from './company-switcher';
 import {EnvStrip, EnvSwitcher} from './env-switcher';
 import {UploadQueueProvider} from './upload-queue';
 import {UploadQueueIndicator} from './upload-queue-indicator';
+import {ScanReadingProvider, ScanReadingDock} from './scan-reading';
 import {BrandMark} from './brand-mark';
 import {brandFor} from '@/src/brands';
 import {shouldRedirectFromZoomy} from '@/src/company-nav';
@@ -70,10 +73,16 @@ export function DashboardShell({
   digests,
   user,
   nav,
+  serverUpload = false,
+  endMoments = false,
   children,
 }: {
   digests: DigestArchiveRow[];
   usingMock?: boolean;
+  /** The active company is on the server-driven scan-upload path (P2). Computed server-side. */
+  serverUpload?: boolean;
+  /** Peak-end plan (GOLDLINE_END_MOMENTS_COMPANIES): "(Ready)" tab title and opt-in notice when a scan finishes reading. */
+  endMoments?: boolean;
   user?: {name?: string | null; email?: string | null; image?: string | null};
   /** Tenant chrome: active company + companies to switch between. Absent = the
    *  single-tenant (Zoomy) path, which renders exactly as before. */
@@ -88,6 +97,11 @@ export function DashboardShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname() || '/';
+  // A step in the stock strip was clicked: show where it's going at once (Dec 10), until the page lands.
+  const stepTarget = useStepNavTarget();
+  useEffect(() => {
+    clearStepNav();
+  }, [pathname]);
   const [accountOpen, setAccountOpen] = useState(false);
   // Mobile "More" sheet (below md). Deterministic false default → matches SSR, so
   // desktop hydration is unaffected (mirrors the navExpanded pattern below).
@@ -116,14 +130,11 @@ export function DashboardShell({
   const current = digests.find((d) => d.window_from === currentWeek) ?? digests[0];
   const currentRange = current ? fmtRange(current.window_from, current.window_to, current.digest.window.label) : '';
   // Dates picked on the Sales page (any span, or all time): the switcher says so instead of naming one week.
-  // With no week, dates or span in the link, Sales opens on All time (app/page.tsx), so that counts as range mode too.
-  const noPeriod = !searchParams.get('week') && !searchParams.get('from') && !searchParams.get('to') && !searchParams.get('span');
-  const allTime = searchParams.get('span') === 'all' || noPeriod;
-  const rangeMode = pathname === '/' && Boolean(searchParams.get('channel')) && (allTime || Boolean(searchParams.get('from') && searchParams.get('to')));
-  const periodLabel = rangeMode ? (allTime ? 'All time' : 'Custom span') : currentRange;
+  const rangeMode = pathname === '/' && Boolean(searchParams.get('channel')) && (searchParams.get('span') === 'all' || Boolean(searchParams.get('from') && searchParams.get('to')));
+  const periodLabel = rangeMode ? (searchParams.get('span') === 'all' ? 'All time' : 'Custom span') : currentRange;
   // What the chat says it is answering about: the picked span (not the selected week) while dates are picked.
   const spanBounds = {firstDay: firstDigestDay(digests) ?? phDay(Date.now()), todayDay: phDay(Date.now())};
-  const scopeLabel = rangeMode ? spanScopeLabel({from: searchParams.get('from') ?? undefined, to: searchParams.get('to') ?? undefined, span: allTime ? 'all' : searchParams.get('span') ?? undefined}, spanBounds) ?? currentRange : currentRange;
+  const scopeLabel = rangeMode ? spanScopeLabel({from: searchParams.get('from') ?? undefined, to: searchParams.get('to') ?? undefined, span: searchParams.get('span') ?? undefined}, spanBounds) ?? currentRange : currentRange;
 
   // The reporting-period picker only makes sense in period-scoped analytics views —
   // hide it on the home brief ("/" with no channel), Settings, Business Health
@@ -222,7 +233,7 @@ export function DashboardShell({
   const skuLinksTab: NavItem = {href: '/stock/skus', label: 'SKU linking', icon: Link2};
   const actionsTab: NavItem = {href: '/action-feed', label: 'Actions', icon: ListChecks};
   const flagsTab: NavItem = {href: '/flags', label: 'Flags', icon: Flag};
-  const auditTab: NavItem = {href: '/stock/audit', label: 'Audit', icon: ClipboardCheck};
+  const auditTab: NavItem = {href: '/stock/audit', label: 'Reconcile', icon: ClipboardCheck};
   const basTab: NavItem = {href: '/bas', label: 'BAs', icon: Contact};
   const healthTab: NavItem = {href: '/store-health', label: 'Health', icon: HeartPulse};
   const usersTab: NavItem = {href: '/admin/users', label: 'Users & Roles', icon: Users};
@@ -240,9 +251,20 @@ export function DashboardShell({
     ? FLAT_TABS
     : isCoopAdminView
       ? [usersTab, healthReportTab, ...(multiView ? [settingsTab] : [])]
-      : [overviewTab, uploadsTab, stockTab, restockTab, ordersTab, skuLinksTab, basTab];
+      : [];
+  // Company view (owner decision, Nov 29): grouped by the daily loop. WORK is the scan to
+  // inventory to restock loop, CHECK is the forecast and insights pages (Flags, Reconcile, and
+  // SKU linking since Dec 1: it feeds Reconcile and carries a to-do count); the setup and rarer
+  // pages sit under More. Section labels in the expanded rail, dividers collapsed.
+  const companySections: Array<{label: string | null; items: NavItem[]}> = isCompanyView
+    ? [
+        {label: null, items: [overviewTab]},
+        {label: 'Work', items: [uploadsTab, stockTab, restockTab, ordersTab]},
+        {label: 'Check', items: [flagsTab, auditTab, skuLinksTab]},
+      ]
+    : [];
   // The less-used company tabs, collapsed under a single "More" disclosure in the rail.
-  const moreTabs: NavItem[] = isCompanyView ? [storesTab, auditTab, flagsTab, actionsTab, healthTab] : [];
+  const moreTabs: NavItem[] = isCompanyView ? [basTab, storesTab, actionsTab, healthTab] : [];
   // Settings sits below the More group (pinned to the bottom) for the company view; Zoomy
   // and the Coop Admin console keep it inside flatTabs as before.
   const moreTail: NavItem[] = isCompanyView && multiView ? [settingsTab] : [];
@@ -268,10 +290,10 @@ export function DashboardShell({
           {href: '/admin/users', label: 'Users', icon: Users, active: leafActive('/admin/users', pathname, channel)},
         ]
       : [
-          {href: '/overview', label: 'Overview', icon: BarChart3, active: leafActive('/overview', pathname, channel)},
           {href: '/uploads', label: 'Uploads', icon: Upload, active: leafActive('/uploads', pathname, channel)},
           {href: '/stock', label: 'Inventory', icon: Package, active: leafActive('/stock', pathname, channel)},
-          {href: '/stock/restock', label: 'Restock', icon: CalendarRange, active: leafActive('/stock/restock', pathname, channel)},
+          {href: '/flags', label: 'Flags', icon: Flag, active: leafActive('/flags', pathname, channel)},
+          {href: '/stock/audit', label: 'Reconcile', icon: ClipboardCheck, active: leafActive('/stock/audit', pathname, channel)},
         ];
   const moreItems: NavItem[] = isZoomy
     ? [
@@ -287,14 +309,113 @@ export function DashboardShell({
       ]
     : isCoopAdminView
       ? [healthReportTab, ...(multiView ? [settingsTab] : [])]
-      : [ordersTab, skuLinksTab, basTab, storesTab, auditTab, flagsTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
+      : [skuLinksTab, overviewTab, restockTab, ordersTab, basTab, storesTab, actionsTab, healthTab, ...(multiView ? [settingsTab] : [])];
   const moreActive = moreItems.some((i) => leafActive(i.href, pathname, channel));
+
+
+  // Live counts beside Uploads and Flags (company view): fetched after the page shows, refreshed
+  // on navigation, so they never hold a page up.
+  const [badges, setBadges] = useState<{uploads: number; flagsOpen: number; flagsNeeds: number; skus?: number; writtenIn?: number; unlinkedUnits?: number; stock?: {toDecide: number; decideStores: number; toRecord: number}} | null>(null);
+  useEffect(() => {
+    if (!isCompanyView) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      fetch('/api/goldline/nav-badges', {cache: 'no-store'})
+        .then((r) => (r.ok ? r.json() : null))
+        .then((b) => {
+          if (live && b) setBadges(b);
+        })
+        .catch(() => {});
+    }, 400);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [isCompanyView, pathname, nav?.companyId]);
+  type BadgeTone = 'crit' | 'warn' | 'blue' | 'neutral';
+  const badgeFor = (href: string): {n: number; tone: BadgeTone; title: string} | null => {
+    if (!badges) return null;
+    if (href === '/uploads' && badges.uploads > 0) return {n: badges.uploads, tone: 'neutral', title: `${badges.uploads} ${badges.uploads === 1 ? 'page' : 'pages'} to review`};
+    if (href === '/flags' && badges.flagsOpen > 0)
+      return {n: badges.flagsOpen, tone: badges.flagsNeeds > 0 ? 'crit' : 'neutral', title: `${badges.flagsOpen} open ${badges.flagsOpen === 1 ? 'flag' : 'flags'}${badges.flagsNeeds ? `, ${badges.flagsNeeds} need you` : ''}`};
+    // SKU linking (owner decision, Dec 1): amber, since unlinked SKUs skew Reconcile and Restock
+    // but never block a commit (red stays for that).
+    const skus = badges.skus ?? 0;
+    const written = badges.writtenIn ?? 0;
+    if (href === '/stock/skus' && skus + written > 0) {
+      const parts = [skus ? `${skus.toLocaleString('en-US')} Watsons ${skus === 1 ? 'SKU' : 'SKUs'}` : '', written ? `${written} written-in ${written === 1 ? 'product' : 'products'}` : ''].filter(Boolean).join(' and ');
+      const units = badges.unlinkedUnits ? `. ${badges.unlinkedUnits.toLocaleString('en-US')} units they sold aren’t counted yet` : '';
+      return {n: skus + written, tone: 'warn', title: `${parts} to link${units}`};
+    }
+    // Stock (Dec 9 first-glance plan): Restock's suggested lines waiting for a decision (blue, a
+    // queue to work through) and Orders' deliveries that arrived and aren't recorded (amber).
+    const st = badges.stock;
+    if (href === '/stock/restock' && st && st.toDecide > 0)
+      return {n: st.toDecide, tone: 'blue', title: `${st.toDecide.toLocaleString('en-US')} suggested ${st.toDecide === 1 ? 'line' : 'lines'} to decide${st.decideStores > 1 ? ` across ${st.decideStores} stores` : ''}`};
+    if (href === '/stock/orders' && st && st.toRecord > 0)
+      return {n: st.toRecord, tone: 'warn', title: `${st.toRecord} ${st.toRecord === 1 ? 'delivery has' : 'deliveries have'} arrived and ${st.toRecord === 1 ? 'isn’t' : 'aren’t'} recorded yet`};
+    return null;
+  };
+  /** A filled count on an icon (collapsed rail, phone): solid status colour, or quiet ink. */
+  const solidStyle = (tone: BadgeTone) =>
+    tone === 'crit' ? {color: 'white', background: 'var(--status-crit)'} : tone === 'warn' ? {color: 'var(--background)', background: 'var(--status-warn)'} : tone === 'blue' ? {color: 'var(--background)', background: 'var(--sheet-2)'} : undefined;
+  const badgeText = (n: number) => (n > 99 ? '99+' : String(n));
+  // The collapsed rail and the phone bar have room for one or two characters on the icon.
+  const badgeShort = (n: number) => (n > 9 ? '9+' : String(n));
+  const toneVar = (tone: Exclude<BadgeTone, 'neutral'>) => (tone === 'blue' ? 'var(--sheet-2)' : `var(--status-${tone})`);
+  const badgeStyle = (tone: BadgeTone) =>
+    tone === 'neutral' ? undefined : {color: toneVar(tone), background: `color-mix(in oklab, ${toneVar(tone)} 14%, transparent)`};
+  /** One rail link: icon, label when expanded, the accent rail when active, and its live count. */
+  const renderTab = (t: NavItem) => {
+    const active = leafActive(t.href, pathname, channel);
+    const badge = badgeFor(t.href);
+    return (
+      <Link
+        key={t.href}
+        href={withWeek(t.href)}
+        title={navExpanded ? badge?.title : badge ? `${t.label} · ${badge.title}` : t.label}
+        aria-label={badge ? `${t.label}, ${badge.title}` : t.label}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'relative flex h-10 items-center rounded-xl transition-colors',
+          navExpanded ? 'w-full gap-3 px-3' : 'size-10 justify-center',
+          active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground',
+        )}
+      >
+        {active && <span className="absolute -left-3 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />}
+        <t.icon className="size-[18px] shrink-0" />
+        {navExpanded && <span className="truncate text-[13px] font-medium">{t.label}</span>}
+        {badge &&
+          (navExpanded ? (
+            <span
+              aria-hidden
+              className={cn('ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums', badge.tone === 'neutral' && 'bg-muted text-muted-foreground')}
+              style={badgeStyle(badge.tone)}
+            >
+              {badgeText(badge.n)}
+            </span>
+          ) : (
+            <span
+              aria-hidden
+              className={cn('absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-sidebar', badge.tone === 'neutral' && 'bg-foreground/80 text-background')}
+              style={solidStyle(badge.tone)}
+            >
+              {badgeShort(badge.n)}
+            </span>
+          ))}
+      </Link>
+    );
+  };
 
   return (
     <PlaybookProvider>
     {/* Upload queue lives in the shell so uploads keep running across in-app navigation. */}
-    <UploadQueueProvider company={nav?.companyId ?? null}>
+    <UploadQueueProvider company={nav?.companyId ?? null} serverUpload={serverUpload}>
+    {/* Refresh-surviving "still reading" awareness: polls DB state so the dock (here) and the
+        Uploads-page card reappear after a refresh while the server reads a scan. */}
+    <ScanReadingProvider company={nav?.companyId ?? null} serverUpload={serverUpload} endMoments={endMoments}>
     <UploadQueueIndicator />
+    <ScanReadingDock />
     <CoopChatProvider scopeLabel={scopeLabel || undefined} enabled={isZoomy}>
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       {/* ── Top bar ─────────────────────────────────────────────────────────── */}
@@ -620,34 +741,25 @@ export function DashboardShell({
             </div>
           ))}
 
-          {flatTabs.map((t) => {
-            const active = leafActive(t.href, pathname, channel);
-            return (
-              <Link
-                key={t.href}
-                href={withWeek(t.href)}
-                title={navExpanded ? undefined : t.label}
-                aria-label={t.label}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'relative flex h-10 items-center rounded-xl transition-colors',
-                  navExpanded ? 'w-full gap-3 px-3' : 'size-10 justify-center',
-                  active
-                    ? 'bg-primary/10 text-primary'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground',
-                )}
-              >
-                {active && <span className="absolute -left-3 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />}
-                <t.icon className="size-[18px] shrink-0" />
-                {navExpanded && <span className="truncate text-[13px] font-medium">{t.label}</span>}
-              </Link>
-            );
-          })}
+          {flatTabs.map((t) => renderTab(t))}
+
+          {companySections.map((sec) => (
+            <div key={sec.label ?? 'top'} className={cn('flex flex-col gap-1', navExpanded ? 'items-stretch' : 'items-center')}>
+              {sec.label &&
+                (navExpanded ? (
+                  <p className="px-3 pt-3 pb-0.5 text-[10.5px] font-semibold tracking-[0.08em] text-muted-foreground/70 uppercase">{sec.label}</p>
+                ) : (
+                  <span aria-hidden className="my-1.5 h-px w-6 bg-sidebar-border" />
+                ))}
+              {sec.items.map((t) => renderTab(t))}
+            </div>
+          ))}
 
           {/* "More" group — the less-used company tabs behind one disclosure (Hick's Law).
               Expanded rail: an accordion. Collapsed rail: an icon that opens a flyout, the
               same pattern as Zoomy's Overview group. Nav is frequent, so no entrance motion —
               only the chevron rotates and colors transition. */}
+          {moreTabs.length > 0 && isCompanyView && (navExpanded ? <span aria-hidden className="mx-3 mt-2 mb-1 h-px bg-sidebar-border" /> : <span aria-hidden className="my-1.5 h-px w-6 bg-sidebar-border" />)}
           {moreTabs.length > 0 && (navExpanded ? (
             <div className="flex flex-col">
               <button
@@ -742,28 +854,12 @@ export function DashboardShell({
             </div>
           ))}
 
-          {/* Settings, pinned below the More group for the company view. */}
-          {moreTail.map((t) => {
-            const active = leafActive(t.href, pathname, channel);
-            return (
-              <Link
-                key={t.href}
-                href={withWeek(t.href)}
-                title={navExpanded ? undefined : t.label}
-                aria-label={t.label}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'relative flex h-10 items-center rounded-xl transition-colors',
-                  navExpanded ? 'w-full gap-3 px-3' : 'size-10 justify-center',
-                  active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground',
-                )}
-              >
-                {active && <span className="absolute -left-3 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />}
-                <t.icon className="size-[18px] shrink-0" />
-                {navExpanded && <span className="truncate text-[13px] font-medium">{t.label}</span>}
-              </Link>
-            );
-          })}
+          {/* Settings, pinned to the bottom of the rail for the company view. */}
+          {moreTail.length > 0 && (
+            <div className={cn('mt-auto flex flex-col gap-1 border-t border-sidebar-border pt-3', navExpanded ? 'items-stretch' : 'items-center')}>
+              {moreTail.map((t) => renderTab(t))}
+            </div>
+          )}
 
           {/* Expand / collapse toggle — straddles the rail's right edge, vertically centered. */}
           <button
@@ -781,7 +877,7 @@ export function DashboardShell({
             from becoming a scroll container, so position:sticky inside pages pins to the
             viewport (review scan, commit bars, Health header). */}
         <main id="coop-scroll" className="coop-app-in min-w-0 flex-1 overflow-x-clip max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]">
-          {children}
+          {stepTarget && stepTarget !== pathname ? <StepSkeleton path={stepTarget} /> : children}
         </main>
       </div>
 
@@ -804,7 +900,18 @@ export function DashboardShell({
               t.active ? 'text-primary' : 'text-muted-foreground',
             )}
           >
-            <t.icon className="size-[26px]" strokeWidth={2} />
+            <span className="relative">
+              <t.icon className="size-[26px]" strokeWidth={2} />
+              {badgeFor(t.href) && (
+                <span
+                  aria-hidden
+                  className={cn('absolute -top-1 -right-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-card', badgeFor(t.href)!.tone === 'neutral' && 'bg-foreground/80 text-background')}
+                  style={solidStyle(badgeFor(t.href)!.tone)}
+                >
+                  {badgeShort(badgeFor(t.href)!.n)}
+                </span>
+              )}
+            </span>
             <span>{t.label}</span>
           </Link>
         ))}
@@ -818,7 +925,11 @@ export function DashboardShell({
             moreActive ? 'text-primary' : 'text-muted-foreground',
           )}
         >
-          <Menu className="size-[26px]" strokeWidth={2} />
+          <span className="relative">
+            <Menu className="size-[26px]" strokeWidth={2} />
+            {/* Something under More waits for a person (SKU linking): a dot, the count is inside. */}
+            {moreItems.some((i) => badgeFor(i.href)) && <span aria-hidden className="absolute -top-0.5 -right-1 size-2.5 rounded-full ring-2 ring-card" style={{background: 'var(--status-warn)'}} />}
+          </span>
           <span>More</span>
         </button>
       </nav>
@@ -856,13 +967,21 @@ export function DashboardShell({
                   key={item.label}
                   href={withWeek(item.href)}
                   onClick={() => setMobileNavOpen(false)}
+                  aria-label={badgeFor(item.href) ? `${item.label}, ${badgeFor(item.href)!.title}` : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex flex-col items-center gap-1.5 rounded-xl px-2 py-3 text-center text-[11px] font-medium leading-tight transition-colors active:scale-95',
                     active ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted',
                   )}
                 >
-                  <item.icon className="size-5 shrink-0" />
+                  <span className="relative">
+                    <item.icon className="size-5 shrink-0" />
+                    {badgeFor(item.href) && (
+                      <span aria-hidden className="absolute -top-1.5 -right-3 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9.5px] font-bold tabular-nums ring-2 ring-popover" style={solidStyle(badgeFor(item.href)!.tone)}>
+                        {badgeShort(badgeFor(item.href)!.n)}
+                      </span>
+                    )}
+                  </span>
                   <span>{item.label}</span>
                 </Link>
               );
@@ -931,7 +1050,18 @@ export function DashboardShell({
       </div>
     )}
     </CoopChatProvider>
+    </ScanReadingProvider>
     </UploadQueueProvider>
     </PlaybookProvider>
   );
+}
+
+/** The page a step opens, as its own loading skeleton (the same one its loading.tsx shows). */
+function StepSkeleton({path}: {path: string}) {
+  if (path === '/uploads') return <UploadsSkeleton />;
+  if (path === '/stock') return <InventorySkeleton />;
+  if (path === '/stock/restock') return <RestockSkeleton />;
+  if (path === '/stock/orders') return <OrdersSkeleton />;
+  if (path === '/overview') return <OverviewSkeleton />;
+  return null;
 }

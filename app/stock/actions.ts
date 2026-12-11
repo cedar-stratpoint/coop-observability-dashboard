@@ -12,18 +12,16 @@ import type {Decision} from '@/src/goldline-restock';
 import {makePurchaseOrders, PoError, receivePoLines, setPoModule} from '@/src/goldline-po-writes';
 import {poLineStores, poStore} from '@/src/goldline-po-data';
 import {runChecks} from '@/src/goldline-checks-data';
+import {activatePoForm, discardPoFormDraft, PoFormError, setPoFormItem} from '@/src/goldline-po-form-data';
 import {
   cancelShipment,
   existingItems,
-  existingLines,
   existingStores,
   recordShipment,
   saveForecastSettings,
-  saveSupplySettings,
   setHidden,
   setRetired,
   setPrice,
-  setWarehouseStock,
   shipmentStore,
   SupplyError,
 } from '@/src/goldline-supply-writes';
@@ -31,7 +29,7 @@ import {
 // Server actions behind the Goldline Inventory board's controls. Each re-derives the
 // tenant context server-side, re-checks write capability and store scope, validates
 // input, then writes. A store-scoped role can only touch its own stores, and can't
-// change company-wide settings (defaults, production lead times, warehouse, catalog).
+// change company-wide settings (defaults, catalog).
 
 export type ActionResult<T = object> = ({ok: true} & T) | {ok: false; error: string};
 
@@ -53,11 +51,12 @@ const intIn = (v: unknown, min: number, max: number) => (Number.isInteger(v) && 
 /** Expire the cached reference data this write changed (next load is fresh), then the pages. */
 function refresh(companyId: string, changed: Array<'catalog' | 'supply' | 'forecast'>) {
   for (const c of changed) revalidateTag(glTags[c](companyId), {expire: 0});
+  revalidateTag(glTags.stock(companyId), {expire: 0}); // the step strip, drawer and Needs you counts
   revalidatePath('/stock', 'layout');
   revalidatePath('/action-feed');
 }
 
-export async function recordShipmentAction(input: {company: string | null; store: string; item: string; qty: number}): Promise<ActionResult<{arrivesOn: string | null}>> {
+export async function recordShipmentAction(input: {company: string | null; store: string; item: string; qty: number}): Promise<ActionResult<{id: string; arrivesOn: string | null}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
   const qty = intIn(input.qty, 1, MAX_QTY);
@@ -67,12 +66,12 @@ export async function recordShipmentAction(input: {company: string | null; store
   try {
     const [items, stores] = await Promise.all([existingItems(e.companyId, [input.item]), existingStores(e.companyId, [input.store])]);
     if (!items.has(input.item) || !stores.has(input.store)) return {ok: false, error: 'That store or product isn’t in this company.'};
-    await recordShipment(e.companyId, input.store, input.item, qty, e.by, manilaDate());
+    const id = await recordShipment(e.companyId, input.store, input.item, qty, e.by, manilaDate());
     refresh(e.companyId, ['supply']);
-    return {ok: true, arrivesOn: null};
+    return {ok: true, id, arrivesOn: null};
   } catch (err) {
     if (err instanceof SupplyError && err.code === 'not_enough_stock') {
-      return {ok: false, error: `Only ${err.detail ?? 0} in the warehouse. Send ${err.detail ?? 0} or fewer, or update the warehouse stock first.`};
+      return {ok: false, error: 'Could not record that shipment. Please try again.'};
     }
     console.error('recordShipmentAction', err);
     return {ok: false, error: 'Could not record the shipment. Please try again.'};
@@ -92,6 +91,9 @@ export async function cancelShipmentAction(input: {company: string | null; id: s
     return {ok: true};
   } catch (err) {
     if (err instanceof SupplyError && err.code === 'not_in_transit') return {ok: false, error: 'That shipment was already cancelled.'};
+    if (err instanceof SupplyError && err.code === 'on_po') {
+      return {ok: false, error: 'That shipment is on a purchase order. Take it back on Restock with Undo, so it leaves the order too.'};
+    }
     if (err instanceof SupplyError && err.code === 'already_arrived') {
       return {ok: false, error: 'That shipment is due to have arrived. The store’s next count records it, so it can’t be cancelled.'};
     }
@@ -100,23 +102,6 @@ export async function cancelShipmentAction(input: {company: string | null; id: s
   }
 }
 
-export async function setWarehouseStockAction(input: {company: string | null; item: string; onHand: number}): Promise<ActionResult> {
-  const e = await editorContext(input.company);
-  if ('error' in e) return {ok: false, error: e.error as string};
-  if (e.ctx.storeScope) return {ok: false, error: 'Only company-wide roles can change warehouse stock.'};
-  const onHand = intIn(input.onHand, 0, 10_000_000);
-  if (onHand == null) return {ok: false, error: 'Enter a whole number, 0 or more.'};
-  if (!ITEM.test(input.item ?? '')) return {ok: false, error: 'Product not found.'};
-  try {
-    if (!(await existingItems(e.companyId, [input.item])).has(input.item)) return {ok: false, error: 'Product not found.'};
-    await setWarehouseStock(e.companyId, input.item, onHand, e.by);
-    refresh(e.companyId, ['supply']);
-    return {ok: true};
-  } catch (err) {
-    console.error('setWarehouseStockAction', err);
-    return {ok: false, error: 'Could not save the warehouse stock. Please try again.'};
-  }
-}
 
 export async function setPriceAction(input: {company: string | null; item: string; price: number}): Promise<ActionResult> {
   const e = await editorContext(input.company);
@@ -168,40 +153,6 @@ export async function setRetiredAction(input: {company: string | null; item: str
   }
 }
 
-export async function saveSupplySettingsAction(input: {
-  company: string | null;
-  defaults: {productionDays: number; transitDays: number} | null;
-  lines: Array<{line: string; days: number}>;
-  stores: Array<{store: string; days: number}>;
-}): Promise<ActionResult> {
-  const e = await editorContext(input.company);
-  if ('error' in e) return {ok: false, error: e.error as string};
-  const scoped = Boolean(e.ctx.storeScope);
-  if (scoped && (input.defaults || input.lines?.length)) return {ok: false, error: 'Only company-wide roles can change production times or defaults.'};
-  if (input.defaults && (intIn(input.defaults.productionDays, 0, 365) == null || intIn(input.defaults.transitDays, 0, 60) == null)) {
-    return {ok: false, error: 'Defaults: production 0 to 365 days, delivery 0 to 60 days.'};
-  }
-  const lines = (input.lines ?? []).slice(0, 500);
-  const stores = (input.stores ?? []).slice(0, 1000);
-  if (lines.some((l) => !l.line || l.line.length > 200 || intIn(l.days, 0, 365) == null)) return {ok: false, error: 'Production times must be 0 to 365 days.'};
-  if (stores.some((s) => !s.store || intIn(s.days, 0, 60) == null)) return {ok: false, error: 'Delivery times must be 0 to 60 days.'};
-  const out = outOfScopeStores(e.ctx.storeScope, stores.map((s) => s.store));
-  if (out.length) return {ok: false, error: `Store ${out[0]} is outside your access.`};
-  try {
-    const [knownStores, knownLines] = await Promise.all([existingStores(e.companyId, stores.map((s) => s.store)), existingLines(e.companyId, lines.map((l) => l.line))]);
-    if (stores.some((s) => !knownStores.has(s.store)) || lines.some((l) => !knownLines.has(l.line))) {
-      return {ok: false, error: 'A store or product line isn’t in this company. Reload and try again.'};
-    }
-    await saveSupplySettings(e.companyId, {defaults: input.defaults, lines, stores}, e.by);
-    refresh(e.companyId, ['supply']);
-    return {ok: true};
-  } catch (err) {
-    // Some tables may have saved before the failure — expire the cache so they show.
-    revalidateTag(glTags.supply(e.companyId), {expire: 0});
-    console.error('saveSupplySettingsAction', err);
-    return {ok: false, error: 'Could not save the settings. Please try again.'};
-  }
-}
 
 export async function saveForecastSettingsAction(input: {company: string | null; windowMonths: number; safetyMonths: number}): Promise<ActionResult> {
   const e = await editorContext(input.company);
@@ -230,10 +181,11 @@ const MAX_IDS = 2000;
 export async function makeRestockRunAction(input: {company: string | null; runDate: string}): Promise<ActionResult<{saved: number}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
-  if (e.ctx.storeScope) return {ok: false, error: 'Only company-wide roles can make a restock run (the warehouse serves every store).'};
+  if (e.ctx.storeScope) return {ok: false, error: 'Only company-wide roles can make a restock run (it covers every store).'};
   const runDate = ISO_DAY.test(input.runDate ?? '') && !Number.isNaN(Date.parse(input.runDate)) ? input.runDate : manilaDate();
   try {
     const {saved} = await makeRestockRun(e.companyId, runDate, e.by);
+    revalidateTag(glTags.stock(e.companyId), {expire: 0});
     revalidatePath('/stock/restock');
     return {ok: true, saved};
   } catch (err) {
@@ -245,10 +197,11 @@ export async function makeRestockRunAction(input: {company: string | null; runDa
 const DECIDE_ERROR: Record<RestockError['code'], string> = {
   remark_required: 'Add a remark that says why.',
   bad_qty: 'Enter how many units to send (0 or more).',
-  over_warehouse: 'That is more than the warehouse holds.',
+  over_warehouse: 'Could not save that number. Please try again.',
   edit_one: 'Edit one line at a time.',
   already_received: 'That line was already received at the store, so it can’t change. Clear its received qty on the purchase order first.',
   already_arrived: 'That line shipped and is due to have arrived, so it can’t be taken back. Record what was received on its purchase order instead.',
+  already_decided: 'Already decided, in another tab or by someone else. Refresh to see where it stands.',
   nothing_changed: 'Those lines can’t be decided (held, covered, or not in your stores). Refresh and try again.',
 };
 
@@ -271,7 +224,7 @@ export async function decideRecommendationsAction(input: {
   if (input.decision === 'edited' && qty == null) return {ok: false, error: DECIDE_ERROR.bad_qty};
   try {
     const changed = await decideRecommendations(e.companyId, e.ctx.storeScope ?? null, {ids, decision: input.decision, qty, remark: remark || null, by: e.by});
-    // Changing a line already on a PO cancels its shipment, which moves warehouse stock (F12).
+    // Changing a line already on a PO cancels its shipment (F12).
     refresh(e.companyId, ['supply']);
     return {ok: true, changed};
   } catch (err) {
@@ -285,7 +238,7 @@ export async function decideRecommendationsAction(input: {
 
 const PO_ERROR: Record<PoError['code'], string> = {
   run_not_found: 'That restock run is gone. Refresh and try again.',
-  not_enough_stock: 'The warehouse doesn’t hold enough for one of these lines. Nothing was shipped.',
+  not_enough_stock: 'Could not ship one of these lines. Nothing was shipped.',
   over_qty: 'Received can’t be more than was sent.',
   bad_date: 'Pick a received date between the day it was sent and today.',
   line_not_found: 'A line wasn’t found. Refresh and try again.',
@@ -294,7 +247,7 @@ const PO_ERROR: Record<PoError['code'], string> = {
 function poError(err: unknown, where: string, fallback: string): {ok: false; error: string} {
   if (err instanceof PoError) {
     if (err.code === 'not_enough_stock' && err.detail != null) {
-      return {ok: false, error: `The warehouse holds only ${err.detail} of one item, so nothing was shipped. Update the warehouse stock, or edit that line on the run.`};
+      return {ok: false, error: 'Could not ship one of these lines, so nothing was shipped. Please try again.'};
     }
     return {ok: false, error: PO_ERROR[err.code]};
   }
@@ -303,13 +256,22 @@ function poError(err: unknown, where: string, fallback: string): {ok: false; err
 }
 
 /** Put a run's approved lines on each store's purchase order (one per store per run) and ship them. */
-export async function makePurchaseOrdersAction(input: {company: string | null; runId: string}): Promise<ActionResult<{pos: number; lines: number}>> {
+export async function makePurchaseOrdersAction(input: {
+  company: string | null;
+  runId: string;
+  /** One store's order only (Dec 10: Ship view for a store). Narrowed to the role's stores. */
+  stores?: string[];
+}): Promise<ActionResult<{pos: number; lines: number; orders: Array<{id: string; number: string; storeCode: string}>}>> {
   const e = await editorContext(input.company);
   if ('error' in e) return {ok: false, error: e.error as string};
   if (!UUID.test(input.runId ?? '')) return {ok: false, error: PO_ERROR.run_not_found};
+  const roleScope = e.ctx.storeScope ?? null;
+  const asked = input.stores?.length ? input.stores.filter((s) => typeof s === 'string' && s.length > 0 && s.length < 40) : null;
+  const scope = asked ? (roleScope ? asked.filter((s) => roleScope.includes(s)) : asked) : roleScope;
+  if (scope && scope.length === 0) return {ok: false, error: 'That store is outside your access.'};
   try {
-    const out = await makePurchaseOrders(e.companyId, input.runId, e.ctx.storeScope ?? null, e.by, manilaDate());
-    refresh(e.companyId, ['supply']); // shipping takes stock out of the warehouse
+    const out = await makePurchaseOrders(e.companyId, input.runId, scope, e.by, manilaDate());
+    refresh(e.companyId, ['supply']);
     return {ok: true, ...out};
   } catch (err) {
     return poError(err, 'makePurchaseOrdersAction', 'Could not make the purchase orders. Please try again.');
@@ -371,5 +333,69 @@ export async function setPoModuleAction(input: {company: string | null; id: stri
   } catch (err) {
     console.error('setPoModuleAction', err);
     return {ok: false, error: 'Could not save the module. Please try again.'};
+  }
+}
+
+// ── The PO form (NICH-17, PO leg) ─────────────────────────────────────────────────────
+// Company-wide editors only: the PO form decides which products are active everywhere.
+
+const FORM_ID = /^[0-9a-f-]{36}$/i;
+
+async function poFormEditor(company: string | null) {
+  const e = await editorContext(company);
+  if ('error' in e) return {error: e.error as string} as const;
+  if (e.ctx.storeScope) return {error: 'Only company-wide roles can change the PO form.'} as const;
+  return e;
+}
+
+function refreshPoForm(companyId: string) {
+  revalidateTag(glTags.poForm(companyId), {expire: 0});
+  refresh(companyId, ['forecast']);
+  revalidatePath('/stock/po-form');
+  revalidatePath('/stock/audit', 'layout');
+}
+
+function poFormFail(where: string, err: unknown): {ok: false; error: string} {
+  if (err instanceof PoFormError) return {ok: false, error: err.message};
+  console.error(where, err);
+  return {ok: false, error: 'Could not update the PO form. Please try again.'};
+}
+
+export async function setPoFormItemAction(input: {company: string | null; form: string; item: string; on: boolean}): Promise<ActionResult> {
+  const e = await poFormEditor(input.company);
+  if ('error' in e) return {ok: false, error: e.error ?? 'Not authorized.'};
+  if (!FORM_ID.test(input.form ?? '') || !ITEM.test(input.item ?? '')) return {ok: false, error: 'Product not found.'};
+  try {
+    await setPoFormItem(e.companyId, input.form, input.item, Boolean(input.on));
+    refreshPoForm(e.companyId);
+    return {ok: true};
+  } catch (err) {
+    return poFormFail('setPoFormItemAction', err);
+  }
+}
+
+export async function activatePoFormAction(input: {company: string | null; form: string}): Promise<ActionResult> {
+  const e = await poFormEditor(input.company);
+  if ('error' in e) return {ok: false, error: e.error ?? 'Not authorized.'};
+  if (!FORM_ID.test(input.form ?? '')) return {ok: false, error: 'That PO form was not found.'};
+  try {
+    await activatePoForm(e.companyId, input.form, e.by);
+    refreshPoForm(e.companyId);
+    return {ok: true};
+  } catch (err) {
+    return poFormFail('activatePoFormAction', err);
+  }
+}
+
+export async function discardPoFormDraftAction(input: {company: string | null; form: string}): Promise<ActionResult> {
+  const e = await poFormEditor(input.company);
+  if ('error' in e) return {ok: false, error: e.error ?? 'Not authorized.'};
+  if (!FORM_ID.test(input.form ?? '')) return {ok: false, error: 'That PO form was not found.'};
+  try {
+    await discardPoFormDraft(e.companyId, input.form);
+    refreshPoForm(e.companyId);
+    return {ok: true};
+  } catch (err) {
+    return poFormFail('discardPoFormDraftAction', err);
   }
 }

@@ -104,7 +104,7 @@ apply_sql() {
 apply_explore() {
   local f out
   [ -n "${EXPLORE_PG_PASSWORD:-}" ] || die 'EXPLORE_PG_PASSWORD is not in .local-env'
-  for f in supabase/spin_wheel_leads.sql supabase/spin_wheel_leads_instagram.sql scripts/coop-explore-fixture.sql supabase/coop_chat_explore.sql supabase/coop_chat_explore_direct.sql supabase/coop_chat_default_views.sql scripts/coop-direct-fixture.sql; do
+  for f in supabase/spin_wheel_leads.sql supabase/spin_wheel_leads_instagram.sql supabase/spin_wheel_leads_fixes.sql scripts/coop-explore-fixture.sql supabase/coop_chat_explore.sql supabase/coop_chat_explore_direct.sql supabase/coop_chat_default_views.sql scripts/coop-direct-fixture.sql; do
     out="$(psql_pg -o /dev/null < "$ROOT/$f" 2>&1)" || { echo "$out" | grep -v '^NOTICE:' >&2; die "failed applying $f"; }
     echo "applied $f"
     # direct reads: say whether the event trigger and the cron guard were installed (the file never fails on either)

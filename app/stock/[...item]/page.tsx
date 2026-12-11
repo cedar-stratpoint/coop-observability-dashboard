@@ -34,6 +34,6 @@ export default async function Page(props: {params: Promise<{item: string[]}>; se
   const data = await getProductData(ctx.companyId, itemCode, ctx.storeScope ?? null);
   if (!data) notFound();
 
-  const view = productView(data.item, data.stores, requested);
+  const view = productView(data.item, data.stores, requested, new Date(), data.loadedMonths);
   return <GoldlineProductView data={view} />;
 }

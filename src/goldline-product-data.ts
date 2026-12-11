@@ -4,7 +4,8 @@ import {fetchAllRows} from './pos-fetch-paginate';
 import {salesUnits} from './goldline-sales-units';
 import {getGlCatalog, getGlStores} from './goldline-ref-data';
 import {addDays} from './goldline-movement';
-import type {ItemCount, ProductInfo, SalesRow, StoreInput} from './goldline-product';
+import {forecastMonths} from './goldline-forecast-data';
+import {addMonths, countCycles, countedSoldByMonth, monthCycleMath, type CycleMath, type ItemCount, type ProductInfo, type SalesRow, type StoreInput} from './goldline-product';
 
 export type {ProductInfo};
 
@@ -18,7 +19,22 @@ const HISTORY_DAYS = 470; // 3 real + 3 forecast months, plus the same months a 
 
 const db = nichidoDb;
 
-export type ProductData = {item: ProductInfo; stores: StoreInput[]};
+export type ProductData = {item: ProductInfo; stores: StoreInput[]; loadedMonths: string[]};
+
+/** Whole-month sales rows only: the same rule as Reconcile and the forecast (forecast_history). */
+const wholeMonth = (r: {period_start: string; period_end: string}) => {
+  if (r.period_start.slice(8, 10) !== '01' || r.period_start.slice(0, 7) !== r.period_end.slice(0, 7)) return false;
+  const [y, m] = r.period_start.slice(0, 7).split('-').map(Number);
+  return Number(r.period_end.slice(8, 10)) === new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+
+/** The last `n` months (YYYY-MM) whose whole Watsons file is in, from the cached month index. */
+async function loadedSalesMonths(companyId: string, today: Date, n = 15): Promise<string[]> {
+  const now = today.toISOString().slice(0, 7);
+  const months = Array.from({length: n}, (_, i) => `${addMonths(now, -i)}-01`);
+  const rows = await forecastMonths(companyId, months);
+  return rows.filter((r) => r.loaded).map((r) => String(r.month).slice(0, 7));
+}
 
 export async function getProductData(companyId: string, itemCode: string, storeScope?: string[] | null, today = new Date()): Promise<ProductData | null> {
   if (!nichidoConfigured()) return null;
@@ -54,7 +70,11 @@ export async function getProductData(companyId: string, itemCode: string, storeS
   if (!p && !counts.length) return null; // not this company's item
 
   const sku = p?.sku_code?.trim() || null;
-  const sales = sku ? await salesUnits(companyId, {fromEnd: since, skus: [sku], stores: storeScope}) : [];
+  const [salesAll, loadedMonths] = await Promise.all([
+    sku ? salesUnits(companyId, {fromEnd: since, skus: [sku], stores: storeScope}) : Promise.resolve([]),
+    loadedSalesMonths(companyId, today),
+  ]);
+  const sales = salesAll.filter(wholeMonth);
 
   const countsBy = new Map<string, ItemCount[]>();
   for (const r of counts) {
@@ -81,6 +101,7 @@ export async function getProductData(companyId: string, itemCode: string, storeS
       price: p?.unit_price == null ? null : Number(p.unit_price),
       bestseller: Boolean(p?.is_bestseller),
       skuLinked: Boolean(sku),
+      skuCode: sku,
     },
     stores: codes.map((storeCode) => ({
       storeCode,
@@ -89,5 +110,29 @@ export async function getProductData(companyId: string, itemCode: string, storeS
       sales: sku ? (salesBy.get(storeCode) ?? []) : null,
       storeLatestEnd: storeLatest.get(storeCode) ?? null,
     })),
+    loadedMonths,
   };
+}
+
+/** Reconcile's hover (Dec 9): what the counts say for one product at one store in a month,
+ *  with the stretches behind it. Reads that store's counts from two months before the month
+ *  to one after (the next count shows a delivery that wasn't shelved yet). */
+export type CountMath = {counted: number | null; math: CycleMath[]};
+
+export async function getCountMath(companyId: string, store: string, itemCode: string, month: string): Promise<CountMath> {
+  const from = `${addMonths(month, -2)}-01`;
+  const to = `${addMonths(month, 2)}-01`;
+  const {data, error} = await db()
+    .from('inventory') // pagination-ok: one item at one store over ~4 months (a handful of rows)
+    .select('item_code,period_start,period_end,stockroom,drawer,selling_area,delivery,ending_on_hand')
+    .eq('company_id', companyId)
+    .eq('store_code', store)
+    .eq('item_code', itemCode)
+    .gte('period_end', from)
+    .lt('period_end', to)
+    .order('period_end')
+    .limit(200);
+  if (error) throw new Error(`count math failed: ${error.message}`);
+  const counts = (data ?? []) as ItemCount[];
+  return {counted: countedSoldByMonth(counts).get(month) ?? null, math: monthCycleMath(countCycles(counts), month)};
 }
