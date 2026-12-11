@@ -115,6 +115,34 @@ function planLines(steps: StripStep[], a: Activity): StripLine[] {
   });
 }
 
+/**
+ * The part of line i that shows the moving pulse while the job works on it, as fractions of the line (owner 2026-12-11: "I imagined the
+ * green on the line moving while syncing"). A plan phase in progress: the slice of the item being worked on, [done / total, (done + 1) /
+ * total]. A line whose amount is not known yet: the whole line. Null when nothing is moving there (finished, not started, waiting on a
+ * person, failed). Motion only: the progressbar's numbers stay those of the finished items.
+ */
+export type PulseSlice = {from: number; to: number} | null;
+
+function pulseSlices(steps: StripStep[], lines: StripLine[], live: boolean): PulseSlice[] {
+  return lines.map((l, i): PulseSlice => {
+    if (!live) return null;
+    if (l.kind === 'indeterminate') return {from: 0, to: 1};
+    if (!l.bar || steps[i].state !== 'now' || l.bar.now >= l.bar.max) return null;
+    return {from: l.bar.now / l.bar.max, to: (l.bar.now + 1) / l.bar.max};
+  });
+}
+
+/** "2:41 PM" in Manila time, where the team works. */
+export const clockTime = (iso: string): string => new Date(iso).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
+
+/** The Sync items dialog's subtitle: the job's state and when it started (and finished): "Running · started 2:41 PM". */
+export function itemsSubtitle(s: ShopeeSyncStatus): string {
+  const job = s.currentJob ?? s.lastJob;
+  if (!job) return '';
+  const label = statusMeta(job, {isAdmin: s.isAdmin, workerOnline: s.workerOnline}).label;
+  return `${label} · started ${clockTime(job.createdAt)}${job.finishedAt && !s.currentJob ? `, finished ${clockTime(job.finishedAt)}` : ''}`;
+}
+
 export interface StripNotice {
   tone: Tone;
   title: string;
@@ -133,6 +161,8 @@ export interface StripModel {
   steps: StripStep[];
   /** steps.length − 1 connectors, line i joins step i and step i + 1. */
   lines: StripLine[];
+  /** Parallel to lines: where each line shows its moving pulse, or null. */
+  pulses: PulseSlice[];
   /** Plan jobs only: the one line under the stepper while it runs (warn tone once the item has had no update for 12 minutes). */
   activity: Activity['line'];
   /** Plan jobs only: every item, while the job runs and for 30 minutes after it ends; null otherwise. */
@@ -164,11 +194,15 @@ export function stripModel(s: ShopeeSyncStatus, now: Date): StripModel {
   const retry = !live && (s.lastJob?.status === 'failed' || s.lastJob?.status === 'expired');
   const ran = s.lastJob ? s.lastJob.finishedAt ?? s.lastJob.createdAt : null;
 
+  const lines = act ? planLines(steps, act) : oldLines(steps, live);
+  const working = live && s.currentJob?.status !== 'awaiting_verification' && s.currentJob?.status !== 'review';
+
   return {
     live,
     quiet: !live && !attention,
     steps,
-    lines: act ? planLines(steps, act) : oldLines(steps, live),
+    lines,
+    pulses: pulseSlices(steps, lines, working),
     activity: act && live ? act.line : null,
     items: act && recent ? act.items : null,
     end: act ? act.end : null,
