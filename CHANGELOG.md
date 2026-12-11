@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased
+## v1.47.0 — Sync strip shows what it is doing: Reports / Orders progress bars, activity line, item list (Dec 11)
 
 ### Shopee Sync strip: shows what the worker is doing, and the line is a progress bar (Dec 11)
 
