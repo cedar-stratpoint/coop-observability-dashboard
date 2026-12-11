@@ -80,6 +80,21 @@ describe('parseOrders', () => {
     await expect(parseOrders(await ordersFile([], {header: ['Order ID', 'Order Creation Date', 'Username (Buyer)']}))).rejects.toThrow(/"Product Subtotal"/);
     await expect(parseOrders(Buffer.from('not a workbook'))).rejects.toThrow(/not a Shopee My Orders/);
   });
+  it('a partial return (PROD 2026-12-11, Oct 19-25): only the refunded items leave Gross and units; the order still counts', async () => {
+    const o: FixtureOrder = {id: 'P1', created: '2026-11-01 10:00', lines: [{subtotal: 100, qty: 1}, {subtotal: 40, qty: 2, refund: 'Refund Completed'}], sellerVoucher: 10, serviceFee: 12};
+    const {days} = await parseOrders(await ordersFile([o]));
+    expect(days).toEqual([{day: '2026-11-01', orders: 1, cancelledOrders: 0, units: 1, gross: 100, vouchers: 10, serviceFee: 12, shipping: 0, net: 78, pendingFeeOrders: 0}]);
+  });
+  it('every item refunded: the order is left out, as a whole-order refund', async () => {
+    const o: FixtureOrder = {id: 'P2', created: '2026-11-01 10:00', lines: [{subtotal: 100, refund: 'Refund Completed'}, {subtotal: 40, refund: 'Return/Refund Completed'}], serviceFee: 12};
+    const {days} = await parseOrders(await ordersFile([o]));
+    expect(days[0]).toMatchObject({orders: 0, gross: 0, units: 0, serviceFee: 0});
+  });
+  it('an item whose return is still open (not completed) stays in', async () => {
+    const o: FixtureOrder = {id: 'P3', created: '2026-11-01 10:00', lines: [{subtotal: 100}, {subtotal: 40, refund: 'Return/Refund Requested'}], serviceFee: 12};
+    const {days} = await parseOrders(await ordersFile([o]));
+    expect(days[0]).toMatchObject({orders: 1, gross: 140, units: 2});
+  });
   it('rows of one order that disagree on an order-level column fail without echoing a value', async () => {
     const bad = await ordersFile([{id: 'X', created: '2026-11-01 10:00', lines: [{subtotal: 10}], serviceFee: 3}, {id: 'X', created: '2026-11-01 10:00', lines: [{subtotal: 10}], serviceFee: 4}]);
     const err = await parseOrders(bad).catch((e: Error) => e.message);

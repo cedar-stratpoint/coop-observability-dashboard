@@ -30,7 +30,8 @@ const LABEL: Record<Col, string> = {
   sellerVoucher: 'Seller Voucher', coinCashback: 'Coin Cashback Voucher Amount Sponsored by Seller', sellerBundle: 'Seller Bundle Discount', serviceFee: 'Service Fee',
   estShipping: 'Estimated Shipping Fee', shippingRebate: 'Shipping Rebate Estimate', buyerShipping: 'Buyer Paid Shipping Fee',
 };
-const ORDER_LEVEL = ['status', 'refund', 'created', 'sellerVoucher', 'coinCashback', 'sellerBundle', 'serviceFee', 'estShipping', 'shippingRebate', 'buyerShipping'] as const;
+// 'refund' is per ITEM, not per order: a partial return marks only the returned rows (PROD 2026-12-11, Oct 19-25 file rejected).
+const ORDER_LEVEL = ['status', 'created', 'sellerVoucher', 'coinCashback', 'sellerBundle', 'serviceFee', 'estShipping', 'shippingRebate', 'buyerShipping'] as const;
 type OrderCol = (typeof ORDER_LEVEL)[number];
 
 /** Header key with Shopee's "(PHP)" suffix dropped, so "Seller Voucher(PHP)" and "Seller Voucher" both match. */
@@ -47,7 +48,9 @@ export function classifyOrder(status: string, refund: string): OrderClass {
   return 'counted';
 }
 
-type Order = {cls: OrderClass; day: string; subtotalC: number; units: number; values: Record<OrderCol, string>};
+type Order = {cls: OrderClass; day: string; subtotalC: number; units: number; items: number; refundedItems: number; values: Record<OrderCol, string>};
+/** A row whose own Return / Refund Status says the refund is done: that item leaves Gross and units. */
+const itemRefunded = (refund: string): boolean => /complet|refunded/i.test(refund.trim());
 
 export async function parseOrders(bytes: Uint8Array | Buffer): Promise<ParsedOrders> {
   const wb = await loadWorkbook(bytes, 'Shopee My Orders');
@@ -77,14 +80,21 @@ export async function parseOrders(bytes: Uint8Array | Buffer): Promise<ParsedOrd
     if (seen) {
       const differs = ORDER_LEVEL.find((c) => seen.values[c] !== values[c]);
       if (differs) throw new Error(`My Orders: the rows of one order differ in "${LABEL[differs]}" (row ${line}), so the order cannot be counted once.`);
-      seen.subtotalC += cents(subtotal);
-      seen.units += qty;
-    } else orders.set(id, {cls: classifyOrder(values.status, values.refund), day, subtotalC: cents(subtotal), units: qty, values});
+    }
+    const o = seen ?? {cls: classifyOrder(values.status, ''), day, subtotalC: 0, units: 0, items: 0, refundedItems: 0, values};
+    if (!seen) orders.set(id, o);
+    o.items += 1;
+    if (itemRefunded(cell('refund'))) o.refundedItems += 1;
+    else {
+      o.subtotalC += cents(subtotal);
+      o.units += qty;
+    }
   });
 
   type Acc = {orders: number; cancelled: number; units: number; gross: number; vouchers: number; fee: number; shipping: number; pending: number};
   const byDay = new Map<string, Acc>();
   for (const o of orders.values()) {
+    if (o.cls === 'counted' && o.refundedItems === o.items) o.cls = 'excluded'; // every item refunded = a whole-order refund
     const d = byDay.get(o.day) ?? {orders: 0, cancelled: 0, units: 0, gross: 0, vouchers: 0, fee: 0, shipping: 0, pending: 0};
     byDay.set(o.day, d);
     if (o.cls === 'cancelled') d.cancelled += 1;
