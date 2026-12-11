@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased
+## v1.47.1 — Sync strip: the running line moves, Show items opens a dialog (Dec 11)
 
 ### Sync strip: the running line moves, and "Show items" opens a dialog (Dec 11)
 
