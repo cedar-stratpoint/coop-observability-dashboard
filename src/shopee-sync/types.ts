@@ -48,6 +48,6 @@ export interface Job {
   progress: Record<string, DayResult>;
   /** When the job last paused for a person to sign in to Shopee (null otherwise). Drives the 60-minute expiry. */
   awaitingSince: string | null;
-  /** The My Orders pieces ({from, to}, ≤ 30 days, oldest first), fixed at the first claim (src/shopee-sync/orders-periods.ts). Null/absent = not computed. */
+  /** The My Orders pieces ({from, to}, ≤ 7 days, oldest first), fixed at the first claim (src/shopee-sync/orders-periods.ts). Null/absent = not computed. */
   ordersPeriods?: {from: string; to: string}[] | null;
 }
