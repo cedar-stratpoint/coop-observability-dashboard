@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Shopee orders pieces by week, missing weeks retried (Dec 11)
+
+- **Decision:** My Orders pieces are now one week (`MAX_PIECE_DAYS` 30 → 7, owner: "split by weeks"), and a Sync asks for the last
+  two weeks plus every week (up to 180 days back) that still has a day no accepted My Orders import covers. The claim reads the
+  covered days (`ordersCoveredDays()`, union of accepted `orders` `import_runs` periods) instead of a yes/no "any orders data".
+- **Why:** the first PROD Sync (2026-12-11) failed two pieces, Oct 4–Nov 2 (the 11.11 month was too big and timed out) and
+  Dec 3–10. Because orders data then existed, every later Sync asked only for the last 14 days, so those gaps would never be
+  retried. Weeks keep each export small, and a failed week comes back on the next Sync until it is covered.
+- `src/shopee-sync/orders-periods.ts` (`ordersPeriodsFor(job, {coveredDays, earliestShopeeDay})`), `src/shopee-sync/api.ts`,
+  `src/shopee-import/store-supabase.ts`. The worker gate (`isOrdersPiece`) and the stored `orders_periods` are unchanged.
+
 ## v1.46.0 — Shopee Gross and Net from My Orders on every Sync (Dec 11)
 
 Plan `knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md` (owner GO, "ok go, i want to finish it all"). Dashboard half; the
