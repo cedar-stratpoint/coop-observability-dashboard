@@ -26,7 +26,7 @@ export interface FixtureOrder {
   /** 'YYYY-MM-DD HH:mm', PH time, as the export writes it. */
   created: string;
   /** Each product row: its Product Subtotal and Quantity. */
-  lines: {subtotal: number; qty?: number}[];
+  lines: {subtotal: number; qty?: number; refund?: string}[];
   sellerVoucher?: number;
   coinCashback?: number;
   sellerBundle?: number;
@@ -48,7 +48,7 @@ export async function ordersFile(orders: FixtureOrder[], opts: {header?: string[
   for (const o of orders) {
     for (const [i, l] of o.lines.entries()) {
       const v: Record<string, string> = {
-        'Order ID': o.id, 'Order Status': o.status ?? 'Completed', 'Return / Refund Status': o.refund ?? '', 'Order Creation Date': o.created,
+        'Order ID': o.id, 'Order Status': o.status ?? 'Completed', 'Return / Refund Status': l.refund ?? o.refund ?? '', 'Order Creation Date': o.created,
         'Product Name': `Fake treat ${i + 1}`, 'Deal Price': txt(l.subtotal), Quantity: txt(l.qty ?? 1), 'Product Subtotal': txt(l.subtotal),
         'Seller Voucher(PHP)': txt(o.sellerVoucher ?? 0), 'Coin Cashback Voucher Amount Sponsored by Seller': txt(o.coinCashback ?? 0), 'Seller Bundle Discount(PHP)': txt(o.sellerBundle ?? 0),
         'Service Fee': txt(o.serviceFee ?? 0), 'Estimated Shipping Fee': txt(o.estShipping ?? 0), 'Shipping Rebate Estimate': txt(o.shippingRebate ?? 0),

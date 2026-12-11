@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Shopee My Orders: a partial return no longer rejects the whole file (Dec 11)
+
+The week Oct 19–25 kept failing on Sync with "file failed checks": one order had two items and only one was returned, so the rows of that order
+had different "Return / Refund Status" values and the reader refused the file. Return / Refund Status is now read per item. A refunded item
+leaves Gross and units, and the order still counts. If every item is refunded, the order is left out, as before. Vouchers, Service Fee and shipping stay
+order-level. The real Oct 19–25 file now reads: 31 orders, Gross ₱15,853, Net ₱13,169. November is unchanged (₱111,391 / ₱94,624).
 ## v1.47.1 — Sync strip: the running line moves, Show items opens a dialog (Dec 11)
 
 ### Sync strip: the running line moves, and "Show items" opens a dialog (Dec 11)
