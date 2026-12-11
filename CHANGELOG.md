@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Shopee Gross and Net from My Orders on every Sync (2026-12-10)
+## v1.46.0 — Shopee Gross and Net from My Orders on every Sync (Dec 11)
 
 Plan `knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md` (owner GO, "ok go, i want to finish it all"). Dashboard half; the
 worker's export step ships separately.
