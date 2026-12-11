@@ -23,7 +23,30 @@ export interface ParsedSalesOverview {
   days: DayFigures[];
 }
 
-export type ReportType = 'sales_overview' | 'product_overview' | 'traffic' | 'sku_detail' | 'ads';
+export type ReportType = 'sales_overview' | 'product_overview' | 'traffic' | 'sku_detail' | 'ads' | 'orders';
+
+/**
+ * One PH day of a Shopee "My Orders" export (plan 2026-12-10-shopee-net-on-sync-plan.md), money in pesos. Counted orders = every order except
+ * Cancelled, Unpaid and a completed return/refund. Gross = Σ Product Subtotal; vouchers = Zoomy-funded (seller voucher + coin cashback by seller +
+ * seller bundle discount); serviceFee = Shopee's Service Fee; shipping = what Zoomy pays (per order, max 0); net = gross − the three.
+ * `pendingFeeOrders`: counted orders whose Service Fee was blank or "-" (taken as 0, so Net will drop when Shopee fills it).
+ */
+export interface OrderDay {
+  day: string;
+  orders: number;
+  cancelledOrders: number;
+  units: number;
+  gross: number;
+  vouchers: number;
+  serviceFee: number;
+  shipping: number;
+  net: number;
+  pendingFeeOrders: number;
+}
+export interface ParsedOrders {
+  /** Every day that has at least one order row (any status), oldest first; days with no order are not here. */
+  days: OrderDay[];
+}
 
 export interface GateFailure {
   code: string;

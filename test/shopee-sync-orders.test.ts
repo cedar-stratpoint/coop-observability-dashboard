@@ -1,0 +1,184 @@
+// The My Orders part of the worker contract (plan knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md, contract items 1, 2, 4, 5):
+// pieces fixed at the first claim, the `orders` wire field, the import gate, the import cap, progress keys and the Done note.
+import {beforeEach, describe, expect, it} from 'vitest';
+import {handleClaim, handleProgress, type SyncApiDeps} from '../src/shopee-sync/api';
+import {ordersFailedNote, statusMeta} from '../src/shopee-sync/card-model';
+import {ordersPeriodsFor, splitPeriods} from '../src/shopee-sync/orders-periods';
+import {requestSync, type SyncDeps} from '../src/shopee-sync/service';
+import {workerAuthFor} from '../src/shopee-sync/worker-auth';
+import {handleApply, handlePlan} from '../src/shopee-import/api';
+import type {SyncJobView} from '../src/shopee-sync/status';
+import {FakeSyncStore} from './support/shopee-sync-fake-store';
+import {FakeStore} from './support/shopee-fake-store';
+import {exactReports} from './support/shopee-sync-reports';
+import {ordersFile} from './support/shopee-orders-fixture';
+
+describe('ordersPeriodsFor (contract item 2)', () => {
+  const job = (createdAt: string, days: string[]) => ({createdAt, days});
+  it('splits into pieces of at most 30 days, oldest first', () => {
+    expect(splitPeriods('2026-11-01', '2026-12-09')).toEqual([{from: '2026-11-01', to: '2026-11-30'}, {from: '2026-12-01', to: '2026-12-09'}]);
+    expect(splitPeriods('2026-12-01', '2026-12-01')).toEqual([{from: '2026-12-01', to: '2026-12-01'}]);
+  });
+  it('to = the day before createdAt in Manila (00:30 PH on Dec 10 is still Dec 10 there)', () => {
+    const p = ordersPeriodsFor(job('2026-12-09T16:30:00Z', ['2026-12-09']), {hasOrdersData: true, earliestShopeeDay: '2026-01-01'});
+    expect(p).toEqual([{from: '2026-11-26', to: '2026-12-09'}]);
+  });
+  it('with orders data: min(to − 13, earliest job day)', () => {
+    expect(ordersPeriodsFor(job('2026-12-10T03:00:00Z', ['2026-11-10', '2026-12-09']), {hasOrdersData: true, earliestShopeeDay: null})).toEqual([{from: '2026-11-10', to: '2026-12-09'}]);
+  });
+  it('no orders data yet: backfill from the earliest Shopee day, at most 180 days', () => {
+    expect(ordersPeriodsFor(job('2026-12-10T03:00:00Z', ['2026-12-09']), {hasOrdersData: false, earliestShopeeDay: '2026-11-01'})).toEqual([{from: '2026-11-01', to: '2026-11-30'}, {from: '2026-12-01', to: '2026-12-09'}]);
+    const far = ordersPeriodsFor(job('2026-12-10T03:00:00Z', ['2026-12-09']), {hasOrdersData: false, earliestShopeeDay: '2025-01-01'});
+    expect(far[0].from).toBe('2026-06-13');
+    expect(far[far.length - 1].to).toBe('2026-12-09');
+    expect(far).toHaveLength(6);
+  });
+});
+
+const at = (phIso: string) => new Date(`${phIso}+08:00`);
+const WORKER = 'worker-secret-for-tests';
+const IMPORT = 'import-token-for-tests';
+const LOADED = ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18'];
+const EVERYTHING = [...LOADED, '2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26'];
+let store: FakeSyncStore;
+let clock: Date;
+let hasOrders: boolean;
+const ready = () => ({login: {state: 'ready', checkedAt: clock.toISOString()}});
+const sd = (): SyncDeps => ({store, now: () => clock, loadLoadedDays: async () => LOADED, loadReportPeriods: async () => exactReports(LOADED)});
+const api = (o: Partial<SyncApiDeps> = {}): SyncApiDeps => ({store, now: () => clock, workerToken: WORKER, wakeToken: 'w', loadLoadedDays: async () => EVERYTHING, loadReportPeriods: async () => exactReports(EVERYTHING), hasOrdersData: async () => hasOrders, ...o});
+const post = (path: string, body: unknown) => new Request(`https://coop.example/api/shopee/sync/${path}`, {method: 'POST', body: JSON.stringify(body), headers: {'content-type': 'application/json', authorization: `Bearer ${WORKER}`}});
+async function claimed(o: Partial<SyncApiDeps> = {}) {
+  await handleClaim(post('claim', ready()), api(o));
+  const r = await requestSync(sd(), 'a@x.com');
+  if (!r.ok) throw new Error(r.error);
+  return (await (await handleClaim(post('claim', ready()), api(o))).json()).job as {id: string; days: string[]; windows: {from: string; to: string; files: string[]}[]; orders?: {from: string; to: string}[]};
+}
+const prog = (body: unknown, o: Partial<SyncApiDeps> = {}) => handleProgress(post('progress', body), api(o));
+
+beforeEach(() => {
+  store = new FakeSyncStore();
+  clock = at('2026-10-27T14:00:00');
+  hasOrders = true;
+});
+
+describe('claim: the `orders` field (contract items 1 and 2)', () => {
+  it('stores the pieces on the job at the first claim and sends them; `windows` is unchanged', async () => {
+    const job = await claimed();
+    expect(job.orders).toEqual([{from: '2026-10-13', to: '2026-10-26'}]);
+    expect((await store.getJob(job.id))?.ordersPeriods).toEqual(job.orders);
+    expect(job.windows.length).toBeGreaterThan(0);
+  });
+  it('the first Sync with no orders data backfills from the earliest loaded Shopee day', async () => {
+    hasOrders = false;
+    const job = await claimed();
+    expect(job.orders).toEqual([{from: '2026-10-12', to: '2026-10-26'}]);
+  });
+  it('without the orders dependency (orders off) the claim has no `orders` field at all', async () => {
+    const job = await claimed({hasOrdersData: undefined});
+    expect('orders' in job).toBe(false);
+  });
+  it('a failing orders lookup never fails the claim', async () => {
+    const job = await claimed({hasOrdersData: async () => { throw new Error('db down'); }});
+    expect(job.id).toBeTruthy();
+    expect('orders' in job).toBe(false);
+  });
+  it('an old worker that ignores `orders` still ends the job done (wire test, Acceptance 9)', async () => {
+    const job = await claimed();
+    expect(job.orders?.length).toBe(1);
+    // What today's PROD worker does: the windows' files, then done. It never reads `orders`.
+    const files = Object.fromEntries(job.windows.flatMap((w) => w.files.map((t) => [`${w.from}..${w.to}/${t}`, {state: 'loaded'}])));
+    expect((await prog({jobId: job.id, status: 'running', files})).status).toBe(200);
+    expect((await (await prog({jobId: job.id, status: 'done'})).json()).job.status).toBe('done');
+  });
+});
+
+describe('progress: "<from>..<to>/orders" (contract item 5)', () => {
+  it('accepted for a stored piece, never touching days; refused for any other period', async () => {
+    const job = await claimed();
+    const key = '2026-10-13..2026-10-26/orders';
+    expect((await prog({jobId: job.id, status: 'running', files: {[key]: {state: 'loaded', importId: 'ord-1'}}})).status).toBe(200);
+    const j = await store.getJob(job.id);
+    expect(j?.progress).toEqual({[key]: {state: 'loaded', importId: 'ord-1'}});
+    expect(j?.importIds).toEqual(['ord-1']);
+    for (const bad of ['2026-10-14..2026-10-26/orders', '2026-10-01..2026-10-26/orders']) expect((await prog({jobId: job.id, files: {[bad]: {state: 'loaded'}}})).status).toBe(400);
+  });
+  it('a job without stored pieces accepts no orders key', async () => {
+    const job = await claimed({hasOrdersData: undefined});
+    expect((await prog({jobId: job.id, files: {'2026-10-13..2026-10-26/orders': {state: 'loaded'}}})).status).toBe(400);
+  });
+  it('the import cap is windows × 5 + the number of pieces', async () => {
+    const job = await claimed();
+    store.jobs[0].days = ['2026-10-26']; // one day window → 5 + 1 piece = 6 ids
+    for (let i = 0; i < 5; i++) await prog({jobId: job.id, days: {'2026-10-26': {state: 'loaded', importId: `d-${i}`}}});
+    expect((await prog({jobId: job.id, files: {'2026-10-13..2026-10-26/orders': {state: 'loaded', importId: 'ord-1'}}})).status).toBe(200);
+    expect((await prog({jobId: job.id, files: {'2026-10-26..2026-10-26/sales_overview': {state: 'loaded', importId: 'one-too-many'}}})).status).toBe(400);
+  });
+  it('a failed orders piece leaves the job done, and the Sync card names it (Acceptance 10)', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, status: 'running', files: {'2026-10-13..2026-10-26/orders': {state: 'failed', note: 'export did not appear'}}});
+    expect((await (await prog({jobId: job.id, status: 'done'})).json()).job.status).toBe('done');
+    const j = (await store.getJob(job.id))!;
+    for (const d of j.days) expect(j.progress[d]?.state).toBe('loaded');
+    const view: SyncJobView = {id: j.id, requestedBy: j.requestedBy, mine: true, days: j.days, status: j.status, error: j.error, progress: j.progress, createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince};
+    expect(statusMeta(view).body).toContain('Shopee order files failed for Tue 13 Oct to Mon 26 Oct; Gross and Net for those dates update on the next Sync.');
+  });
+  it('a Done job keeps the worker\'s "orders: failed" note from the final progress call, and the card shows it', async () => {
+    const job = await claimed();
+    const res = await prog({jobId: job.id, status: 'done', error: 'orders: failed 2026-10-13..2026-10-26'});
+    expect((await res.json()).job.status).toBe('done');
+    const j = (await store.getJob(job.id))!;
+    expect(j.error).toBe('orders: failed 2026-10-13..2026-10-26');
+    const view: SyncJobView = {id: j.id, requestedBy: j.requestedBy, mine: true, days: j.days, status: j.status, error: j.error, progress: j.progress, createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince};
+    expect(statusMeta(view).body).toMatch(/orders: failed 2026-10-13\.\.2026-10-26\.$/);
+  });
+  it('a Done job with no note keeps error null', async () => {
+    const job = await claimed();
+    await prog({jobId: job.id, status: 'done'});
+    expect((await store.getJob(job.id))?.error).toBeNull();
+  });
+  it('the note is empty when no orders piece failed', () => {
+    expect(ordersFailedNote({progress: {'2026-10-13..2026-10-26/orders': {state: 'loaded'}, '2026-10-19..2026-10-25/traffic': {state: 'failed'}}})).toBe('');
+  });
+});
+
+describe('import routes: a worker may load an orders file only for a stored piece (contract item 4, Acceptance 7)', () => {
+  const NOW = at('2026-10-27T14:00:00');
+  async function setup() {
+    const job = await claimed();
+    const imports = new FakeStore();
+    const deps = {store: imports, token: IMPORT, now: () => NOW, workerAuth: workerAuthFor(store, WORKER, () => NOW)};
+    return {job, imports, deps};
+  }
+  const planReq = (token: string, name: string, bytes: Buffer) => {
+    const form = new FormData();
+    form.append('files', new File([new Uint8Array(bytes)], name));
+    return new Request('https://coop.example/p', {method: 'POST', body: form, headers: {authorization: `Bearer ${token}`}});
+  };
+  const applyReq = (token: string, ids: string[]) => new Request('https://coop.example/a', {method: 'POST', body: JSON.stringify({importIds: ids}), headers: {'content-type': 'application/json', authorization: `Bearer ${token}`}});
+  const file = () => ordersFile([{id: 'A', created: '2026-10-20 10:00', lines: [{subtotal: 100}], serviceFee: 12}]);
+
+  it('plans and applies the stored piece', async () => {
+    const {imports, deps} = await setup();
+    const res = await handlePlan(planReq(WORKER, 'Order.all.20261013_20261026.xlsx', await file()), deps);
+    expect(res.status).toBe(200);
+    const id = (await res.json()).results[0].importId;
+    expect(imports.runs[0]).toMatchObject({reportType: 'orders', status: 'staged', importedBy: expect.stringMatching(/^sync:/)});
+    const ap = await handleApply(applyReq(WORKER, [id]), deps);
+    expect((await ap.json()).results[0].ok).toBe(true);
+  });
+  it('refuses any other period at plan, and at apply for a run a person planned, writing nothing', async () => {
+    const {imports, deps} = await setup();
+    for (const name of ['Order.all.20261014_20261026.xlsx', 'Order.all.20261001_20261026.xlsx', 'Order.all.20261019_20261025.xlsx']) {
+      expect((await handlePlan(planReq(WORKER, name, await file()), deps)).status).toBe(403);
+    }
+    expect(imports.runs).toHaveLength(0);
+    const planned = await (await handlePlan(planReq(IMPORT, 'Order.all.20261019_20261025.xlsx', await file()), deps)).json();
+    expect((await handleApply(applyReq(WORKER, [planned.results[0].importId]), deps)).status).toBe(403);
+  });
+  it('a job without stored pieces gets no orders file in', async () => {
+    store = new FakeSyncStore();
+    await claimed({hasOrdersData: undefined});
+    const deps = {store: new FakeStore(), token: IMPORT, now: () => NOW, workerAuth: workerAuthFor(store, WORKER, () => NOW)};
+    expect((await handlePlan(planReq(WORKER, 'Order.all.20261013_20261026.xlsx', await file()), deps)).status).toBe(403);
+  });
+});

@@ -8,6 +8,37 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.46.0 — Shopee Gross and Net from My Orders on every Sync (Dec 11)
+
+Plan `knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md` (owner GO, "ok go, i want to finish it all"). Dashboard half; the
+worker's export step ships separately.
+
+**Decision (owner, 2026-12-10).** Shopee Gross = Σ Product Subtotal (the order price); Net = Gross − Zoomy's vouchers (seller
+voucher, coin cashback by seller, seller bundle discount) − Shopee's Service Fee − the shipping Zoomy pays (per order, never below 0);
+cancelled, unpaid and completed-return orders left out; the day is the Order Creation Date (PH). AOV = Gross ÷ orders, as Lazada.
+The data comes from Shopee's My Orders export on every Sync, by itself; a manual upload is only the fallback. Defaults accepted:
+the Health Report's Marketplace GMV uses this Gross (Nov: ₱111,391, 1.7% under the Business Insights ₱113,275, which keeps
+cancelled orders), never Net; Ask Coop keeps today's Shopee figure (one follow-up for Shopee and Lazada); a day with no order file
+keeps the Business Insights figure as Gross with Net = Gross, and the ⓘ says so.
+
+- **Importer:** `Order.all.<from>_<to>.xlsx` is a new report type `orders` (`src/shopee-import/orders.ts`): the first worksheet,
+  by header, only the ID, status, date, money and Quantity columns; buyer columns are never read and the file is never kept. Every
+  day of the file's period gets a row (zeros too); days outside it or from today on are dropped. No dedupe by file hash for orders:
+  Shopee's export has no real timestamp, so an unchanged range re-exports byte-identical; every file is accepted as a new import and
+  the newest wins per day (a day that changes and changes back ends right). The real November file adds up to
+  250 orders · Gross ₱111,391.00 · vouchers ₱3,850.00 · Service Fee ₱12,917.00 · shipping ₱0 · Net ₱94,624.00 (checked locally,
+  not committed).
+- **SQL** `supabase/shopee_orders.sql` (apply by hand, local → staging → PROD): `marketplace_order_day_observations`, view
+  `marketplace_orders_daily` (newest accepted import per day), `import_runs` accepts `orders`, `shopee_sync_jobs.orders_periods`.
+  Apply it before deploying this change: the Sync job reader selects `orders_periods`.
+- **Sync contract:** the first claim fixes the job's My Orders pieces (≤ 30 days; the day before the job was created back 14 days,
+  or to the job's oldest day; the first Sync backfills up to 180 days) and sends them as `orders`; the worker may load an orders file
+  only for exactly a stored piece; progress `<from>..<to>/orders`; the import cap grows by the pieces. A failed piece never fails the
+  Sync: the Done card names it.
+- **Sales:** Compare channels, the week view, the range view and the tiles read the order days (they win over the Business Insights
+  copy of the same day). Shopee's Gross and Net each have an ⓘ like Lazada's (same component; Lazada's content is pinned by a
+  test and unchanged); a mixed span says "Gross/Net from order files for N of M days". `marketplace_daily_sales` is untouched.
+
 ## v1.45.3 — Thirteen bugs from the QA user stories (Dec 10)
 
 Nichido only. Released together: the eight fixes below (PR #1079, SQL p20 applied on Nichido Staging and prod before

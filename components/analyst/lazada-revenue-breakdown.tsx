@@ -1,66 +1,58 @@
 'use client';
 
-// Sales → Compare channels → Revenue: Lazada's Gross and Net each have their own ⓘ, on their own value (owner 2026-12-10).
-// Gross = the order price (Lazada's business report figure); − Zoomy's vouchers & LazCoins = Seller Center's "Revenue" (in the Gross ⓘ only).
-// Net = the payout: Gross − Zoomy's vouchers − Lazada's fees
-// (src/lazada-tip.ts). The row on screen is the last one, in bold.
+// Sales → Compare channels → Revenue: the marketplace Gross and Net each have their own ⓘ, on their own value (owner 2026-12-10).
+// What each says (rows, words) is built in src/marketplace-tip.ts and tested there; this file only draws it. The row on screen is the last
+// one, in bold.
 import {InfoPop} from './info-tip';
-import {lazadaGrossSteps, lazadaNetSteps} from '../../src/lazada-tip';
+import {lazadaGrossTip, lazadaNetTip, shopeeGrossTip, shopeeNetTip, tipPeso, type OrderFiles, type TipContent} from '../../src/marketplace-tip';
 import type {LazadaFees} from '../../src/custom-range';
 
-const peso = (n: number) => `${n < 0 ? '−' : ''}₱${Math.abs(n).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`; // centavos, so every step adds up to the cent (owner 2026-12-10)
+const ROW: Record<TipContent['rows'][number]['kind'], {tr: string; td: string}> = {
+  head: {tr: 'font-semibold text-foreground', td: 'py-0.5'},
+  step: {tr: 'text-muted-foreground', td: 'py-0.5'},
+  total: {tr: 'border-t border-border font-semibold text-foreground', td: 'pt-1'},
+};
 
-const Step = ({label, value}: {label: string; value: number}) => (
-  <tr className="text-muted-foreground"><td className="py-0.5 pr-2">{label}</td><td className="whitespace-nowrap py-0.5 text-right">{peso(value)}</td></tr>
-);
-const Total = ({label, value}: {label: string; value: number}) => (
-  <tr className="border-t border-border font-semibold text-foreground"><td className="pt-1 pr-2">{label}</td><td className="whitespace-nowrap pt-1 text-right">{peso(value)}</td></tr>
-);
-
-/** Gross = the order price (the business report figure); Zoomy's vouchers & LazCoins taken out = Seller Center's Revenue. */
-export function LazadaGrossTip({gross, scRevenue}: {gross: number; scRevenue?: number | null}) {
-  const s = lazadaGrossSteps({gross, scRevenue});
+/** One marketplace ⓘ from its content (src/marketplace-tip.ts). */
+export function MarketplaceTip({tip}: {tip: TipContent}) {
   return (
-    <InfoPop label="Lazada gross: how it is worked out" className="ml-1">
-      <p className="font-semibold text-foreground">Lazada gross</p>
-      <table className="w-full tabular-nums" data-testid="lazada-gross-breakdown">
+    <InfoPop label={tip.label} className="ml-1">
+      <p className="font-semibold text-foreground">{tip.title}</p>
+      <table className="w-full tabular-nums" data-testid={tip.testId}>
         <tbody>
-          <tr className="font-semibold text-foreground"><td className="py-0.5 pr-2">Gross · Order price (before vouchers)</td><td className="whitespace-nowrap py-0.5 text-right">{peso(gross)}</td></tr>
-          {s && <Step label="− Zoomy’s vouchers & LazCoins" value={s.vouchers} />}
-          {s && <Total label="= Lazada Seller Center Revenue" value={s.scRevenue} />}
+          {tip.rows.map((r) => (
+            <tr key={r.label} className={ROW[r.kind].tr}>
+              <td className={`${ROW[r.kind].td} pr-2`}>{r.label}</td>
+              <td className={`whitespace-nowrap ${ROW[r.kind].td} text-right`}>{tipPeso(r.value)}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
-      <p className="text-muted-foreground">
-        Gross is the order price, the figure Lazada’s business report uses. {s ? '' : 'No voucher split for these dates (weekly digests). '}
-        Lazada-paid vouchers stay in; canceled and returned orders are left out.
-      </p>
+      {tip.notes.map((n) => (
+        <p key={n.text} className="text-muted-foreground" data-testid={n.testId}>
+          {n.text}
+        </p>
+      ))}
     </InfoPop>
   );
 }
 
+/** Gross = the order price (the business report figure); Zoomy's vouchers & LazCoins taken out = Seller Center's Revenue. */
+export function LazadaGrossTip({gross, scRevenue}: {gross: number; scRevenue?: number | null}) {
+  return <MarketplaceTip tip={lazadaGrossTip({gross, scRevenue})} />;
+}
+
 /** Net (payout): Gross, Zoomy's vouchers, Lazada's fees in three groups, = Net; the orders whose fees are not posted yet. */
 export function LazadaNetTip({gross, net, scRevenue, fees}: {gross: number; net: number; scRevenue?: number | null; fees?: LazadaFees | null}) {
-  const s = lazadaNetSteps({gross, net, scRevenue, fees});
-  return (
-    <InfoPop label="Lazada net: how it is worked out" className="ml-1">
-      <p className="font-semibold text-foreground">Lazada net (payout)</p>
-      <table className="w-full tabular-nums" data-testid="lazada-net-breakdown">
-        <tbody>
-          <Step label="Gross · Order price (before vouchers)" value={gross} />
-          {s && s.vouchers !== 0 && <Step label="− Zoomy’s vouchers & LazCoins" value={s.vouchers} />}
-          {s && <Step label="− Sale fees" value={s.sale} />}
-          {s && <Step label="− Shipping Zoomy pays" value={s.shipping} />}
-          {s && <Step label="− Programs (360 Boost, Free Shipping Max, LazCoins)" value={s.programs} />}
-          <Total label="= Net (payout)" value={net} />
-        </tbody>
-      </table>
-      {!s && <p className="text-muted-foreground">No Lazada fee data for these dates (weekly digests), so Net is the stored revenue, before Lazada’s fees.</p>}
-      {s?.pending && (
-        <p className="text-muted-foreground" data-testid="lazada-net-pending">
-          {s.pending.orders} {s.pending.orders === 1 ? 'order' : 'orders'} ({peso(s.pending.gross)}) — Lazada fees not posted yet, Net will drop.
-        </p>
-      )}
-      {s && <p className="text-muted-foreground">Sale fees: commission, payment, SPA, order processing, and the affiliate and review-incentive fees Lazada links to an order. Withholding tax (not tied to an order) is left out.</p>}
-    </InfoPop>
-  );
+  return <MarketplaceTip tip={lazadaNetTip({gross, net, scRevenue, fees})} />;
+}
+
+/** Shopee Gross (plan 2026-12-10): the order price from the My Orders files; − Zoomy's vouchers. Says when some or all dates have no order file. */
+export function ShopeeGrossTip({gross, scRevenue, orderFiles}: {gross: number; scRevenue?: number | null; orderFiles?: OrderFiles | null}) {
+  return <MarketplaceTip tip={shopeeGrossTip({gross, scRevenue, orderFiles})} />;
+}
+
+/** Shopee Net (payout): Gross − Zoomy's vouchers − the Service Fee − the shipping Zoomy pays; orders whose fee is not in yet. */
+export function ShopeeNetTip({gross, net, scRevenue, fees, orderFiles}: {gross: number; net: number; scRevenue?: number | null; fees?: LazadaFees | null; orderFiles?: OrderFiles | null}) {
+  return <MarketplaceTip tip={shopeeNetTip({gross, net, scRevenue, fees, orderFiles})} />;
 }
