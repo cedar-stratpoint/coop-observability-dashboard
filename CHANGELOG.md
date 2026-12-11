@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Shopee My Orders: a partial return no longer rejects the whole file (Dec 11)
+## v1.47.2 — Shopee My Orders: a partial return no longer rejects the whole file (Dec 11)
 
 The week Oct 19–25 kept failing on Sync with "file failed checks": one order had two items and only one was returned, so the rows of that order
 had different "Return / Refund Status" values and the reader refused the file. Return / Refund Status is now read per item. A refunded item
