@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased
+
+### Sync strip: the running line moves, and "Show items" opens a dialog (Dec 11)
+
+- **Owner's words** (on the live PROD strip): "I imagined the green on the line moving while syncing, and Show items even just a modal;
+  the accordion is ugly." At "Reports 0 of 1" the connector sat empty and still, and "Show items" opened an accordion under the strip.
+- **Decision, motion:** the connector keeps its real fill (finished items, solid green, easing forward 300 ms when one finishes) and the
+  slice for the item in progress gets a green band travelling left to right (1.8 s ease-in-out, CSS transform only, no JS timers). Before
+  the size is known the whole line pulses. Finished lines are solid and still, future ones grey and still. Nothing moves while waiting
+  on a sign-in. Reduced motion: no sweep, a brighter still slice. The progressbar numbers stay the finished items: the pulse never fakes
+  progress (`pulses` in `src/shopee-sync/strip-model.ts`).
+- **Decision, dialog:** "Show items (N)" opens **Sync items** (base-ui `Dialog`, already used by the Goldline supply dialogs, for the
+  focus trap, Esc and focus back to the trigger; `ModalShell` has no trap). Subtitle is the job state and time ("Running · started
+  2:41 PM", Manila time). Same two groups as before, updating live while open; items not started now say "waiting". On a phone it is a
+  near-full-screen sheet from the bottom. The inline accordion and its remembered open state are gone.
+
 ## v1.47.0 — Sync strip shows what it is doing: Reports / Orders progress bars, activity line, item list (Dec 11)
 
 ### Shopee Sync strip: shows what the worker is doing, and the line is a progress bar (Dec 11)

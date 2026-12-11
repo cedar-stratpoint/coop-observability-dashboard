@@ -19,6 +19,10 @@ Read these first. Most individual corrections below are one of these:
 
 ## Log
 
+### 2026-12-11
+- **A running progress line sat empty and still ("Reports 0 of 1").** → The slice of the item in progress carries a green band that travels left to right (1.8s, CSS only); finished items stay solid, future lines grey. Reduced motion: a brighter still slice.
+- **"Show items" as an inline accordion was ugly.** → A list of details opens in a dialog (base-ui `Dialog`), a near-full-screen sheet on a phone.
+
 ### 2026-12-10
 - **Send today and Out of stock looked alike** (both red dots on Inventory's pills). → A job pill (Send today) is forest with an icon; states keep status dots. In DESIGN.md.
 - **Chart hover cards covered the bar or line they described** (twice, on two charts). → `ChartHoverCard` beside the month, shared and guarded; the bar and the point each show only their own value. *Design system.*
