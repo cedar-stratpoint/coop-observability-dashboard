@@ -25,6 +25,16 @@ export interface TipContent {
   notes: TipNote[];
 }
 
+/** Where each figure comes from (owner 2026-12-11: "tooltip please, where you took the deductions from, same with Lazada"). */
+export const LAZADA_SOURCE: TipNote = {
+  text: 'From Lazada Seller Center (Open Platform), read live: order price and Zoomy’s vouchers & LazCoins from Orders (price, voucher_seller); the fees from Finance → Transaction details, per order.',
+  testId: 'lazada-source',
+};
+export const SHOPEE_SOURCE: TipNote = {
+  text: 'From Shopee Seller Centre → My Orders export, pulled on every Sync: Gross = Product Subtotal; Zoomy’s vouchers = Seller Voucher + Coin Cashback Voucher Amount Sponsored by Seller + Seller Bundle Discount; Shopee fees = Service Fee; shipping = Estimated Shipping Fee − Shipping Rebate Estimate − Buyer Paid Shipping Fee (when above 0).',
+  testId: 'shopee-source',
+};
+
 /** Lazada Gross = the order price (the business report figure); Zoomy's vouchers & LazCoins taken out = Seller Center's Revenue. */
 export function lazadaGrossTip({gross, scRevenue}: {gross: number; scRevenue?: number | null}): TipContent {
   const s = lazadaGrossSteps({gross, scRevenue});
@@ -36,7 +46,7 @@ export function lazadaGrossTip({gross, scRevenue}: {gross: number; scRevenue?: n
       {label: 'Gross · Order price (before vouchers)', value: gross, kind: 'head'},
       ...(s ? [{label: '− Zoomy’s vouchers & LazCoins', value: s.vouchers, kind: 'step' as const}, {label: '= Lazada Seller Center Revenue', value: s.scRevenue, kind: 'total' as const}] : []),
     ],
-    notes: [{text: `Gross is the order price, the figure Lazada’s business report uses. ${s ? '' : 'No voucher split for these dates (weekly digests). '}Lazada-paid vouchers stay in; canceled and returned orders are left out.`}],
+    notes: [{text: `Gross is the order price, the figure Lazada’s business report uses. ${s ? '' : 'No voucher split for these dates (weekly digests). '}Lazada-paid vouchers stay in; canceled and returned orders are left out.`}, LAZADA_SOURCE],
   };
 }
 
@@ -51,6 +61,7 @@ export function lazadaNetTip({gross, net, scRevenue, fees}: {gross: number; net:
   if (!s) notes.push({text: 'No Lazada fee data for these dates (weekly digests), so Net is the stored revenue, before Lazada’s fees.'});
   if (s?.pending) notes.push({text: `${s.pending.orders} ${s.pending.orders === 1 ? 'order' : 'orders'} (${tipPeso(s.pending.gross)}) — Lazada fees not posted yet, Net will drop.`, testId: 'lazada-net-pending'});
   if (s) notes.push({text: 'Sale fees: commission, payment, SPA, order processing, and the affiliate and review-incentive fees Lazada links to an order. Withholding tax (not tied to an order) is left out.'});
+  notes.push(LAZADA_SOURCE);
   return {label: 'Lazada net: how it is worked out', title: 'Lazada net (payout)', testId: 'lazada-net-breakdown', rows, notes};
 }
 
@@ -82,6 +93,7 @@ export function shopeeGrossTip({gross, scRevenue, orderFiles}: {gross: number; s
     notes: [
       ...(orderFiles?.days ? [{text: 'Gross is the order price from Shopee’s My Orders files. Shopee-paid vouchers stay in; cancelled, unpaid and returned orders are left out.'}] : []),
       ...(cover ? [cover] : []),
+      ...(orderFiles?.days ? [SHOPEE_SOURCE] : []),
     ],
   };
 }
@@ -97,5 +109,6 @@ export function shopeeNetTip({gross, net, scRevenue, fees, orderFiles}: {gross: 
   const notes: TipNote[] = [];
   if (cover) notes.push(cover);
   if (s?.pending) notes.push({text: `${plural(s.pending.orders, 'order')} with no Shopee Service Fee yet, counted at 0, so Net will drop.`, testId: 'shopee-net-pending'});
+  if (s) notes.push(SHOPEE_SOURCE);
   return {label: 'Shopee net: how it is worked out', title: 'Shopee net (payout)', testId: 'shopee-net-breakdown', rows, notes};
 }
