@@ -8,8 +8,8 @@ export interface OrdersPeriod {
   from: string;
   to: string;
 }
-/** Shopee's My Orders range cap was not found (≥ 39 days worked, P0): pieces of at most 30 days never meet it. */
-export const MAX_PIECE_DAYS = 30;
+/** One piece = one week (owner 2026-12-11): the 30-day 11.11 month timed out on the first PROD Sync, and a week is a small retry unit. */
+export const MAX_PIECE_DAYS = 7;
 /** How far back the first Sync with orders support reaches (owner 2026-12-10, "finish it all"), and the cap on any look-back. */
 export const BACKFILL_DAYS = 180;
 /** The normal look-back: the last 14 days are re-exported every Sync, so fees on in-flight orders restate. */
@@ -28,23 +28,31 @@ export function splitPeriods(from: string, to: string, max = MAX_PIECE_DAYS): Or
   return out;
 }
 
+/** Every day in [from, to], inclusive. */
+export function daysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = shift(d, 1)) out.push(d);
+  return out;
+}
+
 /**
  * - to = the day before the job's createdAt (PH).
- * - No orders data in Coop yet: backfill from max(earliest Shopee day loaded, to − 179).
- * - Otherwise: min(to − 13, the job's earliest day), never before to − 179.
+ * - floor = max(earliest Shopee day loaded, to − 179).
+ * - look = min(to − 13, the job's earliest day), never before floor.
+ * - floor..to is split into week pieces; a piece is kept if it overlaps look..to (fees on recent orders restate) or if any of its days is
+ *   not yet covered by an accepted My Orders import (a failed piece is retried on the next Sync). Oldest first.
+ * So the first Sync gets every week; later Syncs get the last two weeks plus any week with a gap.
  */
-export function ordersPeriodsFor(job: {days: readonly string[]; createdAt: string}, state: {hasOrdersData: boolean; earliestShopeeDay: string | null}): OrdersPeriod[] {
+export function ordersPeriodsFor(job: {days: readonly string[]; createdAt: string}, state: {coveredDays: ReadonlySet<string>; earliestShopeeDay: string | null}): OrdersPeriod[] {
   const to = shift(phDay(new Date(job.createdAt)), -1);
-  const floor = shift(to, -(BACKFILL_DAYS - 1));
-  let from: string;
-  if (!state.hasOrdersData) from = state.earliestShopeeDay && state.earliestShopeeDay > floor ? state.earliestShopeeDay : floor;
-  else {
-    const earliestJob = [...job.days].sort()[0];
-    const look = shift(to, -(LOOKBACK_DAYS - 1));
-    from = earliestJob && earliestJob < look ? earliestJob : look;
-    if (from < floor) from = floor;
-  }
-  return from <= to ? splitPeriods(from, to) : [];
+  const cap = shift(to, -(BACKFILL_DAYS - 1));
+  const floor = state.earliestShopeeDay && state.earliestShopeeDay > cap ? state.earliestShopeeDay : cap;
+  if (floor > to) return [];
+  const earliestJob = [...job.days].sort()[0];
+  let look = shift(to, -(LOOKBACK_DAYS - 1));
+  if (earliestJob && earliestJob < look) look = earliestJob;
+  if (look < floor) look = floor;
+  return splitPeriods(floor, to).filter((p) => p.to >= look || daysBetween(p.from, p.to).some((d) => !state.coveredDays.has(d)));
 }
 
 /** Whether `from..to` is exactly one of the job's stored pieces. */

@@ -22,8 +22,8 @@ export interface SyncApiDeps {
   loadLoadedDays: () => Promise<string[]>;
   /** Period of every accepted Ads / SKU / Traffic / Product file: a claim hands the worker only the weekly reports still missing, and `done` is checked against it. */
   loadReportPeriods: () => Promise<ReportPeriod[]>;
-  /** Whether Coop holds any accepted My Orders import yet (first Sync backfills). Absent: the claim carries no orders pieces (orders off). */
-  hasOrdersData?: () => Promise<boolean>;
+  /** Days covered by accepted My Orders imports (weeks with a gap are asked for again). Absent: the claim carries no orders pieces (orders off). */
+  ordersCoveredDays?: () => Promise<Set<string>>;
 }
 
 const reply = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'}});
@@ -71,9 +71,9 @@ const toWire = (j: Job, loaded: readonly string[], periods: readonly ReportPerio
 
 /** The job's My Orders pieces, computed and stored at its FIRST claim (never recomputed). A failure leaves the job without orders, never fails the claim. */
 async function withOrdersPeriods(job: Job, loaded: readonly string[], d: SyncApiDeps): Promise<Job> {
-  if (!d.hasOrdersData || job.ordersPeriods != null) return job;
+  if (!d.ordersCoveredDays || job.ordersPeriods != null) return job;
   try {
-    const pieces: OrdersPeriod[] = ordersPeriodsFor(job, {hasOrdersData: await d.hasOrdersData(), earliestShopeeDay: [...loaded].sort()[0] ?? null});
+    const pieces: OrdersPeriod[] = ordersPeriodsFor(job, {coveredDays: await d.ordersCoveredDays(), earliestShopeeDay: [...loaded].sort()[0] ?? null});
     return (await d.store.transitionJob(job.id, [job.status], {ordersPeriods: pieces})) ?? job;
   } catch {
     return job;
