@@ -9,7 +9,7 @@ import {remainingReports, wireWindows} from './missing-reports';
 import {remainingDays, stillMissingMessage, sweepJobs} from './service';
 import {issuedWindows, MAX_FILES_PER_WINDOW} from './windows';
 import {isOrdersPiece, ordersPeriodsFor, type OrdersPeriod} from './orders-periods';
-import {isActive, LOGIN_STATES, FILE_STATES, type DayResult, type DayState, type FileState, type Job, type JobStatus, type LoginState, type WorkerReport} from './types';
+import {isActive, isLiveState, LOGIN_STATES, FILE_STATES, type DayResult, type DayState, type FileState, type Job, type JobStatus, type LoginState, type WorkerReport} from './types';
 
 export interface SyncApiDeps {
   store: SyncStore;
@@ -147,9 +147,23 @@ export async function handleProgress(req: Request, d: SyncApiDeps): Promise<Resp
       // My Orders pieces report as "<from>..<to>/orders" (never `days`): accepted for exactly a stored piece of this job.
       const issued = m && (m[3] === 'orders' ? isOrdersPiece(m[1], m[2], job.ordersPeriods) : windows.some((w) => w.from === m[1] && w.to === m[2] && (w.files as readonly string[]).includes(m[3])));
       if (!issued) return reply({error: `${key} is not a file of a window issued for this job.`}, 400);
-      if (typeof r.state !== 'string' || !(FILE_STATES as readonly string[]).includes(r.state)) return reply({error: `Unknown state for ${key}.`}, 400);
+      if (typeof r.state !== 'string' || !((FILE_STATES as readonly string[]).includes(r.state) || isLiveState(r.state))) return reply({error: `Unknown state for ${key}.`}, 400);
+      const was = progress[key];
+      if (isLiveState(r.state)) {
+        // A live state carries only the state and a SERVER time. Final wins: a late or replayed start never un-finishes an item, `pending`
+        // never resets a started one, and a repeated start keeps its first time.
+        if (was && !isLiveState(was.state)) continue;
+        if (r.state === 'pending') {
+          if (!was) progress[key] = {state: 'pending'};
+          continue;
+        }
+        progress[key] = {state: r.state, at: was?.state === r.state && was.at ? was.at : d.now().toISOString()};
+        continue;
+      }
       const importId = typeof r.importId === 'string' && ID.test(r.importId) ? r.importId : undefined;
-      progress[key] = {state: r.state as FileState, ...(importId && {importId}), ...(clip(r.note, 200) && {note: clip(r.note, 200)})};
+      const note = clip(r.note, 200) ?? clip(r.reason, 200); // `reason` is accepted as the note (stored, never shown: the strip maps it)
+      // a settled item keeps the time it started (the strip reads it as "this worker sends its plan")
+      progress[key] = {state: r.state as FileState, ...(importId && {importId}), ...(note && {note}), ...(was?.at && {at: was.at})};
       if (importId) importIds.add(importId);
     }
     if (importIds.size > issuedWindows(job.days, job.createdAt, d.now()).length * MAX_FILES_PER_WINDOW + (job.ordersPeriods?.length ?? 0)) return reply({error: 'Too many imports for the windows of this job.'}, 400);
