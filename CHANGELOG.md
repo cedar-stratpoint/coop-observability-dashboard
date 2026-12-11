@@ -8,6 +8,26 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.47.0 — Sync strip shows what it is doing: Reports / Orders progress bars, activity line, item list (Dec 11)
+
+### Shopee Sync strip: shows what the worker is doing, and the line is a progress bar (Dec 11)
+
+- **Owner's ask:** "I don't see progress going to the next step and I don't see what is happening behind it, I just see a timer", then
+  "I'd like the line to be a progress bar kinda thing." Plan: `knowledge/tasks/2026-12-11-sync-progress-card-plan.md`.
+- **Decision:** the stepper's middle steps are now **Reports** and **Orders** (owner approved), because Exporting and Importing happen per
+  file and could never advance in order. Each phase shows "n of N"; the connector after it fills as its items finish (a failed item
+  counts as finished; `role="progressbar"`, "3 of 8 order weeks"). A job with no orders shows 3 steps, an orders-only job too.
+- Under the stepper: the item the worker is on with its own clock ("Exporting orders · Mon 11 Aug to Sun 17 Aug · 1:42"), "no update for
+  12:30" in warn tone after 12 minutes, and for 30 minutes after a Done job the end line with real counts and each failed orders week.
+  "Show items (N)" lists every item in two groups (Sales reports, Shopee orders), collapsed by default and remembered for the session.
+- **Dropped:** the "of 1 to 4 min" estimate (an orders run takes 10 to 40 minutes, so it was wrong).
+- **Contract:** `/api/shopee/sync/progress` accepts `pending` / `exporting` / `importing` on file keys only; the server stamps the start
+  time and a final state always wins over a live one. No schema change (progress is jsonb). Ship the dashboard before the worker.
+- **PII:** the worker's note no longer reaches the browser at all: the status view maps it to a fixed phrase ("Shopee took too long",
+  "file failed checks", "not tried: Shopee blocked", ...), unknown text shows "failed", and import ids are dropped.
+- **Compat:** a job from today's worker (no live states) keeps Requested, Exporting, Importing, Done; the line after the step in progress
+  is now a slow shimmer (the amount is not known), never a made-up fill. Reduced motion: fills jump, the shimmer is a faint still line.
+
 ## v1.46.1 — Shopee orders pieces by week, missing weeks retried (Dec 11)
 
 - **Decision:** My Orders pieces are now one week (`MAX_PIECE_DAYS` 30 → 7, owner: "split by weeks"), and a Sync asks for the last

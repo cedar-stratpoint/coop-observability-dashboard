@@ -4,7 +4,8 @@ import {cloudLogin, sameEmail} from './routing';
 import {isOnline, staleSweep} from './rules';
 import type {ReportPeriod} from '../shopee-import/pipeline';
 import {syncGate} from './service';
-import {isActive, type DayResult, type Heartbeat, type Job, type JobStatus, type LoginState} from './types';
+import {progressView} from './activity-model';
+import {isActive, type Heartbeat, type Job, type JobStatus, type LoginState, type ProgressView} from './types';
 
 /** The server is Asleep (idle, wakes for a job), Online (seen within 2 minutes), or Offline (a job waited for it and it did not come). */
 export type CloudState = 'asleep' | 'online' | 'offline';
@@ -24,11 +25,14 @@ export interface SyncJobView {
   days: string[];
   status: JobStatus;
   error: string | null;
-  progress: Record<string, DayResult>;
+  /** State, server time and a fixed short phrase per key; never the worker's note or import ids (activity-model.ts progressView). */
+  progress: Record<string, ProgressView>;
   createdAt: string;
   finishedAt: string | null;
   /** When it paused for an admin to sign in (drives the 60-minute expiry text). */
   awaitingSince: string | null;
+  /** The job's My Orders pieces (dates only), fixed at the first claim. */
+  ordersPeriods?: {from: string; to: string}[] | null;
 }
 export interface ShopeeSyncStatus {
   signedInAs: string;
@@ -76,7 +80,7 @@ export function buildSyncStatus(i: StatusInput): ShopeeSyncStatus {
     const s = swept.get(j.id);
     return s ? {...j, status: s.to, error: s.error, finishedAt: j.finishedAt ?? i.now.toISOString()} : j;
   });
-  const view = (j: Job): SyncJobView => ({id: j.id, requestedBy: j.requestedBy, mine: sameEmail(j.requestedBy, me), days: j.days, status: j.status, error: j.error, progress: j.progress, createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince});
+  const view = (j: Job): SyncJobView => ({id: j.id, requestedBy: j.requestedBy, mine: sameEmail(j.requestedBy, me), days: j.days, status: j.status, error: j.error, progress: progressView(j.progress), createdAt: j.createdAt, finishedAt: j.finishedAt, awaitingSince: j.awaitingSince, ordersPeriods: j.ordersPeriods?.map((p) => ({from: p.from, to: p.to})) ?? null});
   const sorted = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const current = sorted.find((j) => j.status === 'queued' || isActive(j.status));
   const last = sorted.find((j) => j.status !== 'queued' && !isActive(j.status));
