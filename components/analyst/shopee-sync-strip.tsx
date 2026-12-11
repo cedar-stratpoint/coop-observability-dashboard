@@ -1,12 +1,14 @@
 'use client';
 
-import {useEffect, useId, useRef, useState, useTransition} from 'react';
-import {Check, ChevronDown, Minus, X} from 'lucide-react';
+import {useEffect, useRef, useState, useTransition} from 'react';
+import {Dialog} from '@base-ui/react/dialog';
+import {Check, Minus, X} from 'lucide-react';
 import {cancelSyncJob, confirmSyncReview, createSyncJob} from '@/src/shopee-sync-actions';
-import {detailText, stripModel, type StripLine, type StripStep} from '@/src/shopee-sync/strip-model';
+import {detailText, itemsSubtitle, stripModel, type PulseSlice, type StripLine, type StripStep} from '@/src/shopee-sync/strip-model';
 import type {ActivityItem, ItemMark} from '@/src/shopee-sync/activity-model';
 import type {ShopeeSyncStatus} from '@/src/shopee-sync/status';
 import {cn} from '@/lib/utils';
+import {useBackToClose} from './back-nav';
 import {InfoTip} from './info-tip';
 import {RemoteBrowser, TONE} from './shopee-sync-card';
 
@@ -14,7 +16,9 @@ import {RemoteBrowser, TONE} from './shopee-sync-card';
 // "Last run <ago>". Middle: the stepper (Requested → Reports → Orders → Done for a worker that sends its plan, else Requested → Exporting →
 // Importing → Done), quiet (small muted dots) when idle, live while a sync runs. Each connector is a progress bar for the step before it
 // (plan 2026-12-11, owner: "I'd like the line to be a progress bar"): it fills as that phase's items finish, or shimmers slowly when the
-// amount is not known. Under it, one activity line (what the worker is on, its clock) and "Show items (N)". Right: Sync now. A thin view: every word and state comes from src/shopee-sync/strip-model.ts, which
+// amount is not known. While the job works, a green pulse travels inside the slice of the item in progress (owner 2026-12-11: "I imagined
+// the green on the line moving while syncing"). Under it, one activity line (what the worker is on, its clock) and "Show items (N)", which
+// opens the Sync items dialog (owner: "Show items even just a modal; the accordion is ugly"). Right: Sync now. A thin view: every word and state comes from src/shopee-sync/strip-model.ts, which
 // reads the same job states and rules as the Overview card. No password field anywhere: an admin signs in through the remote browser.
 
 const PRESS = 'transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:not-disabled:scale-[0.97] outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
@@ -38,9 +42,11 @@ function Dot({step, quiet, index}: {step: StripStep; quiet: boolean; index: numb
   );
 }
 
-/** The connector into a step: a progress bar for the work of the step before it. Fill is transform-only (scaleX), 300 ms ease-out; the
- *  global reduced-motion rule makes it a jump. Indeterminate = a slow sweep, a faint full line under reduced motion. */
-function Connector({line, quiet}: {line: StripLine; quiet: boolean}) {
+/** The connector into a step: a progress bar for the work of the step before it. The solid fill is the finished items (transform-only
+ *  scaleX, eases forward 300 ms when an item finishes). `pulse` is the slice still being worked on: a faint green slice with a green band
+ *  sweeping through it (globals.css `.sync-line-*`, CSS only, a brighter static slice under reduced motion). Completed lines are solid,
+ *  future ones grey, both still. The progressbar numbers are the finished items only; the pulse never changes them. */
+export function Connector({line, pulse, quiet}: {line: StripLine; pulse: PulseSlice; quiet: boolean}) {
   const bar = line.kind === 'fill' ? line.bar : null;
   const live = line.kind === 'indeterminate';
   return (
@@ -51,10 +57,13 @@ function Connector({line, quiet}: {line: StripLine; quiet: boolean}) {
         quiet ? 'top-1.5 h-0.5' : 'top-[9px] h-1',
       )}
     >
-      {line.kind === 'fill' ? (
+      {line.kind === 'fill' && (
         <span className="absolute inset-0 origin-left rounded-full bg-primary transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{transform: `scaleX(${line.ratio})`}} />
-      ) : (
-        <span className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-primary/70 motion-safe:animate-[review-sweep_2.4s_cubic-bezier(0.65,0,0.35,1)_infinite] motion-reduce:w-full motion-reduce:opacity-45" />
+      )}
+      {pulse && (
+        <span data-pulse className="sync-line-slice absolute inset-y-0 overflow-hidden" style={{left: `${pulse.from * 100}%`, width: `${(pulse.to - pulse.from) * 100}%`}}>
+          <span className="sync-line-sweep absolute inset-0" />
+        </span>
       )}
     </span>
   );
@@ -82,26 +91,27 @@ function ItemText({i, showLabel}: {i: ActivityItem; showLabel: boolean}) {
       <span className="min-w-0">
         {showLabel && <span className={cn(i.mark === 'done' || i.mark === 'stopped' || i.mark === 'todo' ? 'text-foreground/80' : undefined)}>{i.label}</span>}
         {i.reason && (i.mark !== 'done' || !showLabel) && <span className="tabular-nums">{showLabel ? ': ' : ''}{i.reason}</span>}
+        {i.mark === 'todo' && !i.reason && <span>{showLabel ? ': ' : ''}waiting</span>}
         <span className="sr-only">, {MARK_SR[i.mark]}</span>
       </span>
     </span>
   );
 }
 
-/** "Show items": Sales reports (one row per window, its files inline) and Shopee orders (one row per week). */
-function ItemList({items, id}: {items: ActivityItem[]; id: string}) {
+/** The Sync items dialog's body: Sales reports (one row per window, its files inline) and Shopee orders (one row per week). */
+export function SyncItemsBody({items}: {items: ActivityItem[]}) {
   const reports = items.filter((i) => i.group === 'reports');
   const orders = items.filter((i) => i.group === 'orders');
   const windows = [...new Set(reports.map((i) => i.window))];
   const head = 'mb-1.5 text-xs font-medium text-muted-foreground';
   return (
-    <div id={id} className="mt-3 grid gap-x-10 gap-y-4 border-t border-border pt-3 text-[13px] md:grid-cols-2">
+    <div className="flex flex-col gap-5 text-[13px]">
       {reports.length > 0 && (
         <section aria-label="Sales reports">
           <h3 className={head}>Sales reports</h3>
           <ul className="flex flex-col gap-1.5">
             {windows.map((w) => (
-              <li key={w} className="grid grid-cols-[minmax(0,11.5rem)_minmax(0,1fr)] gap-3 max-md:grid-cols-1 max-md:gap-0.5">
+              <li key={w} className="grid grid-cols-[minmax(0,11.5rem)_minmax(0,1fr)] gap-3 max-sm:grid-cols-1 max-sm:gap-0.5">
                 <span className="tabular-nums text-foreground">{w}</span>
                 <span className="flex flex-wrap gap-x-3 gap-y-1">
                   {reports.filter((i) => i.window === w).map((i) => <ItemText key={i.key} i={i} showLabel />)}
@@ -128,7 +138,42 @@ function ItemList({items, id}: {items: ActivityItem[]; id: string}) {
   );
 }
 
-const OPEN_KEY = 'coop-sync-items-open';
+/** "Show items (N)" opens this (owner 2026-12-11: "Show items even just a modal; the accordion is ugly"). base-ui Dialog: focus trap, Esc,
+ *  focus back to the trigger. Centred panel from 640 px (DESIGN.md modal motion: backdrop 150 ms, enter 180 ms from 0.96, exit 120 ms);
+ *  a near-full-screen sheet from the bottom on a phone. It reads the same live model as the strip, so it updates while open. */
+function SyncItemsDialog({open, onOpenChange, subtitle, items}: {open: boolean; onOpenChange: (o: boolean) => void; subtitle: string; items: ActivityItem[]}) {
+  useBackToClose(open, () => onOpenChange(false));
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-[1px] transition-opacity duration-150 ease-out data-[ending-style]:opacity-0 data-[ending-style]:duration-120 data-[starting-style]:opacity-0" />
+        <Dialog.Popup
+          className={cn(
+            'fixed z-50 flex flex-col overflow-hidden border border-border bg-popover text-popover-foreground shadow-lg outline-none',
+            'transition-[opacity,translate,scale] duration-180 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:opacity-0 data-[ending-style]:duration-120 data-[starting-style]:opacity-0',
+            // phone: a sheet from the bottom, nearly full height
+            'inset-x-0 bottom-0 top-3 rounded-t-[20px] data-[starting-style]:translate-y-6',
+            // 640 px and up: a centred dialog
+            'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[min(40rem,calc(100dvh-4rem))] sm:w-[min(44rem,calc(100vw-4rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[20px] sm:data-[starting-style]:-translate-y-1/2 sm:data-[starting-style]:scale-[0.96]',
+          )}
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-border px-5 pt-4 pb-3.5">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Dialog.Title className="font-heading text-base font-semibold">Sync items</Dialog.Title>
+              <Dialog.Description className="text-[13px] tabular-nums text-muted-foreground">{subtitle}</Dialog.Description>
+            </div>
+            <Dialog.Close aria-label="Close" className={cn(PRESS, '-mr-1.5 grid size-9 shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-accent hover:text-foreground')}>
+              <X aria-hidden className="size-4" />
+            </Dialog.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            <SyncItemsBody items={items} />
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 
 const SR: Record<StripStep['state'], string> = {done: 'done', now: 'in progress', wait: 'waiting on a person', bad: 'stopped here', todo: 'not started'};
 
@@ -175,21 +220,12 @@ export function ShopeeSyncStrip({status, now, refresh}: {status: ShopeeSyncStatu
   // Read out phase changes and failures, never the clock.
   const spokenFull = spoken && failedItems ? `${spoken} ${failedItems} item${failedItems === 1 ? '' : 's'} failed.` : spoken;
 
-  // The item list is collapsed by default and remembered for the session.
-  const listId = useId();
+  // The Sync items dialog. It closes by itself when the items go away (30 minutes after the job ended).
   const [open, setOpen] = useState(false);
+  const hasItems = Boolean(m.items && m.items.length > 0);
   useEffect(() => {
-    try {
-      setOpen(sessionStorage.getItem(OPEN_KEY) === '1');
-    } catch {}
-  }, []);
-  const toggle = () =>
-    setOpen((o) => {
-      try {
-        sessionStorage.setItem(OPEN_KEY, o ? '0' : '1');
-      } catch {}
-      return !o;
-    });
+    if (!hasItems) setOpen(false);
+  }, [hasItems]);
   const below = m.activity ?? (m.end ? {text: m.end, tone: failedItems ? ('fail' as const) : ('muted' as const)} : null);
 
   return (
@@ -224,7 +260,7 @@ export function ShopeeSyncStrip({status, now, refresh}: {status: ShopeeSyncStatu
               )}
             >
               {/* the line joining this step to the one before it: the progress of the step before */}
-              {i > 0 && m.lines[i - 1] && <Connector line={m.lines[i - 1]} quiet={m.quiet} />}
+              {i > 0 && m.lines[i - 1] && <Connector line={m.lines[i - 1]} pulse={m.pulses[i - 1] ?? null} quiet={m.quiet} />}
               <Dot step={s} quiet={m.quiet} index={i} />
               <span>
                 {s.label}
@@ -255,13 +291,11 @@ export function ShopeeSyncStrip({status, now, refresh}: {status: ShopeeSyncStatu
             {m.items && m.items.length > 0 && (
               <button
                 type="button"
-                onClick={toggle}
-                aria-expanded={open}
-                aria-controls={listId}
-                className={cn(PRESS, 'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-medium text-primary hover:bg-accent max-md:h-11 max-md:w-full max-md:justify-center max-md:rounded-[10px]')}
+                onClick={() => setOpen(true)}
+                aria-haspopup="dialog"
+                className={cn(PRESS, 'inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[13px] font-medium text-primary hover:bg-accent max-md:h-11 max-md:w-full max-md:justify-center max-md:rounded-[10px]')}
               >
-                {open ? 'Hide items' : `Show items (${m.items.length})`}
-                <ChevronDown aria-hidden className={cn('size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]', open && 'rotate-180')} />
+                Show items ({m.items.length})
               </button>
             )}
           </div>
@@ -293,7 +327,7 @@ export function ShopeeSyncStrip({status, now, refresh}: {status: ShopeeSyncStatu
         </div>
       </div>
 
-      {open && m.items && m.items.length > 0 && <ItemList items={m.items} id={listId} />}
+      {m.items && m.items.length > 0 && <SyncItemsDialog open={open} onOpenChange={setOpen} subtitle={itemsSubtitle(status)} items={m.items} />}
 
       {(m.notice || reason || error) && (
         <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3">
