@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Shopee orders pieces by week, missing weeks retried (Dec 11)
+## v1.46.1 — Shopee orders pieces by week, missing weeks retried (Dec 11)
 
 - **Decision:** My Orders pieces are now one week (`MAX_PIECE_DAYS` 30 → 7, owner: "split by weeks"), and a Sync asks for the last
   two weeks plus every week (up to 180 days back) that still has a day no accepted My Orders import covers. The claim reads the
