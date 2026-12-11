@@ -1,7 +1,7 @@
 import 'server-only';
 import {revalidateTag} from 'next/cache';
 import {posClient, usingPosMock} from '../pos-data';
-import {hasAcceptedOrders, supabaseImportStore} from '../shopee-import/store-supabase';
+import {ordersCoveredDays, supabaseImportStore} from '../shopee-import/store-supabase';
 import type {SyncApiDeps} from './api';
 import {remoteUrlFromEnv} from './remote';
 import type {SyncDeps} from './service';
@@ -9,7 +9,7 @@ import {supabaseSyncStore} from './store-supabase';
 
 /** The worker routes' dependencies, or null when the archive database is not configured (mock mode): the routes then answer 503. */
 export function shopeeSyncApiDeps(): SyncApiDeps | null {
-  return usingPosMock() ? null : {store: supabaseSyncStore(posClient()), now: () => new Date(), workerToken: process.env.SHOPEE_SYNC_WORKER_TOKEN?.trim() || null, wakeToken: process.env.SHOPEE_SYNC_WAKE_TOKEN?.trim() || null, loadLoadedDays: () => supabaseImportStore(posClient()).loadLoadedDays(), loadReportPeriods: () => supabaseImportStore(posClient()).loadReportPeriods(), hasOrdersData: () => hasAcceptedOrders(posClient())};
+  return usingPosMock() ? null : {store: supabaseSyncStore(posClient()), now: () => new Date(), workerToken: process.env.SHOPEE_SYNC_WORKER_TOKEN?.trim() || null, wakeToken: process.env.SHOPEE_SYNC_WAKE_TOKEN?.trim() || null, loadLoadedDays: () => supabaseImportStore(posClient()).loadLoadedDays(), loadReportPeriods: () => supabaseImportStore(posClient()).loadReportPeriods(), ordersCoveredDays: () => ordersCoveredDays(posClient())};
 }
 
 /** The server actions' dependencies. The loaded days are the same list the import coverage reads. */
