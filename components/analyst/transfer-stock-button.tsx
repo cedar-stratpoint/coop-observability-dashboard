@@ -27,7 +27,7 @@ export interface TransferProduct {
 
 const DELTAS = [1, 5, 10, 20];
 
-export function TransferStockButton({products, places, className}: {products: TransferProduct[]; places: StockPlace[]; className?: string}) {
+export function TransferStockButton({products, places, className, initialSku}: {products: TransferProduct[]; places: StockPlace[]; className?: string; initialSku?: string}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -41,7 +41,7 @@ export function TransferStockButton({products, places, className}: {products: Tr
       >
         <ArrowLeftRight className="size-3.5" /> Move stock
       </button>
-      {open && <TransferModal products={products} places={places} onClose={() => setOpen(false)} />}
+      {open && <TransferModal products={products} places={places} initialSku={initialSku} onClose={() => setOpen(false)} />}
     </>
   );
 }
