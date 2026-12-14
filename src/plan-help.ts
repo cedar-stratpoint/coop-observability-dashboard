@@ -10,6 +10,7 @@ export const PLAN_HELP = {
   soFarPartial: (note?: string) => `Partial so far. ${note ?? 'Part of the source is not in yet.'} The figure and the bar are understated until it is in (Marketplace usually lags until the weekly digest runs).`,
   cashNoOpening: 'Waiting for the opening cash: type it in the grid (cash flow items). Then check against your bank.',
   cashCheckBank: 'Check against your bank: this should match the bank balance at month end.',
+  offlineLeads: 'Info only: people who signed up at a booth or event (spin the wheel) plus leads added by hand, counted by the month they were collected. The same list as Customers › Leads; new booth sign-ups come in when Update is pressed there.',
   runway: 'Info only: cash ÷ 3-month average net burn. Shows once cash has fallen in 2+ months (needs 3 months of cash).',
   modelled: 'Modelled from plan assumptions.',
   cashChart: 'Cash is calculated, so the solid line appears once the opening cash is typed and a month has all its inputs typed (and every month before it).',

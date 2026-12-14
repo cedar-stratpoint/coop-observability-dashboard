@@ -35,3 +35,15 @@ describe('the target stock chart keeps its bars tall', () => {
     expect(551_000 / hi).toBeGreaterThan(0.85);
   });
 });
+
+// MR 2026-12-14: the GMV and offline-leads cards got y-axis labels; a half step must keep its decimal, and a count never steps by 2.5.
+describe('half steps and counts', () => {
+  it('a 2.5k step reads 2.5k, 5k, 7.5k', () => {
+    expect([0, 2500, 5000, 7500].map((v) => fmtAxisTick(v, 2500))).toEqual(['0', '2.5k', '5k', '7.5k']);
+  });
+  it('whole steps for a count', () => {
+    expect(axisTicks(0, 7, 3).ticks).toEqual([0, 2.5, 5, 7.5]);
+    expect(axisTicks(0, 7, 3, true).ticks).toEqual([0, 3, 6, 9]);
+    expect(axisTicks(0, 1, 3, true).ticks).toEqual([0, 1]);
+  });
+});
