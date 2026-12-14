@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Offline leads moves to the chart row; the three charts drawn for a third of the row (BHR-16 follow-up)
+## v1.48.0 — Offline leads moves to the chart row; the three charts drawn for a third of the row (BHR-16 follow-up)
 
 Owner 2026-12-14: "offline leads should be in the row on the cash and target stock ... this is to keep the 3 column".
 
@@ -19,7 +19,7 @@ Owner 2026-12-14: "offline leads should be in the row on the cash and target sto
 - At a third of the row the old 720-wide drawings shrank their text to about 5px. Cash, stock and leads are now drawn 420 wide (text stays about
   10px) and label every other month, always the highlighted one (`sparseLabels`); the bar's tooltip names every month.
 
-## Unreleased — GMV chart axis labels and an Offline leads card on the Business Health Report (BHR-16)
+## v1.48.0 — GMV chart axis labels and an Offline leads card on the Business Health Report (BHR-16)
 
 MR feedback 2026-12-14, squeezed in before the holiday leave (L1A stays the main focus). Story
 `knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-16-gmv-axis-and-offline-leads.md`.
