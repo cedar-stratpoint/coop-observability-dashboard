@@ -43,6 +43,8 @@ export interface ChartMonth {
   stockForecast: number | null;
   delivery: Delivery | null;
   runsOut: boolean; // the forecast month the projection first hits 0
+  pending?: boolean; // Goldline: a month whose Watsons file isn't in yet and has no counted sales
+  lastYearKey?: string; // Goldline Restock forecast: the month a year back it repeats (YYYY-MM)
 }
 
 export interface ProductDetail {

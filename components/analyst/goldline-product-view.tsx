@@ -18,13 +18,15 @@ import {Card, CardContent} from '@/components/ui/card';
 import {fmtDay, MOVEMENT_STATUS, peso, StorePicker} from '@/components/analyst/goldline-ops-shared';
 import {TodoChip} from '@/components/analyst/table-parts';
 import {cn} from '@/lib/utils';
-import {cameFromListPath, ReturnLink} from '@/components/analyst/back-nav';
+import {leaveList, ReturnLink, TripLink, useCameFrom} from '@/components/analyst/back-nav';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {InfoPop} from '@/components/analyst/info-tip';
 import {InventorySays, SoldPills, soldPills, WatsonsSays} from '@/components/analyst/sold-math';
 import {titleName} from '@/src/goldline-ui';
 import {restockItemHref} from '@/src/goldline-restock-item';
-import {allStoresVerdict, likelyOutSince, lineWords, singleVerdict, type Verdict, type VerdictTone} from '@/src/goldline-product-verdict';
+import {allStoresVerdict, holdWords, likelyOutSince, lineWords, runRange, sendWhy, singleVerdict, type Verdict, type VerdictTone} from '@/src/goldline-product-verdict';
+import {HOLD_LABEL} from '@/src/goldline-hold-labels';
+import {monthShort, type ProductRestock} from '@/src/goldline-product';
 
 type Status = ItemMovement['status'];
 
@@ -44,18 +46,22 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
   const hasSales = chart.some((m) => (m.isForecast ? m.soldForecast : m.sold) != null);
   const verdict = single ? singleVerdict(data) : allStoresVerdict(data);
   const outSince = single ? likelyOutSince(single, data.asOf) : null;
-  const runsOut: RunsOutMark = single
-    ? single.stockOutDate && single.status !== 'out'
-      ? {iso: single.stockOutDate, label: fmtDay(single.stockOutDate), past: Boolean(outSince)}
-      : null
-    : data.runsOutMonthLabel
+  const runsOut: RunsOutMark = data.restock
+    ? data.runsOutMonthLabel
       ? {iso: null, label: data.runsOutMonthLabel, past: false}
-      : null;
+      : null
+    : single
+      ? single.stockOutDate && single.status !== 'out'
+        ? {iso: single.stockOutDate, label: fmtDay(single.stockOutDate), past: Boolean(outSince)}
+        : null
+      : data.runsOutMonthLabel
+        ? {iso: null, label: data.runsOutMonthLabel, past: false}
+        : null;
 
   return (
     <div className={GL_PAGE}>
       <header className="flex flex-col gap-2">
-        <BackToList backHref={backHref} />
+        <BackToList backHref={backHref} item={item.itemCode} store={data.store} />
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between md:gap-6">
           <div className="min-w-0">
             <h1 className="flex flex-wrap items-center gap-2 font-heading text-2xl font-medium tracking-tight text-balance md:text-[30px] md:leading-tight">
@@ -94,7 +100,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
         // A new store's figures fade in (180ms); the header and picker stay put.
         <div key={data.store ?? 'all'} className="flex flex-col gap-6 animate-in fade-in duration-[180ms] motion-reduce:animate-none">
           {verdict && (
-            <VerdictCard verdict={verdict} href={restockItemHref(item.itemCode, data.store)}>
+            <VerdictCard verdict={verdict} href={restockItemHref(item.itemCode, data.store)} tripLabel={item.name}>
               {single && <Facts data={data} outSince={outSince} />}
             </VerdictCard>
           )}
@@ -104,7 +110,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                 <h2 className="flex items-center gap-2 font-heading text-[19px] font-medium">
                   Sold and on the shelf{single ? '' : ' · all stores'}
-                  {hasSales && <ChartLegendTip partialMonth={data.soldTable[0]?.partial ? data.soldTable[0].label.split(' ')[0] : null} allStores={!single} lastYear={data.hasLastYear} />}
+                  {hasSales && <ChartLegendTip partialMonth={data.soldTable[0]?.partial ? data.soldTable[0].label.split(' ')[0] : null} allStores={!single} lastYear={data.hasLastYear} restock={Boolean(data.restock)} />}
                 </h2>
                 {hasSales ? (
                   <Legend lastYear={vsLastYear && data.hasLastYear} />
@@ -140,7 +146,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
           </Card>
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-            {single ? <CountsCard lines={single.countLines} /> : <StoresCard rows={data.storeRows} item={item.itemCode} lastMonth={data.soldLastMonth?.label ?? null} />}
+            {single ? <CountsCard lines={single.countLines} /> : <StoresCard rows={data.storeRows} item={item.itemCode} itemName={item.name} lastMonth={data.soldLastMonth?.label ?? null} restock={data.restock ?? null} />}
             <SoldCard
               rows={data.soldTable}
               product={item.name}
@@ -158,7 +164,7 @@ export function GoldlineProductView({data}: {data: ProductViewData}) {
 
 /** The answer (Hick + Von Restorff): the only tinted surface, in the status colour, and only when it
  *  needs the reader. The button sits next to the number it acts on (Fitts). */
-function VerdictCard({verdict, href, children}: {verdict: Verdict; href: string; children?: React.ReactNode}) {
+function VerdictCard({verdict, href, tripLabel, children}: {verdict: Verdict; href: string; tripLabel: string; children?: React.ReactNode}) {
   const tone = TONE[verdict.tone];
   const tinted = verdict.tone === 'crit' || verdict.tone === 'warn';
   return (
@@ -188,7 +194,7 @@ function VerdictCard({verdict, href, children}: {verdict: Verdict; href: string;
             </p>
           )}
         </div>
-        <RestockButton href={href} order={verdict.order} why={verdict.why} />
+        <RestockButton href={href} order={verdict.order} why={verdict.why} tripLabel={tripLabel} />
       </div>
       {children && (
         <div className="mt-5 border-t pt-4 md:mt-6 md:pt-5" style={tinted ? {borderColor: `color-mix(in oklab, ${tone} 18%, transparent)`} : undefined}>
@@ -202,15 +208,17 @@ function VerdictCard({verdict, href, children}: {verdict: Verdict; href: string;
 /** "Open Restock to approve 8" (Fitts: a 48px button by its number). Why 8 shows on hover and focus
  *  (owner, Dec 9: a tooltip, not a line on the page); a phone can't hover, so there it stays under
  *  the button. */
-function RestockButton({href, order, why}: {href: string; order: number; why: string | null}) {
+function RestockButton({href, order, why, tripLabel}: {href: string; order: number; why: string | null; tripLabel: string}) {
   const id = useId();
   if (order <= 0)
     return (
       <div className="flex flex-col gap-2 md:shrink-0 md:items-end">
       <Tooltip.Provider delay={350} closeDelay={60}>
         <Hint hint={why ? <span className="whitespace-pre-line">{why}</span> : 'Opens this product in Restock'}>
-          <Link
+          <TripLink
             href={href}
+            listKey="product"
+            label={tripLabel}
             aria-describedby={why ? id : undefined}
             className={cn(
               'group/btn inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-[13px] font-medium transition-[background-color,border-color,transform] duration-150 active:scale-[0.97] pointer-fine:hover:bg-muted motion-reduce:active:scale-100 max-md:w-full',
@@ -219,7 +227,7 @@ function RestockButton({href, order, why}: {href: string; order: number; why: st
           >
             Open in Restock
             <ArrowRight aria-hidden className={cn('size-3.5 transition-transform duration-200 pointer-fine:group-hover/btn:translate-x-[3px]', EASE)} />
-          </Link>
+          </TripLink>
         </Hint>
       </Tooltip.Provider>
       {why && (
@@ -229,8 +237,10 @@ function RestockButton({href, order, why}: {href: string; order: number; why: st
       </div>
     );
   const button = (
-    <Link
+    <TripLink
       href={href}
+      listKey="product"
+      label={tripLabel}
       aria-describedby={why ? id : undefined}
       className={cn(
         'group/btn inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-[22px] text-sm font-semibold whitespace-nowrap text-primary-foreground shadow-[0_1px_2px_rgb(30_25_15/0.12)] transition-[transform,box-shadow,background-color] duration-150 active:scale-[0.97] pointer-fine:hover:-translate-y-px pointer-fine:hover:bg-[color-mix(in_oklab,var(--primary)_88%,black)] pointer-fine:hover:shadow-[0_8px_18px_-10px_rgb(30_25_15/0.35)] motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 max-md:w-full',
@@ -239,7 +249,7 @@ function RestockButton({href, order, why}: {href: string; order: number; why: st
     >
       Open Restock to approve {order}
       <ArrowRight aria-hidden className={cn('size-4 transition-transform duration-200 pointer-fine:group-hover/btn:translate-x-[3px]', EASE)} />
-    </Link>
+    </TripLink>
   );
   return (
     <div className="flex flex-col gap-2 md:shrink-0 md:items-end">
@@ -264,7 +274,7 @@ function RestockButton({href, order, why}: {href: string; order: number; why: st
 /** Three facts behind the answer, in one row (desktop and phone). */
 function Facts({data, outSince}: {data: ProductViewData; outSince: string | null}) {
   const s = data.single!;
-  const last = data.soldTable[1] ?? null;
+  const last = data.soldTable.find((x) => x.month === data.soldLastMonth?.month) ?? null;
   const soldSub = !last
     ? null
     : last.source === 'counts'
@@ -274,7 +284,17 @@ function Facts({data, outSince}: {data: ProductViewData; outSince: string | null
         : last.source === 'mixed'
           ? ['Watsons + counts']
           : null;
-  const now =
+  const r = data.restock;
+  const line = r?.line ?? null;
+  const restockNow =
+    r && line && s.status !== 'out'
+      ? line.state === 'held'
+        ? {label: 'Restock', value: 'No number yet', sub: holdWords(line), crit: false}
+        : r.runsOut
+          ? {label: 'Runs out', value: monthFull(r.runsOut), sub: 'at last year\'s pace, if nothing is sent', crit: false}
+          : {label: 'Runs out', value: `After ${monthShort(r.months[r.months.length - 1])}`, sub: `enough for ${runRange(r.months)} at last year's pace`, crit: false}
+      : null;
+  const now = restockNow ?? (
     s.status === 'out'
       ? {label: 'Now', value: 'Out', sub: s.latestEnd ? `at the ${fmtDay(s.latestEnd)} count` : null, crit: true}
       : outSince
@@ -283,7 +303,7 @@ function Facts({data, outSince}: {data: ProductViewData; outSince: string | null
           ? {label: 'Cover', value: '—', sub: 'needs 2 counts', crit: false}
           : !Number.isFinite(s.coverDays)
             ? {label: 'Cover', value: 'No sales yet', sub: 'nothing sold between counts', crit: false}
-            : {label: 'Cover', value: `${Math.floor(s.coverDays)} days`, sub: s.stockOutDate ? `runs out about ${fmtDay(s.stockOutDate)}` : null, crit: false};
+            : {label: 'Cover', value: `${Math.floor(s.coverDays)} days`, sub: s.stockOutDate ? `runs out about ${fmtDay(s.stockOutDate)}` : null, crit: false});
   const fact = (label: React.ReactNode, value: React.ReactNode, sub: string | null, valueClass?: string) => (
     <div className="flex min-w-0 flex-col gap-0.5 pr-2 md:pr-6">
       <dt className="text-xs text-muted-foreground md:text-[13px]">{label}</dt>
@@ -464,8 +484,51 @@ function StoreJob({r, store, href}: {r: ProductViewData['storeRows'][number]; st
   );
 }
 
-function StoresCard({rows, item, lastMonth}: {rows: ProductViewData['storeRows']; item: string; lastMonth: string | null}) {
-  const sorted = [...rows].sort((a, b) => MOVEMENT_STATUS[a.status].rank - MOVEMENT_STATUS[b.status].rank || a.code.localeCompare(b.code, undefined, {numeric: true}));
+/** Restock's line as the store's job (Dec 14): one number on this page and on Restock. */
+type StoreRow = ProductViewData['storeRows'][number];
+const restockRank = (r: StoreRow) => {
+  const l = r.restock;
+  if (!l) return 6;
+  if (l.state === 'send' && (l.decision == null || l.decision === 'pending')) return (l.onHand ?? 0) <= 0 ? 0 : 1;
+  if (l.state === 'held') return 2;
+  if (l.state === 'send') return 3; // decided
+  return 4; // covered
+};
+
+function RestockJob({r, store, href, months, itemName}: {r: StoreRow; store: string; href: string; months: string[]; itemName: string}) {
+  const l = r.restock;
+  const quiet = (label: string, dot: string, hint: string) => (
+    <Hint hint={hint}>
+      <span tabIndex={0} className="inline-flex items-center gap-1.5 rounded text-[13px] whitespace-nowrap text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <span aria-hidden className="size-1.5 rounded-full" style={{background: dot}} />
+        {label}
+      </span>
+    </Hint>
+  );
+  if (!l) return quiet(r.missingFromLatest ? 'Not on latest count' : 'No Restock line', 'var(--muted-foreground)', `Restock has no line for ${store} in this run.`);
+  if (l.state === 'held') return quiet(l.holds.length ? HOLD_LABEL[l.holds[0]].label : 'Held', 'var(--muted-foreground)', `Restock holds it: ${holdWords(l)}.`);
+  if (l.state === 'covered') return quiet('Has enough', 'var(--status-good)', `Enough for ${runRange(months)} at last year's pace, safety included.`);
+  if (l.decision === 'rejected') return quiet('Not sending', 'var(--muted-foreground)', 'Rejected in Restock for this run.');
+  if (l.decision === 'approved' || l.decision === 'edited') return quiet(`Approved ${l.send ?? 0}`, 'var(--status-good)', 'Already decided in Restock for this run.');
+  const out = (l.onHand ?? 0) <= 0;
+  return (
+    <TodoChip
+      label={`Send ${l.send ?? 0}`}
+      tone={out ? 'var(--status-crit)' : 'var(--status-warn)'}
+      href={href}
+      onClick={() => leaveList('product', null, href, itemName)}
+      hint={`${sendWhy(l, months) ?? ''} Opens it in Restock, where you approve it.`.trim()}
+      srSuffix={`for ${store}`}
+    />
+  );
+}
+
+function StoresCard({rows, item, itemName, lastMonth, restock}: {rows: StoreRow[]; item: string; itemName: string; lastMonth: string | null; restock: ProductRestock | null}) {
+  const sorted = [...rows].sort((a, b) =>
+    restock
+      ? restockRank(a) - restockRank(b) || a.code.localeCompare(b.code, undefined, {numeric: true})
+      : MOVEMENT_STATUS[a.status].rank - MOVEMENT_STATUS[b.status].rank || a.code.localeCompare(b.code, undefined, {numeric: true}),
+  );
   return (
     <Card className="py-0">
       <CardContent className="flex flex-col gap-1 px-0 pt-4 pb-2">
@@ -480,7 +543,7 @@ function StoresCard({rows, item, lastMonth}: {rows: ProductViewData['storeRows']
                 <th className="py-2 pr-3 pl-4 font-medium">Store</th>
                 <th className="py-2 pr-3 text-right font-medium">On the shelf</th>
                 <th className="py-2 pr-3 text-right font-medium">Sold{lastMonth ? ` in ${lastMonth.split(' ')[0]}` : ''}</th>
-                <th className="py-2 pr-3 text-right font-medium">Cover</th>
+                <th className="py-2 pr-3 text-right font-medium">{restock ? `${runRange(restock.months)} last year` : 'Cover'}</th>
                 <th className="py-2 pr-3 text-right font-medium">To do</th>
                 <th className="w-8 py-2 pr-3" aria-hidden />
               </tr>
@@ -496,7 +559,7 @@ function StoresCard({rows, item, lastMonth}: {rows: ProductViewData['storeRows']
                       : r.latestEnd
                         ? `counted ${fmtDay(r.latestEnd)}`
                         : 'not counted';
-                const job = storeNeedsJob(r);
+                const job = restock ? restockRank(r) <= 1 : storeNeedsJob(r);
                 return (
                   <tr
                     key={r.code}
@@ -518,10 +581,14 @@ function StoresCard({rows, item, lastMonth}: {rows: ProductViewData['storeRows']
                     </td>
                     <td className="py-2.5 pr-3 text-right font-mono text-xs font-semibold tabular-nums">{num(r.onHand)}</td>
                     <td className="py-2.5 pr-3 text-right font-mono text-xs tabular-nums">{num(r.soldLastMonth)}</td>
-                    <td className="py-2.5 pr-3 text-right text-xs tabular-nums">{coverWords(r.coverDays)}</td>
+                    <td className="py-2.5 pr-3 text-right text-xs tabular-nums">{restock ? num(r.restock?.need ?? null) : coverWords(r.coverDays)}</td>
                     {/* The chip sits above the row's cover link, so its hint opens on hover. */}
                     <td className={cn('py-2.5 pr-3 text-right', job && 'relative z-10')}>
-                      <StoreJob r={r} store={name} href={restockItemHref(item, r.code)} />
+                      {restock ? (
+                        <RestockJob r={r} store={name} href={restockItemHref(item, r.code)} months={restock.months} itemName={itemName} />
+                      ) : (
+                        <StoreJob r={r} store={name} href={restockItemHref(item, r.code)} />
+                      )}
                     </td>
                     <td className="py-2.5 pr-3 text-muted-foreground">
                       <ChevronRight
@@ -608,7 +675,7 @@ function SoldCard({
 
 /** The chart's ⓘ (Dec 9, owner ask: "modernize and make it more aesthetic"): a legend card,
  *  one short line per mark, each with a swatch drawn like the chart. */
-function ChartLegendTip({partialMonth, allStores, lastYear}: {partialMonth: string | null; allStores: boolean; lastYear: boolean}) {
+function ChartLegendTip({partialMonth, allStores, lastYear, restock}: {partialMonth: string | null; allStores: boolean; lastYear: boolean; restock: boolean}) {
   const row = (swatch: React.ReactNode, name: string, line: string) => (
     <li className="grid grid-cols-[1.25rem_1fr] items-start gap-x-2.5">
       <span className="mt-1 flex h-3.5 items-center justify-center" aria-hidden>{swatch}</span>
@@ -623,13 +690,14 @@ function ChartLegendTip({partialMonth, allStores, lastYear}: {partialMonth: stri
       <p className="text-[13px] font-semibold text-foreground">How to read this chart</p>
       <ul className="mt-2.5 flex flex-col gap-2.5">
         {row(<span className="h-3.5 w-2.5 rounded-[2px] bg-emerald-600 dark:bg-emerald-400" />, 'Sold', partialMonth ? `Real months. ${partialMonth} is so far.` : 'Real months.')}
-        {row(<span className="h-3.5 w-2.5 rounded-[2px] border-[1.5px] border-dashed border-emerald-600 bg-emerald-600/10 dark:border-emerald-400" />, 'Forecast', 'Recent pace, shaped by last year once there’s a year of history.')}
+        {row(<span className="h-3.5 w-2.5 rounded-[2px] border-[1.5px] border-dashed border-emerald-600 bg-emerald-600/10 dark:border-emerald-400" />, 'Forecast', restock ? 'Restock’s months: each sells what the same month sold last year, as in Restock.' : 'Recent pace, shaped by last year once there’s a year of history.')}
+        {restock && row(<span className="h-3.5 w-2.5 rounded-[2px] border-[1.25px] border-dotted border-muted-foreground/60" />, 'Sales not in yet', 'Watsons sends each month’s sales after it ends.')}
         {lastYear && row(<span className="h-3.5 w-3 rounded-[2px] bg-muted-foreground/30" />, 'Same month last year', 'Shows with “vs last year” on.')}
         {row(<span className="h-[2.5px] w-4 rounded bg-blue-600 dark:bg-blue-400" />, 'On the shelf', 'From each count. A delivery lifts it.')}
         {row(
           <svg width="16" height="4" viewBox="0 0 16 4" className="text-blue-600 dark:text-blue-400"><line x1="1.5" y1="2" x2="15" y2="2" stroke="currentColor" strokeWidth="2.5" strokeDasharray="0.1 4.5" strokeLinecap="round" /></svg>,
           'If nothing is ordered',
-          'Stock running down at the recent pace.',
+          restock ? 'Stock running down at last year’s pace, from the latest count.' : 'Stock running down at the recent pace.',
         )}
         {row(
           <svg width="11" height="10" viewBox="0 0 11 10" className="text-blue-600 dark:text-blue-400"><path d="M5.5 0 L11 10 L0 10 Z" fill="currentColor" /></svg>,
@@ -643,19 +711,22 @@ function ChartLegendTip({partialMonth, allStores, lastYear}: {partialMonth: stri
 }
 
 /** Back goes where you came from (Nov 30): to Reconcile exactly as you left it (store, month,
- *  box, search, page; the row marked) when you opened this product there, else to Inventory. */
-function BackToList({backHref}: {backHref: string}) {
-  // The Reconcile view it came from (By store or By product), so Back lands on that view.
-  const [recon, setRecon] = useState<string | null>(null);
-  useEffect(() => setRecon(cameFromListPath('reconcile')), []);
-  const fromRecon = recon != null;
+ *  box, search, page; the row marked) when you opened this product there, else to Inventory.
+ *  Dec 14: also back to Restock's page for this product when you came from it ("Back to Restock",
+ *  for the store you're on now). The freshest trip wins when there are several. */
+function BackToList({backHref, item, store}: {backHref: string; item: string; store: string | null}) {
+  const from = useCameFrom(['reconcile', 'restock-item', 'stock'] as const);
+  const cls = 'inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground';
+  if (from?.key === 'restock-item')
+    return (
+      <ReturnLink listKey="restock-item" fallback={restockItemHref(item, store)} to={restockItemHref(item, store)} className={cls}>
+        <ArrowLeft className="size-3.5" aria-hidden /> Restock
+      </ReturnLink>
+    );
+  const recon = from?.key === 'reconcile' ? from.url.split(/[?#]/)[0] : null;
   return (
-    <ReturnLink
-      listKey={fromRecon ? 'reconcile' : 'stock'}
-      fallback={recon ?? backHref}
-      className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-    >
-      <ArrowLeft className="size-3.5" aria-hidden /> {fromRecon ? 'Reconcile' : 'Inventory'}
+    <ReturnLink listKey={recon ? 'reconcile' : 'stock'} fallback={recon ?? backHref} className={cls}>
+      <ArrowLeft className="size-3.5" aria-hidden /> {recon ? 'Reconcile' : 'Inventory'}
     </ReturnLink>
   );
 }

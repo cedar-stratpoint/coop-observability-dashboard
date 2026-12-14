@@ -1,6 +1,8 @@
 import {notFound} from 'next/navigation';
 import {getDataContext} from '@/src/active-context';
 import {getProductData} from '@/src/goldline-product-data';
+import {getRestockItem} from '@/src/goldline-restock-item-data';
+import {manilaDate} from '@/src/goldline-supply';
 import {productView} from '@/src/goldline-product';
 import {GoldlineProductView} from '@/components/analyst/goldline-product-view';
 
@@ -31,9 +33,26 @@ export default async function Page(props: {params: Promise<{item: string[]}>; se
   if (!itemCode || itemCode.length > 80) notFound();
   const {store: requested} = await props.searchParams;
 
-  const data = await getProductData(ctx.companyId, itemCode, ctx.storeScope ?? null);
+  // Dec 14 (one source): Restock's lines for today's run, read alongside, so this page's Send, holds,
+  // forecast months and "runs out" are Restock's own. If Restock can't be read, the page still shows
+  // its counts and sales, without the forward numbers.
+  const runDate = manilaDate();
+  const [data, restock] = await Promise.all([
+    getProductData(ctx.companyId, itemCode, ctx.storeScope ?? null),
+    getRestockItem(ctx.companyId, itemCode, runDate, null, ctx.storeScope ?? null).catch((e) => {
+      console.error('product page: restock read failed', e);
+      return null;
+    }),
+  ]);
   if (!data) notFound();
 
-  const view = productView(data.item, data.stores, requested, new Date(), data.loadedMonths);
+  const view = productView(
+    data.item,
+    data.stores,
+    requested,
+    new Date(),
+    data.loadedMonths,
+    restock ? {runDate, window: restock.window, saved: restock.runSaved, lines: restock.lines} : null,
+  );
   return <GoldlineProductView data={view} />;
 }
