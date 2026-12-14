@@ -13,6 +13,9 @@ import {formatPeso} from '@/src/pos-format';
 import {StockSalesChart} from './stock-sales-chart';
 import type {ProductDetail} from '@/src/pos-product-detail';
 import type {ForecastStatus} from '@/src/pos-forecast-compute';
+import type {EventStockLine} from '@/src/pos-event-stock';
+import {Tooltip} from '@base-ui/react/tooltip';
+import {EventStockTip} from './event-stock-tip';
 
 const STATUS: Record<ForecastStatus, {label: string; text: string}> = {
   healthy: {label: 'Healthy', text: 'text-emerald-600 dark:text-emerald-400'},
@@ -21,8 +24,8 @@ const STATUS: Record<ForecastStatus, {label: string; text: string}> = {
 };
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 
-export function ProductDetailView({detail, backHref = '/inventory', boxme, boxmeFirst = false}: {
-  detail: ProductDetail; backHref?: string; boxme?: React.ReactNode; boxmeFirst?: boolean;
+export function ProductDetailView({detail, placeStock, backHref = '/inventory', boxme, boxmeFirst = false}: {
+  detail: ProductDetail; placeStock?: {office: number; event: number; lines: EventStockLine[]} | null; backHref?: string; boxme?: React.ReactNode; boxmeFirst?: boolean;
 }) {
   const {product, forecast, series, chart, yoy, hasLastYear, lastCountedWeeksAgo, countsMatched, latestRealLabel, runsOutLabel, history} = detail;
   const status = (forecast?.status ?? (product.stock <= 0 ? 'out' : 'healthy')) as ForecastStatus;
@@ -42,7 +45,7 @@ export function ProductDetailView({detail, backHref = '/inventory', boxme, boxme
 
       <h2 className="mt-6 text-sm font-semibold">Stratpoint (Offline) stock and sales</h2>
       <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi big={String(product.stock)} lbl="Stock Qty now" tone={product.stock <= 0 ? 'crit' : undefined} />
+        <StockKpi stock={product.stock} place={placeStock ?? null} />
         <Kpi big={s.label} lbl="status right now" small toneClass={s.text} />
         <Kpi big={String(lastMonthSold)} lbl="sold last month" />
         <Kpi big={forecast?.reorderQty != null ? String(forecast.reorderQty) : '—'} lbl="suggested order" tone={forecast?.reorderQty ? 'good' : undefined} />
@@ -143,6 +146,24 @@ function VsLastYearToggle({on, disabled, onChange}: {on: boolean; disabled: bool
         className="size-3.5 rounded border-muted-foreground/40 accent-primary disabled:cursor-not-allowed disabled:opacity-40" />
       vs last year
     </label>
+  );
+}
+
+// "65 Stock Qty now", with Office and each event's count on hover (owner, Dec 14),
+// and a quiet "35 Office · 30 at events" line so phones, which can't hover, see the split too.
+function StockKpi({stock, place}: {stock: number; place: {office: number; event: number; lines: EventStockLine[]} | null}) {
+  const tip = place != null && place.lines.length > 0;
+  // The whole card is the trigger and the hover opens below it, so it never covers the card it explains.
+  return (
+    <Tooltip.Provider delay={350} closeDelay={60}>
+      <EventStockTip lines={place?.lines ?? []} eventTotal={place?.event ?? 0} office={place?.office} side="bottom" align="start">
+        <div tabIndex={tip ? 0 : undefined} className={cn('rounded-xl border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50', tip && 'cursor-help')}>
+          <span className={cn('text-2xl font-bold leading-none tabular-nums', stock <= 0 && 'text-red-600 dark:text-red-400', tip && 'underline decoration-muted-foreground/45 decoration-dotted underline-offset-4')}>{stock}</span>
+          <div className="mt-1.5 text-xs text-muted-foreground">Stock Qty now</div>
+          {place && <div className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">{place.office.toLocaleString()} in Office · {place.event.toLocaleString()} at Events</div>}
+        </div>
+      </EventStockTip>
+    </Tooltip.Provider>
   );
 }
 
