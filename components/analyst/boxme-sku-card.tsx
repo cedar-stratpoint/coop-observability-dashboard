@@ -14,7 +14,7 @@ const n = (v: number) => v.toLocaleString('en-US');
 export function BoxmeSkuCard({detail}: {detail: BoxmeSkuDetail | null}) {
   if (!detail) {
     return (
-      <div className="mt-5 rounded-xl border border-dashed bg-muted/30 px-5 py-4 text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed bg-muted/30 px-5 py-4 text-sm text-muted-foreground">
         <span className="font-medium text-foreground">BoxMe (Online):</span> this product is not stocked at the BoxMe warehouse.
       </div>
     );
@@ -31,7 +31,7 @@ export function BoxmeSkuCard({detail}: {detail: BoxmeSkuDetail | null}) {
   ];
 
   return (
-    <section aria-labelledby="boxme-heading" className="mt-5 rounded-xl border bg-card p-5">
+    <section aria-labelledby="boxme-heading" className="rounded-xl border bg-card p-5 shadow-[var(--elev-1)]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="boxme-heading" className="text-sm font-semibold">BoxMe (Online) warehouse stock</h2>

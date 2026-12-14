@@ -28,7 +28,7 @@ interface Line {
   qty: number;
 }
 
-export function AddStockButton({products, places, className}: {products: IntakeProduct[]; places?: StockPlace[]; className?: string}) {
+export function AddStockButton({products, places, className, initialSku}: {products: IntakeProduct[]; places?: StockPlace[]; className?: string; initialSku?: string}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -42,17 +42,17 @@ export function AddStockButton({products, places, className}: {products: IntakeP
       >
         <Plus className="size-3.5" /> Add stock
       </button>
-      {open && <AddStockModal products={products} places={places} onClose={() => setOpen(false)} />}
+      {open && <AddStockModal products={products} places={places} initialSku={initialSku} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 const OFFICE_ONLY: StockPlace[] = [{code: 'office', kind: 'office', eventId: null, label: 'Office', state: null, detail: 'Back room · sells on days with no event', units: 0, startsOn: null, endsOn: null}];
 
-function AddStockModal({products, places = OFFICE_ONLY, onClose: onClosed}: {products: IntakeProduct[]; places?: StockPlace[]; onClose: () => void}) {
+function AddStockModal({products, places = OFFICE_ONLY, initialSku, onClose: onClosed}: {products: IntakeProduct[]; places?: StockPlace[]; initialSku?: string; onClose: () => void}) {
   const {closing, close: onClose} = useModalExit(onClosed);
   const titleId = useId();
-  const [lines, setLines] = useState<Line[]>([{key: 1, sku: '', qty: 1}]);
+  const [lines, setLines] = useState<Line[]>([{key: 1, sku: initialSku ?? '', qty: 1}]);
   const [seq, setSeq] = useState(2);
   const [location, setLocation] = useState<StockLocation>('office');
   const [pending, startTransition] = useTransition();

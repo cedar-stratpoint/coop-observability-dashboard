@@ -19,10 +19,10 @@ export default async function Page(props: {params: Promise<{sku: string}>; searc
   if (!detail) notFound();
   // The Stock card's hover: Office, then this product's count at each event (owner, Dec 14).
   const loc = locations.find((l) => l.product_id === sku);
-  const placeStock = loc ? {office: loc.office, event: loc.event, lines: eventStockLines(loc.pools, loc.event, places)} : null;
+  const placeStock = loc ? {office: loc.office, event: loc.event, pools: loc.pools, lines: eventStockLines(loc.pools, loc.event, places)} : null;
   const fromOnline = searchParams.channel === 'online' || searchParams.channel === 'boxme';
   return (
-    <ProductDetailView detail={detail} placeStock={placeStock} backHref={fromOnline ? '/inventory?channel=online' : '/inventory'}
+    <ProductDetailView detail={detail} placeStock={placeStock} places={places} backHref={fromOnline ? '/inventory?channel=online' : '/inventory'}
       boxme={<BoxmeSkuCard detail={boxme} />} boxmeFirst={fromOnline} />
   );
 }

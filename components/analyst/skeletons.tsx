@@ -1087,3 +1087,50 @@ export function RestockTabBodySkeleton({tab}: {tab: 'run' | 'inputs' | 'hits'}) 
 export function RestockActionBone() {
   return <Bone className="h-9 w-36 rounded-lg" />;
 }
+
+/** Zoomy's product page (Dec 14 redesign): back, name and meta, the answer card (pill, sentence, line, four
+ *  figures), then the chart beside "Where the stock is" and "Stock history". */
+export function ZoomyProductSkeleton() {
+  return (
+    <Shell label="product" className={GL_PAGE}>
+      <div className="flex flex-col gap-2">
+        <Bone className="h-3 w-20" />
+        <Bone className="h-8 w-80 max-w-full" />
+        <Bone className="h-3.5 w-72 max-w-full" />
+      </div>
+      <div className={cn(CARD, 'flex flex-col gap-3 rounded-2xl px-5 py-5 md:h-[17.5rem] md:px-9 md:pt-8')}>
+        <Bone className="h-3 w-20" />
+        <Bone className="h-8 w-[30rem] max-w-full" />
+        <Bone className="h-3.5 w-56" />
+        <div className="mt-auto grid grid-cols-2 gap-y-5 border-t border-border pt-5 md:grid-cols-4">
+          {Array.from({length: 4}, (_, i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <Bone className="h-3 w-20" />
+              <Bone className="h-6 w-14" />
+              <Bone className="h-3 w-32" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className={cn(CARD, 'flex h-[34rem] flex-col gap-4 p-6 max-md:h-[19rem]')}>
+          <div className="flex justify-between">
+            <Bone className="h-5 w-72 max-w-[60%]" />
+            <Bone className="h-7 w-44 rounded-full max-md:hidden" />
+          </div>
+          <Bone className="mt-2 w-full flex-1 rounded-lg" />
+        </div>
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-1">
+          <div className={cn(CARD, 'flex h-56 flex-col gap-4 p-5')}>
+            <Bone className="h-4 w-40" />
+            {Array.from({length: 3}, (_, i) => <Bone key={i} className="h-7 w-full" />)}
+          </div>
+          <div className={cn(CARD, 'flex h-48 flex-col gap-4 p-5')}>
+            <Bone className="h-4 w-32" />
+            {Array.from({length: 3}, (_, i) => <Bone key={i} className="h-8 w-full" />)}
+          </div>
+        </div>
+      </div>
+    </Shell>
+  );
+}
