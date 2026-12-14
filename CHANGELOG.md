@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Event stock per event on hover (Dec 14)
+
+Owner: since stock is split per event, the one Event number in Inventory should show, on hover, "the count for each
+running event so it's easier to know how many stocks", and the product page should too. Decisions: the hover lists every
+running event, even at 0 (so "none at SampEvent_2" reads as plainly as "20 at SampEvent_1"), plus upcoming or ended
+events only when they hold this product; ended leftovers in amber, a short pool in red; any units no listed event owns
+(the old shared pool) get their own line so the lines always add up to the figure.
+
+- Inventory, All products: the Event cell has a dotted underline and a hover card with this product's count per event
+  (one Tooltip.Provider for the table, so moving down the column swaps at once; 350ms first delay).
+- Product page: the "Stock Qty now" card shows "35 in Office · 30 at Events" under the label (phones can't hover), and
+  hovering the card lists Office, then each event, opening below the card so it never covers it.
+- Shared: `eventStockLines` (`src/pos-event-stock.ts`, unit-tested) and `EventStockTip`
+  (`components/analyst/event-stock-tip.tsx`).
+
 ## Unreleased — Five more bugs from the QA user stories (Dec 10)
 
 Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".

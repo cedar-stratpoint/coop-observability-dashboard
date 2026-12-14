@@ -149,3 +149,31 @@ export function poolFlow(movements: {reason: string; delta: number}[]): PoolFlow
 
 /** "short 3" for a negative count, else the number. */
 export const unitsText = (n: number): string => (n < 0 ? `short ${Math.abs(n)}` : n.toLocaleString());
+
+export interface EventStockLine {
+  place: StockPlace | null; // null = units in a pool no listed event owns (the pre-migration shared pool)
+  units: number;
+}
+
+/**
+ * One product's units at each event, for the Event-stock hover (owner, Dec 14:
+ * "a hover showing the count for each running event"). Every running event is
+ * listed, even at 0, so "none at SampEvent_2" reads as plainly as "20 at
+ * SampEvent_1"; upcoming and ended events only when they hold this product.
+ * Order follows `places` (running, upcoming, ended). Units the listed events
+ * don't account for (an old shared pool) come last with no place, so the lines
+ * always add up to the Event column's total.
+ */
+export function eventStockLines(pools: Record<string, number>, eventTotal: number, places: StockPlace[]): EventStockLine[] {
+  const lines: EventStockLine[] = [];
+  let listed = 0;
+  for (const p of places) {
+    if (p.kind !== 'event') continue;
+    const units = pools[p.code] ?? 0;
+    listed += units;
+    if (p.state === 'running' || units !== 0) lines.push({place: p, units});
+  }
+  const rest = eventTotal - listed;
+  if (rest !== 0) lines.push({place: null, units: rest});
+  return lines;
+}
