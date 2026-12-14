@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {assemblePlan, cardMonths, cmLadder, currentMonthKey, fmtPlan, METRICS, metricStatus, monthPhase, monthProgress, runwayMonths, stepWindow, windowStart} from '../src/plan-compute';
+import {assemblePlan, cardMonths, leadsByMonth, cmLadder, currentMonthKey, fmtPlan, METRICS, metricStatus, monthPhase, monthProgress, runwayMonths, stepWindow, windowStart} from '../src/plan-compute';
 
 const MONTHS = Array.from({length: 17}, (_, i) => `${2026 + Math.floor((7 + i) / 12)}-${String(((7 + i) % 12) + 1).padStart(2, '0')}-01`);
 
@@ -170,5 +170,15 @@ describe('monthProgress (BHR-08: this month so far against the full-month target
   it('clamps a today outside the month', () => {
     expect(monthProgress({...nov, actual: 1, today: '2026-12-02'})).toMatchObject({dayOfMonth: 30, daysLeft: 0});
     expect(monthProgress({...nov, actual: 1, today: '2026-10-31'})).toMatchObject({dayOfMonth: 0, daysLeft: 30});
+  });
+});
+
+describe('leadsByMonth', () => {
+  it('counts by Manila month, so a lead late on the 30th UTC lands in the next month', () => {
+    expect(leadsByMonth(['2026-11-01', '2026-12-01'], ['2026-11-05T02:00:00Z', '2026-11-30T17:00:00Z', '2026-12-02T09:00:00Z'])).toEqual([1, 2]);
+  });
+  it('a month with no leads is 0; no leads at all is null (waiting, never 0)', () => {
+    expect(leadsByMonth(['2026-10-01', '2026-11-01'], ['2026-11-05T02:00:00Z'])).toEqual([0, 1]);
+    expect(leadsByMonth(['2026-11-01'], [])).toBeNull();
   });
 });
