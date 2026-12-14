@@ -8,6 +8,37 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Product page on Restock's numbers, linked both ways (Dec 14)
+
+Owner: the product page and Restock disagreed for the same store (Two Way Cake #1 Light at Cubao: "Needs 2 counts,
+forecast none", the chart stuck on Oct in December, while Restock said 3 + 11 + 10 = 24, 8 on hand, Send 26). "Let's plan
+for these changes so it won't be confusing for Justin and his dad", plus a link from the product page to that product in
+Restock "so Justin does not have to switch back and forth", with Back still accurate. Decisions (Dec 14): the product page
+shows Restock's numbers; the chart is sold months, then the months not in yet, then Restock's run; the Inventory board
+follows in phase 2. Plan: `knowledge/tasks/2026-12-14-product-page-restock-one-source.md`.
+
+- **One source.** The product page reads Restock's lines for today's run (`getRestockItem`, the same code as the run, a
+  saved line winning) beside its own data. The answer card, its button ("Open Restock to approve 26", hover "3 + 11 + 10
+  sold in Jan to Mar last year, plus 10 for safety, minus 8 on the shelf."), "Runs out" and By store's To do are
+  Restock's: Send N, Approved N, Not sending, Has enough, or the hold in Restock's words (Open flag, Blank on form…).
+  "Needs 2 counts", "Within a cycle" and count-pace orders are gone from this page when Restock answers; without
+  Restock (read failed) the page keeps its count view. Hold labels moved to `src/goldline-hold-labels.ts` (one copy).
+- **The chart starts from today.** The latest 3 months whose Watsons file is in (Jul to Sep), then the months after them
+  ("sales not in yet", empty dashed slots; counts still fill a month that has them and the shelf shows up to the last
+  count), then Restock's months, each selling what the same month sold last year, with the shelf running down from
+  Restock's on hand. By store's Cover column became "Jan to Mar last year".
+- **Linked both ways, Back that is right.** Restock's product page shows "Product page" by the store picker (was under ⋯).
+  Each jump remembers where it started; Back on either page returns to the freshest origin, named for it (the product's
+  name, "Restock", Reconcile or Inventory), for the store you are on now. Jumping to the page you just came from is a
+  step back, so bouncing between the two never piles up history (`TripLink`, `useCameFrom`, `freshestTrip`).
+
+Checked on Staging data (Cubao TWC01151: Send 26 on both pages) at 1440 and 390, and the Back paths: Inventory → product
+→ Restock → Back → Back; Restock → Product page → Back; bounce; store change; deep links; browser Back and Forward.
+
+Known: Restock's rule sells nothing between the latest count and the run (Oct 9 to Dec for Cubao), so its send can be
+short when counts are old. That is Restock's rule, unchanged here; the chart's dotted shelf line simply runs from the
+last count straight to the run's first month.
+
 ## Unreleased — Five more bugs from the QA user stories (Dec 10)
 
 Second pass over the candidates the QA user stories turned up, each checked against the code. Owner: "go ahead".

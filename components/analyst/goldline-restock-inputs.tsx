@@ -18,7 +18,8 @@ import {usePathname, useRouter} from 'next/navigation';
 import {AlertTriangle, CalendarClock, CheckCircle2, Info, Loader2, Settings2} from 'lucide-react';
 import type {ForecastData} from '@/src/goldline-forecast-data';
 import {restockItemHref} from '@/src/goldline-restock-item';
-import {HOLD_REASONS, MAX_WINDOW_MONTHS, type HoldReason} from '@/src/goldline-forecast';
+import {HOLD_REASONS, MAX_WINDOW_MONTHS} from '@/src/goldline-forecast';
+import {HOLD_LABEL} from '@/src/goldline-hold-labels';
 import {BarKey, Fact, GuidePop, ScaleList, SplitBar, type Segment} from '@/components/analyst/glance';
 import {Hint} from '@/components/analyst/goldline-combo-chart';
 import {Tooltip} from '@base-ui/react/tooltip';
@@ -37,16 +38,8 @@ export type RestockViewData = ForecastData & {company: string | null; today: str
 
 type Filter = 'all' | 'ready' | 'held';
 
-export const HOLD_LABEL: Record<HoldReason, {label: string; hint: string; tone: string | null}> = {
-  missing_month: {label: 'Month missing', hint: "A month of last year's POS Sales Data isn't loaded", tone: 'var(--status-warn)'},
-  out_of_scope: {label: 'Store out of scope', hint: 'No sales in the last 3 loaded months, or set Always out', tone: null},
-  no_count: {label: 'No count yet', hint: 'The store has no counted form, so its stock on hand is unknown', tone: 'var(--status-warn)'},
-  blank_on_form: {label: 'Blank on form', hint: "The store's latest form has no figure for this product", tone: 'var(--status-warn)'},
-  retired: {label: 'Retired', hint: 'The product is retired', tone: null},
-  not_on_po: {label: 'Not on the PO form', hint: "The product isn't on the latest PO form, so it's being phased out", tone: null},
-  open_flag: {label: 'Open flag', hint: 'An open flag for this store and product', tone: 'var(--status-crit)'},
-  no_history: {label: 'No sales last year', hint: "Counted now, but didn't sell in last year's window", tone: 'var(--status-warn)'},
-};
+// Moved to src/goldline-hold-labels.ts (shared with the product page); re-exported for existing imports.
+export {HOLD_LABEL};
 
 export const num = (n: number) => n.toLocaleString('en-US');
 const compact = (n: number) => new Intl.NumberFormat('en', {notation: 'compact', maximumFractionDigits: 0}).format(n);

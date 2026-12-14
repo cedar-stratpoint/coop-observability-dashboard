@@ -100,3 +100,17 @@ export function returnHref(entry: ReturnEntry | null, fallback: string): string 
   if (entry && pathOf(entry.url) === pathOf(fallback)) return entry.url;
   return fallback;
 }
+
+/**
+ * Of several remembered trips into this page (e.g. Inventory, Reconcile, Restock's product page), the
+ * freshest one that opened `here` (a decoded path), else null. A page reachable from more than one place
+ * uses it so Back returns to wherever you actually came from last (Dec 14).
+ */
+export function freshestTrip<K extends string>(trips: ReadonlyArray<readonly [K, ReturnEntry | null]>, here: string): K | null {
+  let best: {key: K; at: number} | null = null;
+  for (const [key, e] of trips) {
+    if (!e || e.to !== here) continue;
+    if (!best || e.at > best.at) best = {key, at: e.at};
+  }
+  return best?.key ?? null;
+}

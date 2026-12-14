@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {isLocalPath, mergeListParams, parseReturnEntry, readListParams, RETURN_TTL_MS, returnHref, type ReturnEntry} from '../src/back-nav';
+import {freshestTrip, isLocalPath, mergeListParams, parseReturnEntry, readListParams, RETURN_TTL_MS, returnHref, type ReturnEntry} from '../src/back-nav';
 
 const DEFAULTS = {filter: 'all', q: '', page: '1'};
 
@@ -64,5 +64,21 @@ describe('isLocalPath', () => {
     expect(isLocalPath('//x.com')).toBe(false);
     expect(isLocalPath('/\\x.com')).toBe(false);
     expect(isLocalPath('x')).toBe(false);
+  });
+});
+
+describe('freshest trip (Dec 14: pages reachable from several places)', () => {
+  const now = 1_800_000_000_000;
+  const e = (to: string, at: number): ReturnEntry => ({url: '/x', scrollY: 0, rowId: null, at, to});
+  it('picks the most recent trip that opened this page', () => {
+    const trips = [
+      ['stock', e('/stock/TWC01151', now - 5000)],
+      ['restock-item', e('/stock/TWC01151', now - 1000)],
+      ['reconcile', e('/stock/OTHER', now)],
+    ] as const;
+    expect(freshestTrip(trips, '/stock/TWC01151')).toBe('restock-item');
+  });
+  it('ignores trips to other pages and is null on a deep link', () => {
+    expect(freshestTrip([['stock', e('/stock/A', now)], ['product', null]] as const, '/stock/B')).toBeNull();
   });
 });

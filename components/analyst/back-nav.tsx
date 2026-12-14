@@ -9,10 +9,10 @@
 //   ReturnLink       the detail page's "‹ List" link: goes to the remembered list URL when
 //                    you came from it, else the fixed parent, as before.
 
-import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
+import {forwardRef, useCallback, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode} from 'react';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {isLocalPath, mergeListParams, parseReturnEntry, readListParams, returnHref, returnKey, type ListDefaults, type ReturnEntry} from '@/src/back-nav';
+import {freshestTrip, isLocalPath, mergeListParams, parseReturnEntry, readListParams, returnHref, returnKey, type ListDefaults, type ReturnEntry} from '@/src/back-nav';
 
 const ARRIVE_KEY = 'coop:return:arrive';
 
@@ -285,11 +285,14 @@ export function ReturnLink({
   children,
   replace,
   title,
+  to,
   'aria-label': ariaLabel,
 }: {
   listKey: string;
   fallback: string;
   detailPrefix?: string;
+  /** Go here instead of the remembered URL (e.g. the page you came from, with the store you're on now). */
+  to?: string;
   /** When not stepping back through history, replace this entry instead of pushing (a
    *  breadcrumb going up, so the detail page doesn't stay behind in history). */
   replace?: boolean;
@@ -301,8 +304,8 @@ export function ReturnLink({
   const router = useRouter();
   const [href, setHref] = useState(fallback);
   useEffect(() => {
-    setHref(returnTarget(listKey, fallback, detailPrefix));
-  }, [listKey, fallback, detailPrefix]);
+    setHref(to ?? returnTarget(listKey, fallback, detailPrefix));
+  }, [listKey, fallback, detailPrefix, to]);
   return (
     <Link
       href={href}
@@ -397,3 +400,60 @@ export function useBackToClose(open: boolean, onClose: () => void) {
     };
   }, [open]);
 }
+
+
+/** Which remembered trip opened this page: the freshest of `keys` whose target is this path, with the
+ *  URL it left and its label; null on a deep link. Read after mount (per-tab storage). */
+export function useCameFrom<K extends string>(keys: readonly K[]): {key: K; url: string; label: string | null} | null {
+  const [found, setFound] = useState<{key: K; url: string; label: string | null} | null>(null);
+  const sig = keys.join('|');
+  useEffect(() => {
+    const here = normPath(window.location.pathname);
+    const trips = (sig.split('|') as K[]).map((k) => [k, readEntry(k)] as const);
+    const key = freshestTrip(trips, here);
+    const e = key ? trips.find(([k]) => k === key)?.[1] : null;
+    setFound(key && e ? {key, url: e.url, label: e.label ?? null} : null);
+  }, [sig]);
+  return found;
+}
+
+const samePage = (a: string, b: string) => {
+  try {
+    const x = new URL(a, window.location.origin);
+    const y = new URL(b, window.location.origin);
+    return normPath(x.pathname) === normPath(y.pathname) && x.search === y.search;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A link to a sibling page (the product page ⇄ Restock's product page) that keeps Back honest (Dec 14):
+ * when that page is the previous history entry, following the link is one step back, so bouncing
+ * between the two never piles up history; otherwise it remembers this page as where the trip started,
+ * so the other page's Back returns here, named by `label`.
+ */
+export const TripLink = forwardRef<
+  HTMLAnchorElement,
+  Omit<ComponentPropsWithoutRef<typeof Link>, 'href'> & {href: string; listKey: string; label?: string | null}
+>(function TripLink({href, listKey, label, onClick, ...rest}, ref) {
+  const router = useRouter();
+  return (
+    <Link
+      {...rest}
+      ref={ref}
+      href={href}
+      onClick={(e) => {
+        onClick?.(e);
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        const prev = previousEntryUrl();
+        if (prev && samePage(prev, href)) {
+          e.preventDefault();
+          router.back();
+          return;
+        }
+        leaveList(listKey, null, href, label);
+      }}
+    />
+  );
+});

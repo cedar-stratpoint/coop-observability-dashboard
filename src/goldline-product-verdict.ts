@@ -2,7 +2,8 @@
 // that says what to do, in the status colour, with the facts behind it. Pure, so every status's
 // wording is unit-tested. The numbers are the same engine's as Restock and Inventory.
 
-import type {ProductViewData} from './goldline-product';
+import {monthShort, type ProductRestock, type ProductRestockLine, type ProductViewData} from './goldline-product';
+import {HOLD_LABEL} from './goldline-hold-labels';
 import {titleName} from './goldline-ui';
 
 export type VerdictTone = 'crit' | 'warn' | 'good' | 'none';
@@ -84,6 +85,8 @@ export function singleVerdict(data: ProductViewData): Verdict | null {
     };
   if (s.status === 'not_counted')
     return {tone: 'none', pill: 'Not counted', heading: `${store} hasn't counted it`, body: [{text: 'It shows here once a committed count includes it.'}], order: 0, why: null};
+  // Dec 14: Restock's line is the answer when there is one (one number on both pages).
+  if (data.restock?.line) return restockSingle(data.restock, data.restock.line, store, when, shelf);
   if (s.status === 'out')
     return {
       tone: 'crit',
@@ -128,6 +131,7 @@ export function singleVerdict(data: ProductViewData): Verdict | null {
 
 /** All stores: which store needs it, by name, before anything else. */
 export function allStoresVerdict(data: ProductViewData): Verdict {
+  if (data.restock) return restockAll(data, data.restock);
   const rows = data.storeRows;
   const total = data.stores.length;
   const needing = rows
@@ -200,4 +204,95 @@ export function niceAxis(max: number): {top: number; step: number} {
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 4, 5, 10].map((k) => k * mag).find((s) => s >= raw && Number.isInteger(s)) ?? 10 * mag;
   return {top: Math.ceil(Math.max(1, max) / step) * step, step};
+}
+
+
+// ── Restock's answer (Dec 14) ─────────────────────────────────────────────────────────────
+
+const monthName = (key: string) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-US', {month: 'long', timeZone: 'UTC'});
+/** "Jan to Mar" for the run's months. */
+export const runRange = (months: string[]) => (months.length > 1 ? `${monthShort(months[0])} to ${monthShort(months[months.length - 1])}` : months[0] ? monthShort(months[0]) : '');
+/** Drop the leading space of a body that starts with a joined sentence. */
+const tidy = (runs: Run[]): Run[] => runs.map((r, i) => (i === 0 ? {...r, text: r.text.trimStart()} : r));
+
+/** "3 + 11 + 10 sold in Jan to Mar last year, plus 10 for safety, minus 8 on the shelf." */
+export function sendWhy(line: ProductRestockLine, months: string[]): string | null {
+  if (line.need == null) return null;
+  const parts = line.lyUnits.map((u) => String(u ?? 0)).join(' + ');
+  const shelf = Math.max(0, line.onHand ?? 0);
+  return `${parts} sold in ${runRange(months)} last year, plus ${line.safety ?? 0} for safety, minus ${shelf} on the shelf${line.onTheWay ? `, minus ${line.onTheWay} on the way` : ''}.`;
+}
+
+/** Why Restock has no number, in its own words ("blank on form, open flag"). */
+export const holdWords = (line: Pick<ProductRestockLine, 'holds'>) => (line.holds.length ? joinAnd(line.holds.map((h) => HOLD_LABEL[h].label.toLowerCase())) : 'not enough data yet');
+
+function restockSingle(r: ProductRestock, line: ProductRestockLine, store: string, when: Run[], shelf: string): Verdict {
+  const range = runRange(r.months);
+  const lastYear: Run[] = line.need != null ? [{text: 'Last year it sold '}, {text: String(line.need), strong: true}, {text: ` in ${range}.`}] : [];
+  const counted: Run[] = when.length ? [{text: ' Counted '}, ...when, {text: shelf ? `, with ${shelf}.` : '.'}] : [];
+  if (line.state === 'held')
+    return {
+      tone: 'none',
+      pill: line.holds.length ? HOLD_LABEL[line.holds[0]].label : 'Held',
+      heading: `No Restock number for ${store} yet`,
+      body: tidy([{text: `Restock holds it: ${holdWords(line)}.`}, ...counted]),
+      order: 0,
+      why: null,
+    };
+  if (line.state === 'covered')
+    return {tone: 'good', pill: 'Has enough', heading: `Enough at ${store} through ${monthName(r.months[r.months.length - 1])}`, body: tidy([...lastYear, ...counted]), order: 0, why: null};
+  const n = line.send ?? 0;
+  if (line.decision === 'rejected')
+    return {tone: 'none', pill: 'Not sending', heading: `Not sending to ${store} this run`, body: tidy([...lastYear, ...counted]), order: 0, why: null};
+  if (line.decision === 'approved' || line.decision === 'edited')
+    return {tone: 'good', pill: 'Approved', heading: `${n} approved for ${store}`, body: tidy([...lastYear, ...counted]), order: 0, why: null};
+  const out = (line.onHand ?? 0) <= 0;
+  const runsOut: Run[] = !out && r.runsOut ? [{text: ` At last year's pace that runs out in ${monthName(r.runsOut)} if nothing is sent.`}] : [];
+  return {tone: out ? 'crit' : 'warn', pill: out ? 'Out' : 'Send', heading: `Send ${n} to ${store}`, body: tidy([...lastYear, ...counted, ...runsOut]), order: n, why: sendWhy(line, r.months)};
+}
+
+/** All stores: which stores Restock sends to, by name, from its lines. */
+function restockAll(data: ProductViewData, r: ProductRestock): Verdict {
+  const rows = data.storeRows.filter((x) => x.restock);
+  const total = data.stores.length;
+  const range = runRange(r.months);
+  const pending = (l: ProductRestockLine) => l.state === 'send' && (l.decision == null || l.decision === 'pending');
+  const isOut = (l: ProductRestockLine) => (l.onHand ?? 0) <= 0;
+  const needing = rows
+    .filter((x) => pending(x.restock!))
+    .sort((a, b) => Number(isOut(b.restock!)) - Number(isOut(a.restock!)) || (b.restock!.send ?? 0) - (a.restock!.send ?? 0) || a.code.localeCompare(b.code, undefined, {numeric: true}));
+  const phrase = (x: (typeof rows)[number]) => `${storeName(x.code, x.name)} ${isOut(x.restock!) ? `is out, send ${x.restock!.send}` : `needs ${x.restock!.send}`}`;
+  const shown = needing.slice(0, 3).map(phrase);
+  if (needing.length > 3) shown.push(`${needing.length - 3} more`);
+
+  const t = data.totals;
+  const body: Run[] = [];
+  if (t.onHand != null) body.push({text: `${t.onHand} on the shelf across the ${t.storesCounted === 1 ? 'store' : `${t.storesCounted} stores`} that counted it.`});
+  const held = rows.filter((x) => x.restock!.state === 'held').length;
+  if (held) body.push({text: ` ${held} ${held === 1 ? 'store waits' : 'stores wait'} for a data check.`});
+  const reason = (x: (typeof rows)[number]) => {
+    const l = x.restock!;
+    return `${storeName(x.code, x.name)}: send ${l.send}. Sold ${l.need ?? 0} in ${range} last year, ${Math.max(0, l.onHand ?? 0)} on the shelf.`;
+  };
+  const why = needing.length ? needing.slice(0, 5).map(reason).join('\n') + (needing.length > 5 ? `\n${needing.length - 5} more in By store.` : '') : null;
+  // No number on the card's button for all stores (owner, Dec 9): each store's job is on its own row.
+  const order = 0;
+  if (!needing.length)
+    return {
+      tone: 'none',
+      pill: held && held === rows.length ? 'Waiting for data' : 'Has enough',
+      heading: held && held === rows.length ? 'Restock has no number for any store yet' : `No store needs a send for ${range}`,
+      body: tidy(body),
+      order,
+      why,
+    };
+  body.push({text: " Each store's job is in By store."});
+  return {
+    tone: needing.some((x) => isOut(x.restock!)) ? 'crit' : 'warn',
+    pill: `${needing.length} of ${total} ${total === 1 ? 'store needs' : needing.length === 1 ? 'stores needs' : 'stores need'} it`,
+    heading: joinAnd(shown, true),
+    body: tidy(body),
+    order,
+    why,
+  };
 }

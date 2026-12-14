@@ -19,10 +19,20 @@
 // • All stores: each month adds up every store's figures; stock is the sum of each
 //   store's carried-forward on hand; the suggested order is each store's own order
 //   added up (an overstocked store can't hide one that's out).
+//
+// Dec 14 (owner: the product page said "Needs 2 counts, no forecast" while Restock said "Send 26"
+// for the same store): when Restock's lines for today's run are passed in (`RestockInput`), the
+// forward numbers come from Restock only (one source): the chart's forecast months are Restock's
+// run months, each selling what the same month sold last year; the shelf runs down from Restock's
+// on hand; Send, holds and "runs out" are Restock's. The chart is anchored on today, not the
+// last count: the latest 3 Watsons months, then the months whose sales aren't in yet, then the run.
 
 import {onHandOf, type InventoryRowIn} from './goldline-inventory';
 import {storeMovement, type ItemMovement} from './goldline-movement';
 import {manilaDate} from './goldline-supply';
+import type {ForecastWindow, HoldReason} from './goldline-forecast';
+import type {Decision} from './goldline-restock';
+import {itemProjection, itemTotals, sendOf, type ItemStoreLine} from './goldline-restock-item';
 import type {ChartMonth} from './pos-product-detail';
 
 export type ItemCount = InventoryRowIn & {period_start: string; period_end: string};
@@ -96,7 +106,80 @@ export type ProductPage = {
   runsOutMonthLabel: string | null; // first forecast month the projection hits 0
   lastCountedWeeksAgo: number | null;
   soldTable: SoldRow[]; // newest first
+  lastSoldMonth: string | null; // the month "Sold in …" shows (YYYY-MM)
 };
+
+/** Restock's lines for this product in today's run (getRestockItem with no store), passed in by the route. */
+export type RestockInput = {runDate: string; window: ForecastWindow; saved: boolean; lines: ItemStoreLine[]};
+
+/** One store's Restock line, as the product page shows it (plain data). */
+export type ProductRestockLine = {
+  code: string;
+  state: 'send' | 'covered' | 'held';
+  send: number | null; // what Restock sends: the decided qty once decided, else the suggestion
+  decision: Decision | null;
+  holds: HoldReason[];
+  lyUnits: Array<number | null>; // the run's months, a year back
+  need: number | null; // last year's run months added up
+  safety: number | null;
+  onHand: number | null;
+  onHandPeriodEnd: string | null;
+  onTheWay: number;
+};
+
+/** Restock's answer for the stores in view: the page's forward numbers come only from here. */
+export type ProductRestock = {
+  runDate: string;
+  months: string[]; // the run's months (YYYY-MM)
+  lastYear: string[]; // the same months a year back
+  saved: boolean; // the half month's run is saved (else a live preview)
+  line: ProductRestockLine | null; // one store: its line (null when Restock has none for it)
+  lines: ProductRestockLine[]; // every store in view
+  runsOut: string | null; // first run month the shelf hits 0 if nothing is sent (YYYY-MM)
+};
+
+/** The chart's forecast half, from Restock: per run month, what last year sold and the shelf with no send. */
+type RestockPlan = {months: string[]; lastYear: string[]; bars: Array<number | null>; stockWithout: Array<number | null>; runsOutIdx: number};
+
+const toLine = (l: ItemStoreLine): ProductRestockLine => ({
+  code: l.storeCode,
+  state: l.state,
+  send: sendOf(l),
+  decision: l.decision,
+  holds: l.holds,
+  lyUnits: l.lyUnits,
+  need: l.need,
+  safety: l.safety,
+  onHand: l.onHand,
+  onHandPeriodEnd: l.onHandPeriodEnd,
+  onTheWay: l.onTheWay,
+});
+
+/** Restock's plan for one store's line, or every line in `lines` added up (all stores). */
+export function restockPlan(input: RestockInput, lines: ItemStoreLine[], one: boolean): RestockPlan {
+  const {window} = input;
+  const n = window.months.length;
+  // Bars: what every store shown sold in that month last year (held lines too, as on Restock's page).
+  const bars = Array.from({length: n}, (_, i) => sumOrNull(lines.map((l) => l.lyUnits[i] ?? null)));
+  let have: number | null;
+  let lastYearUnits: Array<number | null>;
+  let send: number | null;
+  if (one) {
+    const l = lines[0];
+    have = !l || l.state === 'held' ? null : Math.max(0, l.onHand ?? 0) + l.onTheWay;
+    lastYearUnits = l ? l.lyUnits : bars.map(() => null);
+    send = l ? sendOf(l) : null;
+  } else {
+    const t = itemTotals(lines, n);
+    have = t.ready ? t.onHand + t.onTheWay : null;
+    lastYearUnits = t.lyUnits;
+    send = t.ready ? t.send : null;
+  }
+  const proj = itemProjection({window, lastYearUnits, have, send});
+  const stockWithout = proj.map((p) => p.stockWithout);
+  const runsOutIdx = have != null && have > 0 ? stockWithout.findIndex((s) => s === 0) : -1;
+  return {months: window.months, lastYear: window.lastYear, bars, stockWithout, runsOutIdx};
+}
 
 const DAY = 86_400_000;
 const monthOf = (iso: string) => iso.slice(0, 7);
@@ -431,9 +514,12 @@ const sumOrNull = (xs: Array<number | null>) => (xs.some((x) => x != null) ? xs.
 
 /** The 6-month chart and page numbers for one store, or several added up. */
 /** `loaded`: months whose whole Watsons file is in (YYYY-MM), so a missing row reads as 0. */
-export function buildProductPage(stores: StoreProduct[], now: Date = new Date(), loaded: Set<string> | null = null): ProductPage {
+export function buildProductPage(stores: StoreProduct[], now: Date = new Date(), loaded: Set<string> | null = null, plan: RestockPlan | null = null): ProductPage {
   const latestEnd = stores.map((s) => s.latestEnd).filter((x): x is string => !!x).sort().pop() ?? null;
-  if (!latestEnd) return {chart: [], currentMonth: null, hasLastYear: false, runsOutMonthLabel: null, lastCountedWeeksAgo: null, soldTable: []};
+  if (!latestEnd) return {chart: [], currentMonth: null, hasLastYear: false, runsOutMonthLabel: null, lastCountedWeeksAgo: null, soldTable: [], lastSoldMonth: null};
+  const today = monthOf(manilaDate(now));
+  const latestLoaded = loaded ? ([...loaded].filter((m) => m <= today).sort().pop() ?? null) : null;
+  if (plan && plan.months.length && latestLoaded) return restockAnchoredPage(stores, now, loaded as Set<string>, plan, latestEnd, latestLoaded);
   const cur = monthOf(latestEnd);
   const real = [addMonths(cur, -2), addMonths(cur, -1), cur];
   const future = [1, 2, 3].map((k) => addMonths(cur, k));
@@ -526,6 +612,85 @@ export function buildProductPage(stores: StoreProduct[], now: Date = new Date(),
     runsOutMonthLabel,
     lastCountedWeeksAgo: Math.max(0, Math.floor((now.getTime() - Date.parse(`${latestEnd}T00:00:00Z`)) / (7 * DAY))),
     soldTable: [...real].reverse().map((m) => rows.get(m) as SoldRow),
+    lastSoldMonth: real[1] ?? null,
+  };
+}
+
+const MAX_GAP_MONTHS = 6;
+
+/**
+ * Today's view (Dec 14): the latest 3 months whose Watsons file is in (sold), then every month after
+ * them up to the run (sales not in yet; counts still fill a month that has them, and the shelf shows
+ * up to the latest count), then Restock's run months. The shelf runs down from Restock's on hand,
+ * selling what each month sold last year; nothing is guessed for the months in between, as in Restock.
+ */
+function restockAnchoredPage(stores: StoreProduct[], now: Date, loaded: Set<string>, plan: RestockPlan, latestEnd: string, latestLoaded: string): ProductPage {
+  const countMonth = monthOf(latestEnd);
+  const real = [addMonths(latestLoaded, -2), addMonths(latestLoaded, -1), latestLoaded];
+  const gap: string[] = [];
+  for (let m = addMonths(latestLoaded, 1); m < plan.months[0] && gap.length < MAX_GAP_MONTHS; m = addMonths(m, 1)) gap.push(m);
+  const past = [...real, ...gap];
+
+  const soldIn = (m: string) => sumOrNull(stores.map((s) => (s.soldByMonth.has(m) ? (s.soldByMonth.get(m) as number) : null)));
+  const lyIn = (m: string) => {
+    const v = soldIn(addMonths(m, -12));
+    return v != null && v > 0 ? v : null;
+  };
+  const deliveryIn = (m: string) => {
+    const ds = stores.map((s) => s.deliveryByMonth.get(m)).filter((d): d is {qty: number; latest: string} => !!d);
+    if (!ds.length) return null;
+    return {qty: ds.reduce((a, d) => a + d.qty, 0), dateLabel: dayLabel(ds.map((d) => d.latest).sort().pop() as string)};
+  };
+  const partial = (m: string) => m === countMonth && Number(latestEnd.slice(8, 10)) <= 16;
+  // "How many sold" keeps the months that have something to compare: the loaded ones, and any up to the last count.
+  const tableMonths = past.filter((m) => m <= latestLoaded || m <= countMonth);
+  const rows = new Map(tableMonths.map((m) => [m, soldRow(stores, m, soldIn(m), partial(m), monthLong(m), loaded)]));
+
+  const chart: ChartMonth[] = past.map((m) => {
+    const sold = soldIn(m);
+    return {
+      key: m,
+      label: monthShort(m).toUpperCase(),
+      isForecast: false,
+      isCurrent: m === countMonth,
+      sold,
+      soldSource: rows.get(m)?.source ?? undefined,
+      soldForecast: null,
+      soldLastYear: lyIn(m),
+      // The shelf is known up to the latest count; after it, Restock's run says what happens.
+      stockEnd: m <= countMonth ? sumOrNull(stores.map((s) => stockAt(s, m))) : null,
+      stockForecast: null,
+      delivery: deliveryIn(m),
+      runsOut: false,
+      pending: m > latestLoaded && sold == null,
+    };
+  });
+  plan.months.forEach((m, i) => {
+    chart.push({
+      key: m,
+      label: monthShort(m).toUpperCase(),
+      isForecast: true,
+      isCurrent: false,
+      sold: null,
+      soldForecast: plan.bars[i] ?? null,
+      soldLastYear: null, // the forecast is last year's month itself (named in its hover)
+      stockEnd: null,
+      stockForecast: plan.stockWithout[i] ?? null,
+      delivery: null,
+      runsOut: i === plan.runsOutIdx,
+      lastYearKey: plan.lastYear[i],
+    });
+  });
+
+  const lastSold = [...real].reverse().find((m) => soldIn(m) != null) ?? latestLoaded;
+  return {
+    chart,
+    currentMonth: countMonth,
+    hasLastYear: chart.some((c) => (c.soldLastYear ?? 0) > 0),
+    runsOutMonthLabel: plan.runsOutIdx >= 0 ? monthShort(plan.months[plan.runsOutIdx]) : null,
+    lastCountedWeeksAgo: Math.max(0, Math.floor((now.getTime() - Date.parse(`${latestEnd}T00:00:00Z`)) / (7 * DAY))),
+    soldTable: [...tableMonths].reverse().map((m) => rows.get(m) as SoldRow),
+    lastSoldMonth: lastSold,
   };
 }
 
@@ -577,8 +742,9 @@ export type ProductViewData = {
   lastCountedWeeksAgo: number | null;
   runsOutMonthLabel: string | null;
   soldTable: ProductPage['soldTable'];
-  soldLastMonth: {label: string; sold: number | null; source: MonthSource | null} | null;
+  soldLastMonth: {month: string; label: string; sold: number | null; source: MonthSource | null} | null;
   totals: ProductTotals;
+  restock?: ProductRestock | null; // Restock's answer for today's run (null: Restock couldn't be read)
   single: {
     storeName: string | null;
     status: Status;
@@ -607,6 +773,7 @@ export type ProductViewData = {
     missingFromLatest: boolean; // the store counted since, without this item
     cycleDays: number | null; // the store's count cycle (its order tops up 2 of them)
     storeLatestEnd: string | null; // the store's latest count of any item
+    restock?: ProductRestockLine | null; // the store's line in today's Restock run
   }>;
 };
 
@@ -615,13 +782,37 @@ export type ProductViewData = {
  * else all stores added up.
  */
 /** `loadedMonths`: months (YYYY-MM) whose whole Watsons file is in. */
-export function productView(item: ProductInfo, inputs: StoreInput[], requested: string | null | undefined, now: Date = new Date(), loadedMonths: string[] | null = null): ProductViewData {
+export function productView(
+  item: ProductInfo,
+  inputs: StoreInput[],
+  requested: string | null | undefined,
+  now: Date = new Date(),
+  loadedMonths: string[] | null = null,
+  restockIn: RestockInput | null = null,
+): ProductViewData {
   const all = inputs.map((s) => buildStoreProduct(s, item.itemCode));
   const single = all.find((s) => s.storeCode === requested) ?? (all.length === 1 ? all[0] : null);
   const scoped = single ? [single] : all;
-  const page = buildProductPage(scoped, now, loadedMonths ? new Set(loadedMonths) : null);
+  // Restock's lines for the stores in view (the page's stores are the ones that counted it).
+  const codes = new Set(scoped.map((s) => s.storeCode));
+  const lineBy = new Map((restockIn?.lines ?? []).map((l) => [l.storeCode, l]));
+  const scopedLines = (restockIn?.lines ?? []).filter((l) => codes.has(l.storeCode));
+  const plan = restockIn ? restockPlan(restockIn, scopedLines, Boolean(single)) : null;
+  const page = buildProductPage(scoped, now, loadedMonths ? new Set(loadedMonths) : null, plan);
   const totals = productTotals(scoped);
-  const lastMonth = page.soldTable[1] ?? null;
+  const lastMonth = page.soldTable.find((r) => r.month === page.lastSoldMonth) ?? null;
+  const restock: ProductRestock | null =
+    restockIn && plan
+      ? {
+          runDate: restockIn.runDate,
+          months: plan.months,
+          lastYear: plan.lastYear,
+          saved: restockIn.saved,
+          line: single && lineBy.has(single.storeCode) ? toLine(lineBy.get(single.storeCode)!) : null,
+          lines: scopedLines.map(toLine),
+          runsOut: plan.runsOutIdx >= 0 ? plan.months[plan.runsOutIdx] : null,
+        }
+      : null;
   return {
     item,
     stores: all.map((s) => ({code: s.storeCode, name: s.storeName})),
@@ -632,8 +823,9 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
     lastCountedWeeksAgo: page.lastCountedWeeksAgo,
     runsOutMonthLabel: page.runsOutMonthLabel,
     soldTable: page.soldTable,
-    soldLastMonth: lastMonth ? {label: lastMonth.label, sold: lastMonth.sold, source: lastMonth.source} : null,
+    soldLastMonth: lastMonth ? {month: lastMonth.month, label: lastMonth.label, sold: lastMonth.sold, source: lastMonth.source} : null,
     totals,
+    restock,
     single: single
       ? {
           storeName: single.storeName,
@@ -666,6 +858,7 @@ export function productView(item: ProductInfo, inputs: StoreInput[], requested: 
           missingFromLatest: s.missingFromLatest,
           cycleDays: s.cycleDays,
           storeLatestEnd: inputs.find((i) => i.storeCode === s.storeCode)?.storeLatestEnd ?? null,
+          restock: lineBy.has(s.storeCode) ? toLine(lineBy.get(s.storeCode)!) : null,
         })),
   };
 }

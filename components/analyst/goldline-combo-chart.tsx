@@ -128,14 +128,22 @@ export function GoldlineComboChart({
   let tipSrc: string | null = null;
   if (m) {
     const sold = soldOf(m);
-    allRows.push(m.isForecast ? ['Forecast', sold == null ? 'none' : `about ${sold}`, 'bar'] : ['Sold', sold == null ? 'no count' : pcs(sold), 'bar']);
+    allRows.push(
+      m.isForecast
+        ? ['Forecast', sold == null ? 'none' : `about ${sold}`, 'bar']
+        : ['Sold', sold == null ? (m.pending ? 'not in yet' : 'no count') : pcs(sold), 'bar'],
+    );
     const st = stockOf(m);
     allRows.push([m.isForecast ? 'On the shelf, no order' : 'On the shelf', st == null ? '—' : pcs(st), 'line']);
     if (vsLastYear && m.soldLastYear != null) allRows.push(['Same month last year', pcs(m.soldLastYear), 'bar']);
     if (m.delivery) allRows.push([`Delivered ${m.delivery.dateLabel}`, `+${m.delivery.qty}`, 'line']);
     tipSrc = m.isForecast
-      ? 'Recent pace, shaped by last year once there is a year of history'
-      : m.soldSource === 'sales'
+      ? m.lastYearKey
+        ? `Restock's forecast: what ${monthName(m.lastYearKey)} sold, a year back`
+        : 'Recent pace, shaped by last year once there is a year of history'
+      : m.pending
+        ? "Watsons sends each month's sales after the month ends"
+        : m.soldSource === 'sales'
         ? 'Sold is from the Watsons sales file'
         : m.soldSource === 'counts'
           ? 'Sold is worked out from the inventory counts'
@@ -185,10 +193,45 @@ export function GoldlineComboChart({
             <g className="text-border">
               <line x1={L + cw * firstForecast} x2={L + cw * firstForecast} y1={T - 10} y2={T + ph} stroke="currentColor" strokeDasharray="3 4" />
               <text x={L + cw * firstForecast + 7} y={T - 8} className="fill-muted-foreground" fontSize={compact ? 10 : 11.5}>
-                forecast
+                {data[firstForecast]?.lastYearKey ? "Restock's months" : 'forecast'}
               </text>
             </g>
           )}
+
+          {/* Months whose Watsons file isn't in yet (Dec 14): an empty slot, named once over the band */}
+          {(() => {
+            const first = data.findIndex((d) => d.pending);
+            if (first < 0) return null;
+            // The label must not run into the forecast label beside it: shorter on a phone, gone if still tight.
+            const room = (firstForecast > first ? cw * (firstForecast - first) : W - L - cw * first) - 12;
+            const text = room >= (compact ? 80 : 96) ? 'sales not in yet' : room >= (compact ? 44 : 52) ? 'not in yet' : null;
+            return (
+              <g className="pointer-events-none text-muted-foreground">
+                {text && (
+                  <text x={L + cw * first + 7} y={T - 8} className="fill-muted-foreground" fontSize={compact ? 10 : 11.5}>
+                    {text}
+                  </text>
+                )}
+                {data.map((d, i) =>
+                  d.pending ? (
+                    <rect
+                      key={`pd-${d.key}`}
+                      x={x(i) - bw / 2}
+                      y={T + ph - Math.min(ph * 0.35, 56)}
+                      width={bw}
+                      height={Math.min(ph * 0.35, 56)}
+                      rx={compact ? 4 : 6}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeOpacity={0.45}
+                      strokeWidth={1.25}
+                      strokeDasharray="2 4"
+                    />
+                  ) : null,
+                )}
+              </g>
+            );
+          })()}
 
           {/* One column per month: highlight, last year, the bar, its value */}
           {data.map((d, i) => {
@@ -196,7 +239,7 @@ export function GoldlineComboChart({
             const on = i === litIndex;
             const dim = litIndex >= 0 && !on;
             const label = `${monthName(d.key)}${d.isCurrent ? ', last count' : ''}: ${
-              v == null ? 'no sales figure' : d.isForecast ? `about ${v} forecast` : `${v} sold`
+              v == null ? (d.pending ? 'sales not in yet' : 'no sales figure') : d.isForecast ? `about ${v} forecast` : `${v} sold`
             }${stockOf(d) != null ? `, ${stockOf(d)} on the shelf` : ''}`;
             return (
               <g

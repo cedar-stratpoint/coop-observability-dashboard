@@ -132,7 +132,7 @@ export function TodoChip({
   const cls = quiet ? QUIET : CHIP;
   const style = {'--chip': tone} as React.CSSProperties;
   const trigger = href ? (
-    <Link href={href} className={cls} style={style}>
+    <Link href={href} onClick={onClick} className={cls} style={style}>
       {inner}
     </Link>
   ) : (

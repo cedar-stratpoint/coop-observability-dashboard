@@ -9,8 +9,10 @@
 import Link from 'next/link';
 import {DateField} from '@/components/analyst/date-field';
 import {usePathname, useRouter} from 'next/navigation';
-import {ReturnLink} from '@/components/analyst/back-nav';
-import {ArrowLeft, CalendarClock, ChevronRight, Info, Package, PackageSearch, RotateCcw} from 'lucide-react';
+import {ReturnLink, TripLink, useCameFrom} from '@/components/analyst/back-nav';
+import {Tooltip} from '@base-ui/react/tooltip';
+import {Hint} from '@/components/analyst/goldline-combo-chart';
+import {ArrowLeft, ArrowRight, CalendarClock, ChevronRight, Info, PackageSearch, RotateCcw} from 'lucide-react';
 import {useState} from 'react';
 import {PageHeader, type HeaderStat} from '@/components/analyst/page-header';
 import {InfoTip} from '@/components/analyst/info-tip';
@@ -70,6 +72,10 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
     // Store / date are filters on this page, not steps: replace, so Back returns to Restock.
     router.replace(q.size ? `${pathname}?${q}` : pathname, {scroll: false});
   };
+  // Dec 14: the product page and this one link both ways. Back returns to whichever opened this page last
+  // (the product page, for the store you're on now, or the Restock list as before).
+  const productHref = `/stock/${encodeURIComponent(item.itemCode)}${store ? `?store=${encodeURIComponent(store)}` : ''}`;
+  const from = useCameFrom(['product', 'restock'] as const);
 
   const have = one ? (one.state === 'held' ? null : Math.max(0, one.onHand ?? 0) + one.onTheWay) : totals.ready ? totals.onHand + totals.onTheWay : null;
   const send = one ? one.send : totals.ready ? totals.send : null;
@@ -114,9 +120,21 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
       {/* Dec 10 (owner: "fix the UI/UX here"): page anatomy like the stock pages. The run explainer moved into the
           title's ⓘ, the four big tiles became one row of figure pills, the run date sits under ⋯ as on Restock,
           and the store picker is searchable. */}
-      <ReturnLink listKey="restock" fallback={backHref} className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-        <ArrowLeft className="size-3.5" aria-hidden /> Restock
-      </ReturnLink>
+      {from?.key === 'product' ? (
+        <ReturnLink
+          listKey="product"
+          fallback={productHref}
+          to={productHref}
+          aria-label={`Back to ${item.name}'s product page`}
+          className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" aria-hidden /> {item.name}
+        </ReturnLink>
+      ) : (
+        <ReturnLink listKey="restock" fallback={backHref} className="-mb-2 inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+          <ArrowLeft className="size-3.5" aria-hidden /> Restock
+        </ReturnLink>
+      )}
       <PageHeader
         icon={PackageSearch}
         title={
@@ -128,6 +146,19 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
         subtitle={`${item.itemCode}${one?.onHandPeriodEnd ? ` · counted ${fmtDay(one.onHandPeriodEnd)}` : ''}${data.preview ? ` · preview for ${fmtDay(data.runDate)}` : ''}`}
         actions={
           <>
+            <Tooltip.Provider delay={350} closeDelay={60}>
+              <Hint hint="Sales, shelf and counts for this product, for the same store">
+                <TripLink
+                  href={productHref}
+                  listKey="restock-item"
+                  label="Restock"
+                  className="group/pp inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-border bg-card px-3.5 text-[13px] font-medium transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] pointer-fine:hover:bg-muted motion-reduce:active:scale-100"
+                >
+                  Product page
+                  <ArrowRight aria-hidden className="size-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] pointer-fine:group-hover/pp:translate-x-[3px]" />
+                </TripLink>
+              </Hint>
+            </Tooltip.Provider>
             {data.stores.length > 0 && (
               <SearchableSelect
                 ariaLabel="Store"
@@ -147,11 +178,6 @@ export function GoldlineRestockItem({data}: {data: RestockItemViewData}) {
             <RowMenu
               name="Product"
               items={[
-                {
-                  label: 'Inventory view',
-                  icon: Package,
-                  href: `/stock/${encodeURIComponent(item.itemCode)}${store ? `?store=${encodeURIComponent(store)}` : ''}`,
-                },
                 {
                   label: showDate ? 'Hide the preview date' : 'Preview another date',
                   icon: CalendarClock,
