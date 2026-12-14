@@ -8,6 +8,22 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — GMV chart axis labels and an Offline leads card on the Business Health Report (BHR-16)
+
+MR feedback 2026-12-14, squeezed in before the holiday leave (L1A stays the main focus). Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-16-gmv-axis-and-offline-leads.md`.
+
+- **GMV charts read without hovering.** Total GMV and the three channel cards' bar charts now have round gridlines with value labels
+  (0, 200k, 400k, ...) from 0, reusing the Cash chart's `axisTicks` / `fmtAxisTick` (`src/plan-axis.ts`). Cash and Runway charts unchanged.
+- **Fix, shared formatter:** a half step kept no decimal, so 2.5k ticks read "3k, 5k, 8k"; a label now keeps the decimals its step needs.
+  `axisTicks` takes `whole` for counts (steps of 1, 2, 3, never 2.5).
+- **Offline leads captured card**, after Cash and Rough runway (opens the second row on desktop): leads in `spin_wheel_leads` (booth sign-ups
+  plus leads added by hand, the Customers › Leads list) by the Manila month of `collected_at` (`leadsByMonth`, `src/plan-compute.ts`), this month
+  "so far", the last 3 months and a bar per month. Info only, no target. Only counts reach the browser. No lead at all (table empty or the read
+  failed, since `getSpinLeads` falls back to []) reads waiting, never 0. Decision: count rows, not distinct people: the storefront refuses a
+  second spin from the same email or handle, so a row is a new person.
+- **Dropped:** CM1 / CM2 / CM3 at the top of the page (overkill; already in the breakdown modal).
+
 ## Unreleased — Shopee My Orders: a partial return no longer rejects the whole file (Dec 11)
 
 The week Oct 19–25 kept failing on Sync with "file failed checks": one order had two items and only one was returned, so the rows of that order

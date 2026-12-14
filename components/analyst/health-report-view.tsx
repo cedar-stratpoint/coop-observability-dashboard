@@ -122,6 +122,8 @@ function Tile({label, status, chip, value, suffix, sub, why, tip, foot, progress
 
 /** Total GMV's partial note, naming the channels that are not fully in for month i (e.g. "Marketplace is partial; Events is not in yet."). */
 const missingChannels = (actuals: Actuals, i: number): string | undefined => { const s = GMV_CHANNELS.flatMap((id) => { const c = cellOf(actuals, id, i); return c.state === 'ok' ? [] : [`${DEF_BY_ID[id].label.replace(' GMV', '')} is ${c.state === 'partial' ? 'partial' : 'not in yet'}`]; }).join('; '); return s ? `${s}.` : undefined; };
+/** The days of a month in progress: "Dec 1–14" ("Dec 1" on the first). */
+const soFarDays = (month: string, day: number) => `${shortMonth(month)} 1${day > 1 ? `–${day}` : ''}`;
 const daysLeftText = (n: number) => (n === 0 ? 'last day' : `${n} day${n === 1 ? '' : 's'} left`);
 /** BHR-08: plain progress of the month so far toward its full-month target (owner: no expected-by-today marker, no pace call). Neutral primary
  * fill, never status green or red: a month in progress is never judged. Width caps at 100%; the text says when the target is reached. */
@@ -149,7 +151,7 @@ function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {
   const hasTarget = t !== null && t > 0;
   const chip = c.value === null ? 'waiting' : live ? (hasTarget ? `${(p.pct as number) > 0 && (p.pct as number) < 1 ? '<1' : Math.round(p.pct as number)}% of target` : 'no target') : (st === 'ok' || st === 'bad') && t ? pctText(((c.value - t) / Math.abs(t)) * 100) : STATUS_TEXT[st].toLowerCase();
   const partial = c.state === 'partial' ? ' · partial' : '';
-  const sub = live ? `${shortMonth(plan.months[i])} 1${p.dayOfMonth > 1 ? `–${p.dayOfMonth}` : ''}${hasTarget ? ` · target ${fmtPlan(m.unit, t)} for the month` : ''}${partial}` : `${shortMonth(plan.months[i])} · target ${fmtPlan(m.unit, t)}${partial}`;
+  const sub = live ? `${soFarDays(plan.months[i], p.dayOfMonth)}${hasTarget ? ` · target ${fmtPlan(m.unit, t)} for the month` : ''}${partial}` : `${shortMonth(plan.months[i])} · target ${fmtPlan(m.unit, t)}${partial}`;
   const liveTip = c.value === null ? PLAN_HELP.cardWaiting : c.state === 'partial' ? PLAN_HELP.soFarPartial(m.id === 'gmv_total' ? missingChannels(actuals, i) : c.note) : PLAN_HELP.soFar;
   return (
     <Tile label={m.label} status={st} chip={chip} value={c.value === null ? '—' : fmtPlan(m.unit, c.value)} suffix={live ? 'so far' : undefined} sub={sub} why={st === 'bad' ? () => onWhy(m.id, i) : undefined} foot={foot}
@@ -166,7 +168,7 @@ function KeyCard({m, plan, nowKey, today, actuals, onWhy, tip, foot, channel}: {
 /** Actual (a bar per month from 0 plus the solid line, closed months) against target (dashed) for the last six months. A dot and its bar carry the
  * month's status; a red dot (keyboard) or bar (pointer) opens the breakdown. The month in progress, when given, is a dashed outline bar and a hollow
  * grey point joined by a dotted segment: never judged. `bars={false}` keeps the old line-only chart and min-to-max scale (Cash and runway, unchanged by BHR-08). */
-function Spark({label, months, cur, lead = cur - 1, getA, getT, st, tip, onWhy, minActs = 1, bars = true}: {label: string; months: readonly string[]; cur: number; lead?: number; getA: (i: number) => number | null; getT: (i: number) => number | null; st: (i: number) => Status; tip: (i: number) => string; onWhy?: (i: number) => void; minActs?: number; bars?: boolean}) {
+function Spark({label, months, cur, lead = cur - 1, getA, getT, st, tip, onWhy, minActs = 1, bars = true, whole = false}: {/** A count (leads): whole-number gridlines. */ whole?: boolean; label: string; months: readonly string[]; cur: number; lead?: number; getA: (i: number) => number | null; getT: (i: number) => number | null; st: (i: number) => Status; tip: (i: number) => string; onWhy?: (i: number) => void; minActs?: number; bars?: boolean}) {
   const a = Math.max(0, cur - 5), b = Math.min(months.length - 1, cur + 1);
   const idx = Array.from({length: b - a + 1}, (_, k) => a + k);
   const all = idx.filter((i) => getA(i) !== null);
@@ -176,20 +178,24 @@ function Spark({label, months, cur, lead = cur - 1, getA, getT, st, tip, onWhy, 
   const vals = [...tgs.map((i) => getT(i) as number), ...all.map((i) => getA(i) as number)];
   const H = bars ? 84 : 65;
   if (b === a || vals.length === 0 || all.length < minActs) return <div className={bars ? 'h-[84px]' : 'h-[65px]'} data-testid="spark-empty" aria-hidden />;
-  const W = 340, L = 8, R = 8, T = 6, B = 16;
+  const W = 340, L = bars ? 36 : 8, R = 8, T = 6, B = 16;
   let mn = Math.min(...vals), mx = Math.max(...vals);
-  if (bars) { mn = Math.min(0, mn); mx = Math.max(0, mx); } // bars start at 0 so their length is honest
-  if (mx === mn) { mx += 1; if (!bars) mn -= 1; }
-  const pad = (mx - mn) * 0.14; mx += pad; if (!bars || mn < 0) mn -= pad;
-  const x = (i: number) => L + ((i - a) / (b - a)) * (W - L - R);
+  // Bars start at 0 so their length is honest, on round gridlines with peso labels (MR feedback 2026-12-14: "100k, 200k" on the GMV charts).
+  const axis = bars ? axisTicks(Math.min(0, mn), Math.max(0, mx) || 1, 3, whole) : null;
+  if (axis) { mn = axis.lo; mx = axis.hi; } else {
+    if (mx === mn) { mx += 1; mn -= 1; }
+    const pad = (mx - mn) * 0.14; mx += pad; mn -= pad;
+  }
+  const X0 = axis ? L + 14 : L; // the first bar and month label clear the tick labels
+  const x = (i: number) => X0 + ((i - a) / (b - a)) * (W - X0 - R);
   const y = (v: number) => T + (1 - (v - mn) / (mx - mn)) * (H - T - B);
   const line = (ids: number[], f: (i: number) => number | null) => ids.map((i, k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)} ${y(f(i) as number).toFixed(1)}`).join(' ');
   const dot = (s: Status) => (s === 'ok' ? 'var(--status-good)' : s === 'bad' ? 'var(--status-crit)' : 'var(--muted)');
-  const bw = Math.min(22, ((W - L - R) / (b - a)) * 0.4), y0 = y(0);
+  const bw = Math.min(22, ((W - X0 - R) / (b - a)) * 0.4), y0 = y(0);
   const prev = now !== null ? acts.filter((i) => i < now).at(-1) : undefined;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label}: actual against target by month`} className={cn('mt-0.5 block w-full overflow-visible', bars ? 'h-[84px]' : 'h-[65px]')} data-testid="spark">
-      {bars && <line x1={L} x2={W - R} y1={y0} y2={y0} stroke="var(--border)" strokeWidth="1" />}
+      {axis && axis.ticks.map((v) => <g key={v} data-testid="spark-tick"><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--border)" strokeWidth="1" opacity={v === 0 ? 1 : 0.6} /><text x={L - 5} y={y(v) + 3.5} textAnchor="end" fontSize="10" fill="var(--muted-foreground)" className="tabular-nums">{fmtAxisTick(v, axis.ticks[1] - axis.ticks[0])}</text></g>)}
       {bars && all.map((i) => {
         const v = getA(i) as number, top = Math.min(y(v), y0), h = Math.abs(y0 - y(v)), s = st(i);
         if (i === now) return <rect key={i} x={x(i) - bw / 2} y={top} width={bw} height={h} rx="3" fill="none" stroke="var(--muted-foreground)" strokeWidth="1.5" strokeDasharray="3 2" data-testid="spark-bar-now" aria-hidden />;
@@ -257,6 +263,20 @@ function RunwayCard({plan, nowKey, actuals, opening}: {plan: PlanData; nowKey: s
   return (
     <Tile label="Rough runway" status="derived" tip={PLAN_HELP.runway} chip={r === null ? 'waiting' : r === 'not-burning' ? 'cash rising' : 'info only'} value={r === null ? '—' : r === 'not-burning' ? 'Not burning' : `${r.toFixed(1)} mo`} sub={shortMonth(plan.months[i])} months={lastPastMonths(plan.months, nowKey).map((k) => { const v = runwayMonths(cash, opening, k); return {month: plan.months[k], value: v === null ? '—' : v === 'not-burning' ? 'Not burning' : `${v.toFixed(1)} mo`, chip: v === null ? 'waiting' : 'info only', status: (v === null ? 'waiting' : 'derived') as Status}; })}>
       <Spark label="Rough runway" months={plan.months} cur={cur} getT={() => null} getA={series} st={() => 'derived'} tip={(k) => `${monthLabel(plan.months[k])} runway: ${text(k)}`} minActs={2} bars={false} />
+    </Tile>
+  );
+}
+
+/** Offline customer data: leads captured at booths and events per month (MR 2026-12-14: collecting customer data is what offline is for). Info only, no
+ * target in the workbook. Leads with the month in progress like the GMV cards; null leads (nothing could be read) wait, never 0. */
+function LeadsCard({plan, nowKey, today, leads}: {plan: PlanData; nowKey: string; today: string; leads: readonly number[] | null}) {
+  const cur = currentIndex(plan.months, nowKey), v = leads?.[cur] ?? null;
+  const day = Number(today.slice(8, 10)) || 1;
+  const count = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toLocaleString('en-PH'));
+  return (
+    <Tile label="Offline leads captured" status="derived" tip={PLAN_HELP.offlineLeads} chip={leads === null ? 'waiting' : 'info only'} value={count(v)} suffix="so far" sub={`${soFarDays(plan.months[cur], day)} · booth and event sign-ups`}
+      months={lastPastMonths(plan.months, nowKey).map((k) => ({month: plan.months[k], value: count(leads?.[k]), chip: leads === null ? 'waiting' : 'leads', status: (leads === null ? 'waiting' : 'derived') as Status}))}>
+      <Spark whole label="Offline leads captured" months={plan.months} cur={cur} lead={cur} getT={() => null} getA={(k) => (leads && monthPhase(plan.months[k], nowKey) !== 'future' ? leads[k] : null)} st={() => 'derived'} tip={(k) => `${monthLabel(plan.months[k])}: ${count(leads?.[k])} leads${k === cur ? ' so far' : ''}`} />
     </Tile>
   );
 }
@@ -437,7 +457,7 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = null, mpSplit = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; /** v1.42.0: Marketplace GMV by Shopee / Lazada per month, for the CM panel; null = not read. */ mpSplit?: readonly (MarketplaceSplit | null)[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, leads = null, gmv = EMPTY_ACTUALS, webNet = null, mpSplit = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {/** Offline leads captured per plan month; null = not read (the card waits). */ leads?: readonly number[] | null; log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; /** v1.42.0: Marketplace GMV by Shopee / Lazada per month, for the CM panel; null = not read. */ mpSplit?: readonly (MarketplaceSplit | null)[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
   const [monthsOpen, setMonthsOpen] = useState<ChannelId | null>(null); // BHR-12: which channel's See all months table is open
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
@@ -758,6 +778,7 @@ export function HealthReportView({plan, nowKey, gmv = EMPTY_ACTUALS, webNet = nu
       <div className={CARDS} data-testid="key-cards">
         {[keys.find((m) => m.id === 'gmv_total'), keys.find((m) => m.id === 'cash')].map((m) => m && <KeyCard key={m.id} m={m} plan={plan} nowKey={nowKey} today={today} actuals={actuals} onWhy={onWhy} foot={m.id === 'gmv_total' ? <button type="button" aria-expanded={gmvOpen} aria-controls="gmv-details" onClick={() => setGmvOpen((v) => !v)} data-testid="gmv-toggle" className="-mb-1 mt-0.5 inline-flex min-h-8 items-center gap-1 self-start rounded text-xs font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:text-primary focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-11">{gmvOpen ? 'Hide channels' : 'Show channels'}<ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none', gmvOpen && 'rotate-180')} aria-hidden /></button> : undefined} tip={m.id === 'cash' ? ((lines.opening_cash?.[0] ?? null) === null ? PLAN_HELP.cashNoOpening : PLAN_HELP.cashCheckBank) : undefined} />)}
         <RunwayCard plan={plan} nowKey={nowKey} actuals={actuals} opening={lines.opening_cash?.[0] ?? null} />
+        <LeadsCard plan={plan} nowKey={nowKey} today={today} leads={leads} />
       </div>
       {gmvOpen && (
         <div id="gmv-details" className={cn(CARDS, 'mt-2.5')} data-testid="gmv-cards">
