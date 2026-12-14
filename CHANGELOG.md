@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Offline leads moves to the chart row; the three charts drawn for a third of the row (BHR-16 follow-up)
+
+Owner 2026-12-14: "offline leads should be in the row on the cash and target stock ... this is to keep the 3 column".
+
+- **Decision: the key cards stay three (Total GMV, Cash, Rough runway); Offline leads is the third chart beside Cash: target vs actual and
+  Target stock orders.** The leads card is gone; "Offline leads captured" is a bar per plan month up to this month (highlighted, so far), whole-number
+  gridlines, info only; no lead at all shows "Waiting: no leads to count yet", never a row of zeros.
+- One bar chart for both (`MonthBarsChart`): Target stock orders and Offline leads share it; no copy.
+- At a third of the row the old 720-wide drawings shrank their text to about 5px. Cash, stock and leads are now drawn 420 wide (text stays about
+  10px) and label every other month, always the highlighted one (`sparseLabels`); the bar's tooltip names every month.
+
 ## Unreleased — GMV chart axis labels and an Offline leads card on the Business Health Report (BHR-16)
 
 MR feedback 2026-12-14, squeezed in before the holiday leave (L1A stays the main focus). Story
