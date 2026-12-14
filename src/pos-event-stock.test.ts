@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {eventIdOfPool, eventPoolCode, isStockPlaceCode, listStockPlaces, poolFlow, poolState, unitsByPlace, unitsText} from './pos-event-stock';
+import {eventIdOfPool, eventPoolCode, eventStockLines, isStockPlaceCode, listStockPlaces, poolFlow, poolState, unitsByPlace, unitsText} from './pos-event-stock';
 import type {PosEvent} from './pos-sales-types';
 
 const ev = (id: string, name: string, starts: string, ends: string, status = 'active'): PosEvent => ({
@@ -87,5 +87,28 @@ describe('small helpers', () => {
   it('writes a negative count as short', () => {
     expect(unitsText(-3)).toBe('short 3');
     expect(unitsText(1200)).toBe('1,200');
+  });
+});
+
+describe('eventStockLines', () => {
+  const places = listStockPlaces([
+    ev(A, 'SampEvent_1', '2026-12-14', '2026-12-14'),
+    ev(B, 'SampEvent_2', '2026-12-14', '2026-12-15'),
+    ev(C, 'Next Fair', '2026-12-20', '2026-12-21'),
+    ev(D, 'Old Bazaar', '2026-12-01', '2026-12-02'),
+  ], new Map([[eventPoolCode(D), 4]]), '2026-12-14');
+  const lines = (pools: Record<string, number>, total: number) =>
+    eventStockLines(pools, total, places).map((l) => [l.place?.label ?? null, l.units]);
+
+  it('lists every running event, even at 0, and other events only when they hold stock', () => {
+    expect(lines({[eventPoolCode(A)]: 20}, 20)).toEqual([['SampEvent_1', 20], ['SampEvent_2', 0]]);
+    expect(lines({[eventPoolCode(A)]: 20, [eventPoolCode(B)]: 10, [eventPoolCode(C)]: 5, [eventPoolCode(D)]: -2}, 33))
+      .toEqual([['SampEvent_1', 20], ['SampEvent_2', 10], ['Next Fair', 5], ['Old Bazaar', -2]]);
+  });
+  it('adds a line for units no listed event owns, so the lines add up to the total', () => {
+    expect(lines({event: 3}, 3)).toEqual([['SampEvent_1', 0], ['SampEvent_2', 0], [null, 3]]);
+  });
+  it('is empty when nothing is running and no event holds the product', () => {
+    expect(eventStockLines({}, 0, places.filter((p) => p.state !== 'running'))).toEqual([]);
   });
 });

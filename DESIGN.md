@@ -219,6 +219,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Explainer beside a title | `InfoTip` / `InfoPop` | `components/analyst/info-tip.tsx` |
 | Hover hint on a control | `Hint` (base-ui Tooltip) | `components/analyst/goldline-combo-chart.tsx` |
 | Hand-drawn chart hover | `ChartHoverCard`, `ChartColumnBand` | `components/analyst/chart-hover-card.tsx` |
+| Stock per event on hover (Coop) | `EventStockTip`, `eventStockLines` | `components/analyst/event-stock-tip.tsx`, `src/pos-event-stock.ts` |
 | Pagination | `PagerBar`, `usePageSize` | `components/analyst/pager-bar.tsx` |
 | Dialog | `ModalShell`, `useModalExit`; base-ui `Dialog` when it needs a focus trap (Sync items, Goldline supply) | `components/analyst/modal-shell.tsx`, `@base-ui/react/dialog` |
 | Toast (with Undo) | `useToasts`, `ToastStack` | `components/analyst/toast-stack.tsx` |
