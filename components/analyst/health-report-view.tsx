@@ -37,7 +37,12 @@ import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, month
 // month in progress, or no source.
 const WINDOW = 3;
 /** Chart axis: every month is labelled; the year shows on the first month and each January so 17 labels still fit. */
-const axisLabel = (m: string, i: number) => (i === 0 || m.slice(5, 7) === '01' ? monthLabel(m).replace("'", '’') : monthLabel(m).split("'")[0]);
+/** Month labels for the third-width charts: every other month, always including month `keep` (the highlighted one), so 17 labels never collide.
+ * The first shown label and a January carry the year. Null = no label (the bar's tooltip still names the month). */
+const sparseLabels = (months: readonly string[], keep: number): (string | null)[] => {
+  const first = Math.abs(keep) % 2;
+  return months.map((m, k) => ((k - keep) % 2 !== 0 ? null : k === first || m.slice(5, 7) === '01' ? monthLabel(m).replace("'", '’') : monthLabel(m).split("'")[0]));
+};
 const shortMonth = (m: string) => monthLabel(m).split("'")[0];
 
 /** A save (or a Revert) whose values are what is already stored: no new plan version, nothing to undo. */
@@ -267,20 +272,6 @@ function RunwayCard({plan, nowKey, actuals, opening}: {plan: PlanData; nowKey: s
   );
 }
 
-/** Offline customer data: leads captured at booths and events per month (MR 2026-12-14: collecting customer data is what offline is for). Info only, no
- * target in the workbook. Leads with the month in progress like the GMV cards; null leads (nothing could be read) wait, never 0. */
-function LeadsCard({plan, nowKey, today, leads}: {plan: PlanData; nowKey: string; today: string; leads: readonly number[] | null}) {
-  const cur = currentIndex(plan.months, nowKey), v = leads?.[cur] ?? null;
-  const day = Number(today.slice(8, 10)) || 1;
-  const count = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n.toLocaleString('en-PH'));
-  return (
-    <Tile label="Offline leads captured" status="derived" tip={PLAN_HELP.offlineLeads} chip={leads === null ? 'waiting' : 'info only'} value={count(v)} suffix="so far" sub={`${soFarDays(plan.months[cur], day)} · booth and event sign-ups`}
-      months={lastPastMonths(plan.months, nowKey).map((k) => ({month: plan.months[k], value: count(leads?.[k]), chip: leads === null ? 'waiting' : 'leads', status: (leads === null ? 'waiting' : 'derived') as Status}))}>
-      <Spark whole label="Offline leads captured" months={plan.months} cur={cur} lead={cur} getT={() => null} getA={(k) => (leads && monthPhase(plan.months[k], nowKey) !== 'future' ? leads[k] : null)} st={() => 'derived'} tip={(k) => `${monthLabel(plan.months[k])}: ${count(leads?.[k])} leads${k === cur ? ' so far' : ''}`} />
-    </Tile>
-  );
-}
-
 const DEF_BY_ID = Object.fromEntries(METRICS.map((m) => [m.id, m])) as Record<string, MetricDef>;
 /** Cash plan (dashed, from the workbook) against cash actual (solid, only months whose cash is calculated). Money in thousands of pesos. */
 function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; actuals: Actuals}) {
@@ -289,7 +280,7 @@ function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; act
   const act = plan.months.map((_, i) => cellOf(actuals, 'cash', i).value);
   const vals = [...tgt, ...act].filter((v): v is number => v !== null);
   if (n < 2 || vals.length === 0) return null;
-  const W = 720, H = 240, L = 52, R = 14, T = 14, B = 30;
+  const W = 420, H = 240, L = 44, R = 10, T = 14, B = 30; // drawn at a third of the row's width, so text stays readable (BHR-16: 3 charts in a row)
   const {lo, hi, ticks} = axisTicks(Math.min(...vals), Math.max(...vals));
   const step = ticks[1] - ticks[0];
   const x = (i: number) => L + (i * (W - L - R)) / (n - 1);
@@ -308,8 +299,8 @@ function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; act
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Cash at month end, target against actual, by month" className="block h-auto w-full" fontSize="11" fill="var(--muted-foreground)">
         {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--border)" /><text x={L - 6} y={y(v) + 4} textAnchor="end">{fmtAxisTick(v, step)}</text></g>)}
-        {plan.months.map((mo, i) => <text key={mo} x={x(i)} y={H - 10} textAnchor="middle" fontSize={n > 12 ? 9.5 : 11} fontWeight={i === last ? 600 : 400} fill={i === last ? 'var(--foreground)' : undefined}>{axisLabel(mo, i)}</text>)}
-        <rect x={x(last) - 9} y={T} width={18} height={H - T - B} fill="var(--accent)" />
+        {sparseLabels(plan.months, last).map((t, i) => t && <text key={plan.months[i]} x={x(i)} y={H - 10} textAnchor="middle" fontWeight={i === last ? 600 : 400} fill={i === last ? 'var(--foreground)' : undefined}>{t}</text>)}
+        <rect x={x(last) - 7} y={T} width={14} height={H - T - B} fill="var(--accent)" />
         {planIds.length > 1 && <path d={path(planIds, (i) => tgt[i])} fill="none" stroke="var(--muted-foreground)" strokeWidth="2" strokeDasharray="6 5" />}
         {actIds.length > 1 && <path d={path(actIds, (i) => act[i])} fill="none" stroke="var(--foreground)" strokeWidth="2.5" strokeLinejoin="round" />}
         {actIds.map((i) => {
@@ -322,33 +313,55 @@ function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; act
   );
 }
 
-/** The plan's inventory purchases by month: the stock orders needed to hold the coverage target. Plan only, there is no actual for it. */
-function StockChart({plan, nowKey}: {plan: PlanData; nowKey: string}) {
-  const series = stockOrderSeries(plan);
-  const vals = series.filter((v): v is number => v !== null);
-  if (vals.length === 0) return null;
-  const cov = settingValue(plan.targets.coverage, plan.months, nowKey); // a setting: the current month's value (BHR-10 Slice D)
-  const n = plan.months.length, lastClosed = Math.max(0, currentIndex(plan.months, nowKey) - 1);
-  const W = 720, H = 220, L = 52, R = 10, T = 14, B = 30;
-  const {hi: mx, ticks: yTicks} = axisTicks(0, Math.max(...vals, 1), 3), bw = (W - L - R) / n;
+/** A bar per plan month on round gridlines, one month highlighted. Shared by Target stock orders and Offline leads captured. */
+function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, testid}: {heading: string; tip: string; tipLabel: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
+  const vals = series.filter((v): v is number => v !== null && v !== undefined);
+  const n = months.length;
+  const W = 420, H = 240, L = 44, R = 10, T = 14, B = 30; // a third of the row's width, like the Cash chart
+  const labels = sparseLabels(months, hl);
+  const {hi: mx, ticks: yTicks} = axisTicks(0, Math.max(...vals, 1), 3, whole), bw = (W - L - R) / n;
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid="stock-chart">
-      <h3 className="mb-1.5 font-serif text-base leading-tight">Target stock orders<InfoTip text={PLAN_HELP.stockChart(cov)} label="About target stock orders" className="ml-1" /></h3>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Planned inventory purchases by month" className="block h-auto w-full" fontSize="11" fill="var(--muted-foreground)">
+    <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid={testid}>
+      <h3 className="mb-1.5 font-serif text-base leading-tight">{heading}<InfoTip text={tip} label={tipLabel} className="ml-1" /></h3>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="block h-auto w-full" fontSize="11" fill="var(--muted-foreground)">
         {yTicks.map((v) => { const yy = T + (1 - v / mx) * (H - T - B); return <g key={v}><line x1={L} x2={W - R} y1={yy} y2={yy} stroke="var(--border)" /><text x={L - 6} y={yy + 4} textAnchor="end">{fmtAxisTick(v, yTicks[1] - yTicks[0])}</text></g>; })}
-        {plan.months.map((mo, k) => {
+        {months.map((mo, k) => {
           const v = series[k];
-          const h = v === null || v === undefined ? 0 : (v / mx) * (H - T - B), bx = L + k * bw + 3;
+          const h = v === null || v === undefined ? 0 : (v / mx) * (H - T - B), bx = L + k * bw + 2;
           return (
             <g key={mo}>
-              {v !== null && v !== undefined && <rect x={bx} y={H - B - h} width={bw - 6} height={Math.max(h, 0)} rx="2" fill={k === lastClosed ? 'var(--primary)' : 'var(--muted-foreground)'} opacity={k === lastClosed ? 1 : 0.55}><title>{`${monthLabel(mo)}: ${fmtPlan('php', v)} planned`}</title></rect>}
-              <text x={bx + (bw - 6) / 2} y={H - 10} textAnchor="middle" fontSize={n > 12 ? 9.5 : 11}>{axisLabel(mo, k)}</text>
+              {v !== null && v !== undefined && <rect x={bx} y={H - B - h} width={bw - 4} height={Math.max(h, 0)} rx="2" fill={k === hl ? 'var(--primary)' : 'var(--muted-foreground)'} opacity={k === hl ? 1 : 0.55}><title>{fmt(mo, v, k)}</title></rect>}
+              {labels[k] && <text x={bx + (bw - 4) / 2} y={H - 10} textAnchor="middle" fontWeight={k === hl ? 600 : 400} fill={k === hl ? 'var(--foreground)' : undefined}>{labels[k]}</text>}
             </g>
           );
         })}
       </svg>
     </div>
   );
+}
+
+/** The plan's inventory purchases by month: the stock orders needed to hold the coverage target. Plan only, there is no actual for it. */
+function StockChart({plan, nowKey}: {plan: PlanData; nowKey: string}) {
+  const series = stockOrderSeries(plan);
+  if (!series.some((v) => v !== null)) return null;
+  const cov = settingValue(plan.targets.coverage, plan.months, nowKey); // a setting: the current month's value (BHR-10 Slice D)
+  return <MonthBarsChart heading="Target stock orders" tip={PLAN_HELP.stockChart(cov)} tipLabel="About target stock orders" label="Planned inventory purchases by month" testid="stock-chart"
+    months={plan.months} series={series} hl={Math.max(0, currentIndex(plan.months, nowKey) - 1)} fmt={(mo, v) => `${monthLabel(mo)}: ${fmtPlan('php', v)} planned`} />;
+}
+
+/** Offline customer data (MR 2026-12-14: collecting it is what offline is for): leads captured at booths and events per month, up to this month
+ * (highlighted, so far). Info only, no target. Null leads (nothing could be read) show the chart's frame with a waiting note, never a row of zeros. */
+function LeadsChart({plan, nowKey, leads}: {plan: PlanData; nowKey: string; leads: readonly number[] | null}) {
+  const cur = currentIndex(plan.months, nowKey);
+  if (leads === null) return (
+    <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid="leads-chart">
+      <h3 className="mb-1.5 font-serif text-base leading-tight">Offline leads captured<InfoTip text={PLAN_HELP.offlineLeads} label="About offline leads captured" className="ml-1" /></h3>
+      <p className="text-sm text-muted-foreground">Waiting: no leads to count yet.</p>
+    </div>
+  );
+  return <MonthBarsChart heading="Offline leads captured" tip={PLAN_HELP.offlineLeads} tipLabel="About offline leads captured" label="Offline leads captured by month" testid="leads-chart" whole
+    months={plan.months} series={leads.map((v, k) => (monthPhase(plan.months[k], nowKey) === 'future' ? null : v))} hl={cur}
+    fmt={(mo, v, k) => `${monthLabel(mo)}: ${v.toLocaleString('en-PH')} lead${v === 1 ? '' : 's'}${k === cur ? ' so far' : ''}`} />;
 }
 
 function Grid({plan, nowKey, actuals, edit, reveal, onWhy, inputsOpen, setInputsOpen}: {plan: PlanData; nowKey: string; actuals: Actuals; edit: Edit; reveal: {month: string; n: number} | null; onWhy: (id: string, i: number) => void; inputsOpen: boolean; setInputsOpen: (open: boolean) => void}) {
@@ -778,7 +791,6 @@ export function HealthReportView({plan, nowKey, leads = null, gmv = EMPTY_ACTUAL
       <div className={CARDS} data-testid="key-cards">
         {[keys.find((m) => m.id === 'gmv_total'), keys.find((m) => m.id === 'cash')].map((m) => m && <KeyCard key={m.id} m={m} plan={plan} nowKey={nowKey} today={today} actuals={actuals} onWhy={onWhy} foot={m.id === 'gmv_total' ? <button type="button" aria-expanded={gmvOpen} aria-controls="gmv-details" onClick={() => setGmvOpen((v) => !v)} data-testid="gmv-toggle" className="-mb-1 mt-0.5 inline-flex min-h-8 items-center gap-1 self-start rounded text-xs font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:text-primary focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-11">{gmvOpen ? 'Hide channels' : 'Show channels'}<ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none', gmvOpen && 'rotate-180')} aria-hidden /></button> : undefined} tip={m.id === 'cash' ? ((lines.opening_cash?.[0] ?? null) === null ? PLAN_HELP.cashNoOpening : PLAN_HELP.cashCheckBank) : undefined} />)}
         <RunwayCard plan={plan} nowKey={nowKey} actuals={actuals} opening={lines.opening_cash?.[0] ?? null} />
-        <LeadsCard plan={plan} nowKey={nowKey} today={today} leads={leads} />
       </div>
       {gmvOpen && (
         <div id="gmv-details" className={cn(CARDS, 'mt-2.5')} data-testid="gmv-cards">
@@ -802,6 +814,7 @@ export function HealthReportView({plan, nowKey, leads = null, gmv = EMPTY_ACTUAL
             <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-3.5">
               <CashChart plan={plan} nowKey={nowKey} actuals={actuals} />
               <StockChart plan={plan} nowKey={nowKey} />
+              <LeadsChart plan={plan} nowKey={nowKey} leads={leads} />
             </div>
             <div className="mt-3.5 rounded-lg border border-border bg-card p-4 max-md:px-0">
               <div className="mb-2 flex items-center justify-between gap-2 max-md:px-3">
