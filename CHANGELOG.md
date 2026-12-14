@@ -8,6 +8,25 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Zoomy product page, full width and readable at a glance (Dec 14)
+
+Owner: "Can this page utilize the whole page? … more modern and aesthetic looking to satisfy the aesthetic usability
+effect. Also design it as if users are in a hurry, and they can understand on first glance." Decisions: follow the
+Nichido product page the owner approved (answer card first, then the chart), on `GL_PAGE` instead of a narrow column.
+
+- One "what to do" card on top: a state pill, one sentence and one line of why (`productVerdict`,
+  `src/pos-product-verdict.ts`, unit-tested), then four figures (On hand with each event on hover, Sold last month with
+  the three months under it, Lasts, Suggested order). The card is tinted only when there is a job. Status counts only
+  stock at events (as on Inventory), so a product with Office stock and none at events says "None at events. 30 pieces
+  are in the Office." instead of a bare "Out of stock".
+- The next job is the card's one main button: Move stock (Office has some and an event is running) or Add stock, each
+  opening the usual dialog already on this product (`initialSku` on both buttons).
+- The chart sits beside a column: "Where the stock is" (Office and each event, drawn to scale) and "Stock history".
+  The chart's paragraph moved into an ⓘ, the marks are named on the chart, the year switch is the shared
+  `YearToggle`, and the year-over-year figure is a chip beside it ("This month ▼100% vs Dec '25").
+- The sold-by-month table is folded into the Sold last month figure ("Oct 4 · Nov 0 · Dec 0"); the counts-matched note
+  moved under "Where the stock is". The route has its own skeleton (`ZoomyProductSkeleton`) instead of Inventory's.
+
 ## Unreleased — Event stock per event on hover (Dec 14)
 
 Owner: since stock is split per event, the one Event number in Inventory should show, on hover, "the count for each
