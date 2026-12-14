@@ -25,7 +25,9 @@ import type {ForecastStatus} from '@/src/pos-forecast-compute';
 import {STATUS} from '@/src/inventory-status';
 import {ModalShell, useModalExit} from './modal-shell';
 import {PlaceSelect, defaultEventPlace, placeDot} from './place-select';
-import {OFFICE, type StockPlace} from '@/src/pos-event-stock';
+import {OFFICE, eventStockLines, type EventStockLine, type StockPlace} from '@/src/pos-event-stock';
+import {Tooltip} from '@base-ui/react/tooltip';
+import {EventStockTip, TIP_CUE} from './event-stock-tip';
 
 type SortKey = 'category' | 'name' | 'status' | 'price' | 'thisMonth' | 'lastMonth' | 'threeMo' | 'stock' | 'office' | 'cover' | 'reorder';
 
@@ -232,6 +234,7 @@ export function InventoryTable({rows: initialRows, places = [], usingMock, venue
             <p className="py-10 text-center text-sm text-muted-foreground">No products match this filter.</p>
           ) : (
             <>
+            <Tooltip.Provider delay={350} closeDelay={60}>
             <div className="overflow-x-auto max-md:hidden">
               <table className="w-full min-w-[860px] text-sm">
                 <thead>
@@ -254,7 +257,7 @@ export function InventoryTable({rows: initialRows, places = [], usingMock, venue
                 </thead>
                 <tbody>
                   {paged.map((r) => (
-                    <Row key={r.product_id} r={r} eventUnits={eventValue(r)} menuOpen={menuFor === r.product_id}
+                    <Row key={r.product_id} r={r} eventUnits={eventValue(r)} eventLines={eventStockLines(r.pools, r.event, places)} menuOpen={menuFor === r.product_id}
                       onMenu={() => setMenuFor((m) => (m === r.product_id ? null : r.product_id))}
                       onClose={() => setMenuFor(null)}
                       onEdit={(field) => {setMenuFor(null); setEditing({row: r, field});}}
@@ -264,6 +267,7 @@ export function InventoryTable({rows: initialRows, places = [], usingMock, venue
                 </tbody>
               </table>
             </div>
+            </Tooltip.Provider>
 
             {/* Mobile (below md): the same paged rows as cards. Own menu state
                 (cardMenuFor) so the hidden desktop table never spawns a stray
@@ -323,8 +327,8 @@ export function InventoryTable({rows: initialRows, places = [], usingMock, venue
   );
 }
 
-function Row({r, eventUnits, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
-  r: InventoryRow; eventUnits: number; menuOpen: boolean; onMenu: () => void; onClose: () => void; onEdit: (f: 'name' | 'price') => void; onMoveStock: () => void; onEditStock: () => void;
+function Row({r, eventUnits, eventLines, menuOpen, onMenu, onClose, onEdit, onMoveStock, onEditStock}: {
+  r: InventoryRow; eventUnits: number; eventLines: EventStockLine[]; menuOpen: boolean; onMenu: () => void; onClose: () => void; onEdit: (f: 'name' | 'price') => void; onMoveStock: () => void; onEditStock: () => void;
 }) {
   const s = STATUS[r.status];
   const [pending, startTransition] = useTransition();
@@ -374,7 +378,12 @@ function Row({r, eventUnits, menuOpen, onMenu, onClose, onEdit, onMoveStock, onE
         </button>
       </td>
       <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.office}</td>
-      <td className="px-3 py-3 text-right tabular-nums font-medium"><Units n={eventUnits} /></td>
+      <td className="px-3 py-3 text-right tabular-nums font-medium">
+        {/* Owner, Dec 14: hover the Event figure for this product's count at each event. */}
+        <EventStockTip lines={eventLines} eventTotal={r.event}>
+          <span tabIndex={eventLines.length > 0 ? 0 : undefined} className={cn(eventLines.length > 0 && TIP_CUE)}><Units n={eventUnits} /></span>
+        </EventStockTip>
+      </td>
       <td className="px-3 py-3">
         <span className="inline-flex h-5 items-end gap-[3px]">
           {r.monthly.trend.map((v, i) => (
