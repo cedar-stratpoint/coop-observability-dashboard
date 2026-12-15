@@ -12,7 +12,7 @@ import {cn} from '@/lib/utils';
 import {unitsText, type EventStockLine} from '@/src/pos-event-stock';
 import {placeDot} from './place-select';
 
-const POPUP = 'w-[17rem] origin-[var(--transform-origin)] rounded-lg border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-[0_12px_32px_-12px_rgb(0_0_0/0.4)] transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[instant]:transition-none data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:transition-none';
+const POPUP = 'w-max min-w-[10.5rem] max-w-[15rem] origin-[var(--transform-origin)] rounded-lg border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-[0_12px_32px_-12px_rgb(0_0_0/0.4)] transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[instant]:transition-none data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 motion-reduce:transition-none';
 
 /** The figure the hover explains: a dotted underline says "hover me" without looking like a button. */
 export const TIP_CUE = 'cursor-help rounded-sm underline decoration-muted-foreground/45 decoration-dotted underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
@@ -23,7 +23,7 @@ export function EventStockTip({lines, eventTotal, office, children, side = 'top'
   /** Shown above the events when the figure is the whole stock (product page). */
   office?: number;
   children: React.ReactElement;
-  side?: 'top' | 'bottom';
+  side?: 'top' | 'bottom' | 'right';
   align?: 'start' | 'center';
 }) {
   if (lines.length === 0) return children;
@@ -48,7 +48,7 @@ export function EventStockTip({lines, eventTotal, office, children, side = 'top'
             </div>
             <ul className="flex flex-col gap-1.5">
               {lines.map((l) => (
-                <li key={l.place?.code ?? 'other'} className="flex items-start justify-between gap-3">
+                <li key={l.place?.code ?? 'other'} className="flex items-start justify-between gap-5">
                   <span className="flex min-w-0 items-start gap-1.5">
                     <span aria-hidden className="mt-[0.4rem] size-1.5 shrink-0 rounded-full" style={{background: l.place ? placeDot(l.place) : 'var(--muted-foreground)'}} />
                     <span className="min-w-0">

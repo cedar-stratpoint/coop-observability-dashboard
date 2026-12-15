@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Event stock hover: narrower, to the right (Dec 15)
+
+Owner: "reduce the tooltips width so it's easier to see the stock count. Then instead of showing at the top, show it
+at the right instead." The card now sizes to its content (10.5rem to 15rem, was a fixed 17rem) so each count sits next
+to its event's name, and on Inventory it opens to the right of the Event figure instead of above it (the product page
+keeps it below its figure).
+
 ## Unreleased — Offline leads chart prints each month's count on its bar (Dec 15)
 
 Owner 2026-12-15 on PROD: "lagyan mo nga naman ng values ung dun sa top ng bar, di makita" (the axis alone is not enough to read a month).
