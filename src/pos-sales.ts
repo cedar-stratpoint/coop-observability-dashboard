@@ -269,7 +269,8 @@ const posEventsCached = unstable_cache(async (): Promise<PosEvent[]> => {
   const data = await fetchAllRows('pos_events', (from, to) =>
     supabase
       .from('pos_events')
-      .select('event_id,name,venue,city,organizer,starts_on,ends_on,opening_cash,cash_note,closing_cash,status,created_by,created_at,updated_at')
+      // '*' so a database without keep_stock yet (prod before the Dec 15 SQL) still reads.
+      .select('*')
       .order('starts_on', {ascending: false, nullsFirst: false})
       .order('event_id', {ascending: true})
       .range(from, to));
@@ -286,11 +287,12 @@ const posEventsCached = unstable_cache(async (): Promise<PosEvent[]> => {
     cash_note: (e.cash_note as string | null) ?? null,
     closing_cash: e.closing_cash != null ? Number(e.closing_cash) : null,
     status: (e.status as string | null) === 'closed' ? 'closed' : 'active',
+    keep_stock: e.keep_stock === true,
     created_by: (e.created_by as string | null) ?? null,
     created_at: (e.created_at as string | null) ?? null,
     updated_at: (e.updated_at as string | null) ?? null,
   }));
-}, ['pos-events'], {tags: [POS_TAGS.events], revalidate: POS_CACHE_REVALIDATE});
+}, ['pos-events', 'v2'], {tags: [POS_TAGS.events], revalidate: POS_CACHE_REVALIDATE});
 
 /** Recent sync-log entries (newest first), for the "recently synced" strip. */
 export const getPosSyncLog = cache(async (limit = 8): Promise<PosSyncEntry[]> => {
