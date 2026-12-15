@@ -379,8 +379,9 @@ function Row({r, eventUnits, eventLines, menuOpen, onMenu, onClose, onEdit, onMo
       </td>
       <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{r.office}</td>
       <td className="px-3 py-3 text-right tabular-nums font-medium">
-        {/* Owner, Dec 14: hover the Event figure for this product's count at each event. */}
-        <EventStockTip lines={eventLines} eventTotal={r.event}>
+        {/* Owner, Dec 14: hover the Event figure for this product's count at each event. Dec 15: a narrow card
+            to the right of the figure, so it never covers the column header. */}
+        <EventStockTip lines={eventLines} eventTotal={r.event} side="right">
           <span tabIndex={eventLines.length > 0 ? 0 : undefined} className={cn(eventLines.length > 0 && TIP_CUE)}><Units n={eventUnits} /></span>
         </EventStockTip>
       </td>
