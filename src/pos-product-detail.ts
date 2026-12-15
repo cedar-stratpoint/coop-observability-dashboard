@@ -1,7 +1,10 @@
 import 'server-only';
 import {posClient, usingPosMock, getPosProducts} from './pos-data';
 import {fetchAllRows} from './pos-fetch-paginate';
-import {getPosOrders} from './pos-sales';
+import {getPosEvents, getPosOrders} from './pos-sales';
+import {manilaDayKey} from './pos-sales-compute';
+import {buildStockHistory, placeLookup, type HistoryMovement, type StockHistoryEntry} from './pos-stock-history';
+import type {PosEvent} from './pos-sales-types';
 import {getStockForecast} from './pos-forecast-data';
 import {manilaMonthKey, monthKeyOffset, monthKeyLabel, yoyDeltaPct} from './pos-inventory-compute';
 import type {PosProductRow} from './pos-types';
@@ -62,20 +65,10 @@ export interface ProductDetail {
   history: StockHistoryEntry[]; // this SKU's manual stock changes (adds, reversals, edits)
 }
 
-// One traceable manual stock change: an add ('receipt'), its reversal ('add-void'),
-// or an edit ('recount' = set-to-absolute). before/after are the on-hand around the
-// change so an edit shows previous -> new; delta is the signed difference.
-export interface StockHistoryEntry {
-  id: number;
-  kind: 'receipt' | 'add-void' | 'recount';
-  delta: number;
-  before: number;
-  after: number;
-  created_by: string | null;
-  created_at: string; // ISO
-}
+// A product's stock history entry: adds, reversals, edits and (Dec 15) moves between places. See pos-stock-history.
+export type {StockHistoryEntry} from './pos-stock-history';
 
-type Movement = {id: number; delta: number; created_at: string; reason: string; created_by: string | null};
+type Movement = HistoryMovement;
 
 function monthLabel(key: string): string {
   return new Date(key + '-01T00:00:00Z').toLocaleDateString('en-US', {month: 'short', timeZone: 'UTC'});
@@ -107,26 +100,16 @@ export async function getProductDetail(sku: string, now: Date = new Date()): Pro
   const product = products.find((p) => p.product_id === sku);
   if (!product) return null;
 
-  const [forecast, orders, movements] = await Promise.all([
+  const [forecast, orders, movements, events] = await Promise.all([
     getStockForecast(now).catch(() => null),
     getPosOrders().catch(() => []),
     loadAllMovements(sku).catch(() => [] as Movement[]),
+    getPosEvents().catch(() => [] as PosEvent[]),
   ]);
 
-  // Traceable stock history: run the full ledger forward (sales included so the
-  // running on-hand is right, but not shown) and keep the manual changes — adds,
-  // reversals, and edits — newest first. Each carries before/after, so an edit
-  // reads previous -> new with the difference.
-  let running = 0;
-  const history: StockHistoryEntry[] = [];
-  for (const m of movements) {
-    const before = running;
-    running += m.delta;
-    if (m.reason === 'receipt' || m.reason === 'add-void' || m.reason === 'recount') {
-      history.push({id: m.id, kind: m.reason, delta: m.delta, before, after: running, created_by: m.created_by, created_at: m.created_at});
-    }
-  }
-  history.reverse();
+  // Traceable stock history: adds, reversals, edits and moves (with the 6:00 AM
+  // automatic returns), newest first. See pos-stock-history.
+  const history = buildStockHistory(movements, placeLookup(events, manilaDayKey(now.toISOString())));
 
   const real = lastThreeMonths(now);
   const future = nextThreeMonths(now);
@@ -254,7 +237,7 @@ export async function getProductDetail(sku: string, now: Date = new Date()): Pro
     countsMatched,
     runsOutLabel,
     usingMock: usingPosMock(),
-    history: history.slice(0, 12),
+    history: history.slice(0, 40),
   };
 }
 
@@ -269,7 +252,7 @@ async function loadAllMovements(sku: string): Promise<Movement[]> {
   const data = await fetchAllRows('pos_stock_movements', (from, to) =>
     posClient()
       .from('pos_stock_movements')
-      .select('id,delta,created_at,reason,created_by')
+      .select('id,delta,created_at,reason,created_by,location,transfer_id')
       .eq('product_id', sku)
       .order('created_at', {ascending: true})
       .order('id', {ascending: true})
@@ -280,5 +263,7 @@ async function loadAllMovements(sku: string): Promise<Movement[]> {
     created_at: m.created_at as string,
     reason: (m.reason as string) ?? '',
     created_by: (m.created_by as string | null) ?? null,
+    location: (m.location as string | null) ?? null,
+    transfer_id: (m.transfer_id as string | null) ?? null,
   }));
 }
