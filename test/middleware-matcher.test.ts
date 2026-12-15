@@ -22,3 +22,10 @@ describe('middleware matcher', () => {
     }
   });
 });
+
+describe('service worker precache', () => {
+  it('never precaches public/ files (they were cached as the 404 page, Dec 15)', () => {
+    const cfg = readFileSync(new URL('../next.config.mjs', import.meta.url), 'utf8');
+    expect(cfg).toMatch(/globPublicPatterns:\s*\[\]/);
+  });
+});
