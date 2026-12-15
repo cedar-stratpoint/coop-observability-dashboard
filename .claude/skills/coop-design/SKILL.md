@@ -63,6 +63,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 - **Speed (Doherty, under 400ms):** load in parallel rather than as a waterfall, preload the obvious next page (`router.prefetch(next, {kind: 'full'})`), never rebuild a whole-company list to find two neighbours. Judge by server timings.
 
 ### Lists and tables
+- **A table never scrolls sideways or loses a column off its edge** (Dec 15, owner: "I don't want it to be scrollable"). Let text wrap (`w-0 min-w-full truncate`, never a `truncate max-w-*` floor in a cell), merge narrow columns, and stack rows into labelled cards when the pane is too narrow (`useStackWhenNarrow`). Measure at 1512, 1366 and 1280 with the drawer open.
 - **Pagination is `PagerBar` everywhere.** On the left: "1 to 20 of 148 flags" and Per page (10 / 20 / 50 / 100, default 20, remembered with `usePageSize`). On the right: the page numbers. Tile grids keep their own size (12) with no picker.
 - **Numbers are tabular** (`tabular-nums`; all tables already are). Headline figures are compact (₱382.8M) with the exact value in `title` and `sr-only`.
 - **The point of the page is above the fold** at 1440×900. Collapse headers to a title plus a ? (`InfoTip`) holding the explainer, keep one control row and one quiet context line, and measure where the table starts.
@@ -74,6 +75,7 @@ Each of these came from an owner QA note. Treat them as defaults, not extras.
 
 ### Navigation
 - **Leave guards ask only about changes that exist only in this browser** (an edited count, an added row, a changed store, period or BA). Never for actions already saved on the server (a price pick) or for review ticks kept in the draft. Test both: an action-only visit leaves silently, and a real edit asks.
+- **A finished page points to the next job** (Dec 15, Justin: "I would not know"): `NextStep` in the header once the page's own to-do is 0, in the order Upload › SKU linking › Reconcile › Flags › Inventory (`src/goldline-flow.ts`). The drawer lists them in the same order and its rail scrolls on short screens.
 - **Back returns to where you came from**, named for it ("Back to Price written", "Back to Reconcile"), with the same tile, page, scroll and the row marked (`ReturnLink`, `NamedReturnLink`, `useDrillIn`, `?from=`). Filters, page and open panels live in the URL (`replaceState`, never an extra Back step).
 - **Every route into a page shows the same editable fields.** A page opened from Flags, a deep link or the scan list can correct everything its commit saves (the BA field was missing outside the Per file view, Dec 1). A name a list shows is the one the page will save, never the raw read.
 - Links that point at a product carry it (`?item=CODE&row=N`), and the destination scrolls to it and outlines it once.
