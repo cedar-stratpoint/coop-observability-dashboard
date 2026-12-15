@@ -8,7 +8,8 @@ import type {ReportPeriod} from '../shopee-import/pipeline';
 import {remainingReports, wireWindows} from './missing-reports';
 import {remainingDays, stillMissingMessage, sweepJobs} from './service';
 import {issuedWindows, MAX_FILES_PER_WINDOW} from './windows';
-import {isActive, LOGIN_STATES, FILE_STATES, type DayResult, type DayState, type FileState, type Job, type JobStatus, type LoginState, type WorkerReport} from './types';
+import {isOrdersPiece, ordersPeriodsFor, type OrdersPeriod} from './orders-periods';
+import {isActive, isLiveState, LOGIN_STATES, FILE_STATES, type DayResult, type DayState, type FileState, type Job, type JobStatus, type LoginState, type WorkerReport} from './types';
 
 export interface SyncApiDeps {
   store: SyncStore;
@@ -21,6 +22,8 @@ export interface SyncApiDeps {
   loadLoadedDays: () => Promise<string[]>;
   /** Period of every accepted Ads / SKU / Traffic / Product file: a claim hands the worker only the weekly reports still missing, and `done` is checked against it. */
   loadReportPeriods: () => Promise<ReportPeriod[]>;
+  /** Days covered by accepted My Orders imports (weeks with a gap are asked for again). Absent: the claim carries no orders pieces (orders off). */
+  ordersCoveredDays?: () => Promise<Set<string>>;
 }
 
 const reply = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'}});
@@ -60,7 +63,22 @@ export function readReport(b: Record<string, unknown>, now: Date): WorkerReport 
   return out;
 }
 /** `windows` are derived from the days as of creation (stable for the job's life, and always accepted by the import routes); `days` stays for older workers. */
-const toWire = (j: Job, loaded: readonly string[], periods: readonly ReportPeriod[]) => ({id: j.id, days: j.days, windows: wireWindows(issuedWindows(j.days, j.createdAt, new Date(j.createdAt)), loaded, periods), status: j.status});
+/** `orders` (My Orders pieces, plan 2026-12-10) only when the job has some: a worker without orders support ignores the field. */
+const toWire = (j: Job, loaded: readonly string[], periods: readonly ReportPeriod[]) => ({
+  id: j.id, days: j.days, windows: wireWindows(issuedWindows(j.days, j.createdAt, new Date(j.createdAt)), loaded, periods), status: j.status,
+  ...(j.ordersPeriods?.length ? {orders: j.ordersPeriods} : {}),
+});
+
+/** The job's My Orders pieces, computed and stored at its FIRST claim (never recomputed). A failure leaves the job without orders, never fails the claim. */
+async function withOrdersPeriods(job: Job, loaded: readonly string[], d: SyncApiDeps): Promise<Job> {
+  if (!d.ordersCoveredDays || job.ordersPeriods != null) return job;
+  try {
+    const pieces: OrdersPeriod[] = ordersPeriodsFor(job, {coveredDays: await d.ordersCoveredDays(), earliestShopeeDay: [...loaded].sort()[0] ?? null});
+    return (await d.store.transitionJob(job.id, [job.status], {ordersPeriods: pieces})) ?? job;
+  } catch {
+    return job;
+  }
+}
 
 export async function handleClaim(req: Request, d: SyncApiDeps): Promise<Response> {
   const gate = workerGate(req, d);
@@ -76,7 +94,9 @@ export async function handleClaim(req: Request, d: SyncApiDeps): Promise<Respons
   if (hb.loginState !== 'ready') return reply({job: null});
   const pick = jobs.filter((j) => j.status === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   const claimed = pick ? await d.store.claimJob(pick.id, now) : null;
-  return reply({job: claimed ? toWire(claimed, await d.loadLoadedDays(), await d.loadReportPeriods()) : null});
+  if (!claimed) return reply({job: null});
+  const loaded = await d.loadLoadedDays();
+  return reply({job: toWire(await withOrdersPeriods(claimed, loaded, d), loaded, await d.loadReportPeriods())});
 }
 
 // Where each status may be reached from. done, failed and review end the job.
@@ -124,13 +144,29 @@ export async function handleProgress(req: Request, d: SyncApiDeps): Promise<Resp
     for (const [key, raw] of Object.entries(b.files as Record<string, unknown>)) {
       const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
       const m = FILE_KEY.exec(key);
-      if (!m || !windows.some((w) => w.from === m[1] && w.to === m[2] && (w.files as readonly string[]).includes(m[3]))) return reply({error: `${key} is not a file of a window issued for this job.`}, 400);
-      if (typeof r.state !== 'string' || !(FILE_STATES as readonly string[]).includes(r.state)) return reply({error: `Unknown state for ${key}.`}, 400);
+      // My Orders pieces report as "<from>..<to>/orders" (never `days`): accepted for exactly a stored piece of this job.
+      const issued = m && (m[3] === 'orders' ? isOrdersPiece(m[1], m[2], job.ordersPeriods) : windows.some((w) => w.from === m[1] && w.to === m[2] && (w.files as readonly string[]).includes(m[3])));
+      if (!issued) return reply({error: `${key} is not a file of a window issued for this job.`}, 400);
+      if (typeof r.state !== 'string' || !((FILE_STATES as readonly string[]).includes(r.state) || isLiveState(r.state))) return reply({error: `Unknown state for ${key}.`}, 400);
+      const was = progress[key];
+      if (isLiveState(r.state)) {
+        // A live state carries only the state and a SERVER time. Final wins: a late or replayed start never un-finishes an item, `pending`
+        // never resets a started one, and a repeated start keeps its first time.
+        if (was && !isLiveState(was.state)) continue;
+        if (r.state === 'pending') {
+          if (!was) progress[key] = {state: 'pending'};
+          continue;
+        }
+        progress[key] = {state: r.state, at: was?.state === r.state && was.at ? was.at : d.now().toISOString()};
+        continue;
+      }
       const importId = typeof r.importId === 'string' && ID.test(r.importId) ? r.importId : undefined;
-      progress[key] = {state: r.state as FileState, ...(importId && {importId}), ...(clip(r.note, 200) && {note: clip(r.note, 200)})};
+      const note = clip(r.note, 200) ?? clip(r.reason, 200); // `reason` is accepted as the note (stored, never shown: the strip maps it)
+      // a settled item keeps the time it started (the strip reads it as "this worker sends its plan")
+      progress[key] = {state: r.state as FileState, ...(importId && {importId}), ...(note && {note}), ...(was?.at && {at: was.at})};
       if (importId) importIds.add(importId);
     }
-    if (importIds.size > issuedWindows(job.days, job.createdAt, d.now()).length * MAX_FILES_PER_WINDOW) return reply({error: 'Too many imports for the windows of this job.'}, 400);
+    if (importIds.size > issuedWindows(job.days, job.createdAt, d.now()).length * MAX_FILES_PER_WINDOW + (job.ordersPeriods?.length ?? 0)) return reply({error: 'Too many imports for the windows of this job.'}, 400);
   }
   const nowDate = d.now();
   const now = nowDate.toISOString();
@@ -151,6 +187,8 @@ export async function handleProgress(req: Request, d: SyncApiDeps): Promise<Resp
     progress,
     importIds: [...importIds],
     ...(end?.status === 'failed' && {error: end.error ?? clip(b.error, 300) ?? 'worker reported a failure'}),
+    // A Done job keeps the worker's note (contract item 5: "orders: failed <from>..<to>"); the card shows it. Done still means no day is missing.
+    ...(end?.status === 'done' && clip(b.error, 300) && {error: clip(b.error, 300)}),
     ...(ending && {finishedAt: now}),
     ...(end?.status === 'awaiting_verification' && job.status !== 'awaiting_verification' && {awaitingSince: now}),
   });

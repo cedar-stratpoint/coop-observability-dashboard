@@ -9,7 +9,7 @@ import {useState, type ReactNode} from 'react';
 import {cn} from '@/lib/utils';
 import {InfoTip} from './info-tip';
 import {GROSS_HINT, NET_HINT_WEEK} from './revenue-basis-switch';
-import {LazadaGrossTip, LazadaNetTip} from './lazada-revenue-breakdown';
+import {LazadaGrossTip, LazadaNetTip, ShopeeGrossTip, ShopeeNetTip} from './lazada-revenue-breakdown';
 import {OfflineNetNote, OfflineNetTip} from './offline-net-breakdown';
 import {CHANNEL_META, peso} from './sales-channel-meta';
 import {barHeightPct, COMPARE_MEASURES, compareGroups, missingNotes, type CompareBar, type CompareMeasure, type RevenueView} from '../../src/sales-week-compare';
@@ -17,7 +17,7 @@ import type {WeekChannel, WeekSlot} from '../../src/sales-week-totals';
 
 const HINTS: Record<Exclude<CompareMeasure, 'revenue'>, string> = {
   orders: 'Orders per channel this week. Shopee counts orders from its imported daily report.',
-  aov: 'Average order value: what the customer paid ÷ orders. Lazada uses its Gross (its Net is the payout after Lazada fees); other channels use their revenue.',
+  aov: 'Average order value: what the customer paid ÷ orders. Shopee and Lazada use their Gross (their Net is the payout after marketplace fees); other channels use their revenue.',
   units: 'Units sold per channel. Shopee has units only when every day of the week is in its imported daily report.',
   adSpend: 'Ad spend per channel from Shopee’s and Lazada’s own ad reports. Website and Offline run no marketplace ads.',
   roas: 'Return on ad spend: ad revenue ÷ ad spend. Higher is better. Website and Offline run no marketplace ads.',
@@ -106,15 +106,20 @@ export function SalesWeekCompare({series, selected, notes: extra = [], period = 
   const offline = cur?.channels.offline ?? null;
   const offlineCosts = isRevenue && view !== 'gross' && selected.includes('offline') && offline?.revenue != null ? (offline.eventCosts ?? null) : null;
   const lazada = cur?.channels.lazada ?? null;
+  const shopee = cur?.channels.shopee ?? null;
   const netHint = hintExtra ?? NET_HINT_WEEK;
   const hint = isRevenue ? (view === 'gross' ? GROSS_HINT : view === 'net' ? netHint : `${GROSS_HINT} ${netHint}`) : HINTS[measure];
 
-  /** The ⓘ beside a value: Lazada's gross and its net (payout) breakdowns, Offline's net after event costs. */
+  /** The ⓘ beside a value: Shopee's and Lazada's gross and net (payout) breakdowns, Offline's net after event costs. */
   const tipFor = (c: WeekChannel, bar: CompareBar) => {
     if (!isRevenue || bar.value == null) return null;
     // Lazada: Gross and Net each get their own ⓘ (owner 2026-12-10), on whichever bar shows that basis.
     if (c === 'lazada' && lazada?.revenue != null && lazada.gross != null) {
       return bar.kind === 'gross' ? <LazadaGrossTip gross={lazada.gross} scRevenue={lazada.scRevenue} /> : <LazadaNetTip gross={lazada.gross} net={lazada.revenue} scRevenue={lazada.scRevenue} fees={lazada.fees} />;
+    }
+    // Shopee (plan 2026-12-10): the same two ⓘ from its My Orders files; they say when some or all of the dates have no order file.
+    if (c === 'shopee' && shopee?.revenue != null && shopee.gross != null) {
+      return bar.kind === 'gross' ? <ShopeeGrossTip gross={shopee.gross} scRevenue={shopee.scRevenue} orderFiles={shopee.orderFiles} /> : <ShopeeNetTip gross={shopee.gross} net={shopee.revenue} scRevenue={shopee.scRevenue} fees={shopee.fees} orderFiles={shopee.orderFiles} />;
     }
     if (c === 'offline' && bar.kind === 'net' && offline?.revenue != null && offline.eventCosts) return <OfflineNetTip posNet={offline.revenue} costs={offline.eventCosts} />;
     return null;

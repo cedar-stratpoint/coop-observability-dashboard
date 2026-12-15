@@ -669,3 +669,19 @@ a.gl-step[data-filled] .gl-step-k { background: var(--step-ink); color: var(--st
 
 /* Sales week sync strip (SALES-WEEK-01 W2): the step in progress breathes a soft ring; off under reduced motion (the dot's colour still says "now"). */
 @keyframes sync-step-pulse { from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 40%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in oklab, var(--primary) 0%, transparent); } }
+
+/* Sync strip connector (owner 2026-12-11: "I imagined the green on the line moving while syncing"): inside the slice of the item in
+   progress (or the whole line before the size is known) a soft green band travels left to right, 1.8s ease-in-out, transform only.
+   The slice itself is a faint green so the place of the current item reads even between sweeps. Reduced motion: no band, a brighter
+   static slice instead. */
+.sync-line-slice { background: color-mix(in oklab, var(--primary) 22%, transparent); }
+.sync-line-sweep {
+  background: linear-gradient(90deg, transparent, var(--primary) 50%, transparent);
+  animation: sync-line-sweep 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  will-change: transform;
+}
+@keyframes sync-line-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-line-slice { background: color-mix(in oklab, var(--primary) 50%, transparent); }
+  .sync-line-sweep { display: none; }
+}

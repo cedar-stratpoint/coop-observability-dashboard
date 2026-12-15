@@ -7,7 +7,8 @@ import {parseSkuDetail} from './sku-detail';
 import {parseTraffic} from './traffic';
 import type {GateFailure, ReportType} from './types';
 
-export type SnapshotType = Exclude<ReportType, 'sales_overview'>;
+/** `orders` (My Orders) is not a snapshot report: it has its own branch in pipeline.ts and its own table (src/shopee-import/orders.ts). */
+export type SnapshotType = Exclude<ReportType, 'sales_overview' | 'orders'>;
 export const SNAPSHOT_TYPES: readonly SnapshotType[] = ['ads', 'sku_detail', 'traffic', 'product_overview'];
 export const isSnapshotType = (t: ReportType | null): t is SnapshotType => t !== null && (SNAPSHOT_TYPES as readonly string[]).includes(t);
 

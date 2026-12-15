@@ -27,7 +27,8 @@ export function rangeChannelWeek(c: ChannelPeriod, ads?: ChannelAds | null): Cha
     adSpend: ads?.spend ?? null,
     roas: ads?.roas ?? null,
     eventCosts: c.eventCosts ?? null,
-    ...(c.channel === 'lazada' ? {fees: c.fees ?? null, scRevenue: c.scRevenue ?? null} : {}),
+    ...(c.channel === 'lazada' || c.channel === 'shopee' ? {fees: c.fees ?? null, scRevenue: c.scRevenue ?? null} : {}),
+    ...(c.channel === 'shopee' && c.orderFiles ? {orderFiles: c.orderFiles} : {}),
   };
 }
 

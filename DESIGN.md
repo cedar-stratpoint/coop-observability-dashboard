@@ -211,6 +211,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Page frame | `GL_PAGE` | `src/goldline-ui.ts` |
 | Page header (icon, title, subtitle, main button, figure pills, strip slot) | `PageHeader`, `HeaderStat` | `components/analyst/page-header.tsx` |
 | Stock steps | `StepStrip`, `startStepNav` | `components/analyst/step-strip.tsx`, `step-pending.ts` |
+| Next job when a page is done (Upload › SKU linking › Reconcile › Flags › Inventory) | `NextStep`, `nextStep`, `refreshNavBadges` | `components/analyst/next-step.tsx`, `src/goldline-flow.ts` |
 | Filter row (dots, counts, hints) | `SegmentedControl` | `components/analyst/segmented-control.tsx` |
 | Page tabs | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
 | Dropdown | `NativeSelect`, `FilterSelect` | `components/ui/native-select.tsx`, `filter-select.tsx` |
@@ -220,7 +221,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Hover hint on a control | `Hint` (base-ui Tooltip) | `components/analyst/goldline-combo-chart.tsx` |
 | Hand-drawn chart hover | `ChartHoverCard`, `ChartColumnBand` | `components/analyst/chart-hover-card.tsx` |
 | Pagination | `PagerBar`, `usePageSize` | `components/analyst/pager-bar.tsx` |
-| Dialog | `ModalShell`, `useModalExit` | `components/analyst/modal-shell.tsx` |
+| Dialog | `ModalShell`, `useModalExit`; base-ui `Dialog` when it needs a focus trap (Sync items, Goldline supply) | `components/analyst/modal-shell.tsx`, `@base-ui/react/dialog` |
 | Toast (with Undo) | `useToasts`, `ToastStack` | `components/analyst/toast-stack.tsx` |
 | Action result | `ResultChip`, `SavingChip` | `components/analyst/result-chip.tsx` |
 | Row working / landing / leaving / Undo | `useLeaving` (`begin`, `land`, `remove`, `restore`), `leaveRow`, `rowWorking`, `workMinimum`, `RowProgress` | `components/analyst/leaving.ts`, `row-progress.tsx` |
@@ -271,6 +272,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Row: leave | fade 180ms, fold 300ms from 100ms (`LEAVE_MS` 400); rows below glide 260ms |
 | Undo return | the row unfolds or fades in; the rest make room (260ms) |
 | Skeleton | appears after 180ms, sweep every 1.8s |
+| Work in progress on a line | the current item's slice of the bar: a green band sweeps left to right, 1.8s ease-in-out (`.sync-line-*`); a brighter still slice under reduced motion |
 
 Reduced motion: no movement, fades stay, Undo stays. The few attention loops (Ask Coop shine, "Happening now" ping)
 stay by owner choice.
@@ -290,7 +292,18 @@ Never an inline grey "Saved." line, never a silent refresh, never a row that tel
 **One source per number.** A figure shown in two places comes from one function (`stockJobs`, `stockOnHand`).
 
 **The next job is obvious.** After finishing a step, the UI points to the next one (e.g. Make PO → "Go to Orders"
-with the flow strip lit), with optimistic navigation and the destination's skeleton.
+with the flow strip lit), with optimistic navigation and the destination's skeleton. On Uploads, SKU linking, Reconcile and
+Flags, a page whose own to-do is 0 shows `NextStep` ("Next: SKU linking · 12 to link"), counted from the drawer's
+numbers (Dec 15, Justin: "if you hadn't told me, I would not know").
+
+**Tables never scroll sideways or lose a column off the edge** (owner, Dec 15: "I don't want it to be scrollable").
+Text columns wrap (a `truncate max-w-*` line in a cell sets the column's minimum width: use `w-0 min-w-full
+truncate`), narrow columns share a cell, and when the table still doesn't fit its pane, or its main column would drop
+under ~200px, rows stack into labelled cards, measured on the pane, not the window (`useStackWhenNarrow` in
+`review-rows.tsx`). Check at 1512, 1366 and 1280 with the drawer open.
+
+**Rails and side panels scroll inside themselves** on a short screen; their toggle stays outside the scroll box, and
+flyouts are fixed to the screen so the box can't clip them.
 
 **Interaction combinations, not just the happy path:** pick then page by hand, click twice fast, Back and Forward,
 deep link, filter then page 2.

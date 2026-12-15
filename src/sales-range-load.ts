@@ -3,7 +3,8 @@ import {getDigests} from './data';
 import {getPosOrders} from './pos-sales';
 import {crmConfigured, getCrmOrders} from './crm-data';
 import {phDay} from './custom-range';
-import {dailyRowsToDigests} from './daily-sales-digests';
+import {dailyRowsToDigests, ordersRowsToDigests} from './daily-sales-digests';
+import {getShopeeOrdersDaily} from './shopee-orders-data';
 import {getMarketplaceDaily} from './marketplace-daily-data';
 import {getLazadaLive} from './lazada-live-data';
 import {buildSalesRange, firstDigestDay, offlineInput, readWindow, resolveSpan, type SalesRangeView, type SpanRequest} from './sales-range';
@@ -29,7 +30,7 @@ async function soft<T>(read: () => Promise<T>): Promise<T | null> {
 export async function loadSalesRange(span: SpanRequest, digests?: DigestArchiveRow[]): Promise<SalesRangeView> {
   const rows = digests ?? (await getDigests());
   const todayDay = phDay(Date.now());
-  const [pos, crm, daily, adsWeeks, skuWeeks, costRows] = await Promise.all([soft(getPosOrders), crmConfigured() ? soft(getCrmOrders) : Promise.resolve(null), soft(getMarketplaceDaily), soft(getShopeeAdsWeeks), soft(getShopeeSkuWeeks), soft(getEventCostRows)]);
+  const [pos, crm, daily, adsWeeks, skuWeeks, costRows, shopeeOrders] = await Promise.all([soft(getPosOrders), crmConfigured() ? soft(getCrmOrders) : Promise.resolve(null), soft(getMarketplaceDaily), soft(getShopeeAdsWeeks), soft(getShopeeSkuWeeks), soft(getEventCostRows), soft(getShopeeOrdersDaily)]);
   const savedDaily = dailyRowsToDigests(daily ?? []);
   const first = [firstDigestDay(rows), firstDigestDay(savedDaily)].filter((d): d is string => d !== null).sort()[0] ?? todayDay;
   // Imported weekly Shopee ads and SKU reports feed ad spend, ROAS and top products; the coverage note is worked out for the dates the page will show.
@@ -39,7 +40,9 @@ export async function loadSalesRange(span: SpanRequest, digests?: DigestArchiveR
   // Null (not configured, token expired, API down) leaves the stored digests in charge.
   const liveDays = readWindow(dates.fromDay, dates.toDay, first);
   const live = await soft(() => getLazadaLive(liveDays.fromDay, liveDays.toDay));
-  const dailyDigests = live ? [...savedDaily, live] : savedDaily;
+  // Shopee's My Orders days (Gross = order price, Net = payout) win over its Business Insights figure per day (plan 2026-12-10).
+  const ordersDigests = ordersRowsToDigests(shopeeOrders ?? []);
+  const dailyDigests = [...savedDaily, ...ordersDigests, ...(live ? [live] : [])];
   const weeklyDigests = [...adsWeeksToDigests(adsWeeks ?? []), ...skuWeeksToDigests(skuWeeks ?? [])];
   const view = buildSalesRange({
     span,

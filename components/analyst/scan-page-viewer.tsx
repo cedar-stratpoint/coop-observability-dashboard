@@ -7,7 +7,8 @@ import {curveThrough, type CurveBand, type RuleMap} from '@/src/goldline-ruled-l
 
 // pdfjs runs its parser in a worker; self-hosted from /public so there's no CDN/CSP hop.
 if (typeof window !== 'undefined') {
-  pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  // Versioned, so a copy cached before a fix can't be reused (a service worker kept the 404 page as the worker, Dec 15).
+  pdfjs.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${pdfjs.version}`;
 }
 
 export type ScanHighlight = {top: number; height: number; label: string; approximate?: boolean};
@@ -42,6 +43,15 @@ const clampZoom = (z: number) => Math.min(ZMAX, Math.max(ZMIN, z));
  * pointer. A mouse drags to pan; a plain click (not a drag) calls `onEnlarge`. `fit="page"`
  * fits the whole page in the box (the enlarged view); the default fits its width (side pane).
  */
+/** One plain sentence for why the scan couldn't be drawn, from pdf.js's error. */
+function scanFailReason(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/stalled/i.test(msg)) return 'The download stopped partway.';
+  if (/worker/i.test(msg)) return "Coop's scan reader didn't load.";
+  if (/password|invalid pdf|corrupt/i.test(msg)) return "This file can't be drawn here.";
+  return "Coop couldn't draw the page here.";
+}
+
 export function ScanPageViewer({
   url,
   highlight,
@@ -82,6 +92,10 @@ export function ScanPageViewer({
   const [pct, setPct] = useState<number | null>(null);
   // Bumped by "Try again" on the fallback, to re-run the load.
   const [attempt, setAttempt] = useState(0);
+  // Why the last load failed, in plain words, and how many times it has (a second failure says
+  // so instead of looking like nothing happened). The error used to be swallowed, so a broken
+  // worker file looked the same as a slow line (Dec 15).
+  const [failure, setFailure] = useState<{reason: string; count: number} | null>(null);
 
   // Track the box size so the page re-fits when the pane or window is resized.
   useEffect(() => {
@@ -144,9 +158,13 @@ export function ScanPageViewer({
         if (cancelled) return;
         setBase({w: vp1.width, h: vp1.height});
         setState('ready');
-      } catch {
+      } catch (err) {
         // A cancelled load (the reviewer stepped to another page) is not a failure.
-        if (!cancelled) setState('error');
+        if (!cancelled) {
+          console.warn('[scan viewer] could not draw the scan', err);
+          setFailure((f) => ({reason: scanFailReason(err), count: (f?.count ?? 0) + 1}));
+          setState('error');
+        }
       } finally {
         clearTimeout(stall);
       }
@@ -336,7 +354,10 @@ export function ScanPageViewer({
     return (
       <div className={`flex flex-col gap-2 ${className ?? ''}`}>
         <div className="flex items-center justify-between gap-2 rounded-md bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground">
-          <span>Showing the plain file: it may be upside down.</span>
+          <span>
+            {failure && failure.count > 1 ? 'Still showing the plain file. ' : 'Showing the plain file: it may be upside down. '}
+            {failure?.reason}
+          </span>
           <button
             type="button"
             onClick={() => setAttempt((a) => a + 1)}
