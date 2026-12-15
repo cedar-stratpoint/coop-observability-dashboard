@@ -39,6 +39,11 @@ const withSerwist = withSerwistInit({
   swSrc: 'app/sw.ts',
   swDest: 'public/sw.js',
   cacheOnNavigation: false,
+  // Precache Next's hashed build assets only, never public/ (default ["**/*"]). The service worker fetched
+  // public files with the user's cookie when it installed; while the sign-in middleware covered them it stored
+  // the HTML 404 page as /pdf.worker.min.mjs and served it forever (same revision every deploy), so the review
+  // scan never drew, even after a reload (Dec 15). Dropping them from the manifest also clears the stale copies.
+  globPublicPatterns: [],
   register: true,
   reloadOnOnline: true,
   disable: process.env.NODE_ENV === 'development',

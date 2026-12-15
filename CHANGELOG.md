@@ -18,6 +18,11 @@ starting with the review screen and leading the user through the steps; "I don't
   `/form-versions/*.jpg` came back as the HTML 404 page. The matcher now skips them (neither holds data);
   `test/middleware-matcher.test.ts` pins it. With the worker back, the scan pans, zooms and points at the row again.
   When a scan still can't be drawn, the strip says why ("The download stopped partway.") instead of swallowing it.
+  Second half, found on staging after the first deploy: the service worker precached every `public/` file, so when it
+  installed it had stored that 404 page as `/pdf.worker.min.mjs` and kept serving it (same revision every deploy),
+  even after a reload. It no longer precaches `public/` (`globPublicPatterns: []`, matching what `app/sw.ts` already
+  said it does), which also clears the stale copies, and the worker is loaded as `/pdf.worker.min.mjs?v=<pdf.js
+  version>` so a cached copy can't be reused.
 - **Looks right was cut off on a laptop.** A `truncate max-w-[16rem]` product line held the Item column at 344px, so
   the table was 125px wider than its pane at 1512 wide with the drawer open. The line now truncates without setting a
   minimum width, the row's buttons wrap under the name, and Conf. and Looks right share one column. Decision (owner):
