@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Review screen fixes and the next step after review (Dec 15)
+## v1.48.1 — Review screen fixes and the next step after review (Dec 15)
 
 From Syl's Dec 14 session with Justin, his first time using Coop (Taska meeting 7430783d). Owner: fixes first,
 starting with the review screen and leading the user through the steps; "I don't want it to be scrollable".
