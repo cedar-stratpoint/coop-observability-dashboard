@@ -314,7 +314,7 @@ function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; act
 }
 
 /** A bar per plan month on round gridlines, one month highlighted. Shared by Target stock orders and Offline leads captured. */
-function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, testid}: {heading: string; tip: string; tipLabel: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
+function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, valueLabel, testid}: {/** A value printed above each bar (owner 2026-12-15: hovering is not enough). */ valueLabel?: (v: number) => string; heading: string; tip: string; tipLabel: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
   const vals = series.filter((v): v is number => v !== null && v !== undefined);
   const n = months.length;
   const W = 420, H = 240, L = 44, R = 10, T = 14, B = 30; // a third of the row's width, like the Cash chart
@@ -331,6 +331,7 @@ function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt,
           return (
             <g key={mo}>
               {v !== null && v !== undefined && <rect x={bx} y={H - B - h} width={bw - 4} height={Math.max(h, 0)} rx="2" fill={k === hl ? 'var(--primary)' : 'var(--muted-foreground)'} opacity={k === hl ? 1 : 0.55}><title>{fmt(mo, v, k)}</title></rect>}
+              {valueLabel && v !== null && v !== undefined && <text x={bx + (bw - 4) / 2} y={H - B - Math.max(h, 0) - 5} textAnchor="middle" fontSize="10" className="tabular-nums" fontWeight={k === hl ? 600 : 500} fill="var(--foreground)">{valueLabel(v)}</text>}
               {labels[k] && <text x={bx + (bw - 4) / 2} y={H - 10} textAnchor="middle" fontWeight={k === hl ? 600 : 400} fill={k === hl ? 'var(--foreground)' : undefined}>{labels[k]}</text>}
             </g>
           );
@@ -359,7 +360,7 @@ function LeadsChart({plan, nowKey, leads}: {plan: PlanData; nowKey: string; lead
       <p className="text-sm text-muted-foreground">Waiting: no leads to count yet.</p>
     </div>
   );
-  return <MonthBarsChart heading="Offline leads captured" tip={PLAN_HELP.offlineLeads} tipLabel="About offline leads captured" label="Offline leads captured by month" testid="leads-chart" whole
+  return <MonthBarsChart heading="Offline leads captured" tip={PLAN_HELP.offlineLeads} tipLabel="About offline leads captured" label="Offline leads captured by month" testid="leads-chart" whole valueLabel={(v) => v.toLocaleString('en-PH')}
     months={plan.months} series={leads.map((v, k) => (monthPhase(plan.months[k], nowKey) === 'future' ? null : v))} hl={cur}
     fmt={(mo, v, k) => `${monthLabel(mo)}: ${v.toLocaleString('en-PH')} lead${v === 1 ? '' : 's'}${k === cur ? ' so far' : ''}`} />;
 }
