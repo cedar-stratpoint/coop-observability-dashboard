@@ -15,6 +15,7 @@ import {runChecksAction} from '@/app/flags/actions';
 import {Button} from '@/components/ui/button';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
+import {NextStep} from '@/components/analyst/next-step';
 
 export type HubTab = 'all' | 'ba';
 
@@ -47,8 +48,10 @@ export function FlagsHubShell({view, company, canEdit, children}: {view: HubTab;
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Flags</h1>
           <p className="text-sm leading-relaxed text-muted-foreground">{INTRO[view]}</p>
         </div>
-        {canEdit && (
-          <div className="flex flex-col items-end gap-2 max-sm:items-start">
+        <div className="flex flex-col items-end gap-2 max-sm:items-start">
+          <NextStep from="flags" />
+          {canEdit && (
+            <>
             {/* Owner QA, Dec 1: say what it does before it's pressed, and say it worked after. */}
             <Tooltip.Provider delay={350} closeDelay={60}>
               <Tooltip.Root>
@@ -76,8 +79,9 @@ export function FlagsHubShell({view, company, canEdit, children}: {view: HubTab;
                 <span>{notice.text}</span>
               </p>
             )}
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </header>
       <UnderlineTabs id="flags" label="Flags views" className="mt-8" active={view} tabs={TABS.map((t) => ({key: t.v, label: t.label, href: t.href}))} />
       <TabPanel tab={view} className="pt-8">

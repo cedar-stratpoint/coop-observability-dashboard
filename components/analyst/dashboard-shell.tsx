@@ -1,7 +1,8 @@
 'use client';
 
 import {clearStepNav, useStepNavTarget} from '@/components/analyst/step-pending';
-import {InventorySkeleton, OrdersSkeleton, OverviewSkeleton, RestockSkeleton, UploadsSkeleton} from '@/components/analyst/skeletons';
+import {NAV_BADGES_REFRESH, NavBadgesContext} from '@/components/analyst/next-step';
+import {FlagsSkeleton, InventorySkeleton, OrdersSkeleton, OverviewSkeleton, ReconcileSkeleton, RestockSkeleton, SkusSkeleton, UploadsSkeleton} from '@/components/analyst/skeletons';
 import {useEffect, useState} from 'react';
 import Link from 'next/link';
 import {usePathname, useSearchParams} from 'next/navigation';
@@ -70,6 +71,12 @@ function CoopMark() {
       co<span style={{color: 'var(--primary)'}}>o</span>p
     </span>
   );
+}
+
+/** A flyout's spot beside the rail icon that opens it (8px to its right, level with its top). */
+function flyoutSpot(el: HTMLElement): {top: number; left: number} {
+  const r = el.getBoundingClientRect();
+  return {top: r.top, left: r.right + 8};
 }
 
 export function DashboardShell({
@@ -177,6 +184,9 @@ export function DashboardShell({
   // hard to tell apart). Default collapsed to match SSR; restore the saved
   // choice after mount to avoid a hydration mismatch, and persist changes.
   const [navExpanded, setNavExpanded] = useState(false);
+  // Where the collapsed rail's open flyout sits: beside its icon, fixed to the screen, since the
+  // rail's tabs scroll (Dec 15) and a scroll box would clip an absolutely placed menu.
+  const [flyAt, setFlyAt] = useState<{top: number; left: number} | null>(null);
   useEffect(() => {
     try {
       if (localStorage.getItem('coop-nav-expanded') === '1') setNavExpanded(true);
@@ -255,7 +265,9 @@ export function DashboardShell({
     ? [
         {label: null, items: [overviewTab]},
         {label: 'Work', items: [uploadsTab, stockTab, restockTab, ordersTab]},
-        {label: 'Check', items: [flagsTab, auditTab, skuLinksTab]},
+        // In the order the work is done (Justin's first session, Dec 14): link the SKUs, look at
+        // Reconcile, then clear the Flags. Each page's next-step button follows the same order.
+        {label: 'Check', items: [skuLinksTab, auditTab, flagsTab]},
       ]
     : [];
   // The less-used company tabs, collapsed under a single "More" disclosure in the rail.
@@ -310,17 +322,20 @@ export function DashboardShell({
   useEffect(() => {
     if (!isCompanyView) return;
     let live = true;
-    const t = window.setTimeout(() => {
+    const load = () =>
       fetch('/api/goldline/nav-badges', {cache: 'no-store'})
         .then((r) => (r.ok ? r.json() : null))
         .then((b) => {
           if (live && b) setBadges(b);
         })
         .catch(() => {});
-    }, 400);
+    const t = window.setTimeout(load, 400);
+    // A page can ask for fresh counts without navigating (the scan-filed card after the last commit).
+    window.addEventListener(NAV_BADGES_REFRESH, load);
     return () => {
       live = false;
       window.clearTimeout(t);
+      window.removeEventListener(NAV_BADGES_REFRESH, load);
     };
   }, [isCompanyView, pathname, nav?.companyId]);
   type BadgeTone = 'crit' | 'warn' | 'blue' | 'neutral';
@@ -590,6 +605,10 @@ export function DashboardShell({
             navExpanded ? 'w-56 items-stretch px-3' : 'w-16 items-center',
           )}
         >
+          {/* The tabs scroll inside the rail when the screen is too short for them (Dec 15: on Justin's
+              laptop the lower tabs were cut off). The toggle stays outside the scroll box so it's always
+              in view, and the collapsed rail's flyouts are fixed to the screen so the box can't clip them. */}
+          <div className={cn('flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]', navExpanded ? '-mx-3 items-stretch px-3' : 'w-full items-center')}>
           {/* Overview — a group: an accordion in the expanded rail, a single
               icon in the collapsed rail (its children need the labels). Zoomy only;
               non-Zoomy companies get a flat Overview tab below instead (no duplicate). */}
@@ -648,7 +667,10 @@ export function DashboardShell({
                   group's children + labels (no room for inline labels here). */}
               <button
                 type="button"
-                onClick={() => setOverviewFlyout((o) => !o)}
+                onClick={(e) => {
+                  setFlyAt(flyoutSpot(e.currentTarget));
+                  setOverviewFlyout((o) => !o);
+                }}
                 title="Overview"
                 aria-label="Overview"
                 aria-haspopup="menu"
@@ -676,7 +698,7 @@ export function DashboardShell({
               {overviewFlyout && (
                 <>
                   <button className="fixed inset-0 z-20 cursor-default" aria-hidden onClick={() => setOverviewFlyout(false)} />
-                  <div role="menu" className="absolute left-full top-0 z-30 ml-2 w-52 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg">
+                  <div role="menu" style={flyAt ?? undefined} className="fixed z-30 w-52 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg">
                     {[OVERVIEW, ...overviewChildren].map((item) => {
                       const active = leafActive(item.href, pathname, channel);
                       return (
@@ -764,7 +786,10 @@ export function DashboardShell({
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setMoreFlyout((o) => !o)}
+                onClick={(e) => {
+                  setFlyAt(flyoutSpot(e.currentTarget));
+                  setMoreFlyout((o) => !o);
+                }}
                 title="More"
                 aria-label="More"
                 aria-haspopup="menu"
@@ -789,7 +814,7 @@ export function DashboardShell({
               {moreFlyout && (
                 <>
                   <button className="fixed inset-0 z-20 cursor-default" aria-hidden onClick={() => setMoreFlyout(false)} />
-                  <div role="menu" className="absolute left-full top-0 z-30 ml-2 w-52 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg">
+                  <div role="menu" style={flyAt ?? undefined} className="fixed z-30 w-52 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg">
                     {moreTabs.map((item) => {
                       const active = leafActive(item.href, pathname, channel);
                       return (
@@ -814,6 +839,7 @@ export function DashboardShell({
               )}
             </div>
           ))}
+          </div>
 
           {/* Expand / collapse toggle — straddles the rail's right edge, vertically centered. */}
           <button
@@ -831,7 +857,9 @@ export function DashboardShell({
             from becoming a scroll container, so position:sticky inside pages pins to the
             viewport (review scan, commit bars, Health header). */}
         <main id="coop-scroll" className="coop-app-in min-w-0 flex-1 overflow-x-clip max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]">
-          {stepTarget && stepTarget !== pathname ? <StepSkeleton path={stepTarget} /> : children}
+          <NavBadgesContext.Provider value={badges}>
+            {stepTarget && stepTarget !== pathname ? <StepSkeleton path={stepTarget} /> : children}
+          </NavBadgesContext.Provider>
         </main>
       </div>
 
@@ -1040,5 +1068,9 @@ function StepSkeleton({path}: {path: string}) {
   if (path === '/stock/restock') return <RestockSkeleton />;
   if (path === '/stock/orders') return <OrdersSkeleton />;
   if (path === '/overview') return <OverviewSkeleton />;
+  // The next-step button's destinations (Dec 15): SKU linking, Reconcile and Flags.
+  if (path === '/stock/skus') return <SkusSkeleton />;
+  if (path === '/stock/audit') return <ReconcileSkeleton />;
+  if (path === '/flags') return <FlagsSkeleton />;
   return null;
 }

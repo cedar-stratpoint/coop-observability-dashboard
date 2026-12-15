@@ -1,12 +1,14 @@
 'use client';
 
-import {useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
+import {useContext, useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import Link from 'next/link';
 import {ModalShell, useModalExit} from '@/components/analyst/modal-shell';
 import type {MonthCount, ScanFiledSummary} from '@/src/goldline-scan-filed';
 import {scanPulseAction} from '@/app/uploads/actions';
 import {CalendarCheck} from 'lucide-react';
 import {cn} from '@/lib/utils';
+import {NavBadgesContext, refreshNavBadges} from '@/components/analyst/next-step';
+import {nextStep} from '@/src/goldline-flow';
 
 // "Scan filed" (peak-end plan P1, Nov 30). The end of a scan is what a reviewer remembers, so
 // the last commit gets a moment of its own: the sheets drop into a tray, a "Counted" stamp
@@ -100,6 +102,14 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
 
   const month = monthName(s.month);
   const reconcileHref = s.month ? `/stock/audit?month=${s.month}` : '/stock/audit';
+  // The next job after a filed scan, in the order Justin works (Dec 14): SKU linking when this or an earlier scan
+  // left SKUs or written-in products to link, else Reconcile. The commit may have added written-ins, so the drawer's
+  // counts are fetched again now; until they arrive the button says Reconcile.
+  const badges = useContext(NavBadgesContext);
+  useEffect(() => refreshNavBadges(), []);
+  const next = badges ? nextStep('uploads', {uploads: 0, skus: badges.skus ?? 0, writtenIn: badges.writtenIn ?? 0, flags: badges.flagsOpen}) : null;
+  const nextHref = next && next.step !== 'reconcile' ? next.href : reconcileHref;
+  const nextLabel = next && next.step !== 'reconcile' ? next.label : 'Next: Reconcile';
   const aside = [
     s.setAside ? `${fmt(s.setAside)} set aside (blanks and sales sheets)` : null,
     s.unread ? `${fmt(s.unread)} couldn’t be read` : null,
@@ -152,21 +162,13 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
           >
             Back to uploads
           </Link>
-          {/* The next step for these stores' new counts (Dec 9 first-glance plan, D8). */}
-          <Link
-            href="/stock/restock"
-            onClick={dismiss}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[color-mix(in_oklab,var(--status-good)_40%,var(--border))] bg-background px-4 text-sm font-medium text-[var(--status-good)] transition-[background-color,transform] duration-150 ease-out hover:bg-[color-mix(in_oklab,var(--status-good)_8%,var(--background))] active:scale-[0.97] motion-reduce:active:scale-100"
-          >
-            Next: Decide on Restock
-          </Link>
           <Link
             ref={primary}
-            href={reconcileHref}
+            href={nextHref}
             onClick={dismiss}
             className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-out outline-none hover:bg-primary/85 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:active:scale-100"
           >
-            Open Reconcile
+            {nextLabel}
           </Link>
         </div>
       </div>
