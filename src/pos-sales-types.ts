@@ -52,6 +52,8 @@ export interface PosEvent {
   cash_note: string | null;
   closing_cash: number | null; // counted cash at close (set by close_pos_event)
   status: string; // 'active' | 'closed'
+  /** Keep leftovers here after the event ends: the 6:00 AM automatic return skips it (Dec 15). Absent = off. */
+  keep_stock?: boolean;
   created_by: string | null;
   created_at: string | null; // ISO
   updated_at: string | null; // ISO
