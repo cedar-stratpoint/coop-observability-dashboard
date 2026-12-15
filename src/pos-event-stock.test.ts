@@ -59,6 +59,13 @@ describe('listStockPlaces (D7)', () => {
     expect(places[2].detail).toBe('Starts Dec 10');
     expect(places[3].detail).toBe('Ended Nov 2');
   });
+  it('says what happens to an ended event\'s leftovers: back at 6:00 AM, or kept', () => {
+    const kept = {...ev(C, 'Old Market', '2026-11-01', '2026-11-02'), keep_stock: true};
+    const held = new Map([[`event-${C}`, 5], [`event-${D}`, 3]]);
+    const p = listStockPlaces([kept, ev(D, 'Older Market', '2026-10-01', '2026-10-02')], held, '2026-12-06');
+    expect(p.find((x) => x.eventId === C)?.detail).toBe('Ended Nov 2 · kept at event');
+    expect(p.find((x) => x.eventId === D)?.detail).toBe('Ended Oct 2 · back to Office at 6:00 AM');
+  });
   it('tells same-named events apart by start date', () => {
     const twins = listStockPlaces([ev(A, 'Event A', '2026-12-05', '2026-12-07'), ev(B, 'Event A', '2026-12-10', '2026-12-11')], new Map(), '2026-12-06');
     expect(twins.slice(1).map((p) => p.label)).toEqual(['Event A · Dec 5', 'Event A · Dec 10']);

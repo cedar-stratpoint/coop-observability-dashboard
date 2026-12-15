@@ -82,3 +82,18 @@ export async function returnEventStockAction(input: {eventId: string; to: Locati
   const d = (data ?? {}) as {units?: number; products?: number; short_products?: number};
   return {ok: true, units: Number(d.units ?? 0), products: Number(d.products ?? 0), shortProducts: Number(d.short_products ?? 0)};
 }
+
+type KeepResult = {ok: true; keep: boolean} | {ok: false; error: string};
+
+/** "Keep at event" (Dec 15): when on, the 6:00 AM automatic return skips this event and its leftovers wait for a
+ *  person. Turning it off lets the next 6:00 AM run return them. */
+export async function setEventKeepStockAction(input: {eventId: string; keep: boolean}): Promise<KeepResult> {
+  if (usingPosMock()) return {ok: false, error: 'Running in demo mode. Set the Supabase pos_* env to change this.'};
+  if (!input.eventId || !isStockPlaceCode(eventPoolCode(input.eventId))) return {ok: false, error: 'Unknown event.'};
+  const {data, error} = await posClient().rpc('set_pos_event_keep_stock', {p_event_id: input.eventId, p_keep: input.keep});
+  if (error) return {ok: false, error: error.message};
+  revalidateTag(POS_TAGS.events, 'max');
+  revalidateStockSurfaces();
+  revalidatePath(`/offline-sales/events/${input.eventId}`);
+  return {ok: true, keep: data === true};
+}

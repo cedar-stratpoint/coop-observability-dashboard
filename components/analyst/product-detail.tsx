@@ -10,9 +10,9 @@
 //      stock history, filling the width (GL_PAGE) instead of a narrow centred column.
 // The chart explainer lives in an ⓘ; the marks are named on the chart itself.
 
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import Link from 'next/link';
-import {ArrowLeft, Check, TriangleAlert} from 'lucide-react';
+import {ArrowLeft, ArrowLeftRight, Check, Pencil, Plus, RotateCcw, TriangleAlert, Undo2} from 'lucide-react';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {cn} from '@/lib/utils';
 import {formatPeso} from '@/src/pos-format';
@@ -27,12 +27,13 @@ import {InfoTip} from './info-tip';
 import {EventStockTip} from './event-stock-tip';
 import {placeDot} from './place-select';
 import type {ProductDetail} from '@/src/pos-product-detail';
+import {personName, type StockHistoryEntry} from '@/src/pos-stock-history';
+import {SegmentedControl} from './segmented-control';
 
 type PlaceStock = {office: number; event: number; pools: Record<string, number>; lines: EventStockLine[]};
 
 const TONE: Record<VerdictTone, string> = {crit: 'var(--status-crit)', warn: 'var(--status-warn)', good: 'var(--status-good)'};
 const CARD = 'rounded-xl border bg-card shadow-[var(--elev-1)]';
-const when = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 const n = (v: number) => v.toLocaleString('en-US');
 
 export function ProductDetailView({detail, placeStock, places = [], backHref = '/inventory', boxme, boxmeFirst = false}: {
@@ -252,35 +253,124 @@ function WhereCard({stock, place, countsMatched}: {stock: number; place: PlaceSt
   );
 }
 
+type HistoryFilter = 'all' | 'moves' | 'changes';
+const isMove = (h: StockHistoryEntry) => h.kind === 'returned' || h.kind === 'moved';
+const manilaDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
+const manilaTime = (iso: string) => new Date(iso).toLocaleTimeString('en-US', {timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit'});
+
+// Stock history as a timeline (Dec 15): grouped by day, an icon tile per kind in its tint, one sentence, one quiet
+// line (who, or "automatic", and when), and the pieces in a pill. Moves between places show here too, so "when did
+// this come back to the Office" has an answer. A small filter narrows to moves or to adds and edits (kept in the URL).
 function HistoryCard({history}: {history: ProductDetail['history']}) {
+  const [filter, setFilter] = useState<HistoryFilter>('all');
+  // Read the remembered filter after mount, so the server render and the first client render match.
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get('history');
+    if (v === 'moves' || v === 'changes') setFilter(v);
+  }, []);
+  const pick = (v: HistoryFilter) => {
+    setFilter(v);
+    const url = new URL(window.location.href);
+    if (v === 'all') url.searchParams.delete('history');
+    else url.searchParams.set('history', v);
+    window.history.replaceState(window.history.state, '', url);
+  };
+  const moves = history.filter(isMove).length;
+  const shown = history.filter((h) => filter === 'all' || (filter === 'moves' ? isMove(h) : !isMove(h)));
+  const days: {day: string; rows: StockHistoryEntry[]}[] = [];
+  for (const h of shown) {
+    const day = manilaDay(h.created_at);
+    if (days.at(-1)?.day === day) days.at(-1)!.rows.push(h);
+    else days.push({day, rows: [h]});
+  }
+  const today = manilaDay(new Date().toISOString());
+
   return (
     <section aria-labelledby="history-heading" className={cn(CARD, 'flex flex-col gap-3 p-5')}>
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="history-heading" className="font-heading text-[17px] font-medium">Stock history</h2>
-        {history.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{n(history.length)} {history.length === 1 ? 'change' : 'changes'}</span>}
+        {history.length > 0 && moves > 0 && (
+          <SegmentedControl<HistoryFilter> ariaLabel="Show in stock history" value={filter} onChange={pick} options={[
+            {value: 'all', label: 'All', count: history.length, hint: 'Every add, edit and move, newest first'},
+            {value: 'moves', label: 'Moves', count: moves, dot: 'var(--primary)', hint: 'Moves between the Office and events, including the 6:00 AM returns'},
+            {value: 'changes', label: 'Adds and edits', count: history.length - moves, dot: 'var(--status-good)', hint: 'Stock added, reversed or edited on Inventory'},
+          ]} />
+        )}
       </div>
       {history.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No stock added or edited for this product yet. Adds and edits from Inventory show here.</p>
+        <p className="text-sm text-muted-foreground">No stock added, edited or moved for this product yet. Changes from Inventory and the 6:00 AM returns show here.</p>
       ) : (
-        <ul className="-mx-1 flex max-h-[22rem] flex-col overflow-y-auto px-1">
-          {history.map((h) => {
-            const label = h.kind === 'recount' ? 'Edited stock' : h.kind === 'add-void' ? 'Reversed an add' : 'Added stock';
-            const up = h.delta > 0;
-            return (
-              <li key={h.id} className="flex items-center gap-3 border-b border-border py-2.5 text-sm last:border-0">
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{label}{h.kind === 'recount' && <span className="ml-1.5 text-xs font-normal tabular-nums text-muted-foreground">{h.before} to {h.after}</span>}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{h.created_by ?? 'Someone'} · {when(h.created_at)}</span>
-                </span>
-                <span className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums"
-                  style={{color: up ? 'var(--status-good)' : 'var(--status-crit)', background: `color-mix(in oklab, ${up ? 'var(--status-good)' : 'var(--status-crit)'} 12%, transparent)`}}>
-                  {up ? '+' : ''}{h.delta}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        <Tooltip.Provider delay={350} closeDelay={60}>
+          <div className="-mx-1 flex max-h-[24rem] flex-col gap-3 overflow-y-auto px-1">
+            {days.map(({day, rows}) => (
+              <div key={day} className="flex flex-col">
+                <p className="sticky top-0 z-10 bg-card pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{day === today ? 'Today' : day}</p>
+                <ul className="flex flex-col">
+                  {rows.map((h) => <HistoryRow key={`${h.kind}-${h.id}`} h={h} />)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Tooltip.Provider>
       )}
     </section>
+  );
+}
+
+const KIND: Record<StockHistoryEntry['kind'], {icon: typeof Plus; tone: string}> = {
+  receipt: {icon: Plus, tone: 'var(--status-good)'},
+  'add-void': {icon: RotateCcw, tone: 'var(--muted-foreground)'},
+  recount: {icon: Pencil, tone: 'var(--muted-foreground)'},
+  returned: {icon: Undo2, tone: 'var(--primary)'},
+  moved: {icon: ArrowLeftRight, tone: 'var(--muted-foreground)'},
+};
+
+function PlaceName({p}: {p: NonNullable<StockHistoryEntry['from']>}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {p.kind === 'event' && <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{background: placeDot({kind: 'event', state: p.state ?? 'ended'})}} />}
+      {p.label}
+    </span>
+  );
+}
+
+function HistoryRow({h}: {h: StockHistoryEntry}) {
+  const k = KIND[h.kind];
+  const Icon = k.icon;
+  const move = isMove(h);
+  const sentence = h.kind === 'returned' && h.from
+    ? <>Returned to Office from <PlaceName p={h.from} /></>
+    : h.kind === 'moved' && h.from && h.to
+      ? <>Moved from <PlaceName p={h.from} /> to <PlaceName p={h.to} /></>
+      : h.kind === 'recount' ? <>Edited stock <span className="font-normal text-muted-foreground tabular-nums">{n(h.before)} to {n(h.after)}</span></>
+        : h.kind === 'add-void' ? 'Reversed an add' : 'Added stock';
+  const pillTone = move ? (h.kind === 'returned' ? 'var(--primary)' : 'var(--muted-foreground)') : h.delta > 0 ? 'var(--status-good)' : 'var(--status-crit)';
+  return (
+    <li className="flex items-center gap-3 border-b border-border py-2.5 text-sm last:border-0">
+      <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full"
+        style={{color: k.tone, background: `color-mix(in oklab, ${k.tone} 13%, transparent)`}}>
+        <Icon className="size-3.5" strokeWidth={2} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium leading-snug">{sentence}</span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          {h.automatic ? (
+            <Hint hint="Coop moved this at 6:00 AM because the event had ended. Turn on Keep at event on the event's page to stop it.">
+              <span tabIndex={0} className="cursor-help rounded-full bg-muted px-1.5 py-px text-[11px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50">automatic</span>
+            </Hint>
+          ) : (
+            <Hint hint={h.created_by ?? 'Not recorded'}>
+              <span tabIndex={0} className="cursor-help truncate outline-none focus-visible:underline">{personName(h.created_by)}</span>
+            </Hint>
+          )}
+          <span aria-hidden>·</span>
+          <span className="tabular-nums">{manilaTime(h.created_at)}</span>
+        </span>
+      </span>
+      <span className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums"
+        style={{color: pillTone, background: `color-mix(in oklab, ${pillTone} 12%, transparent)`}}>
+        {move ? n(h.delta) : `${h.delta > 0 ? '+' : ''}${h.delta}`}
+      </span>
+    </li>
   );
 }
