@@ -211,6 +211,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Page frame | `GL_PAGE` | `src/goldline-ui.ts` |
 | Page header (icon, title, subtitle, main button, figure pills, strip slot) | `PageHeader`, `HeaderStat` | `components/analyst/page-header.tsx` |
 | Stock steps | `StepStrip`, `startStepNav` | `components/analyst/step-strip.tsx`, `step-pending.ts` |
+| Next job when a page is done (Upload › SKU linking › Reconcile › Flags › Inventory) | `NextStep`, `nextStep`, `refreshNavBadges` | `components/analyst/next-step.tsx`, `src/goldline-flow.ts` |
 | Filter row (dots, counts, hints) | `SegmentedControl` | `components/analyst/segmented-control.tsx` |
 | Page tabs | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
 | Dropdown | `NativeSelect`, `FilterSelect` | `components/ui/native-select.tsx`, `filter-select.tsx` |
@@ -291,7 +292,18 @@ Never an inline grey "Saved." line, never a silent refresh, never a row that tel
 **One source per number.** A figure shown in two places comes from one function (`stockJobs`, `stockOnHand`).
 
 **The next job is obvious.** After finishing a step, the UI points to the next one (e.g. Make PO → "Go to Orders"
-with the flow strip lit), with optimistic navigation and the destination's skeleton.
+with the flow strip lit), with optimistic navigation and the destination's skeleton. On Uploads, SKU linking, Reconcile and
+Flags, a page whose own to-do is 0 shows `NextStep` ("Next: SKU linking · 12 to link"), counted from the drawer's
+numbers (Dec 15, Justin: "if you hadn't told me, I would not know").
+
+**Tables never scroll sideways or lose a column off the edge** (owner, Dec 15: "I don't want it to be scrollable").
+Text columns wrap (a `truncate max-w-*` line in a cell sets the column's minimum width: use `w-0 min-w-full
+truncate`), narrow columns share a cell, and when the table still doesn't fit its pane, or its main column would drop
+under ~200px, rows stack into labelled cards, measured on the pane, not the window (`useStackWhenNarrow` in
+`review-rows.tsx`). Check at 1512, 1366 and 1280 with the drawer open.
+
+**Rails and side panels scroll inside themselves** on a short screen; their toggle stays outside the scroll box, and
+flyouts are fixed to the screen so the box can't clip them.
 
 **Interaction combinations, not just the happy path:** pick then page by hand, click twice fast, Back and Forward,
 deep link, filter then page 2.

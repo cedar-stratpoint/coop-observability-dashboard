@@ -8,6 +8,30 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Review screen fixes and the next step after review (Dec 15)
+
+From Syl's Dec 14 session with Justin, his first time using Coop (Taska meeting 7430783d). Owner: fixes first,
+starting with the review screen and leading the user through the steps; "I don't want it to be scrollable".
+
+- **The scan always fell back to "Showing the plain file", and Try again never helped.** The sign-in middleware's
+  matcher covered `public/`, so on the prebuilt GitLab deploys `/pdf.worker.min.mjs` (pdf.js's worker) and
+  `/form-versions/*.jpg` came back as the HTML 404 page. The matcher now skips them (neither holds data);
+  `test/middleware-matcher.test.ts` pins it. With the worker back, the scan pans, zooms and points at the row again.
+  When a scan still can't be drawn, the strip says why ("The download stopped partway.") instead of swallowing it.
+- **Looks right was cut off on a laptop.** A `truncate max-w-[16rem]` product line held the Item column at 344px, so
+  the table was 125px wider than its pane at 1512 wide with the drawer open. The line now truncates without setting a
+  minimum width, the row's buttons wrap under the name, and Conf. and Looks right share one column. Decision (owner):
+  never a sideways scroll. When the table still doesn't fit, or the Item column would drop under 200px (1366 with the
+  drawer open), the rows become the labelled cards the phone uses, measured on the pane (`useStackWhenNarrow`).
+- **The drawer was cut off on short laptop screens.** Its tabs now scroll inside the rail; the collapse arrow stays in
+  view, and the collapsed rail's Overview and More menus are fixed to the screen so the scroll box can't clip them.
+- **Lead the user through the steps.** Owner decisions: the drawer's Check section is now SKU linking, Reconcile,
+  Flags (was Flags, Reconcile, SKU linking); a page whose own to-do is 0 shows the next job as one filled button in
+  its header: Uploads → "Next: SKU linking · 12 to link" → Reconcile (always shows "Next: Flags · 23 to do") → Flags →
+  Inventory. Steps with nothing to do are skipped. Counts are the drawer's (`NavBadgesContext`), so the two never
+  disagree (`src/goldline-flow.ts`, unit-tested). The "scan is filed" card's main button follows the same order
+  (SKU linking when anything is left to link, else Reconcile) and replaces its "Next: Decide on Restock" link.
+
 ## v1.48.0 — Offline leads moves to the chart row; the three charts drawn for a third of the row (BHR-16 follow-up)
 
 Owner 2026-12-14: "offline leads should be in the row on the cash and target stock ... this is to keep the 3 column".
