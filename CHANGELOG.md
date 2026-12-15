@@ -8,6 +8,12 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Offline leads chart prints each month's count on its bar (Dec 15)
+
+Owner 2026-12-15 on PROD: "lagyan mo nga naman ng values ung dun sa top ng bar, di makita" (the axis alone is not enough to read a month).
+Each bar of "Offline leads captured" now carries its count above it (this month's in bold). `MonthBarsChart` takes an optional `valueLabel`;
+Target stock orders does not use it (17 peso labels at a third of the row would collide).
+
 ## Unreleased — Offline leads moves to the chart row; the three charts drawn for a third of the row (BHR-16 follow-up)
 
 Owner 2026-12-14: "offline leads should be in the row on the cash and target stock ... this is to keep the 3 column".
