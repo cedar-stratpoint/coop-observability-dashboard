@@ -7,7 +7,8 @@ import {curveThrough, type CurveBand, type RuleMap} from '@/src/goldline-ruled-l
 
 // pdfjs runs its parser in a worker; self-hosted from /public so there's no CDN/CSP hop.
 if (typeof window !== 'undefined') {
-  pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  // Versioned, so a copy cached before a fix can't be reused (a service worker kept the 404 page as the worker, Dec 15).
+  pdfjs.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${pdfjs.version}`;
 }
 
 export type ScanHighlight = {top: number; height: number; label: string; approximate?: boolean};
