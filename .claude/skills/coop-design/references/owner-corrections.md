@@ -19,6 +19,15 @@ Read these first. Most individual corrections below are one of these:
 
 ## Log
 
+### 2026-12-15
+- **Looks right was cut off on a laptop, and the owner doesn't want the table to scroll sideways** (Justin's first session, Dec 14; owner screenshot: "I don't want it to be scrollable as that might be a UI/UX problem"). Cause: a `truncate max-w-[16rem]` product line held the Item column at 344px inside an `overflow-x-clip` card. → Tables never scroll sideways and never lose a column: wrap text (`w-0 min-w-full truncate`), merge narrow columns (Conf. + Looks right), and stack rows into cards when the pane is too narrow or the main column would drop under ~200px (`useStackWhenNarrow`). Measure at 1512, 1366 and 1280 with the drawer open. *Pattern 7.*
+- **The drawer was cut off on a short laptop screen.** → Rails scroll inside themselves; the toggle stays outside; flyouts are fixed to the screen.
+- **Justin didn't know what comes after review.** → A page whose own work is done shows the next job as its main button (`NextStep`, order in `src/goldline-flow.ts`), and the drawer lists the steps in that order.
+- **The scan never drew on Justin's or Syl's machine** ("Showing the plain file", Try again did nothing): the sign-in middleware covered `public/`, so the prebuilt deploys served `/pdf.worker.min.mjs` as the 404 page. → Static files the pages load are excluded from the middleware matcher (`test/middleware-matcher.test.ts`); a failure says why instead of being swallowed.
+
+### 2026-12-14
+- **Proposed UI was too wordy; users are always in a hurry** (Nichido feedback proposal, Dec 14: "more modern, aesthetic, not too wordy… understand what to do or read on first glance"). → Glance-first: one status word per item ("Ready", "4 to fix"), numbers instead of sentences ("10 + 5 = 15" beside a red "wrote 5"), figure tiles instead of check sentences, a 4-segment bar for multi-part checks with a one-line legend, a collapsed one-line summary for fields that are already set ("All set" + Edit), one main button per view. Reference: `docs/scoping/nichido-feedback-2026-12-11/shoot-v2.mjs`.
+
 ### 2026-12-10
 - **Send today and Out of stock looked alike** (both red dots on Inventory's pills). → A job pill (Send today) is forest with an icon; states keep status dots. In DESIGN.md.
 - **Chart hover cards covered the bar or line they described** (twice, on two charts). → `ChartHoverCard` beside the month, shared and guarded; the bar and the point each show only their own value. *Design system.*

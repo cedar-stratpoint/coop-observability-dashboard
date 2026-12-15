@@ -6,6 +6,7 @@ import {usePathname, useSearchParams} from 'next/navigation';
 import {cn} from '@/lib/utils';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {InfoTip} from '@/components/analyst/info-tip';
+import {NextStep} from '@/components/analyst/next-step';
 
 // The Reconcile frame (owner QA, Nov 30): By store, By product and the PO form are three
 // routes, and each drew its own header, so the switcher sat lower on the PO form and every
@@ -41,9 +42,12 @@ export function ReconFrame({children}: {children: ReactNode}) {
           Reconcile
           <InfoTip text={HELP[view]} />
         </h1>
-        <Suspense fallback={<ReconTabs view={view} month={null} />}>
-          <TabsWithMonth view={view} />
-        </Suspense>
+        <div className="flex flex-wrap items-center gap-3">
+          <Suspense fallback={<ReconTabs view={view} month={null} />}>
+            <TabsWithMonth view={view} />
+          </Suspense>
+          <NextStep from="reconcile" />
+        </div>
       </header>
       {/* Keyed by view: the new view fades up a touch under the header that stayed put. */}
       <div key={view} className="tab-panel-in flex min-w-0 flex-col gap-8">

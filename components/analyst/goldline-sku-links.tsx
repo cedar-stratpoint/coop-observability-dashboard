@@ -25,6 +25,7 @@ import {FormPageDialog} from '@/components/analyst/goldline-form-page';
 import {GL_PAGE} from '@/src/goldline-ui';
 import {cn} from '@/lib/utils';
 import {itemDisplayName} from '@/src/goldline-item-name';
+import {NextStep} from '@/components/analyst/next-step';
 
 // SKU linking (Oct 27): which Watsons SKU code is which Nichido item. Second calm-down
 // pass: four columns (SKU · our item with its form page · price · decision), Watsons names
@@ -271,9 +272,12 @@ export function GoldlineSkuLinks({
 
   return (
     <div className={GL_PAGE}>
-      <header className="flex max-w-3xl flex-col gap-1.5">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">SKU linking</h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">Coop has already linked the Watsons SKUs it is sure of. Each tile below is a job: pick one to see its list.</p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex max-w-3xl flex-col gap-1.5">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">SKU linking</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">Coop has already linked the Watsons SKUs it is sure of. Each tile below is a job: pick one to see its list.</p>
+        </div>
+        <NextStep from="skus" />
       </header>
 
       {/* One card per job (Hick's Law): a card picks the list below. Written-in products are a
