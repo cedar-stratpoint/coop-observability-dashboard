@@ -145,4 +145,7 @@ Built Dec 15 on `fix/review-screen-and-next-step` (owner: "merge it until stagin
 - Next step: `src/goldline-flow.ts` + `NextStep` on Uploads, SKU linking, Reconcile, Flags; drawer order SKU
   linking, Reconcile, Flags; scan-filed card's main button follows the flow (its "Next: Decide on Restock" link was
   replaced). Shell exposes its counts as `NavBadgesContext` and refetches on `refreshNavBadges()`.
-- Left: confirm on staging after deploy that the scan draws (no "plain file") and the worker URL returns JS.
+- Staging check after the first deploy (7ff5ec5): signed-out worker URL returned JS, but signed-in browsers still
+  got the 404 page from the service worker's precache (Serwist precached all of `public/`, fetched with the cookie
+  while the middleware covered it; same revision every deploy). Follow-up: `globPublicPatterns: []` + versioned
+  `workerSrc`. A `?v=` fetch from the signed-in tab already returned the 1.3 MB worker.
