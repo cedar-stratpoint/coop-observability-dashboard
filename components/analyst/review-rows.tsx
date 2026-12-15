@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Check, PackageMinus, Plus, Search, Trash2} from 'lucide-react';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {bandOf, LOW_BELOW, rowConfidence, toneText, type Band} from '@/src/review-confidence';
@@ -234,6 +234,7 @@ export function ReviewRows({
   const {toasts, push, dismiss} = useToasts();
   const listRef = useRef<HTMLDivElement>(null);
   const armSlide = useSlideUp(listRef);
+  const tableRef = useRef<HTMLTableElement>(null);
   const [fading, setFading] = useState<Set<string>>(new Set());
   const live = useRef({rows, editable});
   useEffect(() => {
@@ -371,6 +372,7 @@ export function ReviewRows({
   const matches = (r: (typeof indexed)[number]) =>
     !q || r.item_code.toLowerCase().includes(q) || (nameOf(r) ?? '').toLowerCase().includes(q);
   const visible = indexed.filter((r) => (view === 'all' || flaggedSet.has(r.i)) && matches(r));
+  const stacked = useStackWhenNarrow(listRef, tableRef, `${view}:${visible.length > 0}`);
   const groups = view === 'all' ? groupByFamily(visible, catalog) : null;
   // Rows under a heading whose items print different prices (Make-Up Collection: BESP ₱320,
   // CPC001 ₱350) show their own price, like the paper's per-item price lines.
@@ -405,12 +407,11 @@ export function ReviewRows({
           )}
         </th>
       ))}
-      <th className="py-2 pr-2 text-right font-medium">Conf.</th>
-      {editable && (
-        <th className="py-2 font-medium">
-          <span className="sr-only">Decision</span>
-        </th>
-      )}
+      {/* Confidence and the row's answer share one column (Dec 15): two columns pushed Looks right
+          off the edge of the pane on a laptop, and the table never scrolls sideways. */}
+      <th className="py-2 pr-1 text-right font-medium">
+        Conf.{editable && <span className="sr-only"> and decision</span>}
+      </th>
     </tr>
   );
 
@@ -471,7 +472,9 @@ export function ReviewRows({
       >
         {/* pl-3 keeps the item clear of the 3px bar on the pointed row. */}
         <td className="py-3 pr-3 pl-3 align-top">
-          <div className="flex items-start gap-2">
+          {/* Wraps: on a narrow pane the row's buttons drop under the name instead of widening the
+              column (Dec 15, Looks right was pushed off the pane). */}
+          <div className="flex flex-wrap items-start gap-2">
             <div className="min-w-0 flex-1">
               {/* Primary: code + name. */}
               <div className="flex items-baseline gap-2">
@@ -484,8 +487,10 @@ export function ReviewRows({
               {printedNameHint(r, knownName(r)) && (
                 <span className="mt-0.5 block text-[11px] leading-snug" style={{color: toneText('var(--status-warn)')}}>{printedNameHint(r, knownName(r))}</span>
               )}
+              {/* w-0 + min-w-full: truncates at the cell's width without setting the column's minimum width
+                  (a no-wrap 16rem line held the Item column at 344px, Dec 15). */}
               {view === 'needs' && catalog[r.item_code]?.productLine && (
-                <span className="mt-0.5 block max-w-[16rem] truncate text-[11px] text-muted-foreground/70">{catalog[r.item_code]?.productLine}</span>
+                <span className="mt-0.5 block w-0 min-w-full truncate text-[11px] text-muted-foreground/70">{catalog[r.item_code]?.productLine}</span>
               )}
               {/* Secondary: one reason line (marks + alt combined), then the Legacy
                   deducted context as a quieter tertiary line. */}
@@ -524,28 +529,26 @@ export function ReviewRows({
             </span>
           </td>
         ))}
-        <td className="py-1.5 pr-2 text-right text-xs tabular-nums">
-          <span
-            className="inline-flex min-w-11 justify-center rounded-full px-1.5 py-0.5 font-medium"
-            style={{color: toneText(tone), background: `color-mix(in oklab, ${tone} 14%, transparent)`}}
-          >
-            {Math.round(c * 100)}%
-          </span>
-        </td>
-        {editable && (
-          <td className="py-1.5 text-right whitespace-nowrap">
-            {isFlag && !bandOnly(r) &&
+        <td className="py-1.5 pr-1 text-right text-xs tabular-nums">
+          <div className="flex flex-col items-end gap-1">
+            <span
+              className="inline-flex min-w-11 justify-center rounded-full px-1.5 py-0.5 font-medium"
+              style={{color: toneText(tone), background: `color-mix(in oklab, ${tone} 14%, transparent)`}}
+            >
+              {Math.round(c * 100)}%
+            </span>
+            {editable && isFlag && !bandOnly(r) &&
               (done ? (
-                <span className="inline-flex items-center gap-1 text-xs" style={{color: toneText('var(--status-good)')}}>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap" style={{color: toneText('var(--status-good)')}}>
                   <Check className="size-3.5" /> Resolved
                 </span>
               ) : (
-                <Button variant="outline" size="xs" onClick={() => onResolve(r.i)}>
+                <Button variant="outline" size="xs" className="whitespace-nowrap" onClick={() => onResolve(r.i)}>
                   Looks right
                 </Button>
               ))}
-          </td>
-        )}
+          </div>
+        </td>
       </tr>
     );
   };
@@ -704,7 +707,7 @@ export function ReviewRows({
           </p>
         ) : (
           <div ref={listRef}>
-          <ul role="list" className="-mx-4 flex flex-col divide-y divide-border border-y border-border md:hidden" aria-label="Rows">
+          <ul role="list" className={cn('-mx-4 flex flex-col divide-y divide-border border-y border-border', !stacked && 'md:hidden')} aria-label="Rows">
             {groups
               ? groups.map((g) => (
                   <li key={`${g.family}-${g.items[0].i}`}>
@@ -715,14 +718,14 @@ export function ReviewRows({
               : visible.map(card)}
           </ul>
           {/* overflow-x clip, not auto: a scroll box would trap the pinned heading row inside it. */}
-          <div className="overflow-x-clip max-md:hidden">
-            <table className="w-full border-collapse text-sm">
+          <div className={cn('overflow-x-clip max-md:hidden', stacked && 'hidden')}>
+            <table ref={tableRef} className="w-full border-collapse text-sm">
               <thead>{header}</thead>
               {groups ? (
                 groups.map((g) => (
                   <tbody key={`${g.family}-${g.items[0].i}`}>
                     <tr data-flip-key={`family:${g.family}`} className="bg-muted/50">
-                      <th colSpan={cols.length + (editable ? 3 : 2)} scope="rowgroup" className="px-2 py-1.5 text-left text-xs font-semibold">
+                      <th colSpan={cols.length + 2} scope="rowgroup" className="px-2 py-1.5 text-left text-xs font-semibold">
                         {heading(g)}
                       </th>
                     </tr>
@@ -743,4 +746,50 @@ export function ReviewRows({
       )}
     </Card>
   );
+}
+
+/**
+ * Rows never scroll sideways and never lose a column off the edge (owner, Dec 15: "I don't want it
+ * to be scrollable"). The table is drawn while it fits its pane; when it is still wider than the
+ * pane (a laptop with the scan open, a long product name), every row becomes the labelled card the
+ * phone uses. It switches back once the pane is as wide as the table needed, so it can't flip
+ * back and forth at one width. Measured on the pane, not the window, so it works for every form
+ * version and with the drawer open or closed.
+ */
+const MIN_ITEM_PX = 200;
+
+function useStackWhenNarrow(boxRef: React.RefObject<HTMLDivElement | null>, tableRef: React.RefObject<HTMLTableElement | null>, layoutKey: string): boolean {
+  const [stacked, setStacked] = useState(false);
+  const need = useRef(0);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const check = () => {
+      const table = tableRef.current;
+      const room = box.clientWidth;
+      if (table && table.offsetParent !== null) {
+        // Shown as a table: does it fit, with room to read the item? (Below md the table isn't shown and phones use
+        // cards anyway.) An Item column squeezed under ~200px wraps every note into a tall, hard to read row, and
+        // the cards read better (Dec 15, measured at 1366 wide with the drawer open).
+        const item = (table.querySelector('thead th') as HTMLElement | null)?.offsetWidth ?? 0;
+        const overflow = table.scrollWidth > room + 1;
+        const cramped = item > 0 && item < MIN_ITEM_PX;
+        if (overflow || cramped) {
+          need.current = Math.max(table.scrollWidth, table.scrollWidth - item + MIN_ITEM_PX);
+          setStacked(true);
+        }
+      } else if (need.current && room >= need.current) {
+        need.current = 0;
+        setStacked(false);
+      }
+    };
+    const ro = new ResizeObserver(check);
+    ro.observe(box);
+    if (tableRef.current) ro.observe(tableRef.current);
+    check();
+    return () => ro.disconnect();
+    // The list and table mount and unmount with the view and with "no rows"; re-attach then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey, stacked]);
+  return stacked;
 }
