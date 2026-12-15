@@ -8,6 +8,13 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Event stock hover: narrower, to the right (Dec 15)
+
+Owner: "reduce the tooltips width so it's easier to see the stock count. Then instead of showing at the top, show it
+at the right instead." The card now sizes to its content (10.5rem to 15rem, was a fixed 17rem) so each count sits next
+to its event's name, and on Inventory it opens to the right of the Event figure instead of above it (the product page
+keeps it below its figure).
+
 ## Unreleased — Zoomy product page, full width and readable at a glance (Dec 14)
 
 Owner: "Can this page utilize the whole page? … more modern and aesthetic looking to satisfy the aesthetic usability
