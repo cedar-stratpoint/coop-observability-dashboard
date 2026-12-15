@@ -192,11 +192,11 @@ const inventory: ViewDoc = {
   },
 };
 const inventoryByLocation: ViewDoc = {
-  about: 'Stock on hand per product per location. location event = sellable at the booth; office = back stock.',
+  about: 'Stock on hand per product per location. office = back stock (also sells on days with no event); each event has its own pool, location event-<event_id>. All event pools together = sellable at events.',
   grain: EXPLORE_VIEWS.coop_explore_inventory_by_location.grain,
   columns: {
     product_id: col('product; joins to products.product_id'),
-    location: col('where the stock is', ["'event'", "'office'"]),
+    location: col('where the stock is', ["'office'", "'event-<event_id>'"], FILLED, ["one pool per event: event_id = substring(location from 7)::uuid; location like 'event-%' = all events"]),
     stock: col('units on hand at that location'),
   },
 };
@@ -206,7 +206,7 @@ const inventoryLots: ViewDoc = {
   columns: {
     lot_id: col('lot id'),
     product_id: col('product; joins to products.product_id'),
-    location: col('where the lot is', ["'event'", "'office'"]),
+    location: col('where the lot is', ["'office'", "'event-<event_id>'"], FILLED, ["'event' alone is the retired shared pool (history before Dec 6, holds nothing)"]),
     lot_code: col('lot label', ["'opening'", "'adjust'", "'SUP-123'"]),
     expires_on: col('expiry date', ["'2026-12-31'"], 'may be null'),
     qty_received: col('units received in the lot'),
@@ -226,12 +226,12 @@ const stockMovements: ViewDoc = {
     created_by: col('staff email who moved it'),
     created_at: col('when', TS, FILLED, ["use at time zone 'Asia/Manila' for a Manila day"]),
     lot_id: col('lot moved', [], 'may be null or absent'),
-    location: col('location moved', ["'event'", "'office'"], 'may be null or absent'),
+    location: col('location moved', ["'office'", "'event-<event_id>'", "'event'"], 'may be null or absent', ["'event' = the shared pool before Dec 6; since then each event has its own pool"]),
     order_id: col('sale that caused it; joins to orders.id', [], 'null unless reason is sale'),
   },
 };
 const stockEvent: ViewDoc = {
-  about: 'DEFAULT for stock questions: sellable stock at the event location, one row per product.',
+  about: 'DEFAULT for stock questions: sellable stock at all events together (each event has its own pool), one row per product.',
   grain: EXPLORE_VIEWS.coop_explore_stock_event.grain,
   columns: {
     product_id: col('product; joins to products.product_id'),
@@ -261,7 +261,7 @@ const typeOf = (view: ExploreViewName, column: string): string => (EXPLORE_VIEWS
 
 // Page lines name base tables; the header names the base table so the model can map one to the other.
 const sourceOf = (view: ExploreViewName): string =>
-  view === 'coop_explore_stock_event' ? `${EXPLORE_VIEWS[view].source} where location = 'event'` : EXPLORE_VIEWS[view].source;
+  view === 'coop_explore_stock_event' ? `${EXPLORE_VIEWS[view].source} summed over every event pool (location like 'event-%')` : EXPLORE_VIEWS[view].source;
 
 /** One compact, deterministic block. A column line: `  col type meaning | e.g. samples | coverage | rules`. Default coverage is left out. */
 export function buildExploreCatalogText(): string {

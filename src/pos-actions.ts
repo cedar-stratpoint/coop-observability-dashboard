@@ -5,6 +5,7 @@ import {auth} from '@/auth';
 import {posClient, usingPosMock} from './pos-data';
 import {POS_TAGS} from './pos-cache';
 import {setStockRpcArgs} from './pos-inventory-compute';
+import {isStockPlaceCode} from './pos-event-stock';
 import {parseEmoji, parsePrice, parseQty, POS_CATEGORIES, POS_SUBCATEGORIES, PRODUCT_LINES} from './pos-format';
 
 // Server actions for Product Controls. Coop co-owns name / price / listing with
@@ -123,12 +124,12 @@ export async function createProductAction(input: {
   return {ok: true};
 }
 
-/** Set a product's on-hand stock in one location to an absolute quantity
- *  (set_product_stock RPC). Defaults to Event, the sellable pool. `p_location` is
- *  only sent for Office so the Event path keeps working against the original
- *  3-argument function until phase4_set_stock_location is applied. */
-export async function setStockAction(product_id: string, qty: string, location: 'office' | 'event' = 'event'): Promise<ActionResult> {
+/** Set a product's on-hand stock in one place (Office or one event's pool) to an
+ *  absolute quantity (set_product_stock RPC). The place is always sent: since
+ *  per-event stock the database treats a missing place as Office. */
+export async function setStockAction(product_id: string, qty: string, location: string): Promise<ActionResult> {
   if (usingPosMock()) return mockBlocked();
+  if (!isStockPlaceCode(location)) return {ok: false, error: 'Pick which stock to edit.'};
   const parsed = parseQty(qty);
   if ('error' in parsed) return {ok: false, error: parsed.error};
 

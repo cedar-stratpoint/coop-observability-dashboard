@@ -8,6 +8,23 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.49.0 — Every event has its own stock, back to the Office at 6:00 AM (Dec 15)
+
+Owner, Dec 15: "Push it now to prod". Brings the Zoomy stock work from staging to production in one release, with the
+database change in the same pass (zoomy-pos `per_event_stock_2026-12-06.sql` and `event_auto_return_2026-12-15.sql`
+on Coop prod `qkxbwzdxhwcbwgriwipi`). Prod cutover (owner, Dec 15): the shared event stock Syl set (781 pieces, 24
+products) moves to Christmas Market Run 4 (Dec 17 to Dec 20); Modern Pets -- Shang and Dogs of Greenfield start at 0;
+the two short products carry over as short. Plan: `../docs/plans/2026-12-15-event-stock-auto-return.md`.
+
+- Per-event stock (staging since Dec 7): every event has its own pool; Inventory's Event column is all events
+  together with a per-event filter, Move stock between any places, the event page's Stock card.
+- Inventory carries the staging header and filter bar it was built on (#605 Hick's-law header, #906 pagination,
+  #910 styled dropdowns) and the BoxMe tab shares the header.
+- Event stock hover on Inventory (narrow, to the right) and on the product page.
+- Product page redesign: answer card with the next job (Move stock / Add stock), chart beside "Where the stock is"
+  and Stock history, full width.
+- 6:00 AM automatic return of ended events' leftovers, "Keep at event" switch, moves in the product's Stock history.
+
 ## v1.48.1 — Review screen fixes and the next step after review (Dec 15)
 
 From Syl's Dec 14 session with Justin, his first time using Coop (Taska meeting 7430783d). Owner: fixes first,

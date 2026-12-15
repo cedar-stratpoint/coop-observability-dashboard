@@ -4,6 +4,7 @@ import {usingPosMock} from '@/src/pos-data';
 import {eventRollups, manilaDayKey, resolveOrderEvents} from '@/src/pos-sales-compute';
 import {EventDetailView} from '@/components/analyst/event-detail';
 import {getSpinLeads} from '@/src/spin-leads';
+import {getEventPoolStock, getStockPlaces} from '@/src/pos-event-stock-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,10 @@ export const dynamic = 'force-dynamic';
 export default async function Page(props: {params: Promise<{eventId: string}>}) {
   const {eventId: rawId} = await props.params;
   const eventId = decodeURIComponent(rawId);
-  const [events, rawOrders, leads] = await Promise.all([getPosEvents(), getPosOrders(), getSpinLeads()]);
+  const [events, rawOrders, leads, stock, places] = await Promise.all([
+    getPosEvents(), getPosOrders(), getSpinLeads(),
+    getEventPoolStock(eventId).catch(() => null), getStockPlaces().catch(() => []),
+  ]);
   const event = events.find((e) => e.event_id === eventId);
   if (!event) notFound();
 
@@ -27,6 +31,8 @@ export default async function Page(props: {params: Promise<{eventId: string}>}) 
       orders={orders}
       allEvents={events}
       leads={leads}
+      stock={stock}
+      places={places}
       todayKey={manilaDayKey(new Date().toISOString())}
       usingMock={usingPosMock()}
       fetchedAt={new Date().toISOString()}
