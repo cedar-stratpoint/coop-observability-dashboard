@@ -68,10 +68,19 @@ function rangeText(start: string | null, end: string | null): string {
   return `${s} to ${e}`;
 }
 
-function detailFor(state: PoolState, start: string | null, end: string | null): string {
+/** Who the 6:00 AM automatic return (Dec 15) records as the mover, in the stock movements. */
+export const AUTO_MOVER = 'Coop (automatic)';
+
+/** When the 6:00 AM automatic return (Dec 15) picks up an ended event's leftovers. */
+export const AUTO_RETURN_TIME = '6:00 AM';
+
+function detailFor(state: PoolState, start: string | null, end: string | null, holds = false, kept = false): string {
   if (state === 'running') return ['Running', rangeText(start, end)].filter(Boolean).join(' · ');
   if (state === 'upcoming') return start ? `Starts ${shortDay(start)}` : 'Upcoming';
-  return end ? `Ended ${shortDay(end)}` : 'Ended';
+  const ended = end ? `Ended ${shortDay(end)}` : 'Ended';
+  // Leftovers still here: say what happens to them (kept by a person, or back at 6:00 AM).
+  if (!holds) return ended;
+  return `${ended} · ${kept ? 'kept at event' : `back to Office at ${AUTO_RETURN_TIME}`}`;
 }
 
 /**
@@ -94,12 +103,13 @@ export function listStockPlaces(events: PosEvent[], unitsByCode: Map<string, num
     .map((e): StockPlace => {
       const code = eventPoolCode(e.event_id);
       const state = poolState(e, todayKey);
+      const units = unitsByCode.get(code) ?? 0;
       const base = (e.name ?? '').trim() || 'Untitled event';
       const label = (nameCount.get(base) ?? 0) > 1 && e.starts_on ? `${base} · ${shortDay(e.starts_on)}` : base;
       return {
         code, kind: 'event', eventId: e.event_id, label, state,
-        detail: detailFor(state, e.starts_on, e.ends_on),
-        units: unitsByCode.get(code) ?? 0, startsOn: e.starts_on, endsOn: e.ends_on,
+        detail: detailFor(state, e.starts_on, e.ends_on, units > 0, e.keep_stock === true),
+        units, startsOn: e.starts_on, endsOn: e.ends_on,
       };
     })
     .filter((p) => p.state !== 'ended' || p.units !== 0)

@@ -8,6 +8,28 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Ended events send leftovers back to the Office at 6:00 AM, with a trail (Dec 15)
+
+Owner: "make done event stocks automatically move back to Office. Then let's add a trail for this so we know when
+did a product was moved back to Office", consistent with the redesigned product page ("modern, aesthetic, premium").
+Decisions (Dec 15): 6:00 AM Manila for events ended the day before or earlier; a "Keep at event" switch, kept
+leftovers wait for a person; the trail lives in the product's Stock history; short products stay short. The database
+side (pg_cron job, `keep_stock`, `pos_auto_return_ended_events`) is in zoomy-pos
+`supabase/event_auto_return_2026-12-15.sql`, applied to both Staging databases. Plan:
+`../docs/plans/2026-12-15-event-stock-auto-return.md`.
+
+- Product page Stock history is a timeline grouped by day: an icon tile per kind, one sentence ("Returned to Office
+  from SampEvent_1", "Moved from Office to 4_Event"), an "automatic" chip or the person's first name, the time, and
+  the pieces. Moves now show (each transfer pair is one entry, `src/pos-stock-history.ts`, unit-tested), with a filter
+  All · Moves · Adds and edits kept in the URL.
+- Event page Stock card: "Keep at event" switch (optimistic, sweep while saving, a result chip lands), and one line
+  that says what happens next: "Leftovers go back to the Office at 6:00 AM after Dec 16", amber "They go back to the
+  Office tomorrow at 6:00 AM" with Return now, kept, or green "Returned 20 pieces to Office automatically on Dec 15".
+  The card's hints moved from bare titles to `Hint`.
+- Inventory per-event hover and header: an ended event still holding stock reads "Ended Dec 14 · back to Office at
+  6:00 AM" or "· kept at event".
+- `getPosEvents` reads `*` (keeps working on a database without `keep_stock`) and its cache key is versioned.
+
 ## Unreleased — Review screen fixes and the next step after review (Dec 15)
 
 From Syl's Dec 14 session with Justin, his first time using Coop (Taska meeting 7430783d). Owner: fixes first,
