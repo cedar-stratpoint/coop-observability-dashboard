@@ -31,7 +31,18 @@ One on-demand cloud server runs the worker. It sleeps when idle and wakes for a 
 
 **The worker's HTTP contract** (all `POST`, JSON, `Authorization: Bearer <SHOPEE_SYNC_WORKER_TOKEN>`):
 - `/api/shopee/sync/claim` with `{login?: {state, checkedAt}, remote?: {ready}}`. Answers `{job: {id, days, status} | null, activeJobId?}`. Every call updates the heartbeat. A job is handed out only while the last reported login is `ready`. `sessionState` is no longer read.
-- `/api/shopee/sync/progress` with `{jobId, status?, days?, error?, login?, remote?}`. Every call updates the heartbeat. An unknown job is 404 (it used to be 403, "not yours": there is only one worker now). 409 with `stop: true` means the job ended and the worker must stop.
+- `/api/shopee/sync/progress` with `{jobId, status?, days?, files?, error?, login?, remote?}`. Every call updates the heartbeat. An unknown job is 404 (it used to be 403, "not yours": there is only one worker now). 409 with `stop: true` means the job ended and the worker must stop.
+  - `files` is keyed `<from>..<to>/<type>` (a window file) or `<from>..<to>/orders` (a stored My Orders piece). Final states: `loaded`,
+    `unchanged`, `review`, `failed`, `skipped`, with `importId?` and `note?` (`reason` is accepted as an alias of `note`). The note is
+    stored but never shown: the strip maps it to a fixed short phrase.
+  - Live states (2026-12-11, the Sync strip's progress): `pending` (in the plan, not started), `exporting`, `importing`, each sent as
+    `{state}` only. File keys only: a live state on a day key, or on a key that is not an issued file / stored piece, is 400 and stores
+    nothing. The server stamps `at` (its own clock) when an item moves to `exporting` or `importing`; a repeated start keeps the first
+    time; a settled item keeps it. A final state always wins: a late `exporting` for a `loaded` key is a 200 that changes nothing, and
+    `pending` never resets a started item. The worker's sequence: one call with every item `pending` (report files first, then orders
+    pieces oldest first), `{status:'running', files:{key:{state:'exporting'}}}` before each item, `{status:'importing',
+    files:{key:{state:'importing'}}}` when it imports, then the final state as before. Items still `pending` or live when the job ends
+    show as "stopped". A dashboard older than this answers 400 to the live calls; the worker logs it and carries on.
 - There is no `/api/shopee/sync/enrol`.
 
 **The wake route:** `POST /api/shopee/sync/wake` with `Authorization: Bearer <SHOPEE_SYNC_WAKE_TOKEN>`. It answers `{wake, jobId?}`: `wake` is true only when a job is queued and the worker was not seen in the last 2 minutes (the one heartbeat row). The Lambda polls it and starts the server when it is true. The response has no email or other personal data.

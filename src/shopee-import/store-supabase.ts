@@ -3,6 +3,7 @@
 // marketplace_daily_observations, and never updates or deletes an observation.
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {fetchAllRows} from '../pos-fetch-paginate';
+import {daysBetween} from '../shopee-sync/orders-periods';
 import type {ImportStore, NewRun, PlanRecord, ReportPeriod, Run} from './pipeline';
 import {SNAPSHOT_TYPES} from './snapshot';
 import type {DayFigures, ReportType} from './types';
@@ -112,4 +113,10 @@ export async function loadConfirmedByDay(sb: SupabaseClient): Promise<Map<string
 export async function loadDigestsForReconcile(sb: SupabaseClient): Promise<import('./reconcile').DigestForReconcile[]> {
   const data = await fetchAllRows('digest_archive', (a, b) => sb.from('digest_archive').select('window_from,window_to,created_at,digest').order('window_to', {ascending: false}).order('created_at', {ascending: false}).range(a, b));
   return data as unknown as import('./reconcile').DigestForReconcile[];
+}
+
+/** Every day covered by an accepted My Orders import (union of period_from..period_to): a Sync asks again for any week with a gap. */
+export async function ordersCoveredDays(sb: SupabaseClient): Promise<Set<string>> {
+  const data = await fetchAllRows('My Orders periods', (a, b) => sb.from('import_runs').select('period_from,period_to').eq('report_type', 'orders').eq('channel', 'shopee').eq('status', 'accepted').order('period_from').order('import_id').range(a, b));
+  return new Set(data.flatMap((r) => daysBetween(String(r.period_from), String(r.period_to))));
 }

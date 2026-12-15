@@ -2,6 +2,7 @@
 
 import {PageHeader, type HeaderStat} from '@/components/analyst/page-header';
 import {StepStrip} from '@/components/analyst/step-strip';
+import {NextStep} from '@/components/analyst/next-step';
 import type {StockJobs} from '@/src/goldline-steps';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
@@ -447,12 +448,15 @@ export function UploadsView({
         title="Uploads"
         subtitle="Inventory scans, POS exports and Watsons sales"
         actions={
+          <>
+          <NextStep from="uploads" />
           <Link
             href="/uploads/forms"
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-sm shadow-[var(--elev-1)] transition-[border-color,transform] duration-150 hover:border-foreground/25 active:scale-[0.97]"
           >
             <LayoutGrid className="size-3.5 text-muted-foreground" /> All forms
           </Link>
+          </>
         }
         stats={headerStats}
         strip={jobs && <StepStrip page="uploads" jobs={jobs} />}

@@ -13,7 +13,8 @@ describe('classifyFile (the real name variants)', () => {
     expect(classifyFile(name)).toEqual({type, period: {from, to}});
   });
   it('knows a file it cannot place', () => {
-    expect(classifyFile('Order.all.20260901_20260930.xlsx')).toMatchObject({type: null});
+    // Changed deliberately (plan 2026-12-10): My Orders is now read for Gross/Net (src/shopee-import/orders.ts, buyer columns never read).
+    expect(classifyFile('Order.all.20260901.xlsx')).toMatchObject({type: null});
     expect(classifyFile('notes.txt').period).toBeNull();
   });
   it('ignores macOS litter, Excel locks and the weekly run\'s _superseded folder unless asked', () => {

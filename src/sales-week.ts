@@ -2,7 +2,8 @@
 // 5 weekly bars and the Compare channels chart can never disagree (plan W0 findings: the old deltas left Offline out, compared last week's
 // Shopee Buyers with this week's orders, and the header Net kept Offline's event costs in). Pure, no I/O: app/page.tsx reads once and
 // calls this per week.
-// - Shopee: the imported daily facts (overlayShopeeFacts) on EVERY week, so orders are real orders, never the digest's Buyers.
+// - Shopee: the imported daily facts (overlayShopeeFacts) on EVERY week, so orders are real orders, never the digest's Buyers; days with a
+//   My Orders file give Gross (order price) and Net (payout) like Lazada (shopeeWeekFromOrders, plan 2026-12-10); other days Net = Gross.
 // - Lazada: live from the Lazada API when its days cover the week (same reader as custom dates, so the week and a custom range of the
 //   same 7 days agree: Gross = Σ order price, Net = the payout after Lazada's fees; owner 2026-12-10). Fallback: the digest's
 //   comparison, Gross = its list price (else revenue) and Net = its revenue with no fee data (storedLazadaWeek). Ads/ROAS always from the digest (Lazada's ads report).
@@ -14,7 +15,7 @@ import type {PosOrder} from './pos-sales-types';
 import {inRange, periodDays, scRevenueOf, storedLazadaDay, sumFees, websiteRangeMetrics, type DaySales, type RangeOrder} from './custom-range';
 import {offlineCompareMetrics} from './pos-sales-compute';
 import {offlineEventCosts, type EventCostRow} from './offline-event-costs';
-import {overlayShopeeFacts} from './shopee-facts-overlay';
+import {overlayShopeeFacts, shopeeWeekFromOrders} from './shopee-facts-overlay';
 import {orderValue} from './period-rollup';
 import {periodKind} from './week';
 import {weekLabel} from './sales-week-nav';
@@ -71,6 +72,8 @@ export interface WeekSources {
   websiteOrders: readonly RangeOrder[] | null;
   /** Lazada per PH day read live from the Lazada API for fromDay..toDay (every day present, zeros included); null = not read. */
   lazadaLive?: {fromDay: string; toDay: string; days: readonly DaySales[]} | null;
+  /** Shopee's My Orders days (marketplace_orders_daily, in the DaySales shape); null/absent = none read. */
+  shopeeOrders?: readonly DaySales[] | null;
 }
 
 /** A week's Lazada from the live per-day rows, when they cover every day of it; else null (the digest stays in charge). */
@@ -111,9 +114,10 @@ export function weekMetrics(row: DigestArchiveRow, src: WeekSources): WeekMetric
   const window = {from: row.window_from, to: row.window_to};
   const shopeeRow = overlayShopeeFacts(row, src.daily).row;
   const fromDigest = digestChannels(shopeeRow);
-  const shopee = fromDigest.shopee && {...fromDigest.shopee, gross: fromDigest.shopee.revenue}; // Shopee's sales total is gross (owner 2026-12-07)
-  const lz = fromDigest.lazada;
   const span = periodDays(row.window_from, row.window_to);
+  // Without a My Orders day in the week, Shopee's sales total is its gross (owner 2026-12-07) and Net = Gross.
+  const shopee = fromDigest.shopee && shopeeWeekFromOrders(fromDigest.shopee, src.daily, src.shopeeOrders, span.min, span.max);
+  const lz = fromDigest.lazada;
   const live = liveLazadaWeek(src.lazadaLive, span.min, span.max);
   const lazada: ChannelWeek | null = live
     ? {adSpend: lz?.adSpend ?? null, roas: lz?.roas ?? null, ...live}
@@ -128,7 +132,7 @@ export function weekMetrics(row: DigestArchiveRow, src: WeekSources): WeekMetric
       offline = {...m, eventCosts: offlineEventCosts(src.eventCostRows, days.min, days.max)};
     }
   }
-  // AOV = what the customer paid ÷ orders (owner 2026-12-10, option A): Lazada's gross (its Net is the payout), every other channel's revenue.
+  // AOV = what the customer paid ÷ orders (owner 2026-12-10, option A): Lazada's and Shopee's gross (their Net is the payout), the others' revenue.
   const withAov = (ch: WeekChannel, c: ChannelWeek | null): ChannelWeek | null => {
     const v = c && orderValue(ch, c);
     return c && v != null && c.orders ? {...c, aov: round2(v / c.orders)} : c;

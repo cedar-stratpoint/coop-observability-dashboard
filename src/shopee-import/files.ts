@@ -17,6 +17,7 @@ export function classifyFile(name: string): Classified {
     : /^product_?overview/.test(n) ? 'product_overview'
     : /^parent_?sku_?detail/.test(n) ? 'sku_detail'
     : /ads.*overall.*\.csv$/.test(n) ? 'ads'
+    : /^order\.all\.\d{8}_\d{8}( \(\d+\))?\.xlsx$/.test(n) ? 'orders' // My Orders (plan 2026-12-10): Shopee's own name, a browser copy "(1)" allowed
     : null;
   const ymd = /(\d{8})[-_](\d{8})/.exec(name);
   if (ymd) return {type, period: {from: iso8(ymd[1]), to: iso8(ymd[2])}};

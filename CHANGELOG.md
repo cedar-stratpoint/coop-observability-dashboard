@@ -8,6 +8,146 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.48.1 — Review screen fixes and the next step after review (Dec 15)
+
+From Syl's Dec 14 session with Justin, his first time using Coop (Taska meeting 7430783d). Owner: fixes first,
+starting with the review screen and leading the user through the steps; "I don't want it to be scrollable".
+
+- **The scan always fell back to "Showing the plain file", and Try again never helped.** The sign-in middleware's
+  matcher covered `public/`, so on the prebuilt GitLab deploys `/pdf.worker.min.mjs` (pdf.js's worker) and
+  `/form-versions/*.jpg` came back as the HTML 404 page. The matcher now skips them (neither holds data);
+  `test/middleware-matcher.test.ts` pins it. With the worker back, the scan pans, zooms and points at the row again.
+  When a scan still can't be drawn, the strip says why ("The download stopped partway.") instead of swallowing it.
+  Second half, found on staging after the first deploy: the service worker precached every `public/` file, so when it
+  installed it had stored that 404 page as `/pdf.worker.min.mjs` and kept serving it (same revision every deploy),
+  even after a reload. It no longer precaches `public/` (`globPublicPatterns: []`, matching what `app/sw.ts` already
+  said it does), which also clears the stale copies, and the worker is loaded as `/pdf.worker.min.mjs?v=<pdf.js
+  version>` so a cached copy can't be reused.
+- **Looks right was cut off on a laptop.** A `truncate max-w-[16rem]` product line held the Item column at 344px, so
+  the table was 125px wider than its pane at 1512 wide with the drawer open. The line now truncates without setting a
+  minimum width, the row's buttons wrap under the name, and Conf. and Looks right share one column. Decision (owner):
+  never a sideways scroll. When the table still doesn't fit, or the Item column would drop under 200px (1366 with the
+  drawer open), the rows become the labelled cards the phone uses, measured on the pane (`useStackWhenNarrow`).
+- **The drawer was cut off on short laptop screens.** Its tabs now scroll inside the rail; the collapse arrow stays in
+  view, and the collapsed rail's Overview and More menus are fixed to the screen so the scroll box can't clip them.
+- **Lead the user through the steps.** Owner decisions: the drawer's Check section is now SKU linking, Reconcile,
+  Flags (was Flags, Reconcile, SKU linking); a page whose own to-do is 0 shows the next job as one filled button in
+  its header: Uploads → "Next: SKU linking · 12 to link" → Reconcile (always shows "Next: Flags · 23 to do") → Flags →
+  Inventory. Steps with nothing to do are skipped. Counts are the drawer's (`NavBadgesContext`), so the two never
+  disagree (`src/goldline-flow.ts`, unit-tested). The "scan is filed" card's main button follows the same order
+  (SKU linking when anything is left to link, else Reconcile) and replaces its "Next: Decide on Restock" link.
+
+## v1.48.0 — Offline leads moves to the chart row; the three charts drawn for a third of the row (BHR-16 follow-up)
+
+Owner 2026-12-14: "offline leads should be in the row on the cash and target stock ... this is to keep the 3 column".
+
+- **Decision: the key cards stay three (Total GMV, Cash, Rough runway); Offline leads is the third chart beside Cash: target vs actual and
+  Target stock orders.** The leads card is gone; "Offline leads captured" is a bar per plan month up to this month (highlighted, so far), whole-number
+  gridlines, info only; no lead at all shows "Waiting: no leads to count yet", never a row of zeros.
+- One bar chart for both (`MonthBarsChart`): Target stock orders and Offline leads share it; no copy.
+- At a third of the row the old 720-wide drawings shrank their text to about 5px. Cash, stock and leads are now drawn 420 wide (text stays about
+  10px) and label every other month, always the highlighted one (`sparseLabels`); the bar's tooltip names every month.
+
+## v1.48.0 — GMV chart axis labels and an Offline leads card on the Business Health Report (BHR-16)
+
+MR feedback 2026-12-14, squeezed in before the holiday leave (L1A stays the main focus). Story
+`knowledge/product_docs/domain-features/business-health-feature-brief/stories/BHR-16-gmv-axis-and-offline-leads.md`.
+
+- **GMV charts read without hovering.** Total GMV and the three channel cards' bar charts now have round gridlines with value labels
+  (0, 200k, 400k, ...) from 0, reusing the Cash chart's `axisTicks` / `fmtAxisTick` (`src/plan-axis.ts`). Cash and Runway charts unchanged.
+- **Fix, shared formatter:** a half step kept no decimal, so 2.5k ticks read "3k, 5k, 8k"; a label now keeps the decimals its step needs.
+  `axisTicks` takes `whole` for counts (steps of 1, 2, 3, never 2.5).
+- **Offline leads captured card**, after Cash and Rough runway (opens the second row on desktop): leads in `spin_wheel_leads` (booth sign-ups
+  plus leads added by hand, the Customers › Leads list) by the Manila month of `collected_at` (`leadsByMonth`, `src/plan-compute.ts`), this month
+  "so far", the last 3 months and a bar per month. Info only, no target. Only counts reach the browser. No lead at all (table empty or the read
+  failed, since `getSpinLeads` falls back to []) reads waiting, never 0. Decision: count rows, not distinct people: the storefront refuses a
+  second spin from the same email or handle, so a row is a new person.
+- **Dropped:** CM1 / CM2 / CM3 at the top of the page (overkill; already in the breakdown modal).
+
+## v1.47.2 — Shopee My Orders: a partial return no longer rejects the whole file (Dec 11)
+
+The week Oct 19–25 kept failing on Sync with "file failed checks": one order had two items and only one was returned, so the rows of that order
+had different "Return / Refund Status" values and the reader refused the file. Return / Refund Status is now read per item. A refunded item
+leaves Gross and units, and the order still counts. If every item is refunded, the order is left out, as before. Vouchers, Service Fee and shipping stay
+order-level. The real Oct 19–25 file now reads: 31 orders, Gross ₱15,853, Net ₱13,169. November is unchanged (₱111,391 / ₱94,624).
+## v1.47.1 — Sync strip: the running line moves, Show items opens a dialog (Dec 11)
+
+### Sync strip: the running line moves, and "Show items" opens a dialog (Dec 11)
+
+- **Owner's words** (on the live PROD strip): "I imagined the green on the line moving while syncing, and Show items even just a modal;
+  the accordion is ugly." At "Reports 0 of 1" the connector sat empty and still, and "Show items" opened an accordion under the strip.
+- **Decision, motion:** the connector keeps its real fill (finished items, solid green, easing forward 300 ms when one finishes) and the
+  slice for the item in progress gets a green band travelling left to right (1.8 s ease-in-out, CSS transform only, no JS timers). Before
+  the size is known the whole line pulses. Finished lines are solid and still, future ones grey and still. Nothing moves while waiting
+  on a sign-in. Reduced motion: no sweep, a brighter still slice. The progressbar numbers stay the finished items: the pulse never fakes
+  progress (`pulses` in `src/shopee-sync/strip-model.ts`).
+- **Decision, dialog:** "Show items (N)" opens **Sync items** (base-ui `Dialog`, already used by the Goldline supply dialogs, for the
+  focus trap, Esc and focus back to the trigger; `ModalShell` has no trap). Subtitle is the job state and time ("Running · started
+  2:41 PM", Manila time). Same two groups as before, updating live while open; items not started now say "waiting". On a phone it is a
+  near-full-screen sheet from the bottom. The inline accordion and its remembered open state are gone.
+
+## v1.47.0 — Sync strip shows what it is doing: Reports / Orders progress bars, activity line, item list (Dec 11)
+
+### Shopee Sync strip: shows what the worker is doing, and the line is a progress bar (Dec 11)
+
+- **Owner's ask:** "I don't see progress going to the next step and I don't see what is happening behind it, I just see a timer", then
+  "I'd like the line to be a progress bar kinda thing." Plan: `knowledge/tasks/2026-12-11-sync-progress-card-plan.md`.
+- **Decision:** the stepper's middle steps are now **Reports** and **Orders** (owner approved), because Exporting and Importing happen per
+  file and could never advance in order. Each phase shows "n of N"; the connector after it fills as its items finish (a failed item
+  counts as finished; `role="progressbar"`, "3 of 8 order weeks"). A job with no orders shows 3 steps, an orders-only job too.
+- Under the stepper: the item the worker is on with its own clock ("Exporting orders · Mon 11 Aug to Sun 17 Aug · 1:42"), "no update for
+  12:30" in warn tone after 12 minutes, and for 30 minutes after a Done job the end line with real counts and each failed orders week.
+  "Show items (N)" lists every item in two groups (Sales reports, Shopee orders), collapsed by default and remembered for the session.
+- **Dropped:** the "of 1 to 4 min" estimate (an orders run takes 10 to 40 minutes, so it was wrong).
+- **Contract:** `/api/shopee/sync/progress` accepts `pending` / `exporting` / `importing` on file keys only; the server stamps the start
+  time and a final state always wins over a live one. No schema change (progress is jsonb). Ship the dashboard before the worker.
+- **PII:** the worker's note no longer reaches the browser at all: the status view maps it to a fixed phrase ("Shopee took too long",
+  "file failed checks", "not tried: Shopee blocked", ...), unknown text shows "failed", and import ids are dropped.
+- **Compat:** a job from today's worker (no live states) keeps Requested, Exporting, Importing, Done; the line after the step in progress
+  is now a slow shimmer (the amount is not known), never a made-up fill. Reduced motion: fills jump, the shimmer is a faint still line.
+
+## v1.46.1 — Shopee orders pieces by week, missing weeks retried (Dec 11)
+
+- **Decision:** My Orders pieces are now one week (`MAX_PIECE_DAYS` 30 → 7, owner: "split by weeks"), and a Sync asks for the last
+  two weeks plus every week (up to 180 days back) that still has a day no accepted My Orders import covers. The claim reads the
+  covered days (`ordersCoveredDays()`, union of accepted `orders` `import_runs` periods) instead of a yes/no "any orders data".
+- **Why:** the first PROD Sync (2026-12-11) failed two pieces, Oct 4–Nov 2 (the 11.11 month was too big and timed out) and
+  Dec 3–10. Because orders data then existed, every later Sync asked only for the last 14 days, so those gaps would never be
+  retried. Weeks keep each export small, and a failed week comes back on the next Sync until it is covered.
+- `src/shopee-sync/orders-periods.ts` (`ordersPeriodsFor(job, {coveredDays, earliestShopeeDay})`), `src/shopee-sync/api.ts`,
+  `src/shopee-import/store-supabase.ts`. The worker gate (`isOrdersPiece`) and the stored `orders_periods` are unchanged.
+
+## v1.46.0 — Shopee Gross and Net from My Orders on every Sync (Dec 11)
+
+Plan `knowledge/tasks/2026-12-10-shopee-net-on-sync-plan.md` (owner GO, "ok go, i want to finish it all"). Dashboard half; the
+worker's export step ships separately.
+
+**Decision (owner, 2026-12-10).** Shopee Gross = Σ Product Subtotal (the order price); Net = Gross − Zoomy's vouchers (seller
+voucher, coin cashback by seller, seller bundle discount) − Shopee's Service Fee − the shipping Zoomy pays (per order, never below 0);
+cancelled, unpaid and completed-return orders left out; the day is the Order Creation Date (PH). AOV = Gross ÷ orders, as Lazada.
+The data comes from Shopee's My Orders export on every Sync, by itself; a manual upload is only the fallback. Defaults accepted:
+the Health Report's Marketplace GMV uses this Gross (Nov: ₱111,391, 1.7% under the Business Insights ₱113,275, which keeps
+cancelled orders), never Net; Ask Coop keeps today's Shopee figure (one follow-up for Shopee and Lazada); a day with no order file
+keeps the Business Insights figure as Gross with Net = Gross, and the ⓘ says so.
+
+- **Importer:** `Order.all.<from>_<to>.xlsx` is a new report type `orders` (`src/shopee-import/orders.ts`): the first worksheet,
+  by header, only the ID, status, date, money and Quantity columns; buyer columns are never read and the file is never kept. Every
+  day of the file's period gets a row (zeros too); days outside it or from today on are dropped. No dedupe by file hash for orders:
+  Shopee's export has no real timestamp, so an unchanged range re-exports byte-identical; every file is accepted as a new import and
+  the newest wins per day (a day that changes and changes back ends right). The real November file adds up to
+  250 orders · Gross ₱111,391.00 · vouchers ₱3,850.00 · Service Fee ₱12,917.00 · shipping ₱0 · Net ₱94,624.00 (checked locally,
+  not committed).
+- **SQL** `supabase/shopee_orders.sql` (apply by hand, local → staging → PROD): `marketplace_order_day_observations`, view
+  `marketplace_orders_daily` (newest accepted import per day), `import_runs` accepts `orders`, `shopee_sync_jobs.orders_periods`.
+  Apply it before deploying this change: the Sync job reader selects `orders_periods`.
+- **Sync contract:** the first claim fixes the job's My Orders pieces (≤ 30 days; the day before the job was created back 14 days,
+  or to the job's oldest day; the first Sync backfills up to 180 days) and sends them as `orders`; the worker may load an orders file
+  only for exactly a stored piece; progress `<from>..<to>/orders`; the import cap grows by the pieces. A failed piece never fails the
+  Sync: the Done card names it.
+- **Sales:** Compare channels, the week view, the range view and the tiles read the order days (they win over the Business Insights
+  copy of the same day). Shopee's Gross and Net each have an ⓘ like Lazada's (same component; Lazada's content is pinned by a
+  test and unchanged); a mixed span says "Gross/Net from order files for N of M days". `marketplace_daily_sales` is untouched.
+
 ## v1.45.3 — Thirteen bugs from the QA user stories (Dec 10)
 
 Nichido only. Released together: the eight fixes below (PR #1079, SQL p20 applied on Nichido Staging and prod before
