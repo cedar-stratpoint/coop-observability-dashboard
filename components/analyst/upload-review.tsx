@@ -14,7 +14,7 @@ import {titleName} from '@/src/goldline-ui';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {commitReview, setBandPriceAction, setBandPricesAction, setFormTotalAction} from '@/app/uploads/actions';
-import {answeredBandRows, bandFlagRows, cleanBands, withPickedPrices} from '@/src/band-prices';
+import {answeredBandRows, bandFlagRows, cleanBands, mathClearedRows, withPickedPrices} from '@/src/band-prices';
 import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
@@ -358,10 +358,18 @@ export function UploadReview({
   // Plus one row per band whose paper points at another price than the printed one (QA Nov 25),
   // answered or not: a picked band stays in Needs review, resolved, so the page's flags stay in
   // view (owner QA, Nov 30). It used to drop out once the pick reloaded the page.
+  // A low-confidence row that adds up and whose band's paper total matches is checked by Coop, not flagged
+  // (Justin, Dec 14; owner Dec 16: row AND group). Same rule as the server's flaggedRowIndexes. A reader note still
+  // flags it.
+  const cleared = useMemo(() => {
+    const set = new Set(mathClearedRows({rows: head?.rows, bands: cleanBands(head?.bands)}, LOW));
+    return [...set].filter((i) => rowNotes[i] == null);
+  }, [head, rowNotes]);
   const flagged = useMemo(() => {
     const band = new Set(bandFlagRows(cleanBands(head?.bands), {answered: true}));
-    return (head?.rows ?? []).map((r, i) => ({c: rowConfidence(r.confidence), i, os: Boolean(r.oos?.check)})).filter((x) => x.c < LOW || x.os || rowNotes[x.i] != null || band.has(x.i)).map((x) => x.i);
-  }, [head, rowNotes]);
+    const ok = new Set(cleared);
+    return (head?.rows ?? []).map((r, i) => ({c: rowConfidence(r.confidence), i, os: Boolean(r.oos?.check)})).filter((x) => (x.c < LOW && !ok.has(x.i)) || x.os || rowNotes[x.i] != null || band.has(x.i)).map((x) => x.i);
+  }, [head, rowNotes, cleared]);
   // The band price picks for this form; the totals value a picked band at its picked price.
   const [bands, setBands] = useState(() => cleanBands(head?.bands));
   const catalog = useMemo(() => withPickedPrices(baseCatalog, bands), [baseCatalog, bands]);
@@ -1410,6 +1418,7 @@ export function UploadReview({
             rowNames={rowNames}
             catalog={catalog}
             flagged={flagged}
+            cleared={cleared}
             rowNotes={rowNotes}
             bands={bands}
             onBandPrice={pickBandPrice}

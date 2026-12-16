@@ -3,7 +3,11 @@ import {nichidoConfigured, nichidoDb} from './nichido-client';
 import type {FlagInput, MarkKind, MarkSource, MarkStatus, ReviewMark} from './goldline-review-marks';
 import {pageCheckMarkFor, readerMarksFor, type ReaderMark} from './goldline-reader-marks';
 import {readMarksEnabled} from './goldline-anchored-flag';
-import {bandNote, cleanBands, type PaperBand} from './band-prices';
+import {bandNote, cleanBands, mathClearedRows, type PaperBand} from './band-prices';
+import {LOW_BELOW} from './review-confidence';
+
+/** Who cleared a reader mark on a row Coop checked itself (Flags shows it handled). */
+export const COOP_CHECKED_BY = 'Coop: adds up';
 
 // Reads and writes for review marks (NICH-42). Nichido project, service role, scoped by
 // company on every call. The actions (app/uploads/review-marks-actions.ts) check the role
@@ -145,7 +149,7 @@ export async function markUpload(companyId: string, id: string): Promise<string 
  * fresh; reviewer flags are never touched. Flags cleared by a reviewer come back if the new read
  * still sees them (a new read is new evidence).
  */
-export async function replaceReaderMarks(companyId: string, uploadId: string, marks: ReaderMark[]): Promise<number> {
+export async function replaceReaderMarks(companyId: string, uploadId: string, marks: ReaderMark[], checkedRows: ReadonlySet<number> = new Set()): Promise<number> {
   if (!nichidoConfigured()) return 0;
   // Band price marks have their own sync (always on), so a reader-flags pass leaves them be.
   const del = await nichidoDb().from('review_marks').delete().eq('company_id', companyId).eq('upload_id', uploadId).eq('source', 'reader').neq('kind', 'price');
@@ -153,7 +157,24 @@ export async function replaceReaderMarks(companyId: string, uploadId: string, ma
   if (!marks.length) return 0;
   const ins = await nichidoDb()
     .from('review_marks')
-    .insert(marks.map((m) => ({company_id: companyId, upload_id: uploadId, item_code: m.itemCode, row_index: m.rowIndex, kind: m.kind, source: 'reader', reason: m.reason ?? null, created_by: 'reader'})));
+    .insert(
+      marks.map((m) => {
+        // A "can't read" mark on a row Coop checked itself (it adds up and its group total matches, Dec 16) is saved
+        // handled, so Flags, the drawer and Overview agree with the review page, which doesn't flag that row.
+        const checked = m.kind === 'illegible' && m.rowIndex != null && checkedRows.has(m.rowIndex);
+        return {
+          company_id: companyId,
+          upload_id: uploadId,
+          item_code: m.itemCode,
+          row_index: m.rowIndex,
+          kind: m.kind,
+          source: 'reader',
+          reason: m.reason ?? null,
+          created_by: 'reader',
+          ...(checked ? {status: 'cleared', cleared_by: COOP_CHECKED_BY, cleared_at: new Date().toISOString()} : {}),
+        };
+      }),
+    );
   if (ins.error) throw new Error(`review_marks reader write failed: ${ins.error.message}`);
   return marks.length;
 }
@@ -222,7 +243,8 @@ export async function syncReaderMarks(companyId: string, uploadId: string, page:
       .eq('id', uploadId)
       .maybeSingle();
     const pageMark = cls.error ? null : pageCheckMarkFor(cls.data as Parameters<typeof pageCheckMarkFor>[0]);
-    await replaceReaderMarks(companyId, uploadId, [...readerMarksFor(page), ...(pageMark ? [pageMark] : [])]);
+    const checked = new Set(mathClearedRows({rows: page.rows, bands: cleanBands(page.bands)}, LOW_BELOW));
+    await replaceReaderMarks(companyId, uploadId, [...readerMarksFor(page), ...(pageMark ? [pageMark] : [])], checked);
   } catch (e) {
     console.error('reader review flags skipped', uploadId, e instanceof Error ? e.message : e);
   }
