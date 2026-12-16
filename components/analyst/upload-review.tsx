@@ -14,7 +14,7 @@ import {titleName} from '@/src/goldline-ui';
 import {StoreCodeField} from '@/components/analyst/store-code-field';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {commitReview, setBandPriceAction, setBandPricesAction, setFormTotalAction} from '@/app/uploads/actions';
-import {answeredBandRows, bandFlagRows, cleanBands, withPickedPrices} from '@/src/band-prices';
+import {answeredBandRows, bandFlagRows, cleanBands, mathClearedRows, withPickedPrices} from '@/src/band-prices';
 import {reopenedNote, reviewedRows} from '@/src/goldline-reopen';
 import {scanPageLabel} from '@/src/upload-batch';
 import {ReopenPageDialog} from '@/components/analyst/reopen-page-dialog';
@@ -31,6 +31,9 @@ import {closestBas} from '@/src/goldline-ba';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
 import {showScanFiled} from '@/components/analyst/scan-filed';
+import {useChainPriceToast} from '@/components/analyst/chain-price-toast';
+import {ReadyStrip} from '@/components/analyst/ready-strip';
+import {pageReadiness, type ReadyCheck} from '@/src/review-readiness';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
@@ -358,10 +361,18 @@ export function UploadReview({
   // Plus one row per band whose paper points at another price than the printed one (QA Nov 25),
   // answered or not: a picked band stays in Needs review, resolved, so the page's flags stay in
   // view (owner QA, Nov 30). It used to drop out once the pick reloaded the page.
+  // A low-confidence row that adds up and whose band's paper total matches is checked by Coop, not flagged
+  // (Justin, Dec 14; owner Dec 16: row AND group). Same rule as the server's flaggedRowIndexes. A reader note still
+  // flags it.
+  const cleared = useMemo(() => {
+    const set = new Set(mathClearedRows({rows: head?.rows, bands: cleanBands(head?.bands)}, LOW));
+    return [...set].filter((i) => rowNotes[i] == null);
+  }, [head, rowNotes]);
   const flagged = useMemo(() => {
     const band = new Set(bandFlagRows(cleanBands(head?.bands), {answered: true}));
-    return (head?.rows ?? []).map((r, i) => ({c: rowConfidence(r.confidence), i, os: Boolean(r.oos?.check)})).filter((x) => x.c < LOW || x.os || rowNotes[x.i] != null || band.has(x.i)).map((x) => x.i);
-  }, [head, rowNotes]);
+    const ok = new Set(cleared);
+    return (head?.rows ?? []).map((r, i) => ({c: rowConfidence(r.confidence), i, os: Boolean(r.oos?.check)})).filter((x) => (x.c < LOW && !ok.has(x.i)) || x.os || rowNotes[x.i] != null || band.has(x.i)).map((x) => x.i);
+  }, [head, rowNotes, cleared]);
   // The band price picks for this form; the totals value a picked band at its picked price.
   const [bands, setBands] = useState(() => cleanBands(head?.bands));
   const catalog = useMemo(() => withPickedPrices(baseCatalog, bands), [baseCatalog, bands]);
@@ -369,11 +380,14 @@ export function UploadReview({
   const answerBand = (i: number | null | undefined) => {
     if (i != null && rowConfidence(rows[i]?.confidence) >= LOW && !rows[i]?.oos?.check && rowNotes[i] == null) resolve(i);
   };
+  // A pick also answers the same band on every open form of the chain (p21): say so, with Undo.
+  const chainToast = useChainPriceToast(company);
   async function pickBandPrice(group: string, price: number | null): Promise<string | null> {
     const res = await setBandPriceAction({company, uploadId: upload.id, group, price});
     if (!res.ok) return res.error;
     setBands(res.bands);
     if (price != null) answerBand(res.bands.find((x) => x.group === group)?.first_index);
+    chainToast.announce(res.chain);
     return null;
   }
   async function pickBandPrices(picks: Array<{group: string; price: number}>): Promise<string | null> {
@@ -381,6 +395,7 @@ export function UploadReview({
     if (!res.ok) return res.error;
     setBands(res.bands);
     for (const p of picks) answerBand(res.bands.find((x) => x.group === p.group)?.first_index);
+    chainToast.announce(res.chain);
     return null;
   }
   // Rows a reviewer already committed before a reopen start answered. A committed page had every
@@ -479,7 +494,9 @@ export function UploadReview({
   // The total written on the form (Nov 29): saved with the page, so it survives a reload and a
   // commit, and can be filled in on a committed page. It's a check on Coop's ending value only.
   const savedFormTotal = head?.form_total ?? null;
-  const [formTotal, setFormTotal] = useState(() => (savedFormTotal != null ? savedFormTotal.toLocaleString('en-US') : ''));
+  // Coop's own reading of the TOTAL box (Dec 16) fills the field until someone types one; a typed total wins.
+  const readTotal = head?.paper_total ?? null;
+  const [formTotal, setFormTotal] = useState(() => (savedFormTotal != null ? savedFormTotal.toLocaleString('en-US') : readTotal != null ? readTotal.toLocaleString('en-US') : ''));
   const [totalSaved, setTotalSaved] = useState<number | null>(savedFormTotal);
   const [totalState, setTotalState] = useState<{kind: 'idle' | 'saving' | 'saved'} | {kind: 'error'; text: string}>({kind: 'idle'});
   async function saveFormTotal(): Promise<void> {
@@ -500,6 +517,38 @@ export function UploadReview({
   const docConfidence = extraction?.docConfidence ?? null;
   const open = unresolvedFlags(flagged, resolved);
   const totals = useMemo(() => pageTotal(rows, catalog), [rows, catalog]);
+  // Ready (Dec 16): every row adds up, every group total and the page TOTAL match, nothing open. Then the main button
+  // says Approve. It never blocks a commit on its own; the open flags still do.
+  const readiness = useMemo(
+    () =>
+      pageReadiness({
+        rows,
+        bands,
+        openFlags: open,
+        answered: resolved,
+        storeCode,
+        periodStart,
+        periodEnd,
+        consultant: ba,
+        paperTotal: parseWrittenTotal(formTotal),
+        coopTotal: totals.total,
+      }),
+    [rows, bands, open, resolved, storeCode, periodStart, periodEnd, ba, formTotal, totals.total],
+  );
+  function showCheck(c: ReadyCheck) {
+    if (c.key === 'total') {
+      const el = document.getElementById('form-total');
+      el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      el?.focus({preventScroll: true});
+      return;
+    }
+    if (c.row != null) {
+      if (!flagged.includes(c.row)) setView('all');
+      goToFlag(c.row);
+      return;
+    }
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
   // Rows the position request missed still get a (dashed) pointer, placed between their neighbours.
   const boxEstimates = useMemo(() => estimateRowBoxes(head?.rows ?? [], (c) => catalog[c]?.productLine, (c) => productNames[c]), [head, catalog, productNames]);
   const totalBox = useMemo(() => totalBoxEstimate((head?.rows ?? []).map((r, i) => r.box ?? boxEstimates[i] ?? null)), [head, boxEstimates]);
@@ -688,7 +737,21 @@ export function UploadReview({
       ) : (
         <CheckCircle2 className="size-4" />
       )}
-      {committedNow ? 'Committed' : busy ? 'Committing…' : nav ? (nav.nextHref ? 'Commit and go to next page' : 'Commit this page') : 'Confirm & commit'}
+      {committedNow
+        ? 'Committed'
+        : busy
+          ? readiness.ready
+            ? 'Approving…'
+            : 'Committing…'
+          : readiness.ready
+            ? nav?.nextHref
+              ? 'Approve and go to next page'
+              : 'Approve page'
+            : nav
+              ? nav.nextHref
+                ? 'Commit and go to next page'
+                : 'Commit this page'
+              : 'Confirm & commit'}
     </Button>
   );
 
@@ -1288,6 +1351,9 @@ export function UploadReview({
                           <span className="text-destructive" title={totalState.text}>
                             Not saved
                           </span>
+                        ) : totalSaved == null && readTotal != null && parseWrittenTotal(formTotal) === readTotal ? (
+                          // Coop's own reading of the TOTAL box (Dec 16): change it if it's wrong.
+                          <span className="whitespace-nowrap text-muted-foreground">Read by Coop</span>
                         ) : null}
                       </span>
                     </div>
@@ -1410,6 +1476,7 @@ export function UploadReview({
             rowNames={rowNames}
             catalog={catalog}
             flagged={flagged}
+            cleared={cleared}
             rowNotes={rowNotes}
             bands={bands}
             onBandPrice={pickBandPrice}
@@ -1438,7 +1505,7 @@ export function UploadReview({
           {!committed && canEdit && (
             <FloatingCommitBar target={commitBarRef}>
               <span className="px-1 text-xs tabular-nums" style={open.length ? {color: toneText('var(--status-warn)')} : {color: toneText('var(--status-good)')}}>
-                {open.length ? `${open.length} flagged ${open.length === 1 ? 'row' : 'rows'} to resolve` : flagged.length ? 'All flags resolved' : 'Ready to commit'}
+                {open.length ? `${open.length} flagged ${open.length === 1 ? 'row' : 'rows'} to resolve` : readiness.ready ? 'Ready: every check passed' : flagged.length ? 'All flags resolved' : 'No flags left'}
               </span>
               {open.length > 0 && (
                 <Button variant="outline" size="sm" onClick={() => goToFlag(open[0])}>
@@ -1448,6 +1515,7 @@ export function UploadReview({
               {commitButton}
             </FloatingCommitBar>
           )}
+          {!committed && canEdit && <ReadyStrip readiness={readiness} onShow={showCheck} />}
           {!committed && canEdit && (
             <div ref={commitBarRef} className="flex flex-wrap items-center gap-3">
               {commitButton}
@@ -1472,6 +1540,7 @@ export function UploadReview({
       </div>
 
       {guard.dialog}
+      {chainToast.stack}
 
       {/* Enlarged scan — full-screen lightbox. Escape / click backdrop / × to close. */}
       {scanUrl && lightboxOpen && createPortal(

@@ -147,10 +147,18 @@ export type ExtractedPage = {
   /** The total the BA wrote in the form's TOTAL box, as the reviewer typed it (Nov 29). A check on
    *  Coop's own ending value (counts × price), never a replacement for it. Kept across a re-read. */
   form_total?: number | null;
+  /** The TOTAL box at the bottom of the page as the READER read it (Dec 16): Coop's own reading of the paper's page
+   *  total, so a page can be checked without anyone typing it. The reviewer's form_total wins when both exist. */
+  paper_total?: number | null;
   /** The page's FIRST read, kept by a reopen before it restores the committed values (Nov 29), so
    *  review corrections always compare against what the reader saw. Absent until a reopen. */
   read_original?: {rows: ExtractedRow[]; store_code: string | null; period_start: string | null; period_end: string | null; consultant: string | null} | null;
 };
+
+/** The reader's page TOTAL, kept only when it is a believable peso amount (Dec 16). */
+export function paperTotalOf(v: unknown): {paper_total: number} | Record<string, never> {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 1e8 ? {paper_total: Math.round(v * 100) / 100} : {};
+}
 
 /** A reopened page's last commit and the reopen itself (src/goldline-reopen.ts). */
 export type ReopenRecord = {
@@ -603,6 +611,7 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
     return {
       ...(bands.length ? {bands} : {}),
       ...(headersOver.length ? {headers_written_over: headersOver} : {}),
+      ...paperTotalOf((p as {page_total?: unknown}).page_total),
       legacy_layout: layout,
       store_code: typeof p.store_code === 'string' ? p.store_code : '',
       store_name: p.store_name ?? undefined,
@@ -624,8 +633,10 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
   const headersOver = cleanHeaders((parsed as {headers_written_over?: unknown}).headers_written_over);
   // store_code is header-only (page 1); normalize a missing/null one to '' so the
   // rest of the pipeline (and the reviewer's editable field) has a string.
+  const {page_total: pageTotal, ...read} = parsed as typeof parsed & {page_total?: unknown};
   return {
-    ...parsed,
+    ...read,
+    ...paperTotalOf(pageTotal),
     headers_written_over: headersOver.length ? headersOver : undefined,
     store_code: typeof parsed.store_code === 'string' ? parsed.store_code : '',
     reader: {profile: Boolean(profile?.reference || profile?.notes), reference_upload_id: profile?.reference?.uploadId ?? null, notes: Boolean(profile?.notes)},
