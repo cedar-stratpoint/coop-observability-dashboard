@@ -165,12 +165,68 @@ export function answeredBandRows(
     });
 }
 
+type MathRow = {
+  item_code?: string | null;
+  confidence?: unknown;
+  oos?: {check?: boolean} | null;
+  stockroom?: number | null;
+  drawer?: number | null;
+  selling_area?: number | null;
+  ending_on_hand?: number | null;
+};
+type MathPage = {rows?: ReadonlyArray<MathRow> | null; bands?: readonly PaperBand[] | null} | null | undefined;
+
+/** The row adds up as read: Stockroom + Drawer + Selling area = Ending. Delivery is not part of it (637 of 659
+ *  committed rows with a delivery, Dec 16). A row with no location counts (the Legacy deducted model) can't be
+ *  checked this way, so it never adds up here. */
+export function rowAddsUp(r: MathRow | null | undefined): boolean {
+  if (!r) return false;
+  const e = num(r.ending_on_hand);
+  const parts = [num(r.stockroom), num(r.drawer), num(r.selling_area)];
+  if (e == null || parts.every((p) => p == null)) return false;
+  return parts.reduce<number>((a, p) => a + (p ?? 0), 0) === e;
+}
+
+/** The band's paper total = its pieces × a price it can be valued at (picked, printed or the paper's own), to ₱1.
+ *  Pieces are summed from the rows as they are now. Null when it can't be told: no paper total, or one of its codes
+ *  also sits in another band on the page (accessories share codes, so the pieces would be double counted). */
+export function bandTotalMatches(band: PaperBand, rows: ReadonlyArray<MathRow>, bands: readonly PaperBand[]): boolean | null {
+  if (band.amount == null || !(band.amount > 0)) return null;
+  const codes = new Set(band.codes);
+  if (bands.some((b) => b !== band && b.codes.some((c) => codes.has(c)))) return null;
+  const pieces = rows.reduce((a, r) => a + (r.item_code && codes.has(r.item_code) ? (num(r.ending_on_hand) ?? 0) : 0), 0);
+  const prices = [band.use_price, band.printed_price, band.offer_price].filter((p): p is number => num(p) != null && (p as number) > 0);
+  return prices.some((p) => Math.abs((band.amount as number) - pieces * p) <= 1);
+}
+
+/**
+ * Low-confidence rows Coop has checked itself (Justin, Dec 14: "if the computation is right, I don't want to check
+ * it"): the row adds up AND its band's paper total matches (owner, Dec 16: both, not the row alone). On past
+ * commits this got the Ending wrong on 6 of 130 rows (4.6%) against 7 of 81 (8.6%) for the row alone. A row with an
+ * O/S mark or an open band price is never cleared here; the band's own flag stays where it is.
+ */
+export function mathClearedRows(page: MathPage, below: number): number[] {
+  const rows = page?.rows ?? [];
+  const bands = page?.bands ?? [];
+  const bandRows = new Set(bandFlagRows(bands, {answered: true}));
+  const out: number[] = [];
+  rows.forEach((r, i) => {
+    const c = typeof r.confidence === 'number' && Number.isFinite(r.confidence) ? r.confidence : 1;
+    if (c >= below || r.oos?.check || bandRows.has(i) || !r.item_code || !rowAddsUp(r)) return;
+    const band = bands.find((b) => b.codes.includes(r.item_code as string));
+    if (band && bandTotalMatches(band, rows, bands) === true) out.push(i);
+  });
+  return out;
+}
+
 /** A page's rows that need review: low confidence, O/S rows that want a look, plus one row per
- *  open band flag (or every band flag with `answered`, for the review's list). Sorted. */
+ *  open band flag (or every band flag with `answered`, for the review's list). Sorted. A low-confidence row Coop
+ *  checked itself (`mathClearedRows`) is not a flag; `readerOnly` counts it anyway (the read logs keep the reader's
+ *  own count, for the OCR audits). */
 export function flaggedRowIndexes(
-  page: {rows?: ReadonlyArray<{confidence?: unknown; oos?: {check?: boolean} | null}> | null; bands?: readonly PaperBand[] | null} | null | undefined,
+  page: MathPage,
   below: number,
-  opts: {answered?: boolean} = {},
+  opts: {answered?: boolean; readerOnly?: boolean} = {},
 ): number[] {
   const set = new Set<number>();
   (page?.rows ?? []).forEach((r, i) => {
@@ -178,6 +234,7 @@ export function flaggedRowIndexes(
     // Low confidence, or "O/S" that wants a look (O/S only, or O/S and a number in one cell).
     if (c < below || r.oos?.check) set.add(i);
   });
+  if (!opts.readerOnly) for (const i of mathClearedRows(page, below)) set.delete(i);
   for (const i of bandFlagRows(page?.bands, opts)) if (i < (page?.rows?.length ?? 0)) set.add(i);
   return [...set].sort((a, b) => a - b);
 }

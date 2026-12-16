@@ -22,7 +22,7 @@ import {uploadSource} from '@/src/goldline-upload-groups';
 import {LOW_BELOW, rowConfidence, toneText} from '@/src/review-confidence';
 import {fmtTriagePeriod} from '@/src/goldline-triage-format';
 import {stepFlag, unresolvedFlags, type CatalogLite} from '@/src/review-workbench';
-import {answeredBandRows, cleanBands, flaggedRowIndexes, withPickedPrices, type PaperBand} from '@/src/band-prices';
+import {answeredBandRows, cleanBands, flaggedRowIndexes, mathClearedRows, withPickedPrices, type PaperBand} from '@/src/band-prices';
 import {draftKey, packPage, parseDraft, unpackPage, type Draft} from '@/src/review-draft';
 import {DocumentConfidence} from '@/components/analyst/document-confidence';
 import {reviewRowEl, ReviewRows, type ColKey, type ReviewView} from '@/components/analyst/review-rows';
@@ -740,6 +740,7 @@ export function BatchReview({
                   rowNames={cur.rowNames}
                   catalog={curCatalog}
                   flagged={curFlags}
+                  cleared={cur.extraction?.data ? mathClearedRows(cur.extraction.data, LOW_BELOW) : undefined}
                   bands={curBands}
                   onBandPrice={pickBandPrice}
                   onBandPrices={pickBandPrices}

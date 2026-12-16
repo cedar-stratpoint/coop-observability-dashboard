@@ -103,7 +103,7 @@ export async function runInventoryRead(args: {
       const page = copied?.rows as ExtractedPage | undefined;
       if (copied && page && !outOfScopeStores(storeScope, [page.store_code]).length) {
         await setUploadStatus(uploadId, 'needs_review', {pageCount: copied.page});
-        const flagged = flaggedRowIndexes(page, 0.6).length;
+        const flagged = flaggedRowIndexes(page, 0.6, {readerOnly: true}).length;
         await logReadEvent({...rec, page: copied.page, formVersion: copied.formVersion ?? undefined, status: 'needs_review', stage: 'reused', rowCount: page.rows.length, docConfidence: copied.docConfidence ?? undefined, flagged, detail: {reusedFrom: copied.fromId, readerSig}, usage: readUsageSnapshot()});
         return {
           http: 200,
@@ -113,7 +113,7 @@ export async function runInventoryRead(args: {
             page: copied.page,
             rows: page.rows.length,
             docConfidence: copied.docConfidence,
-            flagged,
+            flagged: flaggedRowIndexes(page, 0.6).length,
             formVersion: copied.formVersion,
             rotated: copied.orientation === 180,
             reused: true,
@@ -396,7 +396,7 @@ export async function runInventoryRead(args: {
       stage: 'read',
       rowCount: extracted.rows.length,
       docConfidence: avgConfidence(extracted),
-      flagged: flaggedRowIndexes(extracted, 0.6).length,
+      flagged: flaggedRowIndexes(extracted, 0.6, {readerOnly: true}).length,
       offManifest: extracted.rows.filter((r) => r.off_manifest).length,
       usage: readUsageSnapshot(),
     });
