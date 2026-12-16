@@ -10,10 +10,10 @@
 #
 # Setup (GitLab project, Settings > CI/CD > Variables): COOP_VERCEL_TOKEN (masked, protected),
 # VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
-# branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
+# branches so the protected token reaches them. Jobs need a runner with the tag "lance-macbook-stratty". Re-run a missed deploy with Build > Pipelines > Run pipeline.
 #
 # Both jobs deploy prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output, so Vercel bills no
-# build time. Both run on any runner tagged coop; on a macOS arm64 shell runner image: is ignored and
+# build time. Both run on Lance's MacBook (see the jobs below); on a macOS arm64 shell runner image: is ignored and
 # scripts/ci/add-linux-natives.mjs detects the host and makes the output linux x64 (it also handles linux arm64 Docker).
 # VERCEL_ENV is the environment vercel pull reads (pull has no --prod); DEPLOY_ARGS is the build and deploy target.
 
@@ -28,8 +28,8 @@ stages:
   stage: deploy
   image: node:24
   tags:
-    - coop # runs only on runners tagged coop
-  resource_group: vercel-$CI_COMMIT_BRANCH # one deploy per branch at a time; newer pushes wait
+    - lance-macbook-stratty # Lance MacBook M4 only (see deploy:staging)
+  resource_group: coop-deploy-$CI_COMMIT_BRANCH # one deploy per branch at a time; newer pushes wait
   timeout: 30 minutes
   variables:
     GIT_DEPTH: '20'
@@ -104,9 +104,11 @@ stages:
 
 deploy:staging:
   extends: .vercel_deploy
-  # Runs on any runner tagged coop (Lance MacBook M4, Rick's M4, Dave M5); owner decision 2026-12-04.
+  # Runs on Lance's MacBook only (owner, 2026-12-16: the v1.51.0 deploy landed on Dave's Mac while Dave was on leave,
+  # stalled when it slept and held the deploy slot). To share deploys again, use the tag coop here and in
+  # .vercel_deploy and deploy:production (Lance MacBook M4, Rick's M4 and Dave M5 all carry it).
   tags:
-    - coop
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
@@ -126,9 +128,9 @@ deploy:staging:
 
 deploy:production:
   extends: .vercel_deploy
-  # Same coop runners as staging.
+  # Same runner as staging.
   tags:
-    - coop
+    - lance-macbook-stratty
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   variables:
