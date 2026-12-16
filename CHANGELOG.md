@@ -8,6 +8,35 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Approve when the math works, one price per chain, SKU matching catch-up (Dec 16)
+
+From Syl's Dec 14 session with Justin (Taska 7430783d), items 1 to 3. Plan:
+`knowledge/tasks/2026-12-16-approve-math-chain-price-sku-match.md`. Owner: "Let's only do this until staging"
+(Staging holds Prod's data since Dec 15).
+
+- **Rows that add up aren't flags.** A low-confidence row that adds up (Stockroom + Drawer + Selling area = Ending;
+  Delivery isn't part of it: 637 of 659 committed rows with a delivery) AND whose group's paper total matches pieces x
+  price to the peso is checked by Coop. Owner chose both, not the row alone: on past commits that rule got the Ending
+  wrong on 6 of 130 rows (4.6%) vs 7 of 81 (8.6%). On the 37 waiting pages it clears 51 of 114 flags. One rule
+  (`mathClearedRows` in `flaggedRowIndexes`) for the review page, scan board, Per file review and server progress;
+  the read logs keep the reader's own count for the OCR audits. Cleared rows wear an "Adds up" chip (sum on hover);
+  their reader "can't read" marks are saved handled so Flags and the drawer agree.
+- **Page Ready + Approve.** Four checks above the commit bar (rows add up, group totals match, paper TOTAL matches,
+  nothing open); a miss says what and jumps to it. When all pass the button says "Approve page". Commit all is
+  unchanged (it can't turn ready with a group off). Scan-wide "approve all ready" is a follow-up: pages 2 to 5 only get
+  their store as the reviewer steps through.
+- **The reader reads the page TOTAL** (all three paths), same request, no extra cost. The Paper TOTAL field starts
+  from it ("Read by Coop"); a typed total wins; the committed-page total check uses either.
+- **One band price per chain** (p21 `chain_band_prices`, on Nichido Staging). Picking a band's price (the paper's or
+  the printed one) answers the same band on every open form of that store's chain and is remembered for new scans until
+  the paper shows a different price; never across chains, never over a hand pick, never on a committed form. Toast
+  with Undo. 65 open price flags sit in 13 product groups.
+- **SKU matching.** The Tattoo Effect Eyeliner Pen wasn't a spelling miss: its product joined the catalog after the
+  matcher last ran (it only runs on a Watsons upload or a turned-down suggestion). One-letter typo tolerance (dry run:
+  changes nothing today), a dry-run script, and a logged catch-up run (`scripts/nichido/relink-catch-up.ts`): 19 links
+  on Nichido Staging (logs 32 to 50, Undo-able), incl. 39003347 -> 24HRTEEP. Not run on prod. Note: on prod the next
+  Watsons upload or turned-down suggestion would make the same 19 links, unlogged.
+
 ## Unreleased — Ended events send leftovers back to the Office at 6:00 AM, with a trail (Dec 15)
 
 Owner: "make done event stocks automatically move back to Office. Then let's add a trail for this so we know when
