@@ -13,6 +13,8 @@ import {FileTypeBadge} from '@/components/analyst/file-type-badge';
 import {LEAVE_MS, leaveRow, reducedMotion} from '@/components/analyst/leaving';
 import {planServerScans} from '@/components/analyst/server-scan-plan';
 import {VersionPill} from '@/components/analyst/version-pill';
+import {SalesFiledPanel} from '@/components/analyst/sales-filed';
+import {salesFiled} from '@/src/upload-landed';
 import {VERSION_COLOR, VERSION_LABEL} from '@/src/goldline-triage-format';
 import type {FormVersion} from '@/src/goldline-extract';
 import {UploadIllustration} from '@/components/analyst/upload-illustration';
@@ -62,12 +64,22 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, [running]);
+  // The end of a sales upload is a moment of its own (Dec 16, peak-end), but only for someone who watched it
+  // finish; coming back to a finished one shows the same card, still.
+  const watched = useRef(false);
+  if (running) watched.current = true;
 
   if (!q) return null;
   const disabled = !canEdit || !configured;
   const s = summarize(q.items, now);
   const busy = s.running + s.waiting > 0;
   const hasItems = q.items.length > 0;
+  // Sales files carry their own store list, so none of the store-form chrome below applies to them.
+  const salesOnly = hasItems && !q.serverMode && q.items.every((i) => i.kind !== 'pdf');
+  const needsPeriod = !salesOnly || q.items.some((i) => i.kind === 'csv');
+  const filed = salesOnly ? salesFiled(q.items) : null;
+  const filedAt = Math.max(0, ...q.items.map((i) => i.finishedAt ?? 0));
+  const shownItems = filed ? q.items.filter((i) => i.state === 'failed') : q.items;
   // Server-driven path (P2): the whole scan is uploaded once and read server-side. While the
   // PDF is uploading / being split (before the first page rows arrive) show a dedicated
   // status; once rows arrive they render in the normal list, polled live.
@@ -119,6 +131,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
     if (inputRef.current) inputRef.current.value = '';
   };
   const confirmPending = () => {
+    if (filed) q.reset(); // a new drop starts its own count
     if (pending.length) void q.addFiles(pending);
     setPending([]);
   };
@@ -156,11 +169,11 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
         />
 
         {/* Idle, the drop zone speaks for itself (Dec 9): no heading or ⓘ over it. */}
-        {(serverUploading || hasItems) && (
+        {(serverUploading || hasItems) && !filed && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
             <h2 className="flex items-center gap-2 font-heading text-base font-semibold">
-              <span>{serverUploading ? ((q.serverRun?.length ?? 1) > 1 ? `Uploading ${q.serverRun!.length} scans` : 'Uploading scan') : !hasItems ? 'Add files' : (q.serverRun?.length ?? 1) > 1 ? `${q.serverRun!.length} scans` : q.forms ? `${q.forms.filter((f) => !f.unsorted).length} forms in this scan` : manyForms ? 'Several forms in this scan' : 'This store’s form'}</span>
+              <span>{serverUploading ? ((q.serverRun?.length ?? 1) > 1 ? `Uploading ${q.serverRun!.length} scans` : 'Uploading scan') : !hasItems ? 'Add files' : (q.serverRun?.length ?? 1) > 1 ? `${q.serverRun!.length} scans` : q.forms ? `${q.forms.filter((f) => !f.unsorted).length} forms in this scan` : manyForms ? 'Several forms in this scan' : salesOnly ? (busy ? `Adding ${s.total === 1 ? 'your sales file' : `${s.total} sales files`}` : 'Sales files') : 'This store’s form'}</span>
             </h2>
             <p className="text-xs text-muted-foreground empty:hidden">
               {serverUploading ? (
@@ -173,6 +186,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                     : 'Uploaded. Reading starts in a moment…'
               ) : hasItems ? (
                 busy ? (
+                  salesOnly ? `${s.done} of ${s.total} saved${left ? ` · ${left}` : ''}. You can keep working; progress follows you.` :
                   `${sb?.part && sb.part.total > 1 ? `Scan ${sb.part.index} of ${sb.part.total}: reading` : 'Reading'} ${s.done} of ${s.total} done${left ? ` · ${left}` : ''}. You can keep working; progress follows you.`
                 ) : (
                   // Colour-coded so the split reads on first glance: green for what came
@@ -183,7 +197,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                       className="font-medium tabular-nums"
                       style={{color: s.done > 0 ? 'color-mix(in oklab, var(--status-good) 72%, var(--foreground))' : undefined}}
                     >
-                      {s.done} of {s.total} read
+                      {s.done} of {s.total} {salesOnly ? 'saved' : 'read'}
                     </span>
                     {s.setAside > 0 && (
                       <>
@@ -317,6 +331,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
           </div>
         ) : (
           <>
+            {filed && <SalesFiledPanel key={filedAt} s={filed} celebrate={watched.current} onMore={q.reset} />}
             {busy && (
               <div
                 role="progressbar"
@@ -330,12 +345,12 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
               </div>
             )}
 
-            {manyForms ? (
+            {filed ? null : manyForms ? (
               <FormsPanel forms={q.forms} splitting={q.splitting} busy={busy} stores={stores} />
             ) : (
             <>
-            {/* Store + period, once for every page. */}
-            <fieldset className="flex flex-col gap-2 rounded-xl border border-border p-3.5" disabled={disabled}>
+            {/* Store + period, once for every page. A Watsons month carries both, so it never asks. */}
+            {needsPeriod && <fieldset className="flex flex-col gap-2 rounded-xl border border-border p-3.5" disabled={disabled}>
               <legend className="px-1 text-xs font-medium">
                 Store and period <span className="font-normal text-muted-foreground">· applies to every page</span>
               </legend>
@@ -367,7 +382,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
               {!q.batch.storeCode && !q.batch.periodStart && pdfItems.length > 0 && !coverage.have.includes(1) && (
                 <p className="text-[11px] text-muted-foreground">Page 1 prints the store and period; if it&apos;s not in this batch, enter them here.</p>
               )}
-            </fieldset>
+            </fieldset>}
 
             {/* Form pages coverage — single-form batches only (a multi-store scan has ~50 forms,
                 where a whole-batch 1-to-5 tally is meaningless; the forms board covers those). */}
@@ -413,17 +428,22 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                 ))}
               </ul>
             )}
-            <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border" aria-label="Files in this batch">
-              {groupQueueItems(q.items, now).map((g) =>
+            {filed && shownItems.length > 0 && (
+              <p className="text-sm font-medium" style={{color: 'var(--status-crit)'}}>
+                {shownItems.length} {shownItems.length === 1 ? 'file' : 'files'} didn’t go through
+              </p>
+            )}
+            {shownItems.length > 0 && <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border" aria-label="Files in this batch">
+              {groupQueueItems(shownItems, now).map((g) =>
                 g.isSplit ? (
                   <GroupRow key={g.key} g={g} batchId={manyForms ? null : (q.batch.id ?? null)} now={now} api={q} serverMode={serverMode} />
                 ) : (
                   <FileRow key={g.items[0].id} i={g.items[0]} batchId={manyForms ? null : (q.batch.id ?? null)} now={now} serverMode={serverMode} onRetry={() => q.retry(g.items[0].id)} onCancel={() => q.cancel(g.items[0].id)} onRemove={() => q.remove(g.items[0].id)} />
                 ),
               )}
-            </ul>
+            </ul>}
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {!filed && <div className="flex flex-wrap items-center justify-between gap-2">
               <Button variant="outline" size="sm" disabled={disabled || q.preparing} onClick={() => inputRef.current?.click()}>
                 {q.preparing ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
                 {q.preparing ? 'Preparing pages…' : 'Add more files'}
@@ -437,7 +457,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                   Review &amp; commit {s.readyForReview} {s.readyForReview === 1 ? 'page' : 'pages'} <ArrowRight className="size-3.5" />
                 </Link>
               )}
-            </div>
+            </div>}
           </>
         )}
 
@@ -500,7 +520,7 @@ export function BatchUploader({canEdit, configured, stores}: {canEdit: boolean; 
                         </div>
                       </div>
                       <AlertDialog.Description className="text-sm text-muted-foreground">
-                        This starts reading {pending.length === 1 ? 'it' : 'them'} now.{' '}
+                        {pending.every((f) => !f.name.toLowerCase().endsWith('.pdf')) ? `This saves ${pending.length === 1 ? 'it' : 'them'} into Sales now. ` : `This starts reading ${pending.length === 1 ? 'it' : 'them'} now. `}
                         {pending.length > 1 && planServerScans(pending, q.serverUpload, q.uploadName).kind === 'server'
                           ? 'Each PDF is uploaded as its own scan, one after another, and read on the server. Keep this page open until the last one has uploaded. '
                           : pending.some((f) => f.name.toLowerCase().endsWith('.pdf'))
