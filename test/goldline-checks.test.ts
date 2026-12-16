@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {allowedGap, baScores, baTags, categoryOf, monthlyChecks, rowFindings, rowMathOff, tagFor, type CountRow} from '../src/goldline-checks';
+import {allowedGap, baScores, baTags, categoryOf, closesMonth, halfMonthStops, monthlyChecks, rowFindings, rowMathOff, tagFor, type CountRow} from '../src/goldline-checks';
 
 const row = (p: Partial<CountRow> & Pick<CountRow, 'period_start' | 'period_end'>): CountRow => ({
   store_code: '1', item_code: 'LIPT01', stockroom: null, drawer: null, selling_area: null, delivery: null,
@@ -125,6 +125,25 @@ describe('monthlyChecks', () => {
     const {months, findings} = monthlyChecks({...base, salesMonths: new Set(['2|2026-10']), posSold: () => undefined});
     expect(months.find((m) => m.month === '2026-10')?.state).toBe('waiting_sales');
     expect(findings).toEqual([]);
+  });
+  it('half a month of forms is never compared with a whole month of sales (Dec 16: 77 flags at stores 473 and 5300)', () => {
+    const {months, findings} = monthlyChecks({...base, counts: counts.slice(0, 2), posSold: () => 70});
+    expect(months.find((m) => m.month === '2026-10')).toMatchObject({state: 'waiting_count', formSold: null, gap: null});
+    expect(findings).toEqual([]);
+    // The second half comes in: the month is judged as usual.
+    expect(monthlyChecks({...base, posSold: () => 70}).findings).toHaveLength(1);
+  });
+  it('an opening count from mid-month makes the month wait too', () => {
+    const c = [row({period_start: '2026-09-01', period_end: '2026-09-15', stockroom: 100}), ...counts.slice(1)];
+    expect(monthlyChecks({...base, counts: c, posSold: () => 70}).months.find((m) => m.month === '2026-10')?.state).toBe('waiting_count');
+  });
+  it('a form written one day short still closes its month', () => {
+    expect([closesMonth('2026-10-31', '2026-10'), closesMonth('2026-10-30', '2026-10'), closesMonth('2026-10-29', '2026-10'), closesMonth('2026-10-15', '2026-10'), closesMonth('2026-02-28', '2026-02')]).toEqual([true, true, false, false, true]);
+  });
+  it('withdraws the sales flags of a half-counted month, and nothing else', () => {
+    const {months} = monthlyChecks({...base, counts: counts.slice(0, 2), posSold: () => 70});
+    const f = (id: string, kind: string, item_code = 'LIPT01', period_end = '2026-10-31') => ({id, kind, store_code: '1', item_code, period_end});
+    expect(halfMonthStops([f('a', 'sales_gap'), f('b', 'zero_or_below'), f('c', 'sales_gap', 'OTHER'), f('d', 'sales_gap', 'LIPT01', '2026-09-30')], months)).toEqual(['a']);
   });
   it('POS sold more than the counts show is padding', () => {
     const {findings} = monthlyChecks({...base, posSold: () => 100});

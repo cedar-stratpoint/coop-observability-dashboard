@@ -172,7 +172,7 @@ describe('kindMeta and lineMeta', () => {
     expect(lineMeta(line({uploadStatus: 'committed'}))).toMatchObject({tone: 'good', todo: 'Page committed'});
     expect(lineMeta(line({kind: 'price', open: false, closedAs: 'cleared', uploadStatus: 'committed'}))).toMatchObject({tone: 'good', todo: 'Price picked'});
     expect(lineMeta(line({source: 'check', kind: 'zero_or_below', uploadStatus: 'committed'}))).toMatchObject({tone: 'good', todo: 'Page committed', cause: 'Padding'});
-    expect(lineMeta(line({source: 'check', kind: 'zero_or_below', open: false, closedAs: 'withdrawn'})).todo).toBe('Withdrawn by reopen');
+    expect(lineMeta(line({source: 'check', kind: 'zero_or_below', open: false, closedAs: 'withdrawn'})).todo).toBe('Withdrawn');
   });
   it('splits a sales gap by direction while it is to do', () => {
     const inReview = {source: 'check' as const, kind: 'sales_gap', uploadStatus: 'needs_review'};
