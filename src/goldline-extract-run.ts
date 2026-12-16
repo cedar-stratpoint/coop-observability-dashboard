@@ -31,6 +31,7 @@ import type {FormVersion} from './goldline-extract';
 import type {WriterProfile} from './goldline-writer-data';
 import {
   ANCHORED_EXTRACTION_SCHEMA,
+  isPageTotalName,
   ANCHORED_EXTRACTION_SCHEMA_P1,
   DELIVERY_LOCATOR_SCHEMA,
   buildAnchoredPrompt,
@@ -602,7 +603,10 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
     const {rows, layout} = legacyPageToCore(p.rows, page);
     const headersOver = cleanHeaders((p as {headers_written_over?: unknown}).headers_written_over);
     // Band totals (written per heading band) catch misreads that still add up within a row.
-    const totals = Array.isArray(p.family_totals) ? p.family_totals : [];
+    // The page TOTAL rides in family_totals as "TOTAL" (Dec 16); it is the page's, not a band's.
+    const allTotals = Array.isArray(p.family_totals) ? p.family_totals : [];
+    const pageTotalEntry = allTotals.find((f) => isPageTotalName(f?.family));
+    const totals = allTotals.filter((f) => !isPageTotalName(f?.family));
     const printed = printedPageItems('legacy', page);
     legacyBandCheck(rows, printed, totals);
     // Saved with the page: each band's paper total and written price, flagged when they point at
@@ -611,7 +615,7 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
     return {
       ...(bands.length ? {bands} : {}),
       ...(headersOver.length ? {headers_written_over: headersOver} : {}),
-      ...paperTotalOf((p as {page_total?: unknown}).page_total),
+      ...paperTotalOf(pageTotalEntry?.amount),
       legacy_layout: layout,
       store_code: typeof p.store_code === 'string' ? p.store_code : '',
       store_name: p.store_name ?? undefined,
@@ -633,10 +637,8 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
   const headersOver = cleanHeaders((parsed as {headers_written_over?: unknown}).headers_written_over);
   // store_code is header-only (page 1); normalize a missing/null one to '' so the
   // rest of the pipeline (and the reviewer's editable field) has a string.
-  const {page_total: pageTotal, ...read} = parsed as typeof parsed & {page_total?: unknown};
   return {
-    ...read,
-    ...paperTotalOf(pageTotal),
+    ...parsed,
     headers_written_over: headersOver.length ? headersOver : undefined,
     store_code: typeof parsed.store_code === 'string' ? parsed.store_code : '',
     reader: {profile: Boolean(profile?.reference || profile?.notes), reference_upload_id: profile?.reference?.uploadId ?? null, notes: Boolean(profile?.notes)},
