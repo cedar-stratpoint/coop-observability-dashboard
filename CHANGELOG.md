@@ -8,6 +8,21 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Half a month of forms is never judged against a whole month of sales; Restock's schedule works (Dec 16)
+
+Found reviewing the October and November Watsons upload on Staging; owner: "Proceed".
+
+- **Form vs. sales waits for the form that closes the month.** All 77 flags October's sales opened were at stores 473
+  and 5300, whose latest form ends Oct 15: two weeks of counts against a month of POS. 61 of them read as padding
+  against a BA. A month is now judged only when its last count and the opening count each stand at a month's end (one
+  day's slack, "Oct 1 to 30"); otherwise it shows as "waiting for the form that closes the month" and is judged by
+  itself once that form is in. On Staging's data this takes out those 77 and one older flag (store 854) and changes
+  nothing else. Flags already raised this way close as **Withdrawn** (doesn't count against the BA), not Resolved
+  (which does), with the reason under Cleared. Prod gets the same fix before October's sales are loaded there.
+- **Restock's suggestions on the 1st and 16th.** The job built its address by swapping the end of the pump's URL, but
+  that URL carries a query string, so it called read-page and got a 400: no suggestions for Dec 16 to 31. p22 keeps the
+  query and raises when it doesn't recognise the URL, so the cron log can't say "succeeded" again.
+
 ## Unreleased — A finished sales upload ends well, and its tile is there at once (Dec 16)
 
 Owner, after adding October and November Watsons sales: "these only showed once I refreshed the page… experience the
