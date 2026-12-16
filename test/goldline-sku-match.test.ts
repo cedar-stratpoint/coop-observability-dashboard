@@ -105,3 +105,20 @@ describe('matchSkus regressions (Oct 26 hand check)', () => {
     expect(matchSkus([s], [tsp]).find((x) => x.tier === 'high')).toBeUndefined();
   });
 });
+
+describe('one-letter typos (Dec 16)', () => {
+  it('oneEditApart: one letter added, dropped or changed', async () => {
+    const {oneEditApart} = await import('../src/goldline-sku-match');
+    expect(oneEditApart('EFECT', 'EFFECT')).toBe(true);
+    expect(oneEditApart('MINERALISED', 'MINERALIZED')).toBe(true);
+    expect(oneEditApart('EFFECT', 'EFFECT')).toBe(false);
+    expect(oneEditApart('EFCT', 'EFFECT')).toBe(false);
+  });
+  it('scores a typo on our side, never on short words or codes, and can be turned off', async () => {
+    const {abbreviates} = await import('../src/goldline-sku-match');
+    expect(abbreviates('EFFECT', 'EFECT')).toBe(0.75); // catalog misspelled: not a subsequence, still a match
+    expect(abbreviates('EFFECT', 'EFECT', {typo: false})).toBe(0);
+    expect(abbreviates('LP04', 'LP05')).toBe(0);
+    expect(abbreviates('PINK', 'PUNK')).toBe(0);
+  });
+});

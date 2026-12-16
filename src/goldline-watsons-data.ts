@@ -3,7 +3,7 @@ import {nichidoDb} from './nichido-client';
 import {fetchAllRows} from './pos-fetch-paginate';
 import {upsertSales} from './goldline-data';
 import {categoryFromSubclass, itemCodeFromName, type Category, type WatsonsWorkbook} from './goldline-pos-xlsx';
-import {matchSkus, type CatalogItem} from './goldline-sku-match';
+import {matchSkus, type CatalogItem, type ChainSkuStat, type MatchOpts, type SkuMatch} from './goldline-sku-match';
 import {getSalesRollup, readSalesRollup} from './goldline-ref-data';
 
 // Apply one month of Watsons POS Sales Data (P1 · F2, F4) to Goldline's Nichido tables.
@@ -187,13 +187,16 @@ export async function applyWatsonsMonth(
   };
 }
 
-/**
- * Match every Watsons SKU that has sales but no linked item. High-confidence pairs are
- * linked (products.sku_code, sku_linked_by 'match'); medium and low ones are saved on
- * chain_skus as suggestions. Pairs an admin turned down are never offered again.
- * Safe to run any time; existing links are never changed.
- */
-export async function relinkWatsons(companyId: string, opts: {freshSales?: boolean} = {}): Promise<{linked: Array<{skuCode: string; itemCode: string}>; suggested: number}> {
+/** Everything a relink scores: the chain's SKUs with sales, the live catalog, existing links and turned-down pairs. */
+export type RelinkInputs = {
+  skus: Array<{sku_code: string; name: string; dismissed_item_codes: string[] | null; suggested_item_code: string | null}>;
+  stats: ChainSkuStat[];
+  catalog: CatalogItem[];
+  taken: Array<{skuCode: string; itemCode: string}>;
+  blocked: Set<string>;
+};
+
+export async function loadRelinkInputs(companyId: string, opts: {freshSales?: boolean} = {}): Promise<RelinkInputs> {
   const supa = db();
   const [productsRes, skuRows, rollup] = await Promise.all([
     fetchAllRows('products', (from, to) =>
@@ -234,11 +237,30 @@ export async function relinkWatsons(companyId: string, opts: {freshSales?: boole
     unit_price: unit_price == null ? null : Number(unit_price),
   }));
   const stats = skus.map((s) => ({sku_code: s.sku_code, name: s.name, ...(totals.get(s.sku_code) ?? {units: 0, gross: 0})}));
-  const matches = matchSkus(stats, catalog, taken, blocked);
+  return {skus, stats, catalog, taken, blocked};
+}
+
+/** What a relink would do, without writing: high pairs to link, the rest as suggestions (pure). */
+export function planRelink(inp: RelinkInputs, opts: MatchOpts = {}): {links: SkuMatch[]; suggestions: Map<string, SkuMatch>} {
+  const matches = matchSkus(inp.stats, inp.catalog, inp.taken, inp.blocked, opts);
+  return {links: matches.filter((x) => x.tier === 'high'), suggestions: new Map(matches.filter((x) => x.tier !== 'high').map((m) => [m.skuCode, m]))};
+}
+
+/**
+ * Match every Watsons SKU that has sales but no linked item. High-confidence pairs are
+ * linked (products.sku_code, sku_linked_by 'match'); medium and low ones are saved on
+ * chain_skus as suggestions. Pairs an admin turned down are never offered again.
+ * Safe to run any time; existing links are never changed.
+ */
+export async function relinkWatsons(companyId: string, opts: {freshSales?: boolean} = {}): Promise<{linked: Array<{skuCode: string; itemCode: string}>; suggested: number}> {
+  const supa = db();
+  const inp = await loadRelinkInputs(companyId, opts);
+  const {skus} = inp;
+  const {links, suggestions} = planRelink(inp);
 
   const now = new Date().toISOString();
   const linked: Array<{skuCode: string; itemCode: string}> = [];
-  for (const m of matches.filter((x) => x.tier === 'high')) {
+  for (const m of links) {
     const res = await supa
       .from('products')
       .update({sku_code: m.skuCode, sku_linked_by: 'match', sku_linked_at: now})
@@ -250,7 +272,6 @@ export async function relinkWatsons(companyId: string, opts: {freshSales?: boole
   }
 
   // Suggestions: set the current ones, clear any that no longer apply.
-  const suggestions = new Map(matches.filter((x) => x.tier !== 'high').map((m) => [m.skuCode, m]));
   const rows = skus
     .filter((s) => suggestions.has(s.sku_code) || s.suggested_item_code)
     .map((s) => {
