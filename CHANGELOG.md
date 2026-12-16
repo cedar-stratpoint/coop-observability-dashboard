@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Move stock's +N buttons stay under the cursor (Dec 16)
+
+Owner: in Move stock, the "Office 16 → 6 · Christmas Market Run 4 100 → 110" line appeared after the first +5 / +10
+click, the centred dialog grew and re-centred, and the buttons moved up, so Syl's repeated clicks missed. Decision:
+the dialog never changes height while you pick an amount. One status line under the quantity now always takes two
+lines' space and changes its text in place (hint, the before and after counts, "Only N available", "No stock at
+Office", the result or the error), like Edit stock already does. The Move button has a minimum width so "Move · 10"
+doesn't shift Cancel, and the +N buttons press in. Measured: the +5 button stays at the same spot over three clicks.
+Rule added to DESIGN.md and the coop-design corrections log.
+
 ## Unreleased — Approve when the math works, one price per chain, SKU matching catch-up (Dec 16)
 
 From Syl's Dec 14 session with Justin (Taska 7430783d), items 1 to 3. Plan:

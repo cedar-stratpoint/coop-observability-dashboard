@@ -308,6 +308,11 @@ under ~200px, rows stack into labelled cards, measured on the pane, not the wind
 **Rails and side panels scroll inside themselves** on a short screen; their toggle stays outside the scroll box, and
 flyouts are fixed to the screen so the box can't clip them.
 
+**Controls people click repeatedly stay put** (owner, Dec 16: Move stock's +N buttons jumped up after the first click,
+because a preview line appeared and the centred dialog re-centred). Reserve the space of any line that comes and goes
+beneath them (one status line whose text changes) and give a button whose label grows a minimum width. Measure the
+control's position before and after a few clicks.
+
 **Interaction combinations, not just the happy path:** pick then page by hand, click twice fast, Back and Forward,
 deep link, filter then page 2.
 
