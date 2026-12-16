@@ -31,6 +31,7 @@ import {closestBas} from '@/src/goldline-ba';
 import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
 import {showScanFiled} from '@/components/analyst/scan-filed';
+import {useChainPriceToast} from '@/components/analyst/chain-price-toast';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
@@ -377,11 +378,14 @@ export function UploadReview({
   const answerBand = (i: number | null | undefined) => {
     if (i != null && rowConfidence(rows[i]?.confidence) >= LOW && !rows[i]?.oos?.check && rowNotes[i] == null) resolve(i);
   };
+  // A pick also answers the same band on every open form of the chain (p21): say so, with Undo.
+  const chainToast = useChainPriceToast(company);
   async function pickBandPrice(group: string, price: number | null): Promise<string | null> {
     const res = await setBandPriceAction({company, uploadId: upload.id, group, price});
     if (!res.ok) return res.error;
     setBands(res.bands);
     if (price != null) answerBand(res.bands.find((x) => x.group === group)?.first_index);
+    chainToast.announce(res.chain);
     return null;
   }
   async function pickBandPrices(picks: Array<{group: string; price: number}>): Promise<string | null> {
@@ -389,6 +393,7 @@ export function UploadReview({
     if (!res.ok) return res.error;
     setBands(res.bands);
     for (const p of picks) answerBand(res.bands.find((x) => x.group === p.group)?.first_index);
+    chainToast.announce(res.chain);
     return null;
   }
   // Rows a reviewer already committed before a reopen start answered. A committed page had every
@@ -1481,6 +1486,7 @@ export function UploadReview({
       </div>
 
       {guard.dialog}
+      {chainToast.stack}
 
       {/* Enlarged scan — full-screen lightbox. Escape / click backdrop / × to close. */}
       {scanUrl && lightboxOpen && createPortal(
