@@ -6,12 +6,14 @@ import {NextStep} from '@/components/analyst/next-step';
 import type {StockJobs} from '@/src/goldline-steps';
 import {PagerBar, usePageSize} from '@/components/analyst/pager-bar';
 import Link from 'next/link';
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {AlertTriangle, Check, CheckCircle2, ChevronLeft, Clock, FileStack, LayoutGrid, List, Loader2, Search, SlidersHorizontal, Trash2, Upload, X, XCircle} from 'lucide-react';
 import type {StoreOption, UploadKind, UploadRow, UploadStatus} from '@/src/goldline-data';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {BatchUploader} from '@/components/analyst/batch-uploader';
+import {useUploadQueue} from '@/components/analyst/upload-queue';
+import {landedRows, salesFiled, type LandedRow} from '@/src/upload-landed';
 import {ScanReadingCard} from '@/components/analyst/scan-reading';
 import {DeleteUploadDialog} from '@/components/analyst/delete-upload-dialog';
 import {DeleteScanDialog} from '@/components/analyst/delete-scan-dialog';
@@ -151,11 +153,14 @@ function fmtDay(day: string): string {
  *  through the same confirmation + progress as the scan page, sitting above the open overlay. */
 function GroupTile({
   g,
+  arrived,
   company,
   canEdit,
   onDeleted,
 }: {
   g: UploadGroup;
+  /** It landed while this page was open: one soft ring points the eye from the upload card to its tile. */
+  arrived?: boolean;
   company: string;
   canEdit: boolean;
   onDeleted: (info: {files: number; pages: number; source: string}) => void;
@@ -168,7 +173,7 @@ function GroupTile({
   const done = committed > 0 && review === 0 && processing === 0;
   const share = committed + review > 0 ? committed / (committed + review) : 0;
   return (
-    <div data-kept-id={keptId(g.key)} data-kept-tile style={{viewTransitionName: vtName('tile', g.key)}} className="group relative flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:border-foreground/25 hover:shadow-md has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/40">
+    <div data-kept-id={keptId(g.key)} data-kept-tile data-arrived={arrived || undefined} style={{viewTransitionName: vtName('tile', g.key)}} className="group relative flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:border-foreground/25 hover:shadow-md has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/40">
       <div className="flex items-start gap-2.5">
         {committed > 0 ? (
           <CommitRing share={done ? 1 : share} done={done} label={done ? 'Every page committed' : `${Math.round(share * 100)}% of pages committed`} />
@@ -296,6 +301,41 @@ function pageLabel(filename: string): {title: string; sub: string | null} {
 
 type Toast = {id: number; kind: 'ok' | 'err'; text: string};
 
+// Every upload the server's list has shown this session, so a saved file is only drawn from the queue until the
+// list has it, and a deleted one never comes back from the queue. Module-level: it outlives leaving the page.
+const listed = new Set<string>();
+
+/**
+ * The list with just-saved sales files added on top straight away (Dec 16, owner: "these only showed once I
+ * refreshed the page"). The refresh that follows replaces each with the server's own row in the same tile.
+ * `arrived`: files that landed while this page was open.
+ */
+function useLandedUploads(server: UploadRow[], company: string): {uploads: UploadRow[]; arrived: Set<string>} {
+  const items = useUploadQueue()?.items;
+  const fresh = useMemo(() => landedRows(items ?? [], new Set([...listed, ...server.map((u) => u.id)]), company), [items, server, company]);
+  const done = useMemo(() => (items ?? []).filter((i) => i.state === 'done' && i.kind !== 'pdf' && i.uploadId).map((i) => i.uploadId!), [items]);
+  const [before] = useState(() => new Set(done));
+  const key = fresh.map((r) => r.id).join(',');
+  const [shown, setShown] = useState<{key: string; rows: LandedRow[]}>({key, rows: fresh});
+  // The new tile comes in, and the others make room, in a View Transition. A row the server now has swaps quietly.
+  useLayoutEffect(() => {
+    if (key === shown.key) return;
+    const next = {key, rows: fresh};
+    const added = fresh.some((r) => !shown.rows.some((s) => s.id === r.id));
+    if (added) viewTransition(() => setShown(next));
+    else setShown(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => server.forEach((u) => listed.add(u.id)), [server]);
+  const uploads = useMemo(() => {
+    const have = new Set(server.map((u) => u.id));
+    const rows = shown.rows.filter((r) => !have.has(r.id));
+    return rows.length ? [...rows, ...server] : server;
+  }, [server, shown]);
+  const arrived = useMemo(() => new Set(done.filter((id) => !before.has(id))), [done, before]);
+  return {uploads, arrived};
+}
+
 /** An upload matches when its given name or its file name contains the text. */
 function matchesUpload(u: {filename: string; batch_name?: string | null}, q: string): boolean {
   return u.filename.toLowerCase().includes(q) || Boolean(u.batch_name?.toLowerCase().includes(q));
@@ -305,7 +345,7 @@ export function UploadsView({
   company,
   canEdit,
   configured,
-  uploads,
+  uploads: serverUploads,
   initialStatus = 'all',
   stores = [],
   jobs,
@@ -320,6 +360,11 @@ export function UploadsView({
   stores?: StoreOption[];
 }) {
   const router = useRouter();
+  const {uploads, arrived} = useLandedUploads(serverUploads, company);
+  const arrivedKeys = useMemo(() => new Set(uploads.filter((u) => arrived.has(u.id)).map(uploadGroupKey)), [uploads, arrived]);
+  // While the upload card shows its own next job, the header doesn't repeat it.
+  const queueItems = useUploadQueue()?.items;
+  const filed = useMemo(() => salesFiled(queueItems ?? []) !== null, [queueItems]);
 
   const [lp, setLp] = useListParams(UPLOADS_LIST);
   const {leave} = useReturnTrip('uploads');
@@ -358,7 +403,7 @@ export function UploadsView({
   // A deleted scan or file leaves at once (Nov 27): it fades and the tiles / rows after it
   // glide into place in a View Transition; the refresh then confirms it from the server.
   const [gone, setGone] = useState<Set<string>>(new Set());
-  useEffect(() => setGone(new Set()), [uploads]);
+  useEffect(() => setGone(new Set()), [serverUploads]);
   const drop = (key: string) => viewTransition(() => setGone((s) => new Set(s).add(key)));
   function toast(kind: Toast['kind'], text: string) {
     if (!text) return;
@@ -449,7 +494,7 @@ export function UploadsView({
         subtitle="Inventory scans, POS exports and Watsons sales"
         actions={
           <>
-          <NextStep from="uploads" />
+          {!filed && <NextStep from="uploads" />}
           <Link
             href="/uploads/forms"
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-sm shadow-[var(--elev-1)] transition-[border-color,transform] duration-150 hover:border-foreground/25 active:scale-[0.97]"
@@ -685,6 +730,7 @@ export function UploadsView({
                   <GroupTile
                     key={g.key}
                     g={g}
+                    arrived={arrivedKeys.has(g.key)}
                     company={company}
                     canEdit={canEdit}
                     onDeleted={({pages}) => {

@@ -20,6 +20,7 @@ Read these first. Most individual corrections below are one of these:
 ## Log
 
 ### 2026-12-16
+- **New uploads only showed after a manual refresh, and the upload card just stopped** (owner, after adding two Watsons months: "experience the peak-end rule on the top component… and then the tiles immediately show at the bottom"). Cause: `revalidateTag` inside a streamed route handler is dropped, so the refresh re-read the old cached list; and the card for a sales file still asked for a store and period and ended on a plain row. → Anything a person adds appears in its list at once, drawn from the browser's own result, then confirmed by the server in the same spot; a long action ends with its real figures and the next job. Test an upload by watching the list, not by reloading the page.
 - **Move stock's +5 / +10 buttons jumped away from the cursor after the first click** (owner screenshots: Syl clicks repeatedly, and after the first click his cursor is no longer on the button). Cause: the "Office 16 → 6 · Event 100 → 110" line only appeared once there was an amount, so the centred dialog grew and re-centred, moving everything up. → A control that people click repeatedly never moves: any line that comes and goes beneath it gets its space reserved from the start (one status line whose text changes, as in Edit stock), and a button whose label grows ("Move · 10") gets a minimum width. Check by measuring the button's position before and after a few clicks. In DESIGN.md.
 
 ### 2026-12-15
