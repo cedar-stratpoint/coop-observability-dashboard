@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Half a month of forms is never judged against a whole month of sales; Restock's schedule works (Dec 16)
+## v1.51.0 — Half a month of forms is never judged against a whole month of sales; Restock's schedule works (Dec 16)
 
 Found reviewing the October and November Watsons upload on Staging; owner: "Proceed".
 
@@ -21,9 +21,10 @@ Found reviewing the October and November Watsons upload on Staging; owner: "Proc
   (which does), with the reason under Cleared. Prod gets the same fix before October's sales are loaded there.
 - **Restock's suggestions on the 1st and 16th.** The job built its address by swapping the end of the pump's URL, but
   that URL carries a query string, so it called read-page and got a 400: no suggestions for Dec 16 to 31. p22 keeps the
-  query and raises when it doesn't recognise the URL, so the cron log can't say "succeeded" again.
+  query and raises when it doesn't recognise the URL, so the cron log can't say "succeeded" again. Prod's URL has no query
+  string, so its job ran fine on Dec 16; p22 is there too, to keep the two the same.
 
-## Unreleased — A finished sales upload ends well, and its tile is there at once (Dec 16)
+## v1.51.0 — A finished sales upload ends well, and its tile is there at once (Dec 16)
 
 Owner, after adding October and November Watsons sales: "these only showed once I refreshed the page… experience the
 peak-end rule on the top component, and then the tiles immediately show at the bottom".
