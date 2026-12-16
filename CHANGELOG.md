@@ -25,7 +25,11 @@ From Syl's Dec 14 session with Justin (Taska 7430783d), items 1 to 3. Plan:
   nothing open); a miss says what and jumps to it. When all pass the button says "Approve page". Commit all is
   unchanged (it can't turn ready with a group off). Scan-wide "approve all ready" is a follow-up: pages 2 to 5 only get
   their store as the reviewer steps through.
-- **The reader reads the page TOTAL** (all three paths), same request, no extra cost. The Paper TOTAL field starts
+- **The reader reads the page TOTAL**, same request, no extra cost. Fix on Dec 16: a `page_total` field of its own
+  made the reply schema "too complex" for the API, so every read on staging failed after the first deploy. The
+  TOTAL now rides in `family_totals` as an entry named "TOTAL" (template-anchored and Legacy paths); the standard
+  V1/V2 path (off where the template read is on) skips it again. Re-read checked on Staging (page 25 of the Oct 30
+  scan: 60 rows, 18 group totals, TOTAL read). The Paper TOTAL field starts
   from it ("Read by Coop"); a typed total wins; the committed-page total check uses either.
 - **One band price per chain** (p21 `chain_band_prices`, on Nichido Staging). Picking a band's price (the paper's or
   the printed one) answers the same band on every open form of that store's chain and is remembered for new scans until
