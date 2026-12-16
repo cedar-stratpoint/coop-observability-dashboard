@@ -94,3 +94,14 @@ describe('mathClearedRows and flaggedRowIndexes', () => {
     expect(flaggedRowIndexes(page(rows, [b]), 0.6)).toEqual([0]);
   });
 });
+
+describe('isPageTotalName (the reader puts the page TOTAL in family_totals, Dec 16)', () => {
+  it('knows the TOTAL entry and no band', async () => {
+    const {isPageTotalName} = await import('../src/goldline-anchored-extract');
+    expect(isPageTotalName('TOTAL')).toBe(true);
+    expect(isPageTotalName(' Page Total ')).toBe(true);
+    expect(isPageTotalName('TOTAL AMOUNT OF ENDING INVENTORY')).toBe(false);
+    expect(isPageTotalName('NICHIDO LIP AND CHEEK TINT')).toBe(false);
+    expect(isPageTotalName(null)).toBe(false);
+  });
+});

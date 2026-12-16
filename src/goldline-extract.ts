@@ -295,8 +295,7 @@ export function buildSystemPrompt(): string {
     '  cell in the row reads cleanly. Never mark a cell just because it is blank.',
     '- Confirm the footer page number matches the reference page number; if it does not, return',
     '  { "error": "page_mismatch" } instead of mapping rows.',
-    '- The bottom TOTAL row is not a product row: put its handwritten peso amount in "page_total" (null when',
-    '  none is written). If the page is not a Nichido inventory page or is',
+    '- Skip the bottom TOTAL row. If the page is not a Nichido inventory page or is',
     '  unreadable, return { "error": "..." }. Return JSON only.',
   ].join('\n');
 }
@@ -513,8 +512,6 @@ export const EXTRACTION_SCHEMA = {
     store_name: {type: ['string', 'null']},
     period_start: {type: ['string', 'null']},
     period_end: {type: ['string', 'null']},
-    // The TOTAL box at the bottom of the page (Dec 16): Coop's own reading of the page total.
-    page_total: {type: ['number', 'null']},
     consultant: {type: ['string', 'null']},
     rows: {
       type: 'array',
