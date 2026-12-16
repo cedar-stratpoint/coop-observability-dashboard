@@ -8,6 +8,7 @@ import {applyWatsonsMonth} from '@/src/goldline-watsons-data';
 import {runChecks} from '@/src/goldline-checks-data';
 import {expireSalesTotals, glTags} from '@/src/goldline-ref-data';
 import {revalidateTag} from 'next/cache';
+import {after} from 'next/server';
 import {PDFDocument} from 'pdf-lib';
 import {
   createUpload,
@@ -52,6 +53,8 @@ function json(body: unknown, status = 200): Response {
 // Progress events for the Uploads screen (the NDJSON stream re-emits them). The stage
 // union + Emit live with the shared read pipeline that produces them.
 type Outcome = {body: Record<string, unknown>; status: number};
+/** Cache expiries to run once the upload is finished (see POST). */
+type Later = Array<() => void>;
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -63,10 +66,23 @@ function isoDate(v: FormDataEntryValue | null): string | null {
 
 export async function POST(req: Request): Promise<Response> {
   const wantsStream = (req.headers.get('accept') ?? '').includes('application/x-ndjson');
+  // Cached data to drop once the work is done. Next only applies revalidateTag calls made before a handler
+  // returns, and a streamed handler returns at once, so calls made while it streams were silently lost (Dec 16:
+  // new files stayed off the Uploads list until a manual refresh). They are collected and run in after().
+  const later: Later = [];
+  const expire = () => later.forEach((f) => f());
   if (!wantsStream) {
-    const out = await safeHandle(req, () => {});
+    const out = await safeHandle(req, () => {}, later);
+    expire();
     return json(out.body, out.status);
   }
+  let finished = () => {};
+  const work = new Promise<void>((resolve) => (finished = resolve));
+  // Waits for the work, not just the response: a closed tab ends the response early.
+  after(async () => {
+    await work;
+    expire();
+  });
   const enc = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -81,7 +97,7 @@ export async function POST(req: Request): Promise<Response> {
           open = false;
         }
       };
-      const out = await safeHandle(req, send);
+      const out = await safeHandle(req, send, later).finally(finished);
       send({type: 'result', httpStatus: out.status, ...out.body});
       try {
         controller.close();
@@ -100,10 +116,10 @@ export async function POST(req: Request): Promise<Response> {
 
 /** handle() plus a last-resort net: an unexpected throw AFTER the file is stored marks
  *  that upload failed (instead of leaving it stuck in "processing") and returns a 500. */
-async function safeHandle(req: Request, emit: Emit): Promise<Outcome> {
+async function safeHandle(req: Request, emit: Emit, later: Later): Promise<Outcome> {
   const track: {uploadId?: string} = {};
   try {
-    return await handle(req, emit, track);
+    return await handle(req, emit, track, later);
   } catch (e) {
     console.error('goldline upload: unexpected failure', msg(e));
     if (track.uploadId) {
@@ -116,7 +132,7 @@ async function safeHandle(req: Request, emit: Emit): Promise<Outcome> {
   }
 }
 
-async function handle(req: Request, emit: Emit, track: {uploadId?: string} = {}): Promise<Outcome> {
+async function handle(req: Request, emit: Emit, track: {uploadId?: string}, later: Later): Promise<Outcome> {
   const json = (body: Record<string, unknown>, status = 200): Outcome => ({body, status});
   const requested = new URL(req.url).searchParams.get('company');
 
@@ -158,7 +174,7 @@ async function handle(req: Request, emit: Emit, track: {uploadId?: string} = {})
       batchStore,
       emit,
     });
-    revalidateTag(glTags.uploads(companyId), {expire: 0});
+    later.push(() => revalidateTag(glTags.uploads(companyId), {expire: 0}));
     return json(result.body, result.http);
   }
 
@@ -234,7 +250,7 @@ async function handle(req: Request, emit: Emit, track: {uploadId?: string} = {})
     const existing = await getUpload(companyId, uploadId);
     return json({uploadId, status: existing?.status ?? 'processing', reused: true});
   }
-  revalidateTag(glTags.uploads(companyId), {expire: 0}); // a new upload: refresh the cached /uploads list
+  later.push(() => revalidateTag(glTags.uploads(companyId), {expire: 0})); // a new upload: refresh the cached /uploads list
   // The batch may have been committed while this page was uploading; a page added
   // after that could never be committed, so stop here with a clear reason.
   if (batchId && cls.kind === 'inventory_pdf') {
@@ -273,12 +289,12 @@ async function handle(req: Request, emit: Emit, track: {uploadId?: string} = {})
       emit({type: 'stage', stage: 'saving'});
       const committed = await upsertSales(companyId, rows, {start, end}, uploadId);
       await setUploadStatus(uploadId, 'committed');
-      expireSalesTotals(companyId); // sales totals changed
+      later.push(() => expireSalesTotals(companyId)); // sales totals changed
       await runChecks(companyId).catch((e) => console.error('runChecks after CSV upload', msg(e)));
       return json({uploadId, status: 'committed', rowsCommitted: committed, warnings: errors});
     } catch (e) {
       console.error('goldline upload: sales commit failed', e);
-      expireSalesTotals(companyId); // some rows may be in already
+      later.push(() => expireSalesTotals(companyId)); // some rows may be in already
       await setUploadStatus(uploadId, 'failed', {rejectReason: 'Could not save sales rows.'});
       return json({uploadId, status: 'failed', error: 'Could not save sales rows. Please try again.'}, 500);
     }
@@ -307,13 +323,13 @@ async function handle(req: Request, emit: Emit, track: {uploadId?: string} = {})
       await setUploadStatus(uploadId, 'committed');
       // A new month of POS data can open or clear form vs. sales flags (counted stores only).
       await runChecks(companyId).catch((e) => console.error('runChecks after Watsons upload', msg(e)));
-      revalidateTag(glTags.stores(companyId), {expire: 0});
-      revalidateTag(glTags.catalog(companyId), {expire: 0});
-      expireSalesTotals(companyId); // sales totals changed
+      later.push(() => revalidateTag(glTags.stores(companyId), {expire: 0}));
+      later.push(() => revalidateTag(glTags.catalog(companyId), {expire: 0}));
+      later.push(() => expireSalesTotals(companyId)); // sales totals changed
       return json({uploadId, status: 'committed', rowsCommitted: summary.salesRows, watsons: summary, warnings: wb.errors});
     } catch (e) {
       console.error('goldline upload: Watsons month failed', msg(e));
-      expireSalesTotals(companyId); // some rows may have changed already
+      later.push(() => expireSalesTotals(companyId)); // some rows may have changed already
       await setUploadStatus(uploadId, 'failed', {rejectReason: 'Could not save this month of sales. Please try again.', errorDetail: msg(e)});
       return json({uploadId, status: 'failed', error: 'Could not save this month of sales. Please try again.'}, 500);
     }

@@ -55,7 +55,7 @@ export async function remarkFlag(companyId: string, scope: string[] | null, inpu
 export async function disregardFlag(companyId: string, scope: string[] | null, input: {id: string; reason: string; by: string | null}) {
   const f = await flagFor(companyId, input.id, scope);
   if (f.status === 'disregarded') throw new FlagError('This flag is already disregarded.');
-  if (f.status === 'withdrawn') throw new FlagError('This flag no longer counts: its page was reopened.');
+  if (f.status === 'withdrawn') throw new FlagError('This flag no longer counts: it was withdrawn.');
   const now = new Date().toISOString();
   const res = await db()
     .from('flags')

@@ -20,7 +20,8 @@
 //   form_sold = start − this month's final on hand
 //   gap       = form_sold − POS sold;  flag when |gap| > max(min units, pct × POS sold)
 // On hand is the written ending, else stockroom + drawer + selling area (onHandOf).
-// A store's first count is the baseline only (Q11); a month with no POS file waits.
+// A store's first count is the baseline only (Q11); a month with no POS file waits. So does a month whose counts
+// don't reach both its ends (Dec 16): half a month of forms against a whole month of sales is never a fair gap.
 // Delivered is what the store received on purchase orders that month (F12), else the
 // form's Delivery column.
 import {onHandOf} from './goldline-inventory';
@@ -83,7 +84,7 @@ export type Finding = {
   details: Record<string, unknown>;
 };
 
-export type MonthState = 'match' | 'flag' | 'baseline' | 'waiting_sales' | 'unlinked' | 'not_counted';
+export type MonthState = 'match' | 'flag' | 'baseline' | 'waiting_count' | 'waiting_sales' | 'unlinked' | 'not_counted';
 export type MonthCheck = {
   store_code: string;
   item_code: string;
@@ -111,6 +112,26 @@ export const monthBounds = (month: string) => {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return {start: `${month}-01`, end: `${month}-${String(last).padStart(2, '0')}`};
 };
+
+/** A form may stop this many days before the month does ("Oct 1 to 30") and still close it. */
+export const MONTH_END_SLACK_DAYS = 1;
+/** True when a count dated `periodEnd` stands for the end of `month`. */
+export function closesMonth(periodEnd: string, month: string): boolean {
+  const days = (Date.parse(`${monthBounds(month).end}T00:00:00Z`) - Date.parse(`${periodEnd}T00:00:00Z`)) / 86_400_000;
+  return days >= 0 && days <= MONTH_END_SLACK_DAYS;
+}
+
+/** Who closed a check that was comparing half a month of forms with a whole month of sales. */
+export const HALF_MONTH_CLOSE = 'coop half-month';
+/**
+ * Of the sales checks that just stopped firing, the ids whose month can't be judged because its forms don't reach
+ * both ends. They were never a fair comparison, so they close as 'withdrawn' (they don't count against the BA),
+ * not 'resolved' (which does). They come back by themselves once the missing form is in, if the gap is real.
+ */
+export function halfMonthStops(stopped: ReadonlyArray<{id: string; kind: string; store_code: string; item_code: string; period_end: string}>, months: readonly MonthCheck[]): string[] {
+  const waiting = new Set(months.filter((m) => m.state === 'waiting_count').map((m) => `${m.store_code}|${m.item_code}|${m.month}`));
+  return stopped.filter((f) => f.kind === 'sales_gap' && waiting.has(`${f.store_code}|${f.item_code}|${monthOf(f.period_end)}`)).map((f) => f.id);
+}
 
 /** How big a gap may be before it's flagged: max(min units, pct × POS sold). */
 export function allowedGap(posSold: number, s: CheckSettings = DEFAULT_SETTINGS): number {
@@ -196,7 +217,8 @@ export function rowFindings(counts: CountRow[], marked: MarkedRow[] = []): Findi
  * pairs that have whole-month POS data for that store; `linked` lists items with a
  * Watsons SKU. A month is only compared against the month right before it: when the
  * previous count is older, form sold would span months POS doesn't, so the month
- * restarts as a baseline.
+ * restarts as a baseline. Both counts must also stand at a month's end (closesMonth),
+ * or the month waits for the form that does.
  */
 export function monthlyChecks(input: {
   counts: CountRow[];
@@ -243,6 +265,10 @@ export function monthlyChecks(input: {
       }
       if (!before || before.period_end.slice(0, 7) !== prevMonth(month)) {
         months.push(row); // first count, or a month skipped since the last one: baseline (Q11)
+        continue;
+      }
+      if (!closesMonth(last!.period_end, month) || !closesMonth(before.period_end, prevMonth(month))) {
+        months.push({...row, state: 'waiting_count'}); // e.g. only the Oct 1 to 15 form is in
         continue;
       }
       row.start = (onHandOf(before).onHand as number) + delivered - adjusted;
