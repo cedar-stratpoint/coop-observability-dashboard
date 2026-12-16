@@ -102,6 +102,7 @@ describe('withdrawn checks', () => {
   });
   it('the hub says why it closed', () => {
     expect(withdrawnNote(null)).toBe('Withdrawn: its page was reopened for review, so it no longer counts against the BA.');
+    expect(withdrawnNote(null, 'coop half-month')).toMatch(/whole month/);
     expect(withdrawnNote('checked with the BA')).toMatch(/BA\. checked with the BA$/);
   });
 });

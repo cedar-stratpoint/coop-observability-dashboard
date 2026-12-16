@@ -4,6 +4,8 @@ import {fetchAllRows} from './pos-fetch-paginate';
 import {salesUnits} from './goldline-sales-units';
 import {
   DEFAULT_SETTINGS,
+  HALF_MONTH_CLOSE,
+  halfMonthStops,
   monthBounds,
   monthlyChecks,
   rowFindings,
@@ -34,10 +36,12 @@ const db = nichidoDb;
 
 // 'withdrawn' (Nov 27): closed because its page was reopened for review. Unlike 'resolved' it does
 // NOT count against the BA; re-committing re-runs the checks, so a real problem opens again.
+// A sales check whose month turned out to have forms for only part of it closes the same way (Dec 16,
+// closed_by HALF_MONTH_CLOSE).
 // 'disregarded' (Dec 1): an admin looked at the form and took it off the BA's scorecard, with a
 // reason. Check runs never reopen it; only "Count it again" does.
 export type FlagStatus = 'open' | 'resolved' | 'withdrawn' | 'disregarded';
-export type MonthCoverage = {month: string; match: number; flag: number; baseline: number; waiting_sales: number; unlinked: number; not_counted: number};
+export type MonthCoverage = {month: string; match: number; flag: number; baseline: number; waiting_count: number; waiting_sales: number; unlinked: number; not_counted: number};
 export type ChecksRun = {opened: number; updated: number; resolved: number; withdrawn?: number; months: MonthCheck[]};
 
 type StoredFlag = {id: string; kind: string; cause: string; store_code: string; item_code: string; period_start: string; period_end: string; status: FlagStatus; consultant: string | null; source_upload_id: string | null; details: unknown};
@@ -206,13 +210,18 @@ export async function runChecks(companyId: string, stores?: string[], opts: {wit
   const stopped = existing.filter((f) => f.status === 'open' && !seen.has(fkey(f)));
   // A reopened page's own checks are withdrawn (they don't count against the BA); any other check
   // that stopped firing is resolved (it still counts: the form was wrong when written).
-  const withdrawn = opts.withdrawFor ? withdrawnBy(stopped, opts.withdrawFor) : [];
-  for (let i = 0; i < withdrawn.length; i += 200) {
-    const res = await supa
-      .from('flags')
-      .update({status: 'withdrawn', closed_at: now, closed_by: opts.by ?? 'coop', updated_at: now})
-      .in('id', withdrawn.slice(i, i + 200));
-    if (res.error) throw new Error(`flag withdraw failed: ${res.error.message}`);
+  const reopened = opts.withdrawFor ? withdrawnBy(stopped, opts.withdrawFor) : [];
+  // Nor do sales checks whose month only has forms for part of it: they were never a fair comparison.
+  const halfMonth = halfMonthStops(stopped, monthly.months).filter((id) => !reopened.includes(id));
+  const withdrawn = [...reopened, ...halfMonth];
+  for (const [ids, by] of [[reopened, opts.by ?? 'coop'], [halfMonth, HALF_MONTH_CLOSE]] as const) {
+    for (let i = 0; i < ids.length; i += 200) {
+      const res = await supa
+        .from('flags')
+        .update({status: 'withdrawn', closed_at: now, closed_by: by, updated_at: now})
+        .in('id', ids.slice(i, i + 200));
+      if (res.error) throw new Error(`flag withdraw failed: ${res.error.message}`);
+    }
   }
   const gone = stopped.map((f) => f.id).filter((id) => !withdrawn.includes(id));
   for (let i = 0; i < gone.length; i += 200) {
@@ -234,7 +243,7 @@ export async function monthCoverage(companyId: string): Promise<MonthCoverage[]>
   const {months} = monthlyChecks({counts: inp.counts, adjustments: inp.adjustments, posSold: idx.posSold, salesMonths: inp.salesMonths, linked: idx.linked, settings: inp.settings, receipts: inp.receipts});
   const by = new Map<string, MonthCoverage>();
   for (const m of months) {
-    const r = by.get(m.month) ?? {month: m.month, match: 0, flag: 0, baseline: 0, waiting_sales: 0, unlinked: 0, not_counted: 0};
+    const r = by.get(m.month) ?? {month: m.month, match: 0, flag: 0, baseline: 0, waiting_count: 0, waiting_sales: 0, unlinked: 0, not_counted: 0};
     r[m.state]++;
     by.set(m.month, r);
   }
