@@ -3,6 +3,7 @@
 // flagging per store". Pulls the BA scorecard flags (Coop's checks) and the review flags (reader
 // and reviewer) into one shape. PURE so it unit-tests; the reader is goldline-flag-lines-data.ts.
 
+import {HALF_MONTH_CLOSE} from './goldline-checks';
 import {MARK_LABEL, type MarkKind} from './goldline-review-marks';
 
 export type FlagSource = 'check' | 'reader' | 'reviewer';
@@ -72,7 +73,7 @@ export const HANDLED_LABEL: Record<HandledHow, string> = {
   answered: 'Price picked',
   cleared: 'Cleared',
   resolved: 'Resolved',
-  withdrawn: 'Withdrawn by reopen',
+  withdrawn: 'Withdrawn',
   disregarded: 'Disregarded',
   set_aside: 'Page set aside',
   no_page: 'Page deleted',
@@ -175,8 +176,12 @@ export function exportRow(l: FlagLine): (string | number)[] {
   ];
 }
 
-/** The note on a check withdrawn by a reopen (Nov 27), shown under Cleared; any remark follows. */
-export function withdrawnNote(remark: string | null | undefined): string {
-  const base = 'Withdrawn: its page was reopened for review, so it no longer counts against the BA.';
+/** The note on a withdrawn check, shown under Cleared, saying why: its page was reopened (Nov 27), or its month had
+ *  forms for only part of it (Dec 16). Any remark follows. */
+export function withdrawnNote(remark: string | null | undefined, closedBy?: string | null): string {
+  const base =
+    closedBy === HALF_MONTH_CLOSE
+      ? 'Withdrawn: the forms don’t cover the whole month yet, so they can’t be compared with Watsons’ monthly sales. It doesn’t count against the BA.'
+      : 'Withdrawn: its page was reopened for review, so it no longer counts against the BA.';
   return remark?.trim() ? `${base} ${remark.trim()}` : base;
 }

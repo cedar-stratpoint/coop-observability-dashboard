@@ -320,10 +320,11 @@ export function GoldlineFlags({
                   );
                 })}
               </p>
-              {cov && (cov.waiting_sales > 0 || cov.unlinked > 0) && (
+              {cov && (cov.waiting_count > 0 || cov.waiting_sales > 0 || cov.unlinked > 0) && (
                 <p className="text-xs text-muted-foreground">
                   Form vs. sales:{' '}
                   {[
+                    cov.waiting_count && `${cov.waiting_count} waiting for the form that closes the month`,
                     cov.waiting_sales && `${cov.waiting_sales} waiting for that month’s POS Sales Data`,
                     cov.unlinked && `${cov.unlinked} held out (Watsons SKU not linked)`,
                     cov.baseline && `${cov.baseline} first counts (baseline only)`,
