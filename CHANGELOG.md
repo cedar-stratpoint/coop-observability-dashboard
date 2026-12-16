@@ -31,7 +31,7 @@ From Syl's Dec 14 session with Justin (Taska 7430783d), items 1 to 3. Plan:
   V1/V2 path (off where the template read is on) skips it again. Re-read checked on Staging (page 25 of the Oct 30
   scan: 60 rows, 18 group totals, TOTAL read). The Paper TOTAL field starts
   from it ("Read by Coop"); a typed total wins; the committed-page total check uses either.
-- **One band price per chain** (p21 `chain_band_prices`, on Nichido Staging). Picking a band's price (the paper's or
+- **One band price per chain** (p21 `chain_band_prices`, on Nichido Staging and prod). Picking a band's price (the paper's or
   the printed one) answers the same band on every open form of that store's chain and is remembered for new scans until
   the paper shows a different price; never across chains, never over a hand pick, never on a committed form. Toast
   with Undo. 65 open price flags sit in 13 product groups.
