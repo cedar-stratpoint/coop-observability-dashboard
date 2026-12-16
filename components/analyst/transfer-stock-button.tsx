@@ -104,6 +104,15 @@ export function TransferModal({products, places, initialSku, initialFrom, initia
 
   if (typeof document === 'undefined') return null;
   const qtyValue = draft ?? (qty === 0 ? '' : String(qty));
+  // What the reserved line under the quantity says, most important first.
+  const status: {tone: 'muted' | 'crit' | 'good'; text: React.ReactNode} =
+    msg && !msg.ok ? {tone: 'crit', text: msg.text}
+    : !picked ? {tone: 'muted', text: 'Pick a product to see how many each place has.'}
+    : fromStock <= 0 ? {tone: 'muted', text: `No stock at ${labelOf(from)} to move. Swap the direction or add stock first.`}
+    : overMax ? {tone: 'crit', text: `Only ${Math.max(0, fromStock)} available at ${labelOf(from)}.`}
+    : qty > 0 ? {tone: 'muted', text: <>{labelOf(from)} {fromStock} → {fromStock - qty} &nbsp;·&nbsp; {labelOf(to)} {toStock} → {toStock + qty}</>}
+    : msg?.ok ? {tone: 'good', text: msg.text}
+    : {tone: 'muted', text: 'Pick an amount. Where the stock ends up shows here before you move it.'};
 
   return (
     <ModalShell closing={closing} onBackdropClick={onClose} labelledBy={titleId} panelClassName="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-lg">
@@ -173,6 +182,7 @@ export function TransferModal({products, places, initialSku, initialFrom, initia
               onChange={(e) => {
                 const v = e.target.value.replace(/[^0-9]/g, '');
                 setDraft(v);
+                setMsg(null);
                 setQty(v === '' ? 0 : parseInt(v, 10));
               }}
               onBlur={() => setDraft(null)}
@@ -185,35 +195,29 @@ export function TransferModal({products, places, initialSku, initialFrom, initia
               <button
                 key={d}
                 type="button"
-                onClick={() => setQty((q) => Math.min(fromStock, q + d))}
-                className="min-w-[38px] rounded-md border px-2 py-1.5 font-mono text-[11.5px] font-semibold text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                onClick={() => {setMsg(null); setQty((q) => Math.min(fromStock, q + d));}}
+                className="min-w-[38px] rounded-md border px-2 py-1.5 font-mono text-[11.5px] font-semibold text-muted-foreground transition-[color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary hover:text-primary active:scale-[0.96]"
               >
                 +{d}
               </button>
             ))}
             <button
               type="button"
-              onClick={() => setQty(fromStock)}
+              onClick={() => {setMsg(null); setQty(fromStock);}}
               disabled={fromStock <= 0}
               className="rounded-md border px-2 py-1.5 font-mono text-[11.5px] font-semibold text-muted-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-40"
             >
               All
             </button>
           </div>
-          {picked && qty > 0 && !overMax && (
-            <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-              {labelOf(from)} {fromStock} → {fromStock - qty} &nbsp;·&nbsp; {labelOf(to)} {toStock} → {toStock + qty}
-            </p>
-          )}
-          {overMax && (
-            <p className="mt-2 text-[11px] text-destructive">Only {Math.max(0, fromStock)} available at {labelOf(from)}.</p>
-          )}
-          {picked && fromStock <= 0 && (
-            <p className="mt-2 text-[11px] text-muted-foreground">No stock at {labelOf(from)} to move. Swap the direction or add stock first.</p>
-          )}
+          {/* One status line with its space always reserved (two lines' worth), so the dialog never changes height
+              and the +N buttons stay under the cursor when clicked again and again (owner, Dec 16: Syl's clicks
+              missed after the preview line pushed the centred dialog up). Same pattern as Edit stock. */}
+          <p aria-live="polite" className={cn('mt-2 min-h-8 font-mono text-[11px] leading-4',
+            status.tone === 'crit' ? 'text-destructive' : status.tone === 'good' ? 'text-[var(--status-good)]' : 'text-muted-foreground')}>
+            {status.text}
+          </p>
         </div>
-
-        {msg && <p className={cn('mt-3 text-xs', msg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')}>{msg.text}</p>}
       </div>
 
       <div className="flex items-center justify-between gap-3 border-t bg-muted/40 px-5 py-3">
@@ -226,7 +230,7 @@ export function TransferModal({products, places, initialSku, initialFrom, initia
             type="button"
             onClick={submit}
             disabled={pending || !canSubmit}
-            className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+            className="min-w-[6.5rem] rounded-md bg-primary px-3 py-1.5 text-center text-xs font-semibold tabular-nums text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
             {pending ? 'Moving…' : qty > 0 && !overMax ? `Move · ${qty}` : 'Move'}
           </button>
