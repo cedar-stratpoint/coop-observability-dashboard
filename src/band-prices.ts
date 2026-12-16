@@ -38,6 +38,8 @@ export type PaperBand = {
   codes: string[];
   /** The reviewer's pick for this form: the offered or printed price. Absent = not answered. */
   use_price?: number | null;
+  /** 'chain' when the pick came from the chain's remembered answer (p21, Dec 16), not from this form. */
+  use_source?: 'chain';
 };
 
 type Item = {code: string; group: string | null; price: number | null};
@@ -165,12 +167,68 @@ export function answeredBandRows(
     });
 }
 
+type MathRow = {
+  item_code?: string | null;
+  confidence?: unknown;
+  oos?: {check?: boolean} | null;
+  stockroom?: number | null;
+  drawer?: number | null;
+  selling_area?: number | null;
+  ending_on_hand?: number | null;
+};
+type MathPage = {rows?: ReadonlyArray<MathRow> | null; bands?: readonly PaperBand[] | null} | null | undefined;
+
+/** The row adds up as read: Stockroom + Drawer + Selling area = Ending. Delivery is not part of it (637 of 659
+ *  committed rows with a delivery, Dec 16). A row with no location counts (the Legacy deducted model) can't be
+ *  checked this way, so it never adds up here. */
+export function rowAddsUp(r: MathRow | null | undefined): boolean {
+  if (!r) return false;
+  const e = num(r.ending_on_hand);
+  const parts = [num(r.stockroom), num(r.drawer), num(r.selling_area)];
+  if (e == null || parts.every((p) => p == null)) return false;
+  return parts.reduce<number>((a, p) => a + (p ?? 0), 0) === e;
+}
+
+/** The band's paper total = its pieces × a price it can be valued at (picked, printed or the paper's own), to ₱1.
+ *  Pieces are summed from the rows as they are now. Null when it can't be told: no paper total, or one of its codes
+ *  also sits in another band on the page (accessories share codes, so the pieces would be double counted). */
+export function bandTotalMatches(band: PaperBand, rows: ReadonlyArray<MathRow>, bands: readonly PaperBand[]): boolean | null {
+  if (band.amount == null || !(band.amount > 0)) return null;
+  const codes = new Set(band.codes);
+  if (bands.some((b) => b !== band && b.codes.some((c) => codes.has(c)))) return null;
+  const pieces = rows.reduce((a, r) => a + (r.item_code && codes.has(r.item_code) ? (num(r.ending_on_hand) ?? 0) : 0), 0);
+  const prices = [band.use_price, band.printed_price, band.offer_price].filter((p): p is number => num(p) != null && (p as number) > 0);
+  return prices.some((p) => Math.abs((band.amount as number) - pieces * p) <= 1);
+}
+
+/**
+ * Low-confidence rows Coop has checked itself (Justin, Dec 14: "if the computation is right, I don't want to check
+ * it"): the row adds up AND its band's paper total matches (owner, Dec 16: both, not the row alone). On past
+ * commits this got the Ending wrong on 6 of 130 rows (4.6%) against 7 of 81 (8.6%) for the row alone. A row with an
+ * O/S mark or an open band price is never cleared here; the band's own flag stays where it is.
+ */
+export function mathClearedRows(page: MathPage, below: number): number[] {
+  const rows = page?.rows ?? [];
+  const bands = page?.bands ?? [];
+  const bandRows = new Set(bandFlagRows(bands, {answered: true}));
+  const out: number[] = [];
+  rows.forEach((r, i) => {
+    const c = typeof r.confidence === 'number' && Number.isFinite(r.confidence) ? r.confidence : 1;
+    if (c >= below || r.oos?.check || bandRows.has(i) || !r.item_code || !rowAddsUp(r)) return;
+    const band = bands.find((b) => b.codes.includes(r.item_code as string));
+    if (band && bandTotalMatches(band, rows, bands) === true) out.push(i);
+  });
+  return out;
+}
+
 /** A page's rows that need review: low confidence, O/S rows that want a look, plus one row per
- *  open band flag (or every band flag with `answered`, for the review's list). Sorted. */
+ *  open band flag (or every band flag with `answered`, for the review's list). Sorted. A low-confidence row Coop
+ *  checked itself (`mathClearedRows`) is not a flag; `readerOnly` counts it anyway (the read logs keep the reader's
+ *  own count, for the OCR audits). */
 export function flaggedRowIndexes(
-  page: {rows?: ReadonlyArray<{confidence?: unknown; oos?: {check?: boolean} | null}> | null; bands?: readonly PaperBand[] | null} | null | undefined,
+  page: MathPage,
   below: number,
-  opts: {answered?: boolean} = {},
+  opts: {answered?: boolean; readerOnly?: boolean} = {},
 ): number[] {
   const set = new Set<number>();
   (page?.rows ?? []).forEach((r, i) => {
@@ -178,6 +236,7 @@ export function flaggedRowIndexes(
     // Low confidence, or "O/S" that wants a look (O/S only, or O/S and a number in one cell).
     if (c < below || r.oos?.check) set.add(i);
   });
+  if (!opts.readerOnly) for (const i of mathClearedRows(page, below)) set.delete(i);
   for (const i of bandFlagRows(page?.bands, opts)) if (i < (page?.rows?.length ?? 0)) set.add(i);
   return [...set].sort((a, b) => a - b);
 }
@@ -202,7 +261,7 @@ export function pickPaperPriceLabel(b: Pick<PaperBand, 'offer_price' | 'codes'>)
 }
 
 /** The line beside the band's price buttons. */
-export const BAND_PICK_SCOPE = 'Applies to the whole band, this form only.';
+export const BAND_PICK_SCOPE = 'Applies to the whole band, and to every open form of this chain with the same price.';
 
 /** The prices a reviewer may pick for a band: its printed price or the one the paper offers. */
 export function allowedPrices(b: PaperBand): number[] {
@@ -256,5 +315,25 @@ export function cleanBands(v: unknown): PaperBand[] {
       first_index: num(b.first_index),
       codes: Array.isArray(b.codes) ? b.codes.filter((c): c is string => typeof c === 'string') : [],
       ...(num(b.use_price) != null ? {use_price: num(b.use_price)} : {}),
+      ...(num(b.use_price) != null && b.use_source === 'chain' ? {use_source: 'chain' as const} : {}),
     }));
+}
+
+/** A remembered chain answer (p21): a band printed at `printed` whose paper points at `paper` is valued at `price`. */
+export type ChainAnswer = {group: string; paper: number; printed: number | null; price: number};
+
+/** The paper's price of a flagged band (written, or implied by its total). */
+export const paperPriceOf = (b: PaperBand): number | null => (bandFlagged(b) ? b.offer_price : null);
+
+/** The chain answer for an open band: same heading and printed price, the paper pointing at the same price within
+ *  ₱1 (totals round: ₱213 implied vs ₱213.75 written). The answer must be a price the band allows. */
+export function chainAnswerFor(b: PaperBand, answers: readonly ChainAnswer[], opts: {reanswer?: boolean} = {}): ChainAnswer | null {
+  const paper = paperPriceOf(b);
+  // Open bands only; `reanswer` also takes bands a chain answer filled before (the answer changed), never a hand pick.
+  if (paper == null || !(bandOpen(b) || (opts.reanswer && b.use_source === 'chain'))) return null;
+  const hit = answers.find((a) => a.group === b.group && (a.printed == null || b.printed_price == null || Math.abs(a.printed - b.printed_price) < 0.005) && Math.abs(a.paper - paper) <= 1);
+  if (!hit) return null;
+  // Picking the printed price is allowed as is; the paper's price is this form's own offer (a cent off is the same answer).
+  const price = Math.abs(hit.price - (b.printed_price ?? -1)) < 0.005 ? (b.printed_price as number) : paper;
+  return {...hit, price};
 }

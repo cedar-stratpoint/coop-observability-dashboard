@@ -212,6 +212,8 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Page header (icon, title, subtitle, main button, figure pills, strip slot) | `PageHeader`, `HeaderStat` | `components/analyst/page-header.tsx` |
 | Stock steps | `StepStrip`, `startStepNav` | `components/analyst/step-strip.tsx`, `step-pending.ts` |
 | Next job when a page is done (Upload › SKU linking › Reconcile › Flags › Inventory) | `NextStep`, `nextStep`, `refreshNavBadges` | `components/analyst/next-step.tsx`, `src/goldline-flow.ts` |
+| A page's checks before approving (rows, groups, TOTAL, nothing open) | `ReadyStrip`, `pageReadiness` | `components/analyst/ready-strip.tsx`, `src/review-readiness.ts` |
+| An action that also changed other records, with Undo | `useChainPriceToast` (pattern: say how far it went) | `components/analyst/chain-price-toast.tsx` |
 | Filter row (dots, counts, hints) | `SegmentedControl` | `components/analyst/segmented-control.tsx` |
 | Page tabs | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
 | Dropdown | `NativeSelect`, `FilterSelect` | `components/ui/native-select.tsx`, `filter-select.tsx` |
@@ -304,6 +306,11 @@ under ~200px, rows stack into labelled cards, measured on the pane, not the wind
 
 **Rails and side panels scroll inside themselves** on a short screen; their toggle stays outside the scroll box, and
 flyouts are fixed to the screen so the box can't clip them.
+
+**Controls people click repeatedly stay put** (owner, Dec 16: Move stock's +N buttons jumped up after the first click,
+because a preview line appeared and the centred dialog re-centred). Reserve the space of any line that comes and goes
+beneath them (one status line whose text changes) and give a button whose label grows a minimum width. Measure the
+control's position before and after a few clicks.
 
 **Interaction combinations, not just the happy path:** pick then page by hand, click twice fast, Back and Forward,
 deep link, filter then page 2.

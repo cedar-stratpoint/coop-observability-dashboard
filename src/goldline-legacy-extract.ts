@@ -264,6 +264,8 @@ export function buildLegacyManifestPrompt(page: number, opts: {marks?: boolean} 
     'with the band\'s heading exactly as listed below in [brackets] and the amount as a number.',
     'If a different unit price is handwritten beside the band or its product names (a 213 near a',
     'printed ₱285), put it in that total\'s "written_price"; it is a price, never a count. Else null.',
+    'Page TOTAL: the TOTAL row at the bottom has the page\'s handwritten peso total (the band totals added up). Add',
+    'it to "family_totals" as one more entry with family "TOTAL" (written_price null) when one is written. Never a row.',
     'Most consultants use col1, col2 and col3 as Stockroom, Drawer and Selling area (often',
     'written over the printed headers); then col1 + col2 + col3 = col6. On a page filled',
     'the printed way instead, col3 = col1 + col2 and col6 = col3 − col4.',

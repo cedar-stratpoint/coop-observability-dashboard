@@ -22,9 +22,10 @@ export interface InventoryRow {
   emoji: string | null;
   active: boolean;
   price: number | null;
-  stock: number; // sellable on-hand = Event location (drives status/forecast)
-  office: number; // back-stock at Office
-  event: number; // sellable at Event (same as `stock`, named for the column)
+  stock: number; // sellable on-hand = all event pools together (drives status/forecast, D11)
+  office: number; // stock at Office (the back room)
+  event: number; // all event pools together (same as `stock`, named for the column)
+  pools: Record<string, number>; // per place: 'office' and each event's own pool
   status: ForecastStatus;
   coverEventDays: number | null;
   runsOutLabel: string;
@@ -87,6 +88,7 @@ export async function getInventoryPageData(
   const hasLocations = locations.length > 0;
   const eventById = new Map(locations.map((l) => [l.product_id, l.event]));
   const officeById = new Map(locations.map((l) => [l.product_id, l.office]));
+  const poolsById = new Map(locations.map((l) => [l.product_id, l.pools]));
 
   // Attribute untagged past-day sales to any event now covering their date, then
   // scope by venue through the (resolved) event_id (automatic, read-time).
@@ -125,6 +127,7 @@ export async function getInventoryPageData(
         stock: event,
         office,
         event,
+        pools: poolsById.get(p.product_id) ?? {office},
         status: (f?.status ?? (event <= 0 ? 'out' : 'healthy')) as ForecastStatus,
         coverEventDays: f?.coverEventDays ?? null,
         runsOutLabel: f?.runsOutLabel ?? (event <= 0 ? 'Now' : 'No recent sales'),

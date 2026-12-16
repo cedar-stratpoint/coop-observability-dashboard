@@ -5,6 +5,7 @@ import {fetchAllRows} from '../../pos-fetch-paginate';
 import {FORECAST_WINDOW_DAYS} from '../../pos-forecast-compute';
 import {manilaDayKey} from '../../pos-sales-compute';
 import {parseStockConfig} from '../../pos-stock-config';
+import {eventIdOfPool} from '../../pos-event-stock';
 import type {StockData} from '../result-types';
 import {relationsForMode, type ChatReadMode} from './relations';
 
@@ -34,7 +35,7 @@ export async function loadStockData(client: StockReadClient, mode: ChatReadMode,
     ]);
     if (settings.error) return null;
     return {
-      byLocation: byLocation.map((r) => ({product_id: String(r.product_id), location: String(r.location), stock: Number(r.stock ?? 0)})),
+      byLocation: foldEventPools(byLocation.map((r) => ({product_id: String(r.product_id), location: String(r.location), stock: Number(r.stock ?? 0)}))),
       names: Object.fromEntries(products.map((p) => [String(p.product_id), String(p.name ?? p.product_id)])),
       sales: sales.map((m) => ({product_id: String(m.product_id), qty: Math.abs(Number(m.delta ?? 0)), day: manilaDayKey(String(m.created_at))})),
       config: parseStockConfig(settings.data?.[0]?.value),
@@ -43,4 +44,21 @@ export async function loadStockData(client: StockReadClient, mode: ChatReadMode,
   } catch {
     return null;
   }
+}
+
+/**
+ * Since per-event stock (Dec 6) every event has its own pool (event-<id>). Ask Coop
+ * keeps speaking of Office and Event, so the pools fold back into one 'event' row
+ * per product: the all-events total, the same figure Inventory's Event column shows.
+ */
+export function foldEventPools(rows: {product_id: string; location: string; stock: number}[]): {product_id: string; location: string; stock: number}[] {
+  const m = new Map<string, {product_id: string; location: string; stock: number}>();
+  for (const r of rows) {
+    const location = eventIdOfPool(r.location) ? 'event' : r.location;
+    const key = `${r.product_id} ${location}`;
+    const cur = m.get(key);
+    if (cur) cur.stock += r.stock;
+    else m.set(key, {product_id: r.product_id, location, stock: r.stock});
+  }
+  return [...m.values()];
 }

@@ -106,7 +106,7 @@ export const EXPLORE_VIEWS = {
   },
   coop_explore_stock_event: {
     source: 'pos_inventory_by_location',
-    grain: 'one row per product: sellable stock at the event location',
+    grain: 'one row per product: sellable stock at all events together (every event pool summed)',
     columns: ['product_id', 'stock'],
     optionalColumns: [],
     types: {product_id: 'text', stock: 'integer'},

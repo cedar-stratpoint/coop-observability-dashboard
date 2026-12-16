@@ -36,9 +36,13 @@ export function BandPrice({band, pieces, editable, onPick}: {
     return (
       <span className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[11px] text-muted-foreground">
         <span>
-          {band.use_price === printed
-            ? `This band stays at the printed ${peso(printed)}.`
-            : `This band is valued at ${peso(band.use_price)} on this form (printed ${peso(printed)}).`}
+          {band.use_source === 'chain'
+            ? band.use_price === printed
+              ? `This band stays at the printed ${peso(printed)}: the chain's answer, picked on another form.`
+              : `This band is valued at ${peso(band.use_price)} (printed ${peso(printed)}): the chain's answer, picked on another form.`
+            : band.use_price === printed
+              ? `This band stays at the printed ${peso(printed)}.`
+              : `This band is valued at ${peso(band.use_price)} on this form (printed ${peso(printed)}).`}
         </span>
         {editable && onPick && (
           <button

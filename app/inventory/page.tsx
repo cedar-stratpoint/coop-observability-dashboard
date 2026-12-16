@@ -4,6 +4,7 @@ import {pickIndex} from '@/src/week';
 import {getPosBundles} from '@/src/pos-data';
 import {getInventoryPageData} from '@/src/pos-inventory-data';
 import {getLocationStock} from '@/src/pos-location-data';
+import {getStockPlaces} from '@/src/pos-event-stock-data';
 import {getFreeTasteSummary} from '@/src/pos-free-taste-data';
 import {getBoxmeInventoryPageData} from '@/src/boxme-inventory-data';
 import {InventoryTab} from '@/components/analyst/tabs';
@@ -29,13 +30,14 @@ export default async function Page(
   }
   const tab = searchParams.tab === 'summary' ? 'summary' : searchParams.tab === 'bundles' ? 'bundles' : 'all';
   const venue = searchParams.venue ?? 'all';
-  const [data, bundles, locations, sampling] = await Promise.all([
+  const [data, bundles, locations, places, sampling] = await Promise.all([
     getInventoryPageData(venue),
     getPosBundles(),
     getLocationStock().catch(() => []),
+    getStockPlaces().catch(() => []),
     getFreeTasteSummary().catch(() => ({windowDays: 30, totalUnits: 0, totalCount: 0, oversoldCount: 0, byProduct: [], recent: []})),
   ]);
-  return <InventoryView data={data} bundles={bundles} tab={tab} channel="offline" venue={data.activeVenue} locations={locations} sampling={sampling} />;
+  return <InventoryView data={data} bundles={bundles} tab={tab} channel="offline" venue={data.activeVenue} locations={locations} places={places} sampling={sampling} />;
 }
 
 // D13: the Online scope KEEPS the existing marketplace analytics (digest-driven
