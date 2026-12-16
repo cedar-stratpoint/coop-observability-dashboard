@@ -49,8 +49,8 @@ function reducedMotion() {
 }
 
 /** Counts 0 → n with an ease-out once the stamp has landed; `skip` jumps to n. */
-function useCountUp(n: number, skip: boolean) {
-  const [v, setV] = useState(() => (reducedMotion() ? n : 0));
+export function useCountUp(n: number, skip: boolean) {
+  const [v, setV] = useState(() => (skip || reducedMotion() ? n : 0));
   useEffect(() => {
     if (skip || reducedMotion()) {
       setV(n);
@@ -69,8 +69,8 @@ function useCountUp(n: number, skip: boolean) {
   return v;
 }
 
-const fmt = (n: number) => n.toLocaleString('en-US');
-const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
+export const fmt = (n: number) => n.toLocaleString('en-US');
+export const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
 
 function monthName(month: string | null): string | null {
   if (!month) return null;
@@ -78,7 +78,8 @@ function monthName(month: string | null): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleString('en-US', {month: 'long'});
 }
 
-function Tally({n, label, skip}: {n: number; label: string; skip: boolean}) {
+/** One figure of an end card, counting up once the stamp has landed. Shared with SalesFiledPanel. */
+export function Tally({n, label, skip}: {n: number; label: string; skip: boolean}) {
   const v = useCountUp(n, skip);
   return (
     <div className="flex min-w-0 flex-col items-center gap-0.5 rounded-xl bg-muted/60 px-2 py-3">
@@ -86,6 +87,13 @@ function Tally({n, label, skip}: {n: number; label: string; skip: boolean}) {
       <span className="text-xs text-muted-foreground">{label}</span>
     </div>
   );
+}
+
+/** The job after something is filed: SKU linking when there is something to link, else Reconcile. */
+export function useNextAfterFiled(reconcileHref = '/stock/audit'): {href: string; label: string} {
+  const badges = useContext(NavBadgesContext);
+  const next = badges ? nextStep('uploads', {uploads: 0, skus: badges.skus ?? 0, writtenIn: badges.writtenIn ?? 0, flags: badges.flagsOpen}) : null;
+  return next && next.step !== 'reconcile' ? {href: next.href, label: next.label} : {href: reconcileHref, label: 'Next: Reconcile'};
 }
 
 function ScanFiledCard({s}: {s: ScanFiledSummary}) {
@@ -105,11 +113,8 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
   // The next job after a filed scan, in the order Justin works (Dec 14): SKU linking when this or an earlier scan
   // left SKUs or written-in products to link, else Reconcile. The commit may have added written-ins, so the drawer's
   // counts are fetched again now; until they arrive the button says Reconcile.
-  const badges = useContext(NavBadgesContext);
   useEffect(() => refreshNavBadges(), []);
-  const next = badges ? nextStep('uploads', {uploads: 0, skus: badges.skus ?? 0, writtenIn: badges.writtenIn ?? 0, flags: badges.flagsOpen}) : null;
-  const nextHref = next && next.step !== 'reconcile' ? next.href : reconcileHref;
-  const nextLabel = next && next.step !== 'reconcile' ? next.label : 'Next: Reconcile';
+  const {href: nextHref, label: nextLabel} = useNextAfterFiled(reconcileHref);
   const aside = [
     s.setAside ? `${fmt(s.setAside)} set aside (blanks and sales sheets)` : null,
     s.unread ? `${fmt(s.unread)} couldn’t be read` : null,
@@ -181,7 +186,7 @@ function ScanFiledCard({s}: {s: ScanFiledSummary}) {
 // reads in light and dark alike. Motion lives in globals.css (.filed-*), transform + opacity only.
 const ink = (pct: number) => `color-mix(in oklab, var(--foreground) ${pct}%, transparent)`;
 
-function FiledIllustration() {
+export function FiledIllustration({stamp = 'Counted', className = 'w-56'}: {stamp?: string; className?: string}) {
   const sheet = (i: number, x: number, rot: number) => (
     <g key={i} className="filed-sheet" style={{['--i' as string]: i, transformOrigin: `${x + 36}px 90px`}}>
       <g transform={`rotate(${rot} ${x + 36} 70)`}>
@@ -197,7 +202,7 @@ function FiledIllustration() {
     </g>
   );
   return (
-    <svg viewBox="0 0 260 136" aria-hidden className="h-auto w-56" style={{overflow: 'visible'}}>
+    <svg viewBox="0 0 260 136" aria-hidden className={cn('h-auto', className)} style={{overflow: 'visible'}}>
       {/* back lip of the tray */}
       <path d="M38 96 L58 74 H202 L222 96 Z" fill={ink(7)} />
       {sheet(0, 82, -6)}
@@ -214,7 +219,7 @@ function FiledIllustration() {
           <circle cx={196} cy={46} r={22} fill="none" stroke="var(--status-good)" strokeWidth={1} strokeDasharray="2 2.5" opacity={0.7} />
           <path d="M184 44.5l7 7 13.5-14" fill="none" stroke="var(--status-good)" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" />
           <text x={196} y={63} textAnchor="middle" fontSize={7.5} fontWeight={600} letterSpacing={0.4} fill="var(--status-good)">
-            Counted
+            {stamp}
           </text>
         </g>
       </g>

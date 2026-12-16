@@ -213,6 +213,7 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Stock steps | `StepStrip`, `startStepNav` | `components/analyst/step-strip.tsx`, `step-pending.ts` |
 | Next job when a page is done (Upload › SKU linking › Reconcile › Flags › Inventory) | `NextStep`, `nextStep`, `refreshNavBadges` | `components/analyst/next-step.tsx`, `src/goldline-flow.ts` |
 | A page's checks before approving (rows, groups, TOTAL, nothing open) | `ReadyStrip`, `pageReadiness` | `components/analyst/ready-strip.tsx`, `src/review-readiness.ts` |
+| End of a sales upload, in place (figures count up, then the next job) | `SalesFiledPanel` (shares `FiledIllustration`, `Tally`, `useNextAfterFiled` with `ScanFiledHost`) | `components/analyst/sales-filed.tsx`, `scan-filed.tsx` |
 | An action that also changed other records, with Undo | `useChainPriceToast` (pattern: say how far it went) | `components/analyst/chain-price-toast.tsx` |
 | Filter row (dots, counts, hints) | `SegmentedControl` (pass `pill` on Nichido pages: the sliding-pill look; Zoomy keeps the boxed look) | `components/analyst/segmented-control.tsx` |
 | Page tabs | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
@@ -307,6 +308,10 @@ under ~200px, rows stack into labelled cards, measured on the pane, not the wind
 
 **Rails and side panels scroll inside themselves** on a short screen; their toggle stays outside the scroll box, and
 flyouts are fixed to the screen so the box can't clip them.
+
+**What you just added is on the page before you look for it** (owner, Dec 16: new uploads only showed after a manual
+refresh). Draw the new item from what the browser already knows, let the server's copy take over in the same spot,
+and mark it once (`data-arrived`). A streamed route's `revalidateTag` does nothing unless it runs in `after()`.
 
 **Controls people click repeatedly stay put** (owner, Dec 16: Move stock's +N buttons jumped up after the first click,
 because a preview line appeared and the centred dialog re-centred). Reserve the space of any line that comes and goes
