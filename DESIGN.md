@@ -212,6 +212,8 @@ Reuse these. If a pattern is needed twice, make it shared (and add it here).
 | Page header (icon, title, subtitle, main button, figure pills, strip slot) | `PageHeader`, `HeaderStat` | `components/analyst/page-header.tsx` |
 | Stock steps | `StepStrip`, `startStepNav` | `components/analyst/step-strip.tsx`, `step-pending.ts` |
 | Next job when a page is done (Upload › SKU linking › Reconcile › Flags › Inventory) | `NextStep`, `nextStep`, `refreshNavBadges` | `components/analyst/next-step.tsx`, `src/goldline-flow.ts` |
+| A page's checks before approving (rows, groups, TOTAL, nothing open) | `ReadyStrip`, `pageReadiness` | `components/analyst/ready-strip.tsx`, `src/review-readiness.ts` |
+| An action that also changed other records, with Undo | `useChainPriceToast` (pattern: say how far it went) | `components/analyst/chain-price-toast.tsx` |
 | Filter row (dots, counts, hints) | `SegmentedControl` (pass `pill` on Nichido pages: the sliding-pill look; Zoomy keeps the boxed look) | `components/analyst/segmented-control.tsx` |
 | Page tabs | `UnderlineTabs`, `TabPanel` | `components/analyst/underline-tabs.tsx` |
 | Dropdown | `NativeSelect`, `FilterSelect` | `components/ui/native-select.tsx`, `filter-select.tsx` |
