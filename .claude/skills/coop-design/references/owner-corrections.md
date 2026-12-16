@@ -19,6 +19,9 @@ Read these first. Most individual corrections below are one of these:
 
 ## Log
 
+### 2026-12-16
+- **Move stock's +5 / +10 buttons jumped away from the cursor after the first click** (owner screenshots: Syl clicks repeatedly, and after the first click his cursor is no longer on the button). Cause: the "Office 16 → 6 · Event 100 → 110" line only appeared once there was an amount, so the centred dialog grew and re-centred, moving everything up. → A control that people click repeatedly never moves: any line that comes and goes beneath it gets its space reserved from the start (one status line whose text changes, as in Edit stock), and a button whose label grows ("Move · 10") gets a minimum width. Check by measuring the button's position before and after a few clicks. In DESIGN.md.
+
 ### 2026-12-15
 - **Looks right was cut off on a laptop, and the owner doesn't want the table to scroll sideways** (Justin's first session, Dec 14; owner screenshot: "I don't want it to be scrollable as that might be a UI/UX problem"). Cause: a `truncate max-w-[16rem]` product line held the Item column at 344px inside an `overflow-x-clip` card. → Tables never scroll sideways and never lose a column: wrap text (`w-0 min-w-full truncate`), merge narrow columns (Conf. + Looks right), and stack rows into cards when the pane is too narrow or the main column would drop under ~200px (`useStackWhenNarrow`). Measure at 1512, 1366 and 1280 with the drawer open. *Pattern 7.*
 - **The drawer was cut off on a short laptop screen.** → Rails scroll inside themselves; the toggle stays outside; flyouts are fixed to the screen.
