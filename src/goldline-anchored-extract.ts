@@ -366,6 +366,8 @@ export const ANCHORED_EXTRACTION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
+    // The TOTAL box at the bottom of the page (Dec 16): Coop's own reading of the page total.
+    page_total: {type: ['number', 'null']},
     header: {
       type: 'object',
       additionalProperties: false,
@@ -523,6 +525,9 @@ export function mapAnchoredToExtractedPage(template: FormTemplate, out: Anchored
     consultant: h.consultant ?? null,
     rows,
   };
+  // The page's TOTAL box as read (Dec 16), kept only when it is a believable peso amount.
+  const pageTotal = (out as {page_total?: unknown}).page_total;
+  if (typeof pageTotal === 'number' && Number.isFinite(pageTotal) && pageTotal > 0 && pageTotal < 1e8) page.paper_total = Math.round(pageTotal * 100) / 100;
 
   // Each band's paper total (P1 reads them) and any written price (price_notes), saved with the
   // page and flagged when the paper points at another price than the printed one (QA Nov 25).
@@ -652,6 +657,8 @@ export function buildAnchoredPromptP1(template: FormTemplate, opts: {unsure?: bo
     '  family (often with a bracket spanning the family). Transcribe each into "family_totals" with the family',
     '  name as listed. It should equal (sum of the family\'s ending_on_hand) x the printed price. If it does not,',
     '  look again in that family for a missed number, a misread digit, or a number on the wrong row.',
+    '- Page TOTAL: the TOTAL row at the bottom has the page\'s handwritten peso total (the family totals added up).',
+    '  Put it in "page_total" as a number, or null when none is written. It is never a product row.',
     '',
     'Rules:',
     `- Return one entry for every row below (${idx} rows), with "row" set to the row key exactly as listed.`,
@@ -767,7 +774,7 @@ export const ANCHORED_EXTRACTION_SCHEMA_P1 = {
       },
     },
   },
-  required: ['rows', 'family_totals'],
+  required: ['rows', 'family_totals', 'page_total'],
 } as const;
 
 export type P1Signals = {
