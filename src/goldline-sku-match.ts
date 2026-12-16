@@ -19,6 +19,8 @@ export type CatalogItem = {item_code: string; product_line: string | null; varia
 export type ChainSkuStat = {sku_code: string; name: string; units: number; gross: number};
 export type MatchTier = 'high' | 'medium' | 'low';
 export type SkuMatch = {skuCode: string; itemCode: string; score: number; tier: MatchTier};
+/** `typo: false` scores without the one-letter typo rule (Dec 16), for a before and after dry run. */
+export type MatchOpts = {typo?: boolean};
 
 const STOP = new Set(['NICHIDO', 'NCHDO', 'NIICHIDO', 'THE', 'W', 'WITH', 'AND', 'OF', 'IN', 'PCS', 'PC', 'G', 'GMS', 'GRAMS', 'ML', 'PACK']);
 
@@ -44,10 +46,36 @@ export function tokens(s: string, expand = false): string[] {
   return out;
 }
 
+/** One letter added, dropped or changed: "EFECT" for EFFECT, "MINERALISED" for MINERALIZED. */
+export function oneEditApart(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+      continue;
+    }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else {
+      i++;
+      j++;
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+
 /** How well `a` (a Watsons word) stands for `b` (a catalog word): exact, cut short, or squeezed. */
-export function abbreviates(a: string, b: string): number {
+export function abbreviates(a: string, b: string, opts: MatchOpts = {}): number {
   if (a === b) return 1;
   if (a.length >= 3 && b.startsWith(a)) return 0.9;
+  // A typo on either side (Dec 16: names typed by hand into the catalog or the POS file). Long words only, and digits
+  // never: "LP04" vs "LP05" are different shades.
+  if (opts.typo !== false && a.length >= 5 && b.length >= 5 && !hasDigit(a) && !hasDigit(b) && oneEditApart(a, b)) return 0.75;
   // A lone initial for a shade ("ALUMINUM P" for Pink): weak, but it splits siblings.
   if (a.length === 1 && b.length > 1 && b.startsWith(a)) return 0.5;
   if (a.length >= 2 && a[0] === b[0]) {
@@ -59,7 +87,7 @@ export function abbreviates(a: string, b: string): number {
 }
 
 /** Share of the catalog words the Watsons words cover (0 to 1), or null when there are none. */
-function cover(catalog: string[], watsons: string[]): number | null {
+function cover(catalog: string[], watsons: string[], opts: MatchOpts = {}): number | null {
   if (!catalog.length) return null;
   const words = watsons.filter((w) => !hasDigit(w));
   // Long glued Watsons words ("PRBNFRCHKYPNCHOPNK") can carry several catalog words.
@@ -67,7 +95,7 @@ function cover(catalog: string[], watsons: string[]): number | null {
   let s = 0;
   for (const t of catalog) {
     let best = 0;
-    for (const w of words) best = Math.max(best, abbreviates(w, t));
+    for (const w of words) best = Math.max(best, abbreviates(w, t, opts));
     if (!best && glued && glued.includes(t.slice(0, 3))) best = 0.6;
     s += best;
   }
@@ -80,7 +108,7 @@ function cover(catalog: string[], watsons: string[]): number | null {
 const numbersOf = (ts: string[]) => new Set(ts.filter(hasDigit).flatMap((t) => [t.replace(/^#/, ''), ...(t.match(/\d+/g) ?? [])]));
 
 /** Score one Watsons SKU against one catalog item. Higher is better; ~1 is a strong match. */
-export function scorePair(sku: ChainSkuStat, item: CatalogItem): number {
+export function scorePair(sku: ChainSkuStat, item: CatalogItem, opts: MatchOpts = {}): number {
   const wt = tokens(sku.name, true);
   const wn = numbersOf(wt);
   const accessory = (item.product_line ?? '').trim().toLowerCase() === 'accessories';
@@ -90,8 +118,8 @@ export function scorePair(sku: ChainSkuStat, item: CatalogItem): number {
   const shadeWords = variant.filter((t) => !hasDigit(t));
   const itemNums = new Set([...numbersOf([...line, ...variant]), item.item_code.toUpperCase()]);
 
-  const lc = cover(lineWords, wt);
-  const sc = cover(shadeWords, wt);
+  const lc = cover(lineWords, wt, opts);
+  const sc = cover(shadeWords, wt, opts);
   // Shade words decide between siblings of one line, so they weigh more.
   let s = 0.4 * (lc ?? 0.5) + 0.6 * (sc ?? lc ?? 0);
   if (wn.size && itemNums.size) s += [...wn].some((n) => itemNums.has(n)) ? 0.3 : -0.3;
@@ -121,6 +149,7 @@ export function matchSkus(
   catalog: CatalogItem[],
   taken: Array<{skuCode: string; itemCode: string}> = [],
   blocked: ReadonlySet<string> = new Set(),
+  opts: MatchOpts = {},
 ): SkuMatch[] {
   const usedSku = new Set(taken.map((t) => t.skuCode));
   const usedItem = new Set(taken.map((t) => t.itemCode));
@@ -133,7 +162,7 @@ export function matchSkus(
   for (const s of open) {
     const scored = items
       .filter((c) => !blocked.has(`${s.sku_code}|${c.item_code}`))
-      .map((c) => ({score: scorePair(s, c), sku: s.sku_code, item: c.item_code}))
+      .map((c) => ({score: scorePair(s, c, opts), sku: s.sku_code, item: c.item_code}))
       .sort((a, b) => b.score - a.score);
     if (scored[0]) best.set(s.sku_code, {score: scored[0].score, item: scored[0].item});
     second.set(s.sku_code, scored[1]?.score ?? 0);
