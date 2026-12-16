@@ -8,6 +8,66 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.50.0 — Approve when the math works, one price per chain, SKU matching catch-up (Dec 16)
+
+From Syl's Dec 14 session with Justin (Taska 7430783d), items 1 to 3. Plan:
+`knowledge/tasks/2026-12-16-approve-math-chain-price-sku-match.md`. Owner: "Let's only do this until staging"
+(Staging holds Prod's data since Dec 15).
+
+- **Rows that add up aren't flags.** A low-confidence row that adds up (Stockroom + Drawer + Selling area = Ending;
+  Delivery isn't part of it: 637 of 659 committed rows with a delivery) AND whose group's paper total matches pieces x
+  price to the peso is checked by Coop. Owner chose both, not the row alone: on past commits that rule got the Ending
+  wrong on 6 of 130 rows (4.6%) vs 7 of 81 (8.6%). On the 37 waiting pages it clears 51 of 114 flags. One rule
+  (`mathClearedRows` in `flaggedRowIndexes`) for the review page, scan board, Per file review and server progress;
+  the read logs keep the reader's own count for the OCR audits. Cleared rows wear an "Adds up" chip (sum on hover);
+  their reader "can't read" marks are saved handled so Flags and the drawer agree.
+- **Page Ready + Approve.** Four checks above the commit bar (rows add up, group totals match, paper TOTAL matches,
+  nothing open); a miss says what and jumps to it. When all pass the button says "Approve page". Commit all is
+  unchanged (it can't turn ready with a group off). Scan-wide "approve all ready" is a follow-up: pages 2 to 5 only get
+  their store as the reviewer steps through.
+- **The reader reads the page TOTAL**, same request, no extra cost. Fix on Dec 16: a `page_total` field of its own
+  made the reply schema "too complex" for the API, so every read on staging failed after the first deploy. The
+  TOTAL now rides in `family_totals` as an entry named "TOTAL" (template-anchored and Legacy paths); the standard
+  V1/V2 path (off where the template read is on) skips it again. Re-read checked on Staging (page 25 of the Oct 30
+  scan: 60 rows, 18 group totals, TOTAL read). The Paper TOTAL field starts
+  from it ("Read by Coop"); a typed total wins; the committed-page total check uses either.
+- **One band price per chain** (p21 `chain_band_prices`, on Nichido Staging and prod). Picking a band's price (the paper's or
+  the printed one) answers the same band on every open form of that store's chain and is remembered for new scans until
+  the paper shows a different price; never across chains, never over a hand pick, never on a committed form. Toast
+  with Undo. 65 open price flags sit in 13 product groups.
+- **SKU matching.** The Tattoo Effect Eyeliner Pen wasn't a spelling miss: its product joined the catalog after the
+  matcher last ran (it only runs on a Watsons upload or a turned-down suggestion). One-letter typo tolerance (dry run:
+  changes nothing today), a dry-run script, and a logged catch-up run (`scripts/nichido/relink-catch-up.ts`): 19 links
+  on Nichido Staging (logs 32 to 50, Undo-able), incl. 39003347 -> 24HRTEEP. Not run on prod. Note: on prod the next
+  Watsons upload or turned-down suggestion would make the same 19 links, unlogged.
+
+## v1.49.1 — Move stock's +N buttons stay under the cursor (Dec 16)
+
+Owner: in Move stock, the "Office 16 → 6 · Christmas Market Run 4 100 → 110" line appeared after the first +5 / +10
+click, the centred dialog grew and re-centred, and the buttons moved up, so Syl's repeated clicks missed. Decision:
+the dialog never changes height while you pick an amount. One status line under the quantity now always takes two
+lines' space and changes its text in place (hint, the before and after counts, "Only N available", "No stock at
+Office", the result or the error), like Edit stock already does. The Move button has a minimum width so "Move · 10"
+doesn't shift Cancel, and the +N buttons press in. Measured: the +5 button stays at the same spot over three clicks.
+Rule added to DESIGN.md and the coop-design corrections log.
+
+## v1.49.0 — Every event has its own stock, back to the Office at 6:00 AM (Dec 15)
+
+Owner, Dec 15: "Push it now to prod". Brings the Zoomy stock work from staging to production in one release, with the
+database change in the same pass (zoomy-pos `per_event_stock_2026-12-06.sql` and `event_auto_return_2026-12-15.sql`
+on Coop prod `qkxbwzdxhwcbwgriwipi`). Prod cutover (owner, Dec 15): the shared event stock Syl set (781 pieces, 24
+products) moves to Christmas Market Run 4 (Dec 17 to Dec 20); Modern Pets -- Shang and Dogs of Greenfield start at 0;
+the two short products carry over as short. Plan: `../docs/plans/2026-12-15-event-stock-auto-return.md`.
+
+- Per-event stock (staging since Dec 7): every event has its own pool; Inventory's Event column is all events
+  together with a per-event filter, Move stock between any places, the event page's Stock card.
+- Inventory carries the staging header and filter bar it was built on (#605 Hick's-law header, #906 pagination,
+  #910 styled dropdowns) and the BoxMe tab shares the header.
+- Event stock hover on Inventory (narrow, to the right) and on the product page.
+- Product page redesign: answer card with the next job (Move stock / Add stock), chart beside "Where the stock is"
+  and Stock history, full width.
+- 6:00 AM automatic return of ended events' leftovers, "Keep at event" switch, moves in the product's Stock history.
+
 ## v1.48.1 — Review screen fixes and the next step after review (Dec 15)
 
 From Syl's Dec 14 session with Justin, his first time using Coop (Taska meeting 7430783d). Owner: fixes first,

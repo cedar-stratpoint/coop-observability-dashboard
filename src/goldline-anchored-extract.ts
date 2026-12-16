@@ -362,6 +362,9 @@ export function buildAnchoredSystemPrompt(): string {
  * The mapper treats a missing cell as null, so the data is identical. Do not re-add `null` to the
  * count fields or the live read will fail.
  */
+/** The family_totals entry the reader uses for the page's TOTAL box (Dec 16), not a heading band. */
+export const isPageTotalName = (v: unknown): boolean => typeof v === 'string' && /^\s*(page\s+)?total\s*$/i.test(v);
+
 export const ANCHORED_EXTRACTION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -523,11 +526,16 @@ export function mapAnchoredToExtractedPage(template: FormTemplate, out: Anchored
     consultant: h.consultant ?? null,
     rows,
   };
+  // The page's TOTAL box as read (Dec 16): an entry named TOTAL in family_totals (a field of its own made the reply
+  // schema too complex for the API). Kept only when a believable peso amount, and never treated as a band.
+  const fams = ((out as {family_totals?: Array<{family?: unknown; amount?: unknown}>}).family_totals ?? []);
+  const totalEntry = fams.find((f) => f && isPageTotalName(f.family));
+  if (totalEntry && typeof totalEntry.amount === 'number' && Number.isFinite(totalEntry.amount) && totalEntry.amount > 0 && totalEntry.amount < 1e8) page.paper_total = Math.round(totalEntry.amount * 100) / 100;
 
   // Each band's paper total (P1 reads them) and any written price (price_notes), saved with the
   // page and flagged when the paper points at another price than the printed one (QA Nov 25).
-  const paper: PaperTotal[] = ((out as {family_totals?: Array<{family?: unknown; amount?: unknown}>}).family_totals ?? [])
-    .filter((f) => f && typeof f.family === 'string')
+  const paper: PaperTotal[] = fams
+    .filter((f) => f && typeof f.family === 'string' && !isPageTotalName(f.family))
     .map((f) => ({family: f.family as string, amount: typeof f.amount === 'number' ? f.amount : null}));
   for (const pn of out.price_notes ?? []) {
     if (!pn || typeof pn.group !== 'string' || typeof pn.written_price !== 'number') continue;
@@ -652,6 +660,8 @@ export function buildAnchoredPromptP1(template: FormTemplate, opts: {unsure?: bo
     '  family (often with a bracket spanning the family). Transcribe each into "family_totals" with the family',
     '  name as listed. It should equal (sum of the family\'s ending_on_hand) x the printed price. If it does not,',
     '  look again in that family for a missed number, a misread digit, or a number on the wrong row.',
+    '- Page TOTAL: the TOTAL row at the bottom has the page\'s handwritten peso total (the family totals added up).',
+    '  Add it to "family_totals" as one more entry with family "TOTAL" when one is written. It is never a product row.',
     '',
     'Rules:',
     `- Return one entry for every row below (${idx} rows), with "row" set to the row key exactly as listed.`,

@@ -4,16 +4,22 @@ import {unstable_cache} from 'next/cache';
 import {posClient, usingPosMock} from './pos-data';
 import {POS_TAGS, POS_CACHE_REVALIDATE} from './pos-cache';
 import {fetchAllRows} from './pos-fetch-paginate';
+import {OFFICE, eventIdOfPool} from './pos-event-stock';
 
-// SERVER-ONLY. Per-location on-hand (Office vs Event) from the pos_inventory_by_location
-// view, so the inventory surfaces can show where a product's stock physically sits
-// and the transfer / intake modals can guardrail against over-moving. React-cached
+// SERVER-ONLY. Per-location on-hand from the pos_inventory_by_location view, so
+// the inventory surfaces can show where a product's stock physically sits and the
+// move / add / edit stock dialogs can guardrail against over-moving. React-cached
 // and tagged with the catalog so a stock write revalidates it alongside pos_inventory.
+//
+// Since per-event stock (Dec 6) every event has its own pool (location code
+// event-<event_id>). `event` is the total of all of them, which is what drives
+// status and the forecast (D11); `pools` keeps each one for the per-event views.
 
 export interface LocationStockRow {
   product_id: string;
   office: number;
-  event: number;
+  event: number; // all event pools together
+  pools: Record<string, number>; // location code -> units, Office included
 }
 
 export const getLocationStock = cache((): Promise<LocationStockRow[]> =>
@@ -31,14 +37,18 @@ const locationStockCached = unstable_cache(async (): Promise<LocationStockRow[]>
       .order('product_id', {ascending: true})
       .order('location', {ascending: true})
       .range(from, to));
+  return foldLocationRows(data.map((r) => ({product_id: String(r.product_id), location: String(r.location), stock: Number(r.stock ?? 0)})));
+}, ['pos-location-stock-v2'], {tags: [POS_TAGS.catalog], revalidate: POS_CACHE_REVALIDATE});
 
-  const byId = new Map<string, {office: number; event: number}>();
-  for (const r of data) {
-    const id = r.product_id as string;
-    const cur = byId.get(id) ?? {office: 0, event: 0};
-    if (r.location === 'office') cur.office = Number(r.stock ?? 0);
-    else if (r.location === 'event') cur.event = Number(r.stock ?? 0);
-    byId.set(id, cur);
+/** One row per product: Office, the all-events total, and every pool. Pure. */
+export function foldLocationRows(rows: {product_id: string; location: string; stock: number}[]): LocationStockRow[] {
+  const byId = new Map<string, LocationStockRow>();
+  for (const r of rows) {
+    const cur = byId.get(r.product_id) ?? {product_id: r.product_id, office: 0, event: 0, pools: {}};
+    cur.pools[r.location] = (cur.pools[r.location] ?? 0) + r.stock;
+    if (r.location === OFFICE) cur.office += r.stock;
+    else if (eventIdOfPool(r.location) || r.location === 'event') cur.event += r.stock; // 'event' = pre-migration shared pool
+    byId.set(r.product_id, cur);
   }
-  return [...byId.entries()].map(([product_id, v]) => ({product_id, ...v}));
-}, ['pos-location-stock'], {tags: [POS_TAGS.catalog], revalidate: POS_CACHE_REVALIDATE});
+  return [...byId.values()];
+}

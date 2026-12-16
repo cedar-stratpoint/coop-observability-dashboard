@@ -1,7 +1,8 @@
 'use server';
 import {endMomentsEnabled, type ScanFiledSummary} from '@/src/goldline-scan-filed';
 import {saveScanPulse, scanFiledForBatch, scanFiledSummary} from '@/src/goldline-scan-filed-data';
-import {allowedPrices, cleanBands, flaggedRowIndexes, stampPickedPrices, type PaperBand} from '@/src/band-prices';
+import {allowedPrices, bandFlagged, cleanBands, flaggedRowIndexes, stampPickedPrices, type ChainAnswer, type PaperBand} from '@/src/band-prices';
+import {applyChainAnswer, chainOf, saveChainAnswer, storeChains, undoChainAnswer, type Chain} from '@/src/goldline-chain-prices-data';
 import {syncTotalMark} from '@/src/goldline-total-mark';
 import {baselineOf, correctionsFor} from '@/src/goldline-review-corrections';
 import {clearCorrections, logCorrections} from '@/src/goldline-review-corrections-data';
@@ -374,7 +375,9 @@ export async function commitReview(input: {
 
 // ── Band prices (QA San Pablo, Nov 25) ────────────────────────────────────────────────
 
-export type BandPriceResult = {ok: true; bands: PaperBand[]} | {ok: false; error: string};
+/** A pick also answers the chain (p21): what it remembered and how many other open forms it answered. */
+export type ChainApplied = {chain: Chain; answer: ChainAnswer; forms: number};
+export type BandPriceResult = {ok: true; bands: PaperBand[]; chain?: ChainApplied[]} | {ok: false; error: string};
 
 /**
  * Pick the price a flagged band is valued at for THIS form: the printed price or the one the
@@ -447,13 +450,51 @@ export async function setBandPricesAction(input: {company: string | null; upload
       const code = ex?.data?.rows?.[band.first_index ?? -1]?.item_code;
       if (code) await setBandMarkStatus(ctx.companyId, input.uploadId, code, picks[k].price == null, by).catch((e) => console.error('band mark', e));
     }
+    // The same answer for every open form of this form's chain, remembered for new scans (owner, Dec 16). A failure
+    // here never undoes this form's own pick.
+    const chain: ChainApplied[] = [];
+    try {
+      const own = chainOf((ex?.data as {store_code?: string | null} | undefined)?.store_code, await storeChains(ctx.companyId));
+      if (own) {
+        for (const [k, band] of touched.entries()) {
+          const price = picks[k].price;
+          if (price == null || !bandFlagged(band)) continue;
+          const answer = await saveChainAnswer(ctx.companyId, own, band, price, by, input.uploadId);
+          if (!answer) continue;
+          const forms = await applyChainAnswer(ctx.companyId, own, answer, input.uploadId, by);
+          chain.push({chain: own, answer, forms: forms.length});
+        }
+      }
+    } catch (e) {
+      console.error('chain band price', e);
+    }
     revalidatePath(`/uploads/${input.uploadId}`);
     if (upload.batch_id) revalidatePath(`/uploads/batch/${upload.batch_id}`);
     revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
-    return {ok: true, bands};
+    if (chain.some((c) => c.forms > 0)) revalidatePath('/uploads', 'layout');
+    return {ok: true, bands, ...(chain.length ? {chain} : {})};
   } catch (e) {
     console.error('setBandPricesAction', e);
     return {ok: false, error: 'Could not save the prices. Please try again.'};
+  }
+}
+
+/** Undo a chain answer (the toast's Undo): forget it and take it back off the other forms it answered. The form it
+ *  was picked on keeps its own pick. */
+export async function undoChainPriceAction(input: {company: string | null; chain: Chain; answer: ChainAnswer}): Promise<{ok: true; forms: number} | {ok: false; error: string}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};
+  if (!canEditData(ctx.role)) return {ok: false, error: 'Your role cannot edit reviews.'};
+  const a = input.answer;
+  if ((input.chain !== 'watsons' && input.chain !== 'robinsons') || !a || typeof a.group !== 'string' || !(a.paper > 0)) return {ok: false, error: 'That answer could not be found.'};
+  try {
+    const forms = await undoChainAnswer(ctx.companyId, input.chain, a);
+    revalidateTag(glTags.flags(ctx.companyId), {expire: 0});
+    revalidatePath('/uploads', 'layout');
+    return {ok: true, forms: forms.length};
+  } catch (e) {
+    console.error('undoChainPriceAction', e);
+    return {ok: false, error: 'Could not undo the chain price. Please try again.'};
   }
 }
 

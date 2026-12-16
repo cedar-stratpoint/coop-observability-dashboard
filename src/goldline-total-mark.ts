@@ -20,7 +20,9 @@ export async function syncTotalMark(companyId: string, uploadId: string, by: str
     };
     const upload = await getUpload(companyId, uploadId);
     if (!upload || upload.kind !== 'inventory_pdf' || upload.status !== 'committed') return await clear();
-    const paper = (await getExtraction(companyId, uploadId))?.data?.form_total;
+    // The typed total wins; else Coop's own reading of the TOTAL box (Dec 16).
+    const data = (await getExtraction(companyId, uploadId))?.data;
+    const paper = data?.form_total ?? data?.paper_total;
     if (paper == null) return await clear();
     const rows = await committedRowsFor(companyId, uploadId);
     if (!rows.length) return await clear();

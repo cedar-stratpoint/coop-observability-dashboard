@@ -19,6 +19,7 @@ import {uploadSource} from './goldline-upload-groups';
 import {logReadEvent, type ReadLogInput} from './goldline-read-log';
 import {syncReaderMarks} from './goldline-review-marks-data';
 import {flaggedRowIndexes} from './band-prices';
+import {answerNewRead} from './goldline-chain-prices-data';
 
 // The per-page inventory read, shared by the upload route (a fresh scan) and the
 // re-read action (a stored page read again). ONE pipeline so the two can never drift:
@@ -103,7 +104,7 @@ export async function runInventoryRead(args: {
       const page = copied?.rows as ExtractedPage | undefined;
       if (copied && page && !outOfScopeStores(storeScope, [page.store_code]).length) {
         await setUploadStatus(uploadId, 'needs_review', {pageCount: copied.page});
-        const flagged = flaggedRowIndexes(page, 0.6).length;
+        const flagged = flaggedRowIndexes(page, 0.6, {readerOnly: true}).length;
         await logReadEvent({...rec, page: copied.page, formVersion: copied.formVersion ?? undefined, status: 'needs_review', stage: 'reused', rowCount: page.rows.length, docConfidence: copied.docConfidence ?? undefined, flagged, detail: {reusedFrom: copied.fromId, readerSig}, usage: readUsageSnapshot()});
         return {
           http: 200,
@@ -113,7 +114,7 @@ export async function runInventoryRead(args: {
             page: copied.page,
             rows: page.rows.length,
             docConfidence: copied.docConfidence,
-            flagged,
+            flagged: flaggedRowIndexes(page, 0.6).length,
             formVersion: copied.formVersion,
             rotated: copied.orientation === 180,
             reused: true,
@@ -387,7 +388,7 @@ export async function runInventoryRead(args: {
     emit?.({type: 'stage', stage: 'saving'});
     await saveExtraction({companyId, uploadId, page, extracted, docConfidence: avgConfidence(extracted)});
     // Reader review flags (NICH-36, GOLDLINE_READ_MARKS): notes, Damage, relabelled columns, written-in rows.
-    await syncReaderMarks(companyId, uploadId, extracted);
+    await syncReaderMarks(companyId, uploadId, await answerNewRead(companyId, uploadId, extracted));
     await stampFingerprint(uploadId, {readerSig});
     await setUploadStatus(uploadId, 'needs_review', {pageCount: page});
     await logReadEvent({
@@ -396,7 +397,7 @@ export async function runInventoryRead(args: {
       stage: 'read',
       rowCount: extracted.rows.length,
       docConfidence: avgConfidence(extracted),
-      flagged: flaggedRowIndexes(extracted, 0.6).length,
+      flagged: flaggedRowIndexes(extracted, 0.6, {readerOnly: true}).length,
       offManifest: extracted.rows.filter((r) => r.off_manifest).length,
       usage: readUsageSnapshot(),
     });

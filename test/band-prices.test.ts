@@ -124,7 +124,7 @@ describe('pickPaperPriceLabel', () => {
     expect(pickPaperPriceLabel({offer_price: null, codes: []})).toBe('');
   });
   it('the scope line has no dashes', () => {
-    expect(BAND_PICK_SCOPE).toBe('Applies to the whole band, this form only.');
+    expect(BAND_PICK_SCOPE).toBe('Applies to the whole band, and to every open form of this chain with the same price.');
     expect(BAND_PICK_SCOPE).not.toMatch(/[–—]/);
   });
 });

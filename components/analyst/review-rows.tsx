@@ -2,6 +2,8 @@
 
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Check, PackageMinus, Plus, Search, Trash2} from 'lucide-react';
+import {Tooltip} from '@base-ui/react/tooltip';
+import {Hint} from '@/components/analyst/goldline-combo-chart';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
 import {bandOf, LOW_BELOW, rowConfidence, toneText, type Band} from '@/src/review-confidence';
 import {groupByFamily, pageTotal, printedNameConflict, type CatalogLite} from '@/src/review-workbench';
@@ -88,6 +90,9 @@ type Props = {
   rowNames?: (string | null)[];
   catalog: Record<string, CatalogLite>;
   flagged: number[]; // row indices under the threshold
+  /** Low-confidence rows Coop checked itself: each adds up and its group's paper total matches (Dec 16). Not flags;
+   *  they wear an "Adds up" chip in All rows. */
+  cleared?: number[];
   /** Row index → an extra note to show with the row's reason (the history check). */
   rowNotes?: Record<number, string>;
   resolved: ReadonlySet<number>;
@@ -159,6 +164,7 @@ export function ReviewRows({
   rowNames,
   catalog: catalogIn,
   flagged,
+  cleared,
   rowNotes,
   resolved,
   active,
@@ -379,6 +385,7 @@ export function ReviewRows({
   const ownPrice = new Set(groups?.filter((g) => g.price == null).flatMap((g) => g.items.map((r) => r.i)) ?? []);
   const priceOf = (code: string) => catalog[code]?.unitPrice ?? null;
   const resolvedCount = flagged.filter((i) => resolved.has(i)).length;
+  const clearedSet = new Set(cleared ?? []);
   const allResolved = flagged.length > 0 && resolvedCount === flagged.length;
   // Read-only (a committed page): a flagged row that was answered says so, since there's no
   // "Looks right" column to carry it.
@@ -445,6 +452,26 @@ export function ReviewRows({
           </span>
         )}
       </span>
+    );
+  };
+
+  // "Adds up": a done state (green tinted pill), with the sum on hover so a glance can still check it.
+  const addsUp = (r: (typeof indexed)[number]) => {
+    if (!clearedSet.has(r.i)) return null;
+    const parts = ([['Stockroom', r.stockroom], ['Drawer', r.drawer], ['Selling', r.selling_area]] as const).filter(([, v]) => v != null);
+    const sum = `${parts.map(([k, v]) => `${k} ${v}`).join(' + ')} = ${r.ending_on_hand}`;
+    return (
+      <Tooltip.Provider delay={350} closeDelay={60}>
+        <Hint hint={`Coop checked this row: ${sum}, and its group's paper total matches. It doesn't need a look.`}>
+          <span
+            tabIndex={0}
+            className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            style={{color: toneText('var(--status-good)'), background: 'color-mix(in oklab, var(--status-good) 12%, transparent)'}}
+          >
+            <Check className="size-3" aria-hidden /> Adds up
+          </span>
+        </Hint>
+      </Tooltip.Provider>
     );
   };
 
@@ -537,6 +564,7 @@ export function ReviewRows({
             >
               {Math.round(c * 100)}%
             </span>
+            {!isFlag && addsUp(r)}
             {editable && isFlag && !bandOnly(r) &&
               (done ? (
                 <span className="inline-flex items-center gap-1 whitespace-nowrap" style={{color: toneText('var(--status-good)')}}>
@@ -601,6 +629,7 @@ export function ReviewRows({
           >
             {Math.round(c * 100)}%
           </span>
+          {!isFlag && addsUp(r)}
           </span>
         </div>
         <div className="grid grid-cols-5 gap-1.5">
@@ -697,6 +726,16 @@ export function ReviewRows({
       </CardHeader>
       <CardContent>
         <BandPricesBar bands={bands ?? []} editable={editable} onPickAll={onBandPrices} />
+        {view === 'needs' && clearedSet.size > 0 && (
+          <p className="mb-3 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <span>
+              Coop checked {clearedSet.size} more {clearedSet.size === 1 ? 'row' : 'rows'} itself: {clearedSet.size === 1 ? 'it adds' : 'each adds'} up and the group&apos;s paper total matches.
+            </span>
+            <button type="button" onClick={() => onView('all')} className="font-medium text-foreground underline-offset-2 transition-colors hover:underline">
+              See them in All
+            </button>
+          </p>
+        )}
         {visible.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             {rows.length === 0

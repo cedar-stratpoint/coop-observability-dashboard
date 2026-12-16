@@ -12,6 +12,9 @@ import {RefreshControl} from './refresh-control';
 import {EventForm} from './event-form';
 import {EventAnalytics} from './event-analytics';
 import {CashReconciliation, EventStatusPill, eventDates} from './event-parts';
+import {EventStockCard} from './event-stock-card';
+import type {EventPoolStock} from '@/src/pos-event-stock-data';
+import type {StockPlace} from '@/src/pos-event-stock';
 
 /**
  * A single event's page (/offline-sales/events/[eventId]): identity + headline
@@ -23,6 +26,8 @@ export function EventDetailView({
   orders,
   allEvents,
   leads,
+  stock,
+  places,
   todayKey,
   usingMock,
   fetchedAt,
@@ -31,6 +36,8 @@ export function EventDetailView({
   orders: PosOrder[];
   allEvents: PosEvent[];
   leads: SpinLead[];
+  stock: EventPoolStock | null;
+  places: StockPlace[];
   todayKey: string;
   usingMock: boolean;
   fetchedAt: string;
@@ -97,6 +104,8 @@ export function EventDetailView({
             </button>
           </div>
         </header>
+
+      {stock && <EventStockCard eventId={event.event_id} stock={stock} places={places} usingMock={usingMock} />}
 
       <CashReconciliation rollup={rollup} />
 

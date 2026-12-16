@@ -31,6 +31,7 @@ import type {FormVersion} from './goldline-extract';
 import type {WriterProfile} from './goldline-writer-data';
 import {
   ANCHORED_EXTRACTION_SCHEMA,
+  isPageTotalName,
   ANCHORED_EXTRACTION_SCHEMA_P1,
   DELIVERY_LOCATOR_SCHEMA,
   buildAnchoredPrompt,
@@ -147,10 +148,18 @@ export type ExtractedPage = {
   /** The total the BA wrote in the form's TOTAL box, as the reviewer typed it (Nov 29). A check on
    *  Coop's own ending value (counts × price), never a replacement for it. Kept across a re-read. */
   form_total?: number | null;
+  /** The TOTAL box at the bottom of the page as the READER read it (Dec 16): Coop's own reading of the paper's page
+   *  total, so a page can be checked without anyone typing it. The reviewer's form_total wins when both exist. */
+  paper_total?: number | null;
   /** The page's FIRST read, kept by a reopen before it restores the committed values (Nov 29), so
    *  review corrections always compare against what the reader saw. Absent until a reopen. */
   read_original?: {rows: ExtractedRow[]; store_code: string | null; period_start: string | null; period_end: string | null; consultant: string | null} | null;
 };
+
+/** The reader's page TOTAL, kept only when it is a believable peso amount (Dec 16). */
+export function paperTotalOf(v: unknown): {paper_total: number} | Record<string, never> {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 1e8 ? {paper_total: Math.round(v * 100) / 100} : {};
+}
 
 /** A reopened page's last commit and the reopen itself (src/goldline-reopen.ts). */
 export type ReopenRecord = {
@@ -594,7 +603,10 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
     const {rows, layout} = legacyPageToCore(p.rows, page);
     const headersOver = cleanHeaders((p as {headers_written_over?: unknown}).headers_written_over);
     // Band totals (written per heading band) catch misreads that still add up within a row.
-    const totals = Array.isArray(p.family_totals) ? p.family_totals : [];
+    // The page TOTAL rides in family_totals as "TOTAL" (Dec 16); it is the page's, not a band's.
+    const allTotals = Array.isArray(p.family_totals) ? p.family_totals : [];
+    const pageTotalEntry = allTotals.find((f) => isPageTotalName(f?.family));
+    const totals = allTotals.filter((f) => !isPageTotalName(f?.family));
     const printed = printedPageItems('legacy', page);
     legacyBandCheck(rows, printed, totals);
     // Saved with the page: each band's paper total and written price, flagged when they point at
@@ -603,6 +615,7 @@ export function mapInventoryRead(parsed: unknown, page: number, profile?: Writer
     return {
       ...(bands.length ? {bands} : {}),
       ...(headersOver.length ? {headers_written_over: headersOver} : {}),
+      ...paperTotalOf(pageTotalEntry?.amount),
       legacy_layout: layout,
       store_code: typeof p.store_code === 'string' ? p.store_code : '',
       store_name: p.store_name ?? undefined,

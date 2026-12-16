@@ -5,6 +5,7 @@ import {POS_TAGS} from './pos-cache';
 import {auth} from '@/auth';
 import {posClient, usingPosMock} from './pos-data';
 import type {ActionResult} from './pos-actions';
+import {isStockPlaceCode, OFFICE} from './pos-event-stock';
 
 // Server actions for adding stock (batch, all-or-nothing) and undoing the most
 // recent add (void-last-add). Both go through SECURITY DEFINER RPCs that stamp
@@ -31,18 +32,19 @@ export interface StockLine {
   qty: number;
 }
 
-export type StockLocation = 'office' | 'event';
+/** 'office' or an event's pool, 'event-<event_id>'. */
+export type StockLocation = string;
 
 type AddResult = {ok: true; count: number} | {ok: false; error: string};
 
 /** Add stock for several products in one transaction (all-or-nothing). Received
- *  stock lands in the given location (default Office, the back-stock the POS pulls
- *  Event stock from). */
-export async function addStockAction(lines: StockLine[], location: StockLocation = 'office'): Promise<AddResult> {
+ *  stock lands in the given place: Office (default, the back room) or one event's pool. */
+export async function addStockAction(lines: StockLine[], location: StockLocation = OFFICE): Promise<AddResult> {
   if (usingPosMock()) {
     return {ok: false, error: 'Running in demo mode — set the Supabase pos_* env to add stock.'};
   }
-  const loc: StockLocation = location === 'event' ? 'event' : 'office';
+  if (!isStockPlaceCode(location)) return {ok: false, error: 'Pick where the stock goes.'};
+  const loc: StockLocation = location;
   const clean = lines
     .filter((l) => l.sku && Number.isFinite(l.qty) && l.qty > 0)
     .map((l) => ({sku: l.sku, qty: Math.round(l.qty)}));
