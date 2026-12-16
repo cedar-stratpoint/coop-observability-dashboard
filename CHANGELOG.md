@@ -8,6 +8,25 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — A finished sales upload ends well, and its tile is there at once (Dec 16)
+
+Owner, after adding October and November Watsons sales: "these only showed once I refreshed the page… experience the
+peak-end rule on the top component, and then the tiles immediately show at the bottom".
+
+- **Why the tiles were missing.** The upload route streams its progress, and Next only applies `revalidateTag` calls
+  made before a handler returns, which a streamed handler does at once. So none of its cache expiries ever ran, and
+  the page's own refresh brought back the cached list (up to 30s old). Expiries are now collected and run in
+  `after()` once the work is done, and the uploader awaits `uploadLandedAction` before it refreshes. Checked on the
+  same file: old route, not listed 2s after the upload; new route, listed.
+- **The tile doesn't wait for the server either.** A saved sales file is drawn from the queue the moment it lands
+  (34ms after the card in the test), the others glide to make room, and the server's row takes over in the same tile.
+  One soft green ring marks it. A deleted file never comes back from the queue. Scans show their tile while they read.
+- **"October and November sales are in."** The upload card ends on the tray and stamp from "Scan filed" ("Saved"), the
+  files' real figures counting up, a line per month, what was added, and the next job. It plays only for someone who
+  watched it finish. A sales drop no longer shows "This store's form" or asks for a store and period.
+- **Watsons months save one at a time.** Each one reads and rewrites the chain's SKU list; two at once could undo each
+  other's first and last month. This upload ran in parallel and came out right, by luck.
+
 ## v1.50.0 — Approve when the math works, one price per chain, SKU matching catch-up (Dec 16)
 
 From Syl's Dec 14 session with Justin (Taska 7430783d), items 1 to 3. Plan:

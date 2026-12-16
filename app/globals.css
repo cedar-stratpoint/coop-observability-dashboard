@@ -505,9 +505,17 @@ td.bhr-flash { box-shadow: inset 0 0 0 3px var(--primary); background: var(--acc
 /* Month counted rises in after the tally has counted (P4). */
 .filed-month { animation: filed-rise 320ms cubic-bezier(0.23, 1, 0.32, 1) 1250ms both; }
 @keyframes filed-rise { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Each saved month's line follows the tally in (sales are in, Dec 16). */
+.filed-line { animation: filed-rise 280ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--i) * 60ms + 760ms) both; }
+.filed[data-skip] .filed-line { animation: none; }
+/* A file that just landed: its tile wears one soft ring that fades, so the eye finds it below the upload card. */
+[data-arrived]::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 1px var(--status-good), 0 0 0 5px color-mix(in oklab, var(--status-good) 18%, transparent);
+  animation: tile-arrived 2200ms cubic-bezier(0.23, 1, 0.32, 1) 260ms 1; }
+@keyframes tile-arrived { 0% { opacity: 0; } 12%, 55% { opacity: 1; } 100% { opacity: 0; } }
 .filed[data-skip] .filed-sheet, .filed[data-skip] .filed-stamp, .filed[data-skip] .filed-ring, .filed[data-skip] .filed-tally, .filed[data-skip] .filed-month { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .filed-sheet, .filed-stamp, .filed-ring, .filed-tally, .filed-month { animation: none; }
+  .filed-sheet, .filed-stamp, .filed-ring, .filed-tally, .filed-month, .filed-line { animation: none; }
 }
 
 /* "Cleared" flags state (Nov 30): when the reviewer clears the last flag, the card rises and the
