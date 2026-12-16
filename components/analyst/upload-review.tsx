@@ -492,7 +492,9 @@ export function UploadReview({
   // The total written on the form (Nov 29): saved with the page, so it survives a reload and a
   // commit, and can be filled in on a committed page. It's a check on Coop's ending value only.
   const savedFormTotal = head?.form_total ?? null;
-  const [formTotal, setFormTotal] = useState(() => (savedFormTotal != null ? savedFormTotal.toLocaleString('en-US') : ''));
+  // Coop's own reading of the TOTAL box (Dec 16) fills the field until someone types one; a typed total wins.
+  const readTotal = head?.paper_total ?? null;
+  const [formTotal, setFormTotal] = useState(() => (savedFormTotal != null ? savedFormTotal.toLocaleString('en-US') : readTotal != null ? readTotal.toLocaleString('en-US') : ''));
   const [totalSaved, setTotalSaved] = useState<number | null>(savedFormTotal);
   const [totalState, setTotalState] = useState<{kind: 'idle' | 'saving' | 'saved'} | {kind: 'error'; text: string}>({kind: 'idle'});
   async function saveFormTotal(): Promise<void> {
@@ -1301,6 +1303,9 @@ export function UploadReview({
                           <span className="text-destructive" title={totalState.text}>
                             Not saved
                           </span>
+                        ) : totalSaved == null && readTotal != null && parseWrittenTotal(formTotal) === readTotal ? (
+                          // Coop's own reading of the TOTAL box (Dec 16): change it if it's wrong.
+                          <span className="whitespace-nowrap text-muted-foreground">Read by Coop</span>
                         ) : null}
                       </span>
                     </div>
