@@ -16,7 +16,8 @@ import {usePageLines} from '@/components/analyst/page-lines';
 import {measuredAt} from '@/src/goldline-ruled-lines';
 import {estimateRowBoxes} from '@/src/row-box-fill';
 import type {ExtractedRow} from '@/src/goldline-extract-run';
-import {commitBatchAction, setBandPriceAction, setBandPricesAction, updateBatchInfoAction} from '@/app/uploads/actions';
+import {commitBatchAction, setBandPriceAction, setBandPricesAction, updateBatchInfoAction, type ChainApplied} from '@/app/uploads/actions';
+import {useChainPriceToast} from '@/components/analyst/chain-price-toast';
 import {batchCoverage, batchReadiness, storeConflict, scanPageLabel, scanPageNumber, FORM_PAGES} from '@/src/upload-batch';
 import {uploadSource} from '@/src/goldline-upload-groups';
 import {LOW_BELOW, rowConfidence, toneText} from '@/src/review-confidence';
@@ -288,6 +289,13 @@ export function BatchReview({
   // This page's band price picks (QA Nov 25): a picked band is valued at its picked price.
   const curBands = curState?.bands ?? cleanBands(cur?.extraction?.data?.bands);
   const curCatalog = useMemo(() => withPickedPrices(catalog, curBands), [catalog, curBands]);
+  // A pick also answers the same band on the chain's other open forms (p21): say so with Undo, and reload so this
+  // batch's other pages show their new answers.
+  const chainToast = useChainPriceToast(company);
+  const afterChain = (applied: ChainApplied[] | undefined) => {
+    chainToast.announce(applied);
+    if (applied?.some((a) => a.forms > 0)) router.refresh();
+  };
   async function pickBandPrice(group: string, price: number | null): Promise<string | null> {
     if (!cur) return 'That page could not be found.';
     const res = await setBandPriceAction({company, uploadId: cur.upload.id, group, price});
@@ -297,6 +305,7 @@ export function BatchReview({
     // The pick answers the band's flag; a row also low on confidence still wants its own look.
     const answers = price != null && i != null && rowConfidence(cur.extraction?.data?.rows?.[i]?.confidence) >= LOW_BELOW && !cur.extraction?.data?.rows?.[i]?.oos?.check;
     setCur((s) => ({bands: res.bands, resolved: answers ? new Set(s.resolved).add(i as number) : s.resolved}));
+    afterChain(res.chain);
     return null;
   }
   async function pickBandPrices(picks: Array<{group: string; price: number}>): Promise<string | null> {
@@ -308,6 +317,7 @@ export function BatchReview({
       .map((p) => res.bands.find((x) => x.group === p.group)?.first_index)
       .filter((i): i is number => i != null && rowConfidence(read[i]?.confidence) >= LOW_BELOW && !read[i]?.oos?.check);
     setCur((s) => ({bands: res.bands, resolved: new Set([...s.resolved, ...answered])}));
+    afterChain(res.chain);
     return null;
   }
 
@@ -865,6 +875,7 @@ export function BatchReview({
         </div>,
         document.body,
       )}
+      {chainToast.stack}
     </div>
     </ReviewFlagsProvider>
   );

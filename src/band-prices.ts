@@ -38,6 +38,8 @@ export type PaperBand = {
   codes: string[];
   /** The reviewer's pick for this form: the offered or printed price. Absent = not answered. */
   use_price?: number | null;
+  /** 'chain' when the pick came from the chain's remembered answer (p21, Dec 16), not from this form. */
+  use_source?: 'chain';
 };
 
 type Item = {code: string; group: string | null; price: number | null};
@@ -259,7 +261,7 @@ export function pickPaperPriceLabel(b: Pick<PaperBand, 'offer_price' | 'codes'>)
 }
 
 /** The line beside the band's price buttons. */
-export const BAND_PICK_SCOPE = 'Applies to the whole band, this form only.';
+export const BAND_PICK_SCOPE = 'Applies to the whole band, and to every open form of this chain with the same price.';
 
 /** The prices a reviewer may pick for a band: its printed price or the one the paper offers. */
 export function allowedPrices(b: PaperBand): number[] {
@@ -313,5 +315,25 @@ export function cleanBands(v: unknown): PaperBand[] {
       first_index: num(b.first_index),
       codes: Array.isArray(b.codes) ? b.codes.filter((c): c is string => typeof c === 'string') : [],
       ...(num(b.use_price) != null ? {use_price: num(b.use_price)} : {}),
+      ...(num(b.use_price) != null && b.use_source === 'chain' ? {use_source: 'chain' as const} : {}),
     }));
+}
+
+/** A remembered chain answer (p21): a band printed at `printed` whose paper points at `paper` is valued at `price`. */
+export type ChainAnswer = {group: string; paper: number; printed: number | null; price: number};
+
+/** The paper's price of a flagged band (written, or implied by its total). */
+export const paperPriceOf = (b: PaperBand): number | null => (bandFlagged(b) ? b.offer_price : null);
+
+/** The chain answer for an open band: same heading and printed price, the paper pointing at the same price within
+ *  ₱1 (totals round: ₱213 implied vs ₱213.75 written). The answer must be a price the band allows. */
+export function chainAnswerFor(b: PaperBand, answers: readonly ChainAnswer[], opts: {reanswer?: boolean} = {}): ChainAnswer | null {
+  const paper = paperPriceOf(b);
+  // Open bands only; `reanswer` also takes bands a chain answer filled before (the answer changed), never a hand pick.
+  if (paper == null || !(bandOpen(b) || (opts.reanswer && b.use_source === 'chain'))) return null;
+  const hit = answers.find((a) => a.group === b.group && (a.printed == null || b.printed_price == null || Math.abs(a.printed - b.printed_price) < 0.005) && Math.abs(a.paper - paper) <= 1);
+  if (!hit) return null;
+  // Picking the printed price is allowed as is; the paper's price is this form's own offer (a cent off is the same answer).
+  const price = Math.abs(hit.price - (b.printed_price ?? -1)) < 0.005 ? (b.printed_price as number) : paper;
+  return {...hit, price};
 }
