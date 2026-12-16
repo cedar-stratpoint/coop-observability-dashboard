@@ -6,6 +6,7 @@ import {usePathname} from 'next/navigation';
 import {AlertTriangle, CheckCircle2, Loader2, X} from 'lucide-react';
 import {useUploadQueue} from '@/components/analyst/upload-queue';
 import {eta, itemLabel, summarize} from '@/components/analyst/upload-queue-format';
+import {salesFiled} from '@/src/upload-landed';
 import {cn} from '@/lib/utils';
 
 // Follows the user around the app while a batch is uploading or waiting for review:
@@ -39,13 +40,16 @@ export function UploadQueueIndicator() {
   const left = busy ? eta(Number.isFinite(startedAt) ? startedAt : null, s.percent, now) : null;
   const reviewHref = q.batch.id ? `/uploads/batch/${q.batch.id}` : '/uploads';
 
+  const sales = q.items.every((i) => i.kind !== 'pdf');
   const title = busy
-    ? `Reading ${s.done + 1 > s.total ? s.total : s.done + 1} of ${s.total}`
+    ? `${sales ? 'Saving' : 'Reading'} ${s.done + 1 > s.total ? s.total : s.done + 1} of ${s.total}`
     : s.failed && !s.done
       ? `${s.failed} upload${s.failed === 1 ? '' : 's'} failed`
       : s.readyForReview
         ? `${s.readyForReview} page${s.readyForReview === 1 ? '' : 's'} ready to review`
-        : 'Upload finished';
+        : sales
+          ? (salesFiled(q.items)?.title ?? 'Upload finished')
+          : 'Upload finished';
   const Icon = busy ? Loader2 : s.failed && !s.done ? AlertTriangle : CheckCircle2;
   const tone = busy ? 'text-primary' : s.failed && !s.done ? 'text-destructive' : '';
 
@@ -70,7 +74,7 @@ export function UploadQueueIndicator() {
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium">{title}</span>
             <span className="truncate text-xs text-muted-foreground max-md:hidden">
-              {busy && current ? `${current.name} · ${itemLabel(current)}` : left ?? (s.failed ? `${s.failed} need attention` : 'Open to review and commit')}
+              {busy && current ? `${current.name} · ${itemLabel(current)}` : left ?? (s.failed ? `${s.failed} need attention` : sales ? 'Saved. Nothing to review.' : 'Open to review and commit')}
             </span>
           </div>
           {busy ? (
