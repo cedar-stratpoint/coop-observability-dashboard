@@ -32,6 +32,8 @@ import {SearchableSelect} from '@/components/analyst/searchable-select';
 import {settleCommitHandoff, startCommitHandoff, uploadIdOf} from '@/components/analyst/commit-handoff';
 import {showScanFiled} from '@/components/analyst/scan-filed';
 import {useChainPriceToast} from '@/components/analyst/chain-price-toast';
+import {ReadyStrip} from '@/components/analyst/ready-strip';
+import {pageReadiness, type ReadyCheck} from '@/src/review-readiness';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
@@ -515,6 +517,38 @@ export function UploadReview({
   const docConfidence = extraction?.docConfidence ?? null;
   const open = unresolvedFlags(flagged, resolved);
   const totals = useMemo(() => pageTotal(rows, catalog), [rows, catalog]);
+  // Ready (Dec 16): every row adds up, every group total and the page TOTAL match, nothing open. Then the main button
+  // says Approve. It never blocks a commit on its own; the open flags still do.
+  const readiness = useMemo(
+    () =>
+      pageReadiness({
+        rows,
+        bands,
+        openFlags: open,
+        answered: resolved,
+        storeCode,
+        periodStart,
+        periodEnd,
+        consultant: ba,
+        paperTotal: parseWrittenTotal(formTotal),
+        coopTotal: totals.total,
+      }),
+    [rows, bands, open, resolved, storeCode, periodStart, periodEnd, ba, formTotal, totals.total],
+  );
+  function showCheck(c: ReadyCheck) {
+    if (c.key === 'total') {
+      const el = document.getElementById('form-total');
+      el?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      el?.focus({preventScroll: true});
+      return;
+    }
+    if (c.row != null) {
+      if (!flagged.includes(c.row)) setView('all');
+      goToFlag(c.row);
+      return;
+    }
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }
   // Rows the position request missed still get a (dashed) pointer, placed between their neighbours.
   const boxEstimates = useMemo(() => estimateRowBoxes(head?.rows ?? [], (c) => catalog[c]?.productLine, (c) => productNames[c]), [head, catalog, productNames]);
   const totalBox = useMemo(() => totalBoxEstimate((head?.rows ?? []).map((r, i) => r.box ?? boxEstimates[i] ?? null)), [head, boxEstimates]);
@@ -703,7 +737,21 @@ export function UploadReview({
       ) : (
         <CheckCircle2 className="size-4" />
       )}
-      {committedNow ? 'Committed' : busy ? 'Committing…' : nav ? (nav.nextHref ? 'Commit and go to next page' : 'Commit this page') : 'Confirm & commit'}
+      {committedNow
+        ? 'Committed'
+        : busy
+          ? readiness.ready
+            ? 'Approving…'
+            : 'Committing…'
+          : readiness.ready
+            ? nav?.nextHref
+              ? 'Approve and go to next page'
+              : 'Approve page'
+            : nav
+              ? nav.nextHref
+                ? 'Commit and go to next page'
+                : 'Commit this page'
+              : 'Confirm & commit'}
     </Button>
   );
 
@@ -1457,7 +1505,7 @@ export function UploadReview({
           {!committed && canEdit && (
             <FloatingCommitBar target={commitBarRef}>
               <span className="px-1 text-xs tabular-nums" style={open.length ? {color: toneText('var(--status-warn)')} : {color: toneText('var(--status-good)')}}>
-                {open.length ? `${open.length} flagged ${open.length === 1 ? 'row' : 'rows'} to resolve` : flagged.length ? 'All flags resolved' : 'Ready to commit'}
+                {open.length ? `${open.length} flagged ${open.length === 1 ? 'row' : 'rows'} to resolve` : readiness.ready ? 'Ready: every check passed' : flagged.length ? 'All flags resolved' : 'No flags left'}
               </span>
               {open.length > 0 && (
                 <Button variant="outline" size="sm" onClick={() => goToFlag(open[0])}>
@@ -1467,6 +1515,7 @@ export function UploadReview({
               {commitButton}
             </FloatingCommitBar>
           )}
+          {!committed && canEdit && <ReadyStrip readiness={readiness} onShow={showCheck} />}
           {!committed && canEdit && (
             <div ref={commitBarRef} className="flex flex-wrap items-center gap-3">
               {commitButton}
