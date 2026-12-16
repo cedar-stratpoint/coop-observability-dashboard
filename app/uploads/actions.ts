@@ -147,6 +147,23 @@ async function outOfScopeFor(ctx: {companyId: string | null; storeScope?: string
 
 /** Delete an upload — file, staged extraction, the inventory counts / sales rows it
  *  is still the source of, and the row — scoped to the active company. */
+/**
+ * A file finished uploading from this browser: drop the cached lists now, so the refresh that follows shows it.
+ * The upload route expires them too, but only after its stream closes; the uploader awaits this one, so the new
+ * tile can't lose that race (Dec 16: new files only showed after a manual refresh).
+ */
+export async function uploadLandedAction(input: {company: string | null; sales: boolean}): Promise<{ok: boolean}> {
+  const ctx = await getDataContext(input.company);
+  if (!ctx || !ctx.companyId || !canEditData(ctx.role)) return {ok: false};
+  revalidateTag(glTags.uploads(ctx.companyId), {expire: 0});
+  if (input.sales) {
+    revalidateTag(glTags.stores(ctx.companyId), {expire: 0});
+    revalidateTag(glTags.catalog(ctx.companyId), {expire: 0});
+    expireSalesTotals(ctx.companyId);
+  }
+  return {ok: true};
+}
+
 export async function deleteUploadAction(input: {company: string | null; uploadId: string}): Promise<CommitResult> {
   const ctx = await getDataContext(input.company);
   if (!ctx || !ctx.companyId) return {ok: false, error: 'Not authorized.'};

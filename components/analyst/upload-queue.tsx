@@ -2,7 +2,9 @@
 
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {createBatchAction, serverBatchProgressAction, splitFormsAction, updateBatchInfoAction} from '@/app/uploads/actions';
+import {createBatchAction, serverBatchProgressAction, splitFormsAction, updateBatchInfoAction, uploadLandedAction} from '@/app/uploads/actions';
+import {nextToRun} from '@/src/upload-landed';
+import {refreshNavBadges} from '@/components/analyst/next-step';
 import type {SplitForm} from '@/src/goldline-data';
 import {kindOfFile, type Phase, type UploadKindGuess} from '@/src/upload-progress';
 import {MAX_BATCH_FILES, MAX_FILE_BYTES, scanPosition, splitName} from '@/src/upload-batch';
@@ -39,6 +41,8 @@ export type QueueItem = {
   uploadFrac: number; // real bytes sent, 0–1
   phaseAt: number; // when the current phase began (for the eased progress band)
   startedAt: number | null;
+  finishedAt?: number; // when it was saved or read
+  retrying?: boolean; // failed, and about to go again on its own
   reading: {page: number; items: number} | null;
   // results
   uploadId?: string;
@@ -213,14 +217,27 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
     return () => clearTimeout(t);
   }, [batch.id, batch.storeCode, batch.periodStart, batch.periodEnd]);
 
-  /** Refresh server data once a burst of finished uploads settles, not after each one. */
-  const refreshSoon = useCallback(() => {
-    if (refreshTimer.current) clearTimeout(refreshTimer.current);
-    refreshTimer.current = setTimeout(() => {
-      refreshTimer.current = null;
-      router.refresh();
-    }, 800);
-  }, [router]);
+  /** Refresh server data once a burst of finished uploads settles, not after each one. The cached lists are
+   *  dropped first (uploadLandedAction), or the refresh would bring the old list back. */
+  const salesLanded = useRef(false);
+  const refreshSoon = useCallback(
+    (sales = false) => {
+      salesLanded.current ||= sales;
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        const withSales = salesLanded.current;
+        salesLanded.current = false;
+        void uploadLandedAction({company: queueCompany.current, sales: withSales})
+          .catch(() => {}) // the refresh below still runs; the route expires the lists too
+          .finally(() => {
+            router.refresh();
+            refreshNavBadges();
+          });
+      }, 400);
+    },
+    [router],
+  );
   useEffect(() => () => {
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
   }, []);
@@ -233,19 +250,19 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
       const tries = autoTries.current.get(id) ?? 0;
       if (info.transient && tries < AUTO_RETRY_MAX) {
         autoTries.current.set(id, tries + 1);
-        patch(id, {state: 'failed', serverStatus: info.serverStatus, pageKind: info.pageKind, error: 'Didn’t go through, retrying…'});
+        patch(id, {state: 'failed', serverStatus: info.serverStatus, pageKind: info.pageKind, retrying: true, error: 'Didn’t go through, retrying…'});
         setTimeout(() => {
           setItems((all) =>
             all.map((i) =>
               i.id === id && i.state === 'failed'
-                ? {...i, state: 'queued', error: undefined, phase: 'uploading', uploadFrac: 0, uploadId: undefined, serverStatus: undefined, pageKind: undefined}
+                ? {...i, state: 'queued', retrying: false, error: undefined, phase: 'uploading', uploadFrac: 0, uploadId: undefined, serverStatus: undefined, pageKind: undefined}
                 : i,
             ),
           );
         }, AUTO_BACKOFF_MS[Math.min(tries, AUTO_BACKOFF_MS.length - 1)]);
         return;
       }
-      patch(id, {state: 'failed', serverStatus: info.serverStatus, pageKind: info.pageKind, error: info.error});
+      patch(id, {state: 'failed', retrying: false, serverStatus: info.serverStatus, pageKind: info.pageKind, error: info.error});
     },
     [patch],
   );
@@ -300,6 +317,7 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
         patch(item.id, {
           state: 'done',
           phase: 'done',
+          finishedAt: Date.now(),
           uploadId: res.uploadId,
           serverStatus: res.status,
           page: res.page,
@@ -321,9 +339,12 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
             prefilled: cur.prefilled || Boolean((!cur.storeCode && h.storeCode) || (!cur.periodStart && h.periodStart)),
           }));
         }
-        refreshSoon(); // the Files list picks up the new rows
+        refreshSoon(item.kind !== 'pdf'); // the Files list picks up the new rows
       } else {
-        if (res.uploadId) patch(item.id, {uploadId: res.uploadId});
+        if (res.uploadId) {
+          patch(item.id, {uploadId: res.uploadId});
+          refreshSoon(); // the list shows it as failed or set aside
+        }
         // A genuine processing error ('failed') is transient and worth a retry; a page
         // set aside ('rejected': sales / blank / not-an-inventory-page) is permanent.
         failOrRetry(item.id, {
@@ -347,9 +368,7 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
       setItems((all) => all.map((i) => (i.state === 'waiting_period' ? {...i, state: 'queued'} : i)));
       return;
     }
-    const running = items.filter((i) => i.state === 'running').length;
-    const next = items.filter((i) => i.state === 'queued').slice(0, Math.max(0, CONCURRENCY - running));
-    for (const i of next) {
+    for (const i of nextToRun(items, CONCURRENCY)) {
       if (i.kind === 'csv' && !hasPeriod) {
         patch(i.id, {state: 'waiting_period'});
         continue;
@@ -422,6 +441,7 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
       setBatch((b) => ({...b, id: batchId}));
       batchRef.current = {...batchRef.current, id: batchId};
       setServerBatch({id: batchId, totalPages: pages, totalBytes: file.size, phase: 'reading', uploadFrac: 1, part});
+      refreshSoon(); // its tile shows in Files while it reads, not only once every page is done
       return batchId;
     } catch (e) {
       setServerBatch(null);
@@ -429,7 +449,7 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
       setNotice(part && part.total > 1 ? `Scan ${part.index} of ${part.total} (${file.name}): ${why}` : why);
       return null;
     }
-  }, []);
+  }, [refreshSoon]);
 
   // Build the item list from a progress poll, so the existing uploader rows render a
   // server-driven scan exactly like a client-driven one (progress bands, pills, review link).
@@ -642,7 +662,7 @@ export function UploadQueueProvider({company, serverUpload = false, children}: {
         autoTries.current.delete(id); // a manual retry earns a fresh set of auto-retries
         patch(id, (i) =>
           i.state === 'failed' || i.state === 'cancelled'
-            ? {state: 'queued', error: undefined, phase: 'uploading', uploadFrac: 0, uploadId: undefined, serverStatus: undefined}
+            ? {state: 'queued', retrying: false, error: undefined, phase: 'uploading', uploadFrac: 0, uploadId: undefined, serverStatus: undefined}
             : {},
         );
       },
