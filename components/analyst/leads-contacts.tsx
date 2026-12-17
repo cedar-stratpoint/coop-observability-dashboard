@@ -81,7 +81,7 @@ function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
   );
 }
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
 /** RET-18 P1b: a lead's PawSport state; no usable email or mobile (Instagram-only) can't be matched, so it reads unknown ("Can't tell"). */
 const leadPawsport = (l: SpinLead, passports: LeadsContactsData['passports'], read: LeadsContactsData['pawsportRead']) =>
   pawsportState(passports[leadKey(l)], read, pawsportMatchable(leadPerson(l)));
@@ -93,10 +93,11 @@ const STATE_TONE: Record<ContactState, string> = {
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
   replied: OUTCOME_UI.replied.chip,
   liked: OUTCOME_UI.liked.chip,
+  private_account: OUTCOME_UI.private_account.chip,
   invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -257,7 +258,7 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', invalid_handle: 'Wrong IG', unknown: 'Unknown'};
+const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: '3+ attempts, no reply'};
 
 /** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
 function StatusToggle({on, onToggle, icon: Icon, label, count}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number}) {
