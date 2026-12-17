@@ -3,7 +3,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {
-  CONTACT_OUTCOMES, loadContactLog, loadContactRows, logContactWith, NEEDS_INSTAGRAM, needsInstagram, OUTCOME_LABEL, readContactInput,
+  CONTACT_OUTCOMES, loadContactLog, loadContactRows, logContactWith, NEEDS_INSTAGRAM, needsInstagram, OUTCOME_LABEL, readContactInput, resultChoices,
   type ContactLogDeps, type NewContactRow,
 } from '../src/customer-contacts';
 import {contactStatus} from '../src/person-identity';
@@ -141,6 +141,12 @@ describe('Private IG (RET-21)', () => {
   });
   it('needsInstagram is true for invalid_handle and private_account only', () => {
     expect([...CONTACT_OUTCOMES, null].filter((o) => needsInstagram(o))).toEqual(['invalid_handle', 'private_account']);
+  });
+  it('resultChoices: with a handle, Private IG comes right after Wrong IG', () => {
+    expect(resultChoices(true)).toEqual([null, 'liked', 'replied', 'invalid_handle', 'private_account']);
+  });
+  it('resultChoices: without a handle, neither Wrong IG nor Private IG is offered', () => {
+    expect(resultChoices(false)).toEqual([null, 'liked', 'replied']);
   });
   it('accepts private_account with a handle: replied false', () => {
     expect(readContactInput({...base, outcome: 'private_account'})).toMatchObject({outcome: 'private_account', replied: false});
