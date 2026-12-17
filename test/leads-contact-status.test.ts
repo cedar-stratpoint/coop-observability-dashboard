@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
 import type {ContactStatus} from '../src/person-identity';
-import {attemptsLabel, contactStatusLabel, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
+import {attemptsCell, attemptsLabel, attemptsSoFar, contactStatusLabel, stopBannerText, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
 
 const lead = (o: Partial<SpinLead>): SpinLead => ({
@@ -134,6 +134,30 @@ describe('Private IG and attempts (RET-21/RET-22)', () => {
     expect(attemptsLabel(S({state: 'unknown', attempts: null}))).toBeNull();
     expect(attemptsLabel(S({state: 'invalid_handle', attempts: 2}))).toBeNull();
     expect(attemptsLabel(S({state: 'private_account', attempts: 3}))).toBeNull();
+  });
+  it('attemptsCell: empty for Not contacted / Unknown, not counted for Wrong IG / Private IG, else attemptsLabel split', () => {
+    expect(attemptsCell(S({state: 'not_contacted', attempts: 0}))).toEqual({kind: 'empty'});
+    expect(attemptsCell(S({state: 'unknown', attempts: null}))).toEqual({kind: 'empty'});
+    expect(attemptsCell(S({state: 'invalid_handle', attempts: 2}))).toEqual({kind: 'not_counted'});
+    expect(attemptsCell(S({state: 'private_account', attempts: 3}))).toEqual({kind: 'not_counted'});
+    expect(attemptsCell(S({attempts: 1}))).toEqual({kind: 'count', count: '1 attempt', sinceReply: false, stop: false});
+    expect(attemptsCell(S({attempts: 3, stop: true}))).toEqual({kind: 'count', count: '3 attempts', sinceReply: false, stop: true});
+    const replied = S({state: 'replied', attempts: 2, lastReplyAt: day(1)});
+    const c = attemptsCell(replied);
+    expect(c).toEqual({kind: 'count', count: '2 attempts', sinceReply: true, stop: false});
+    expect(c.kind === 'count' && `${c.count}${c.sinceReply ? ' since reply' : ''}`).toBe(attemptsLabel(replied));
+  });
+  it('stopBannerText: singular and plural', () => {
+    expect(stopBannerText(1)).toBe('1 lead reached 3 attempts with no reply.');
+    expect(stopBannerText(4)).toBe('4 leads reached 3 attempts with no reply.');
+  });
+  it('attemptsSoFar: "Attempts so far" or "since their reply on Dec 1", null when attempts mean nothing', () => {
+    expect(attemptsSoFar(S({attempts: 3, stop: true}))).toEqual({label: 'Attempts so far', n: 3, stop: true});
+    expect(attemptsSoFar(S({state: 'not_contacted', attempts: 0}))).toEqual({label: 'Attempts so far', n: 0, stop: false});
+    expect(attemptsSoFar(S({state: 'replied', attempts: 2, lastReplyAt: day(1)}))).toEqual({label: 'Attempts since their reply on Dec 1', n: 2, stop: false});
+    expect(attemptsSoFar(S({state: 'unknown', attempts: null}))).toBeNull();
+    expect(attemptsSoFar(S({state: 'invalid_handle', attempts: 2}))).toBeNull();
+    expect(attemptsSoFar(S({state: 'private_account', attempts: 3}))).toBeNull();
   });
   it('the CSV has an Attempts column: the number, empty when unknown', () => {
     const rows = leadsCsv([STOPPED, NO_KEYS], leadStatuses([STOPPED, NO_KEYS], log, LINKS), {}, '2026-12-10T03:00:00Z');

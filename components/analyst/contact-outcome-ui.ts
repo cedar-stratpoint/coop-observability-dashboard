@@ -42,3 +42,8 @@ export const OUTCOME_UI: Readonly<
     on: 'border-foreground/40 bg-muted text-foreground',
   },
 };
+
+/** RET-22: the crit tint of Stop (3 attempts, no reply): the Stop chip, the banner, the Log warning and the "3+ attempts" toggle. No new colour token. */
+export const CRIT_TINT = 'border-[color-mix(in_oklab,var(--status-crit)_30%,transparent)] bg-[color-mix(in_oklab,var(--status-crit)_8%,transparent)] text-[var(--status-crit)]';
+/** RET-22: the small "Stop" tag beside an attempts count. */
+export const STOP_CHIP = `inline-flex h-5 items-center rounded-full border px-1.5 text-[10.5px] font-semibold ${CRIT_TINT}`;

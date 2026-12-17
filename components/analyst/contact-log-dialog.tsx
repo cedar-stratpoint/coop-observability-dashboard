@@ -15,8 +15,9 @@ import {fmtPh} from '@/src/crm-compute';
 import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, hasLoggableKey, loggableKeys, needsInstagram, outcomeLabel, resultChoices, type BulkLogResult, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
 import {deleteContact, logContact, logContacts} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
-import type {Person} from '@/src/person-identity';
-import {OUTCOME_UI} from './contact-outcome-ui';
+import type {ContactStatus, Person} from '@/src/person-identity';
+import {attemptsSoFar} from '@/src/spin-leads-types';
+import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {useDialogA11y} from './use-dialog-a11y';
 
 /** "2026-11-20" → "Nov 20". */
@@ -46,6 +47,7 @@ export function ContactLogDialog({
   legacy = false,
   bulk,
   wrongIg = true,
+  status,
   onClose,
 }: {
   name: string;
@@ -60,6 +62,8 @@ export function ContactLogDialog({
   legacy?: boolean;
   /** Offer the handle results ("Wrong / can't find IG", "Private IG") at all (false on the Website CRM, whose customers have no Instagram handle). They also need a handle on the person (bulk: on someone selected). */
   wrongIg?: boolean;
+  /** RET-22 (Event leads): this person's status, for the "Attempts so far" line and the Stop warning. Unused in bulk mode. */
+  status?: ContactStatus;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -90,6 +94,8 @@ export function ContactLogDialog({
   const results = resultChoices(wrongIgOk);
   const skippedNoIg = bulk && needsInstagram(outcome) ? bulk.people.length - withIg : 0;
   const toLog = bulk ? (needsInstagram(outcome) ? withIg : bulkable) : 1;
+  // RET-22: one person only; null when unknown, Wrong IG or Private IG (attempts mean nothing there). Never blocks the log.
+  const tally = !bulk && status ? attemptsSoFar(status) : null;
 
   function pickResult(o: ContactOutcome | null) {
     setOutcome(o);
@@ -179,6 +185,22 @@ export function ContactLogDialog({
                   ? 'Record the same contact you already made by hand for each person, on the day it happened. Each gets its own entry. Nothing is sent from here; after saving you can undo it.'
                   : 'Record a contact you already made by hand, on the day it happened. It counts toward times contacted, apart from the automated emails. Nothing is sent from here; to fix a wrong entry, delete yours below and log it again.'}
               </p>
+              {tally && (
+                <div className="mb-4 flex flex-col gap-1.5">
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    {tally.label}:{' '}
+                    <span className={cn('font-semibold tabular-nums text-foreground', tally.stop && 'text-[var(--status-crit)]')}>{tally.n.toLocaleString()}</span>
+                    {tally.stop && (
+                      <span className={STOP_CHIP}>Stop</span>
+                    )}
+                  </p>
+                  {tally.stop && (
+                    <p className={cn('rounded-lg border px-3 py-2 text-xs font-medium leading-snug', CRIT_TINT)}>
+                      Already 3 attempts with no reply. You can still log it.
+                    </p>
+                  )}
+                </div>
+              )}
               {bulk && bulk.people.length > bulkable && (
                 <p className="mb-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">
                   {(bulk.people.length - bulkable).toLocaleString()} of {bulk.people.length.toLocaleString()} have no email, Instagram or mobile we can log against and will be skipped.

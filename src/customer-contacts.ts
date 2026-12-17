@@ -435,13 +435,17 @@ export async function loadContactLog(primary: MakePage, legacy: MakePage, withou
   return rows === null ? null : {rows, legacy: usedLegacy};
 }
 
-/** The toast line after a bulk log: how many were logged and what was skipped (no Instagram for Wrong IG, else no contact info). */
-export function bulkLoggedText(res: {logged: number; skipped: number; noInstagram?: number}): string {
+/**
+ * The toast line after a bulk log: how many were logged and what was skipped (no Instagram for Wrong IG, else no contact info).
+ * `atLimit` (RET-22): how many of them were already at Stop before this log; 0 adds nothing.
+ */
+export function bulkLoggedText(res: {logged: number; skipped: number; noInstagram?: number}, atLimit = 0): string {
   const noIg = res.noInstagram ?? 0;
   const other = res.skipped - noIg;
   return [
     `${res.logged.toLocaleString()} logged`,
     noIg > 0 ? `${noIg.toLocaleString()} skipped: no Instagram` : '',
     other > 0 ? `${other.toLocaleString()} skipped: no contact info` : '',
+    atLimit > 0 ? `${atLimit.toLocaleString()} already had 3+ attempts` : '',
   ].filter(Boolean).join(' · ');
 }
