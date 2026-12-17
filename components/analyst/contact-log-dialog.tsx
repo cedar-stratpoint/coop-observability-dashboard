@@ -1,7 +1,7 @@
 'use client';
 
 // "Log contact" (RET-05, RET-17): record a DM, SMS, call, hand-sent email or other contact that a team member already made with a
-// website customer or an event lead (by email, Instagram or mobile), the Result (no reply yet / liked / replied / wrong IG),
+// website customer or an event lead (by email, Instagram or mobile), the Result (no reply yet / liked / replied / wrong IG / private IG),
 // and on which day ("When", the editable last contacted). With `bulk` the same fields log one contact for many people at once
 // (RET-19): no per-person history, one insert, all or nothing. It records, it never sends: there is no send control anywhere
 // here. A wrong entry is fixed by deleting it and logging again (bulk: Undo on the toast). Only the person who logged a contact
@@ -12,7 +12,7 @@ import {useRouter} from 'next/navigation';
 import {MessageSquarePlus, Trash2, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {fmtPh} from '@/src/crm-compute';
-import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, CONTACT_OUTCOMES, hasLoggableKey, loggableKeys, outcomeLabel, type BulkLogResult, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
+import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, hasLoggableKey, loggableKeys, needsInstagram, outcomeLabel, resultChoices, type BulkLogResult, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
 import {deleteContact, logContact, logContacts} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import type {Person} from '@/src/person-identity';
@@ -22,9 +22,7 @@ import {useDialogA11y} from './use-dialog-a11y';
 /** "2026-11-20" → "Nov 20". */
 const fmtDay = (day: string): string => new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
-/** The Result choices; null = "No reply yet". Picking Wrong IG also picks Instagram (you only find out on Instagram). */
-// Private IG is not offered here yet (RET-21 Task 3).
-const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES.filter((o) => o !== 'private_account')];
+// The Result choices come from resultChoices(); picking Wrong IG or Private IG also picks Instagram (you only find out on Instagram).
 /** The icon of a result, from the shared map. */
 function OutcomeIcon({outcome}: {outcome: ContactOutcome}) {
   const Icon = OUTCOME_UI[outcome].icon;
@@ -60,7 +58,7 @@ export function ContactLogDialog({
   bulk?: BulkLog;
   /** The log was read without the RET-17 columns: log by email only, so email logging keeps working before the SQL. */
   legacy?: boolean;
-  /** Offer the "Wrong / can't find IG" result at all (false on the Website CRM, whose customers have no Instagram handle). It also needs a handle on the person (bulk: on someone selected). */
+  /** Offer the handle results ("Wrong / can't find IG", "Private IG") at all (false on the Website CRM, whose customers have no Instagram handle). They also need a handle on the person (bulk: on someone selected). */
   wrongIg?: boolean;
   onClose: () => void;
 }) {
@@ -86,16 +84,16 @@ export function ContactLogDialog({
 
   // Focus in (the first channel, once), Tab trap, Escape, and focus back to the button that opened it (use-dialog-a11y.ts).
   useDialogA11y(box, onClose);
-  // Wrong IG is about a handle (I1): only offered when there is one to mark. In bulk, people without one are skipped and counted.
+  // Wrong IG and Private IG are about a handle (I1): only offered when there is one to mark. In bulk, people without one are skipped and counted.
   const withIg = bulk ? bulk.people.filter((p) => loggableKeys(p, legacy).instagram).length : 0;
   const wrongIgOk = wrongIg && !legacy && (bulk ? withIg > 0 : Boolean(keys.instagram));
-  const results = RESULTS.filter((o) => o !== 'invalid_handle' || wrongIgOk);
-  const skippedNoIg = bulk && outcome === 'invalid_handle' ? bulk.people.length - withIg : 0;
-  const toLog = bulk ? (outcome === 'invalid_handle' ? withIg : bulkable) : 1;
+  const results = resultChoices(wrongIgOk);
+  const skippedNoIg = bulk && needsInstagram(outcome) ? bulk.people.length - withIg : 0;
+  const toLog = bulk ? (needsInstagram(outcome) ? withIg : bulkable) : 1;
 
   function pickResult(o: ContactOutcome | null) {
     setOutcome(o);
-    if (o === 'invalid_handle') setChannel('instagram');
+    if (needsInstagram(o)) setChannel('instagram');
   }
 
   function submit() {
@@ -188,15 +186,15 @@ export function ContactLogDialog({
               )}
               {skippedNoIg > 0 && (
                 <p className="mb-4 rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">
-                  Wrong IG needs an Instagram handle: {skippedNoIg.toLocaleString()} of {bulk!.people.length.toLocaleString()} have none and will be skipped.
+                  {outcome === 'private_account' ? 'Private IG' : 'Wrong IG'} needs an Instagram handle: {skippedNoIg.toLocaleString()} of {bulk!.people.length.toLocaleString()} have none and will be skipped.
                 </p>
               )}
               <fieldset>
                 <legend className={label}>Channel</legend>
                 <div className="flex flex-wrap gap-1.5">
                   {CONTACT_CHANNELS.map((c, i) => {
-                    // "Wrong / can't find IG" is only ever found on Instagram: the other channels wait until another result is picked.
-                    const locked = outcome === 'invalid_handle' && c !== 'instagram';
+                    // Wrong IG and Private IG are only ever found on Instagram: the other channels wait until another result is picked.
+                    const locked = needsInstagram(outcome) && c !== 'instagram';
                     return (
                     <label
                       key={c}
