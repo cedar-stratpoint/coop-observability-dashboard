@@ -31,6 +31,7 @@ import {CHANNEL_COGS, CHANNEL_NAME, NET_HELP, NET_LABEL, channelMarginCells, cha
 import {CM_CHANNEL, cmMonths, type CmMonth} from '@/src/plan-cm3';
 import {ChannelMonthsTable} from './channel-months';
 import {ChannelCmPanel} from './channel-cm-panel';
+import {SegmentedControl} from './segmented-control';
 import {GROUP_ROW, LABEL_CELL, SheetRows, STATUS_TEXT, cellActual, cellOf, monthLabel, type Actuals, type Edit} from './plan-sheet-rows';
 
 // Business Health Report: the workbook plan month by month beside the actuals. GMV actuals (BHR-02) come from Coop's readers; a month with
@@ -315,7 +316,7 @@ function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; act
 }
 
 /** A bar per plan month on round gridlines, one month highlighted. Shared by Target stock orders and Offline leads captured. */
-function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, valueLabel, parts, testid}: {/** A value printed above each bar (owner 2026-12-15: hovering is not enough). */ valueLabel?: (v: number) => string; /** Stacked bars, bottom first; series is their total. */ parts?: readonly {name: string; color: string; values: readonly number[]}[]; heading: string; tip: string; tipLabel: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
+function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, valueLabel, parts, toolbar, testid}: {/** Shown under the heading (the leads toggle, whose colour dots are the legend). */ toolbar?: React.ReactNode;/** A value printed above each bar (owner 2026-12-15: hovering is not enough). */ valueLabel?: (v: number) => string; /** Stacked bars, bottom first; series is their total. */ parts?: readonly {name: string; color: string; values: readonly number[]}[]; heading: React.ReactNode; tip?: string; tipLabel?: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
   const vals = series.filter((v): v is number => v !== null && v !== undefined);
   const n = months.length;
   const W = 420, H = 240, L = 44, R = 10, T = 14, B = 30; // a third of the row's width, like the Cash chart
@@ -323,8 +324,8 @@ function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt,
   const {hi: mx, ticks: yTicks} = axisTicks(0, Math.max(...vals, 1), 3, whole), bw = (W - L - R) / n;
   return (
     <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid={testid}>
-      <h3 className="mb-1.5 font-serif text-base leading-tight">{heading}<InfoTip text={tip} label={tipLabel} className="ml-1" /></h3>
-      {parts && <div className="mb-1 flex gap-3 text-xs text-muted-foreground">{parts.map((p) => <span key={p.name} className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{background: p.color}} />{p.name}</span>)}</div>}
+      <h3 className="mb-1.5 font-serif text-base leading-tight">{heading}{tip && <InfoTip text={tip} label={tipLabel ?? 'About this chart'} className="ml-1" />}</h3>
+      {toolbar && <div className="mb-1">{toolbar}</div>}
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="block h-auto w-full" fontSize="11" fill="var(--muted-foreground)">
         {yTicks.map((v) => { const yy = T + (1 - v / mx) * (H - T - B); return <g key={v}><line x1={L} x2={W - R} y1={yy} y2={yy} stroke="var(--border)" /><text x={L - 6} y={yy + 4} textAnchor="end">{fmtAxisTick(v, yTicks[1] - yTicks[0])}</text></g>; })}
         {months.map((mo, k) => {
@@ -357,24 +358,31 @@ function StockChart({plan, nowKey}: {plan: PlanData; nowKey: string}) {
     months={plan.months} series={series} hl={Math.max(0, currentIndex(plan.months, nowKey) - 1)} fmt={(mo, v) => `${monthLabel(mo)}: ${fmtPlan('php', v)} planned`} />;
 }
 
-/** CRM leads per month (MR 2026-12-14; split owner 2026-12-17): booth sign-ups (red) and PawSport holders (blue) stacked, each person once,
- * up to this month (highlighted, so far). Info only, no target. Null (nothing could be read) shows the frame with a waiting note, never zeros. */
+type LeadView = 'all' | 'booth' | 'pawsport';
+const LEAD_COLOR = {booth: 'var(--lead-booth)', pawsport: 'var(--lead-pawsport)'} as const;
+/** Lead count per month (MR 2026-12-14; owner 2026-12-17: "Lead count", booth and PawSport, not offline only: PawSport is mostly online).
+ * All = booth (red) and PawSport (blue) stacked, each person once; Booth / PawSport = that source alone. Up to this month (highlighted, so far).
+ * Info only, no target. Null (nothing could be read) shows the frame with a waiting note, never zeros. */
 function LeadsChart({plan, nowKey, leads}: {plan: PlanData; nowKey: string; leads: LeadSplit | null}) {
+  const [view, setView] = useState<LeadView>('all');
   const cur = currentIndex(plan.months, nowKey);
+  const head = <>Lead count<InfoTip text={PLAN_HELP.offlineLeads + (leads && !leads.pawsport ? ' PawSport could not be read, so only booth leads show.' : '')} label="About lead count" className="ml-1" /></>;
   if (leads === null) return (
     <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid="leads-chart">
-      <h3 className="mb-1.5 font-serif text-base leading-tight">Leads captured<InfoTip text={PLAN_HELP.offlineLeads} label="About leads captured" className="ml-1" /></h3>
+      <h3 className="mb-1.5 font-serif text-base leading-tight">{head}</h3>
       <p className="text-sm text-muted-foreground">Waiting: no leads to count yet.</p>
     </div>
   );
   const past = (k: number) => monthPhase(plan.months[k], nowKey) !== 'future';
-  const zero = (vals: readonly number[]) => vals.map((v, k) => (past(k) ? v : 0));
-  const booth = zero(leads.booth), paw = leads.pawsport ? zero(leads.pawsport) : null;
+  const zero = (vals: readonly number[] | null) => vals && vals.map((v, k) => (past(k) ? v : 0));
   const n = (v: number) => v.toLocaleString('en-PH');
-  const parts = [{name: 'Booth', color: 'var(--lead-booth)', values: booth}, ...(paw ? [{name: 'PawSport', color: 'var(--lead-pawsport)', values: paw}] : [])];
-  return <MonthBarsChart heading="Leads captured" tip={PLAN_HELP.offlineLeads + (paw ? '' : ' PawSport could not be read, so only booth leads show.')} tipLabel="About leads captured" label="Leads captured by month, booth and PawSport" testid="leads-chart" whole valueLabel={n} parts={parts}
-    months={plan.months} series={booth.map((v, k) => (past(k) ? v + (paw?.[k] ?? 0) : null))} hl={cur}
-    fmt={(mo, v, k) => `${monthLabel(mo)}${k === cur ? ' so far' : ''}: ${n(v)} ${v === 1 ? 'person' : 'people'}\nBooth ${n(booth[k])}${paw ? `\nPawSport ${n(paw[k])}` : ''}`} />;
+  const shown = view === 'booth' ? {booth: zero(leads.boothOwn), pawsport: null} : view === 'pawsport' ? {booth: null, pawsport: zero(leads.pawsportOwn)} : {booth: zero(leads.booth), pawsport: zero(leads.pawsport)};
+  const parts = (['booth', 'pawsport'] as const).flatMap((src) => (shown[src] ? [{name: src === 'booth' ? 'Booth' : 'PawSport', color: LEAD_COLOR[src], values: shown[src]}] : []));
+  const options = [{value: 'all' as const, label: 'All'}, {value: 'booth' as const, label: 'Booth', dot: LEAD_COLOR.booth}, ...(leads.pawsport ? [{value: 'pawsport' as const, label: 'PawSport', dot: LEAD_COLOR.pawsport}] : [])];
+  return <MonthBarsChart heading={head} label="Lead count by month, booth and PawSport" testid="leads-chart" whole valueLabel={n} parts={parts}
+    toolbar={<SegmentedControl ariaLabel="Which leads" options={options} value={view} onChange={setView} />}
+    months={plan.months} series={plan.months.map((_, k) => (past(k) ? parts.reduce((t, p) => t + p.values[k], 0) : null))} hl={cur}
+    fmt={(mo, v, k) => `${monthLabel(mo)}${k === cur ? ' so far' : ''}: ${n(v)} ${v === 1 ? 'person' : 'people'}${parts.length > 1 ? parts.map((p) => `\n${p.name} ${n(p.values[k])}`).join('') : ''}`} />;
 }
 
 function Grid({plan, nowKey, actuals, edit, reveal, onWhy, inputsOpen, setInputsOpen}: {plan: PlanData; nowKey: string; actuals: Actuals; edit: Edit; reveal: {month: string; n: number} | null; onWhy: (id: string, i: number) => void; inputsOpen: boolean; setInputsOpen: (open: boolean) => void}) {
