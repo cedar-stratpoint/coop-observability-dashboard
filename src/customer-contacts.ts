@@ -10,6 +10,7 @@
 import {emailKey, phoneKey} from './contacts-merge';
 import {igHandle} from './customer-links';
 import {fetchAllRows, type MakePage} from './pos-fetch-paginate';
+import {ATTEMPT_LIMIT} from './person-identity';
 import {manilaDayKey} from './pos-sales-compute';
 import {isMissingColumn, isMissingTable, type DbError} from './supabase-errors';
 
@@ -446,6 +447,6 @@ export function bulkLoggedText(res: {logged: number; skipped: number; noInstagra
     `${res.logged.toLocaleString()} logged`,
     noIg > 0 ? `${noIg.toLocaleString()} skipped: no Instagram` : '',
     other > 0 ? `${other.toLocaleString()} skipped: no contact info` : '',
-    atLimit > 0 ? `${atLimit.toLocaleString()} already had 3+ attempts` : '',
+    atLimit > 0 ? `${atLimit.toLocaleString()} already had ${ATTEMPT_LIMIT}+ attempts` : '',
   ].filter(Boolean).join(' · ');
 }

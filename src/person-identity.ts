@@ -96,6 +96,8 @@ export type ContactStatus = {state: ContactState; lastAt: string | null; lastCha
 
 /** RET-22: attempts without a reply before the lead shows Stop. A constant, not a setting. */
 export const ATTEMPT_LIMIT = 3;
+/** 1st, 2nd, 3rd, 4th ... (small numbers only; copy such as "a 4th time"). */
+export const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
 const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
 
