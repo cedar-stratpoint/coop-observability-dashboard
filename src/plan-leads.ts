@@ -5,31 +5,40 @@ import {currentMonthKey} from './plan-compute';
 
 /** A lead record for the leads chart: who (their contact keys) and when they first gave them. */
 export type LeadRecord = {person: Person; at: string | null};
-/** People captured per plan month, split by where we first met them. pawsport null = PawSport could not be read (unknown, never 0). */
-export type LeadSplit = {booth: number[]; pawsport: number[] | null};
+/** People per plan month. booth / pawsport: the All view, each person once under the source where we first met them. boothOwn /
+ * pawsportOwn: each source on its own (Booth or PawSport toggle), everyone in it once. PawSport null = could not be read (unknown, never 0). */
+export type LeadSplit = {booth: number[]; pawsport: number[] | null; boothOwn: number[]; pawsportOwn: number[] | null};
 
-/**
- * CRM leads per plan month (BHR-16, owner 2026-12-17): booth sign-ups (spin_wheel_leads) and PawSport holders (Shopify), each PERSON
- * counted once, in the Manila month of their earliest record and under that record's source (a booth lead who later got a PawSport
- * stays a booth lead). Same person = RET-17 samePerson (email, Instagram handle, or mobile when the emails do not differ), so a
- * repeat spinner at two events counts once too. A record with no readable time is left out. Null when there is no record at all.
- */
-export function leadSplitByMonth(months: readonly string[], booth: readonly LeadRecord[], pawsport: readonly LeadRecord[] | null): LeadSplit | null {
-  const all = [...booth.map((r) => ({...r, src: 'booth' as const})), ...(pawsport ?? []).map((r) => ({...r, src: 'pawsport' as const}))]
-    .map((r) => ({...r, t: r.at ? Date.parse(r.at) : NaN})).filter((r) => Number.isFinite(r.t)).sort((a, b) => a.t - b.t);
-  if (!all.length) return null;
-  // Candidates share a key, so samePerson runs on a handful of records, not the whole list.
+type Rec = LeadRecord & {src: 'booth' | 'pawsport'; t: number};
+/** Each person's earliest record (RET-17 samePerson); candidates share a key, so samePerson runs on a handful of records, not the whole list. */
+function firstOfEach(recs: readonly Rec[]): Rec[] {
   const byKey = new Map<string, Person[]>();
-  const n = {booth: new Map<string, number>(), pawsport: new Map<string, number>()};
-  for (const r of all) {
+  const out: Rec[] = [];
+  for (const r of [...recs].sort((a, b) => a.t - b.t)) {
     const k = loggableKeys(r.person);
     const keys = [k.email && `e:${k.email}`, k.instagram && `i:${k.instagram}`, k.mobile && `m:${k.mobile}`].filter((x): x is string => !!x);
     const seen = keys.some((key) => (byKey.get(key) ?? []).some((p) => samePerson(r.person, p, [])));
     for (const key of keys) byKey.set(key, [...(byKey.get(key) ?? []), r.person]); // kept even when seen, so a chain A~B~C stays one person
-    if (seen) continue;
-    const m = currentMonthKey(new Date(r.t));
-    n[r.src].set(m, (n[r.src].get(m) ?? 0) + 1);
+    if (!seen) out.push(r);
   }
-  const row = (src: 'booth' | 'pawsport') => months.map((m) => n[src].get(m.slice(0, 7)) ?? 0);
-  return {booth: row('booth'), pawsport: pawsport ? row('pawsport') : null};
+  return out;
+}
+
+/**
+ * Lead count per plan month (BHR-16, owner 2026-12-17): booth sign-ups (spin_wheel_leads) and PawSport holders (Shopify), each PERSON
+ * counted once, in the Manila month of their earliest record. All: under that record's source (a booth lead who later got a PawSport
+ * stays booth). Booth / PawSport: that source alone. Same person = RET-17 samePerson (email, Instagram handle, or mobile when the emails
+ * do not differ), so a repeat spinner at two events counts once. A record with no readable time is left out. Null when there is none.
+ */
+export function leadSplitByMonth(months: readonly string[], booth: readonly LeadRecord[], pawsport: readonly LeadRecord[] | null): LeadSplit | null {
+  const tag = (rs: readonly LeadRecord[], src: Rec['src']): Rec[] => rs.map((r) => ({...r, src, t: r.at ? Date.parse(r.at) : NaN})).filter((r) => Number.isFinite(r.t));
+  const b = tag(booth, 'booth'), p = tag(pawsport ?? [], 'pawsport');
+  if (!b.length && !p.length) return null;
+  const row = (recs: readonly Rec[], src: Rec['src']) => {
+    const n = new Map<string, number>();
+    for (const r of recs) if (r.src === src) { const m = currentMonthKey(new Date(r.t)); n.set(m, (n.get(m) ?? 0) + 1); }
+    return months.map((m) => n.get(m.slice(0, 7)) ?? 0);
+  };
+  const all = firstOfEach([...b, ...p]);
+  return {booth: row(all, 'booth'), pawsport: pawsport ? row(all, 'pawsport') : null, boothOwn: row(firstOfEach(b), 'booth'), pawsportOwn: pawsport ? row(firstOfEach(p), 'pawsport') : null};
 }
