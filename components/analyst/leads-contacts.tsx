@@ -7,7 +7,7 @@ import {useEffect, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
-import type {ContactState, ContactStatus} from '@/src/person-identity';
+import {ATTEMPT_LIMIT, ordinal, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
   attemptsCell,
   contactStatusLabel,
@@ -294,7 +294,7 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: '3+ attempts, no reply'};
+const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: `${ATTEMPT_LIMIT}+ attempts, no reply`};
 
 /** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
 function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number; crit?: boolean}) {
@@ -435,8 +435,10 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle';
-  const canMarkPrivate = (l: SpinLead): boolean => canMarkWrong(l) && statusOf(l).state !== 'private_account';
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle' && statusOf(l).state !== 'private_account';
+  // Private IG outranks Wrong IG in the status, so a Wrong IG log on a private lead would change nothing visible: hide it there.
+  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'private_account';
+  const wrongTargets = chosen.filter((l) => statusOf(l).state !== 'private_account');
   function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
@@ -513,7 +515,7 @@ export function LeadsContacts({
           <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
           <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
           <StatusToggle on={privateOn} onToggle={() => reset(setStatus)(privateOn ? 'all' : 'private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
-          <StatusToggle on={stopOn} onToggle={() => reset(setStatus)(stopOn ? 'all' : 'stop')} icon={OctagonX} label="3+ attempts, no reply" count={counts.stop} crit />
+          <StatusToggle on={stopOn} onToggle={() => reset(setStatus)(stopOn ? 'all' : 'stop')} icon={OctagonX} label={STATUS_LABEL.stop} count={counts.stop} crit />
         </div>
       </div>
 
@@ -630,7 +632,7 @@ export function LeadsContacts({
       {counts.stop > 0 && (
         <div role="status" className={cn('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5 text-xs', CRIT_TINT)}>
           <p className="min-w-0 leading-snug">
-            <span className="font-semibold">{stopBannerText(counts.stop)}</span> Marked Stop so nobody chats them a 4th time.
+            <span className="font-semibold">{stopBannerText(counts.stop)}</span> Marked Stop so nobody chats them a {ordinal(ATTEMPT_LIMIT + 1)} time.
           </p>
           {!stopOn && (
             <button
@@ -807,7 +809,7 @@ export function LeadsContacts({
           </CopyButton>
           {!legacy && (
             <>
-              <button type="button" onClick={() => markOutcome(chosen, 'invalid_handle', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+              <button type="button" onClick={() => markOutcome(wrongTargets, 'invalid_handle', true)} disabled={marking || wrongTargets.length > BULK_MAX || !wrongTargets.some((l) => igOf(l))} className={BULK_BAR_BTN}>
                 <TriangleAlert className="size-3.5" aria-hidden />
                 Mark wrong IG
               </button>

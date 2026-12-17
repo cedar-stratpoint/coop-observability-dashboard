@@ -183,7 +183,7 @@ export function leadsCsv(
       STATE_WORD[s.state],
       !known ? 'Unknown' : s.lastAt ? fmtPhDate(s.lastAt) : 'Never',
       !known ? 'Unknown' : s.state === 'replied' ? 'Yes' : 'No',
-      s.attempts === null ? '' : String(s.attempts),
+      s.attempts === null || s.state === 'invalid_handle' || s.state === 'private_account' ? '' : String(s.attempts),
       l.name ?? '',
       leadHandle(l) ? `@${leadHandle(l)}` : '',
       l.email ?? '',

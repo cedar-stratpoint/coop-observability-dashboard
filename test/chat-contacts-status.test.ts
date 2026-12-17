@@ -371,7 +371,7 @@ describe('RET-21 / RET-22: Private IG and attempts in Ask Coop', () => {
   };
   it('a private log reads private_account, result "Private IG", counted in status_private_account', () => {
     const r = list({});
-    expect(r.table.rows.find((x) => x.instagram === 'priv.cat')).toMatchObject({contact_status: 'private_account', result: 'Private IG', attempts: 0, stop: 'no'});
+    expect(r.table.rows.find((x) => x.instagram === 'priv.cat')).toMatchObject({contact_status: 'private_account', result: 'Private IG', attempts: null, stop: 'no'});
     expect(r.model.counts).toMatchObject({status_private_account: 1, status_contacted: 1, status_liked: 1, status_not_contacted: 1});
     expect(list({contact_status: 'private_account'}).table.rows.map((x) => x.instagram)).toEqual(['priv.cat']);
     expect(readContactsInput({mode: 'people', contact_status: 'private_account'})).toMatchObject({filter: {contact_status: 'private_account'}});
@@ -383,6 +383,22 @@ describe('RET-21 / RET-22: Private IG and attempts in Ask Coop', () => {
     expect(list({}).table.columns.map((c) => c.key)).toEqual(expect.arrayContaining(['attempts', 'stop']));
     expect(list({min_attempts: 3}).table.rows.map((x) => x.email)).toEqual(['three@example.com']);
     expect(list({min_attempts: 0}).table.rows).toHaveLength(4);
+  });
+  it('Private IG and Wrong IG leads with 3 no-reply days read attempts null and never pass min_attempts', () => {
+    const days = ['2026-10-01', '2026-10-02', '2026-10-03'];
+    const src: LeadsSource = {
+      ...R21,
+      leads: [lead({instagram: 'priv.three', leadId: 'q1'}), lead({instagram: 'wrong.three', leadId: 'q2'}), lead({email: 'three@example.com', leadId: 'q3'})],
+      facts: {...FACTS, log: {legacy: false, rows: [
+        ...days.map((d) => contact({instagram: 'priv.three', contactedAt: at(d)})), contact({instagram: 'priv.three', outcome: 'private_account', contactedAt: at('2026-10-04')}),
+        ...days.map((d) => contact({instagram: 'wrong.three', contactedAt: at(d)})), contact({instagram: 'wrong.three', outcome: 'invalid_handle', contactedAt: at('2026-10-04')}),
+        ...days.map((d) => contact({email: 'three@example.com', contactedAt: at(d)})),
+      ]}},
+    };
+    const rows = list({}, src).table.rows;
+    expect(rows.find((x) => x.instagram === 'priv.three')).toMatchObject({contact_status: 'private_account', attempts: null, stop: 'no'});
+    expect(rows.find((x) => x.instagram === 'wrong.three')).toMatchObject({contact_status: 'invalid_handle', attempts: null, stop: 'no'});
+    expect(list({min_attempts: 3}, src).table.rows.map((x) => x.email)).toEqual(['three@example.com']);
   });
   it('an unread log gives attempts null, stop null (unknown), and never passes min_attempts', () => {
     const unread = {...R21, facts: {...R21.facts!, log: null}};

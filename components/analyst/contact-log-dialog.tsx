@@ -15,7 +15,7 @@ import {fmtPh} from '@/src/crm-compute';
 import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, hasLoggableKey, loggableKeys, needsInstagram, outcomeLabel, resultChoices, type BulkLogResult, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
 import {deleteContact, logContact, logContacts} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
-import type {ContactStatus, Person} from '@/src/person-identity';
+import {ATTEMPT_LIMIT, type ContactStatus, type Person} from '@/src/person-identity';
 import {attemptsSoFar} from '@/src/spin-leads-types';
 import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {useDialogA11y} from './use-dialog-a11y';
@@ -196,7 +196,7 @@ export function ContactLogDialog({
                   </p>
                   {tally.stop && (
                     <p className={cn('rounded-lg border px-3 py-2 text-xs font-medium leading-snug', CRIT_TINT)}>
-                      Already 3 attempts with no reply. You can still log it.
+                      Already {ATTEMPT_LIMIT} attempts with no reply. You can still log it.
                     </p>
                   )}
                 </div>

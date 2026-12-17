@@ -102,6 +102,12 @@ describe('leadsCsv', () => {
     expect(leadsCsv([l], st('liked'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Liked', 'Nov 21, 2026', 'No']);
     expect(leadsCsv([l], st('invalid_handle'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Wrong IG', 'Nov 21, 2026', 'No']);
   });
+  it('the Attempts cell is empty for Wrong IG, Private IG and unknown, a number otherwise', () => {
+    const l = LEADS[0];
+    const cell = (state: ContactStatus['state']) => leadsCsv([l], {[leadKey(l)]: S({state, attempts: state === 'unknown' ? null : 3, lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram'})}, {}, '2026-11-25T03:00:00Z')[2][3];
+    expect(['invalid_handle', 'private_account', 'unknown'].map((s) => cell(s as ContactStatus['state']))).toEqual(['', '', '']);
+    expect(cell('contacted')).toBe('3');
+  });
 });
 
 // RET-21/RET-22 Task 2: Private IG status, attempts and Stop on the leads list.
