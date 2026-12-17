@@ -199,6 +199,15 @@ describe('buildBulkRows with Wrong IG', () => {
   });
 });
 
+describe('buildBulkRows with Private IG (RET-21)', () => {
+  it('skips people with no handle and counts them, like Wrong IG', () => {
+    const r = buildBulkRows([person('luna'), person(null, 'a@b.co'), person('mia')], {...input, outcome: 'private_account'}, false, ME, NOW);
+    expect(r).toMatchObject({skipped: 1, noInstagram: 1});
+    expect('rows' in r && r.rows).toHaveLength(2);
+    expect('rows' in r && r.rows.every((x) => x.outcome === 'private_account')).toBe(true);
+  });
+});
+
 describe('bulkLoggedText', () => {
   it('says logged, and what was skipped and why', () => {
     expect(bulkLoggedText({logged: 3, skipped: 0})).toBe('3 logged');
