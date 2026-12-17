@@ -62,15 +62,6 @@ export function cmLadder(i: {gmv: number; cogs: number; platformFees: number; fu
 /** 'YYYY-MM' of today in Manila (UTC+8, no DST). */
 export const currentMonthKey = (now: Date): string => new Date(now.getTime() + 8 * 3_600_000).toISOString().slice(0, 7);
 
-/** Offline leads captured per plan month (booth sign-ups and hand-added leads in spin_wheel_leads, by the Manila month of collected_at).
- * Null when no lead could be read at all (table not set up, or the read failed and fell back to []): the card waits, never shows 0. */
-export function leadsByMonth(months: readonly string[], collectedAt: readonly string[]): number[] | null {
-  if (!collectedAt.length) return null;
-  const n = new Map<string, number>();
-  for (const t of collectedAt) { const k = currentMonthKey(new Date(t)); n.set(k, (n.get(k) ?? 0) + 1); }
-  return months.map((m) => n.get(m.slice(0, 7)) ?? 0);
-}
-
 export const monthPhase = (month: string, nowKey: string): MonthPhase => {
   const k = month.slice(0, 7);
   return k < nowKey ? 'past' : k === nowKey ? 'current' : 'future';

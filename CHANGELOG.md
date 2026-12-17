@@ -8,6 +8,18 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Leads chart splits booth (red) and PawSport (blue), one count per person (Dec 17)
+
+Owner 2026-12-17: "Count of CRM leads → booth (red), pawsport (blue); on hover, see the split; dedupe if possible".
+
+- **Decision: one stacked bar per month, "Leads captured"**: Booth = spin_wheel_leads (booth sign-ups plus hand-added, by collected_at), PawSport =
+  Shopify PawSport holders (by passport issuedAt, the same CRM read as Customers › Leads, cached 10 min). The total sits on top; hover lists the split.
+- **Dedupe: each person once**, in the month and colour of their earliest record (RET-17 `samePerson`: email, Instagram, or mobile when the emails
+  do not differ). A repeat spinner counts once; a booth lead who later got a PawSport stays booth. `leadSplitByMonth` in `src/plan-leads.ts` (kept out
+  of plan-compute so the grid's bundle skips the contacts code), tests in `test/plan-leads.test.ts`.
+- An unread or cut-off PawSport list shows booth only and says so in the (i) tip (unknown, never 0). Only counts reach the browser.
+- New tokens `--lead-booth` / `--lead-pawsport` (a series, so not the status red).
+
 ## Unreleased — Offline leads chart prints each month's count on its bar (Dec 15)
 
 Owner 2026-12-15 on PROD: "lagyan mo nga naman ng values ung dun sa top ng bar, di makita" (the axis alone is not enough to read a month).

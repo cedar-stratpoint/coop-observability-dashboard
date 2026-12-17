@@ -10,6 +10,7 @@ import {axisTicks, fmtAxisTick} from '@/src/plan-axis';
 import {PLAN_HELP} from '@/src/plan-help';
 import type {PlanVersionInfo} from '@/src/plan-data';
 import type {MarketplaceSplit} from '@/src/plan-gmv';
+import type {LeadSplit} from '@/src/plan-leads';
 import {closeMonthAction, editTargetsAction, savePlanLineAction, syncHealthReport, unlockMonthAction} from '@/src/plan-actions';
 import {fmtPh} from '@/src/crm-compute';
 import {RefreshControl} from './refresh-control';
@@ -314,7 +315,7 @@ function CashChart({plan, nowKey, actuals}: {plan: PlanData; nowKey: string; act
 }
 
 /** A bar per plan month on round gridlines, one month highlighted. Shared by Target stock orders and Offline leads captured. */
-function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, valueLabel, testid}: {/** A value printed above each bar (owner 2026-12-15: hovering is not enough). */ valueLabel?: (v: number) => string; heading: string; tip: string; tipLabel: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
+function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt, whole = false, valueLabel, parts, testid}: {/** A value printed above each bar (owner 2026-12-15: hovering is not enough). */ valueLabel?: (v: number) => string; /** Stacked bars, bottom first; series is their total. */ parts?: readonly {name: string; color: string; values: readonly number[]}[]; heading: string; tip: string; tipLabel: string; label: string; months: readonly string[]; series: readonly (number | null | undefined)[]; hl: number; fmt: (mo: string, v: number, k: number) => string; whole?: boolean; testid: string}) {
   const vals = series.filter((v): v is number => v !== null && v !== undefined);
   const n = months.length;
   const W = 420, H = 240, L = 44, R = 10, T = 14, B = 30; // a third of the row's width, like the Cash chart
@@ -323,6 +324,7 @@ function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt,
   return (
     <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid={testid}>
       <h3 className="mb-1.5 font-serif text-base leading-tight">{heading}<InfoTip text={tip} label={tipLabel} className="ml-1" /></h3>
+      {parts && <div className="mb-1 flex gap-3 text-xs text-muted-foreground">{parts.map((p) => <span key={p.name} className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{background: p.color}} />{p.name}</span>)}</div>}
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="block h-auto w-full" fontSize="11" fill="var(--muted-foreground)">
         {yTicks.map((v) => { const yy = T + (1 - v / mx) * (H - T - B); return <g key={v}><line x1={L} x2={W - R} y1={yy} y2={yy} stroke="var(--border)" /><text x={L - 6} y={yy + 4} textAnchor="end">{fmtAxisTick(v, yTicks[1] - yTicks[0])}</text></g>; })}
         {months.map((mo, k) => {
@@ -330,7 +332,12 @@ function MonthBarsChart({heading, tip, tipLabel, label, months, series, hl, fmt,
           const h = v === null || v === undefined ? 0 : (v / mx) * (H - T - B), bx = L + k * bw + 2;
           return (
             <g key={mo}>
-              {v !== null && v !== undefined && <rect x={bx} y={H - B - h} width={bw - 4} height={Math.max(h, 0)} rx="2" fill={k === hl ? 'var(--primary)' : 'var(--muted-foreground)'} opacity={k === hl ? 1 : 0.55}><title>{fmt(mo, v, k)}</title></rect>}
+              {v !== null && v !== undefined && !parts && <rect x={bx} y={H - B - h} width={bw - 4} height={Math.max(h, 0)} rx="2" fill={k === hl ? 'var(--primary)' : 'var(--muted-foreground)'} opacity={k === hl ? 1 : 0.55}><title>{fmt(mo, v, k)}</title></rect>}
+              {v !== null && v !== undefined && parts && <g opacity={k === hl ? 1 : 0.6}><title>{fmt(mo, v, k)}</title>{parts.reduce<{y: number; els: React.ReactNode[]}>((acc, p) => {
+                const ph = (p.values[k] / mx) * (H - T - B);
+                if (ph > 0) acc.els.push(<rect key={p.name} x={bx} y={acc.y - ph} width={bw - 4} height={ph} fill={p.color} data-testid="bar-part" />);
+                return {y: acc.y - ph, els: acc.els};
+              }, {y: H - B, els: []}).els}</g>}
               {valueLabel && v !== null && v !== undefined && <text x={bx + (bw - 4) / 2} y={H - B - Math.max(h, 0) - 5} textAnchor="middle" fontSize="10" className="tabular-nums" fontWeight={k === hl ? 600 : 500} fill="var(--foreground)">{valueLabel(v)}</text>}
               {labels[k] && <text x={bx + (bw - 4) / 2} y={H - 10} textAnchor="middle" fontWeight={k === hl ? 600 : 400} fill={k === hl ? 'var(--foreground)' : undefined}>{labels[k]}</text>}
             </g>
@@ -350,19 +357,24 @@ function StockChart({plan, nowKey}: {plan: PlanData; nowKey: string}) {
     months={plan.months} series={series} hl={Math.max(0, currentIndex(plan.months, nowKey) - 1)} fmt={(mo, v) => `${monthLabel(mo)}: ${fmtPlan('php', v)} planned`} />;
 }
 
-/** Offline customer data (MR 2026-12-14: collecting it is what offline is for): leads captured at booths and events per month, up to this month
- * (highlighted, so far). Info only, no target. Null leads (nothing could be read) show the chart's frame with a waiting note, never a row of zeros. */
-function LeadsChart({plan, nowKey, leads}: {plan: PlanData; nowKey: string; leads: readonly number[] | null}) {
+/** CRM leads per month (MR 2026-12-14; split owner 2026-12-17): booth sign-ups (red) and PawSport holders (blue) stacked, each person once,
+ * up to this month (highlighted, so far). Info only, no target. Null (nothing could be read) shows the frame with a waiting note, never zeros. */
+function LeadsChart({plan, nowKey, leads}: {plan: PlanData; nowKey: string; leads: LeadSplit | null}) {
   const cur = currentIndex(plan.months, nowKey);
   if (leads === null) return (
     <div className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid="leads-chart">
-      <h3 className="mb-1.5 font-serif text-base leading-tight">Offline leads captured<InfoTip text={PLAN_HELP.offlineLeads} label="About offline leads captured" className="ml-1" /></h3>
+      <h3 className="mb-1.5 font-serif text-base leading-tight">Leads captured<InfoTip text={PLAN_HELP.offlineLeads} label="About leads captured" className="ml-1" /></h3>
       <p className="text-sm text-muted-foreground">Waiting: no leads to count yet.</p>
     </div>
   );
-  return <MonthBarsChart heading="Offline leads captured" tip={PLAN_HELP.offlineLeads} tipLabel="About offline leads captured" label="Offline leads captured by month" testid="leads-chart" whole valueLabel={(v) => v.toLocaleString('en-PH')}
-    months={plan.months} series={leads.map((v, k) => (monthPhase(plan.months[k], nowKey) === 'future' ? null : v))} hl={cur}
-    fmt={(mo, v, k) => `${monthLabel(mo)}: ${v.toLocaleString('en-PH')} lead${v === 1 ? '' : 's'}${k === cur ? ' so far' : ''}`} />;
+  const past = (k: number) => monthPhase(plan.months[k], nowKey) !== 'future';
+  const zero = (vals: readonly number[]) => vals.map((v, k) => (past(k) ? v : 0));
+  const booth = zero(leads.booth), paw = leads.pawsport ? zero(leads.pawsport) : null;
+  const n = (v: number) => v.toLocaleString('en-PH');
+  const parts = [{name: 'Booth', color: 'var(--lead-booth)', values: booth}, ...(paw ? [{name: 'PawSport', color: 'var(--lead-pawsport)', values: paw}] : [])];
+  return <MonthBarsChart heading="Leads captured" tip={PLAN_HELP.offlineLeads + (paw ? '' : ' PawSport could not be read, so only booth leads show.')} tipLabel="About leads captured" label="Leads captured by month, booth and PawSport" testid="leads-chart" whole valueLabel={n} parts={parts}
+    months={plan.months} series={booth.map((v, k) => (past(k) ? v + (paw?.[k] ?? 0) : null))} hl={cur}
+    fmt={(mo, v, k) => `${monthLabel(mo)}${k === cur ? ' so far' : ''}: ${n(v)} ${v === 1 ? 'person' : 'people'}\nBooth ${n(booth[k])}${paw ? `\nPawSport ${n(paw[k])}` : ''}`} />;
 }
 
 function Grid({plan, nowKey, actuals, edit, reveal, onWhy, inputsOpen, setInputsOpen}: {plan: PlanData; nowKey: string; actuals: Actuals; edit: Edit; reveal: {month: string; n: number} | null; onWhy: (id: string, i: number) => void; inputsOpen: boolean; setInputsOpen: (open: boolean) => void}) {
@@ -471,7 +483,7 @@ function CloseCell({month, filled, complete, blocker, short, className, edit}: {
   );
 }
 
-export function HealthReportView({plan, nowKey, leads = null, gmv = EMPTY_ACTUALS, webNet = null, mpSplit = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {/** Offline leads captured per plan month; null = not read (the card waits). */ leads?: readonly number[] | null; log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; /** v1.42.0: Marketplace GMV by Shopee / Lazada per month, for the CM panel; null = not read. */ mpSplit?: readonly (MarketplaceSplit | null)[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
+export function HealthReportView({plan, nowKey, leads = null, gmv = EMPTY_ACTUALS, webNet = null, mpSplit = null, lines: savedLines = EMPTY_LINES, canEdit = false, linesNotice = null, closes = EMPTY_CLOSES, today = '', versions = [], syncedAt = null, canSync = false, log = null, targetChanges = []}: {/** Leads per plan month, booth and PawSport (BHR-16); null = not read (the chart waits). */ leads?: LeadSplit | null; log?: PlanLogEntry[] | null; /** BHR-10 Slice D: target and setting edits from the plan versions; null = unreadable (no History then). */ targetChanges?: PlanTargetChange[] | null; versions?: PlanVersionInfo[]; plan: PlanData; nowKey: string; gmv?: Actuals; /** BHR-12: Website net revenue by month (Σ order totalPrice); null = not read. */ webNet?: readonly ActualCell[] | null; /** v1.42.0: Marketplace GMV by Shopee / Lazada per month, for the CM panel; null = not read. */ mpSplit?: readonly (MarketplaceSplit | null)[] | null; lines?: LineSeries; canEdit?: boolean; linesNotice?: string | null; closes?: Record<string, ClosedMonth>; today?: string; syncedAt?: string | null; canSync?: boolean}) {
   const [gmvOpen, setGmvOpen] = useState(false);
   const [monthsOpen, setMonthsOpen] = useState<ChannelId | null>(null); // BHR-12: which channel's See all months table is open
   const [reveal, setReveal] = useState<{month: string; n: number} | null>(null);
