@@ -9,7 +9,7 @@ import {UserPlus, X} from 'lucide-react';
 import {addLead} from '@/src/spin-leads-actions';
 import {logContact} from '@/src/customer-contacts-actions';
 import {ADDED_BY_HAND, findDuplicateLead, logNowInput} from '@/src/spin-leads-add';
-import {CONTACT_OUTCOMES, loggableKeys, outcomeLabel, type ContactOutcome} from '@/src/customer-contacts';
+import {loggableKeys, needsInstagram, outcomeLabel, resultChoices, type ContactOutcome} from '@/src/customer-contacts';
 import {emailKey, phoneKey} from '@/src/contacts-merge';
 import {igHandle} from '@/src/customer-links';
 import {leadHandle, type SpinLead} from '@/src/spin-leads-types';
@@ -20,7 +20,6 @@ import {useDialogA11y} from './use-dialog-a11y';
 
 const field = 'mt-1 h-9 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 const label = 'text-xs font-medium text-muted-foreground';
-const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES];
 
 export function AddLeadDialog({
   leads,
@@ -64,10 +63,10 @@ export function AddLeadDialog({
   );
   const dupWhy = dup && igHandle(f.instagram) && [dup.instagram, leadHandle(dup)].some((h) => igHandle(h) === igHandle(f.instagram)) ? `@${igHandle(f.instagram)}` : dup && emailKey(f.email) && emailKey(dup.email) === emailKey(f.email) ? emailKey(f.email) : dup && phoneKey(f.mobile) ? f.mobile.trim() : '';
   const canSave = Boolean(igHandle(f.instagram) || emailKey(f.email));
-  // Wrong IG is about a handle (I1): offered only once there is a valid one; a result already picked is dropped if the handle goes.
+  // Wrong IG and Private IG are about a handle (I1): offered only once there is a valid one; a result already picked is dropped if the handle goes.
   const hasIg = Boolean(loggableKeys({email: null, instagram: f.instagram, mobile: null}).instagram);
-  const results = RESULTS.filter((o) => o !== 'invalid_handle' || hasIg);
-  const chosen = outcome === 'invalid_handle' && !hasIg ? null : outcome;
+  const results = resultChoices(hasIg);
+  const chosen = needsInstagram(outcome) && !hasIg ? null : outcome;
   // The error is announced with the field that caused it (it is not always one field: this ties it to every input).
   const err = error ? {'aria-describedby': errId, 'aria-invalid': true as const} : {};
 

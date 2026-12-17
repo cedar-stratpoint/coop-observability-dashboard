@@ -3,7 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
-import {contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
+import {ATTEMPT_LIMIT, ordinal, contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
 
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
@@ -65,17 +65,17 @@ describe('contactsOf', () => {
 describe('contactStatus', () => {
   it('the IG lead "@Karla.Sy" logged as karla.sy is contacted (Review Focus 1)', () => {
     const s = contactStatus(P({instagram: '@Karla.Sy'}), [C({instagram: 'karla.sy', contactedAt: '2026-11-21T03:00:00Z'})], []);
-    expect(s).toEqual({state: 'contacted', lastAt: '2026-11-21T03:00:00Z', lastChannel: 'instagram'});
+    expect(s).toEqual({state: 'contacted', lastAt: '2026-11-21T03:00:00Z', lastChannel: 'instagram', attempts: 1, stop: false, lastReplyAt: null});
   });
   it('no logged contact: not contacted', () => {
-    expect(contactStatus(P({email: 'mia@example.com'}), [C({instagram: 'karla.sy'})], [])).toEqual({state: 'not_contacted', lastAt: null, lastChannel: null});
+    expect(contactStatus(P({email: 'mia@example.com'}), [C({instagram: 'karla.sy'})], [])).toEqual({state: 'not_contacted', lastAt: null, lastChannel: null, attempts: 0, stop: false, lastReplyAt: null});
   });
   it('any contact with replied: true gives replied; lastAt is the newest contact', () => {
     const s = contactStatus(P({email: 'mia@example.com'}), [
       C({email: 'mia@example.com', replied: true, contactedAt: '2026-11-18T02:00:00Z', channel: 'call'}),
       C({email: 'mia@example.com', contactedAt: '2026-11-22T02:00:00Z', channel: 'sms'}),
     ], []);
-    expect(s).toEqual({state: 'replied', lastAt: '2026-11-22T02:00:00Z', lastChannel: 'sms'});
+    expect(s).toEqual({state: 'replied', lastAt: '2026-11-22T02:00:00Z', lastChannel: 'sms', attempts: 1, stop: false, lastReplyAt: '2026-11-18T02:00:00Z'});
   });
   it('the household mobile: Trishia logged, Trixie stays not contacted (Review Focus 2)', () => {
     const log = [C({email: 'miyaamgo@gmail.com', mobile: '9171488749', channel: 'sms'})];
@@ -83,10 +83,10 @@ describe('contactStatus', () => {
     expect(contactStatus(TRIXIE, log, []).state).toBe('not_contacted');
   });
   it('an unreadable log is unknown, never not contacted', () => {
-    expect(contactStatus(P({email: 'mia@example.com'}), null, [])).toEqual({state: 'unknown', lastAt: null, lastChannel: null});
+    expect(contactStatus(P({email: 'mia@example.com'}), null, [])).toEqual({state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null});
   });
   it('a person with no email, Instagram or mobile is unknown (Review Focus 5)', () => {
-    expect(contactStatus(P({}), [C({instagram: 'karla.sy'})], [])).toEqual({state: 'unknown', lastAt: null, lastChannel: null});
+    expect(contactStatus(P({}), [C({instagram: 'karla.sy'})], [])).toEqual({state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null});
   });
 });
 
@@ -110,13 +110,13 @@ describe('review fixes', () => {
   });
   it('the legacy log (no Instagram / mobile / replied columns): a person without an email is unknown', () => {
     const log = [C({email: 'mia@example.com'})];
-    expect(contactStatus(P({instagram: '@Karla.Sy'}), log, [], {legacy: true})).toEqual({state: 'unknown', lastAt: null, lastChannel: null});
+    expect(contactStatus(P({instagram: '@Karla.Sy'}), log, [], {legacy: true})).toEqual({state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null});
     expect(contactStatus(P({mobile: '09171488749'}), log, [], {legacy: true}).state).toBe('unknown');
     expect(contactsOf(P({instagram: 'karla.sy'}), log, [], {legacy: true})).toBeNull();
   });
   it('the legacy log: a person with an email keeps contacted / not contacted', () => {
     const log = [C({email: 'mia@example.com', channel: 'sms', contactedAt: '2026-11-10T02:00:00Z'})];
-    expect(contactStatus(P({email: 'mia@example.com', instagram: 'karla.sy'}), log, [], {legacy: true})).toEqual({state: 'contacted', lastAt: '2026-11-10T02:00:00Z', lastChannel: 'sms'});
+    expect(contactStatus(P({email: 'mia@example.com', instagram: 'karla.sy'}), log, [], {legacy: true})).toEqual({state: 'contacted', lastAt: '2026-11-10T02:00:00Z', lastChannel: 'sms', attempts: 1, stop: false, lastReplyAt: null});
     expect(contactStatus(P({email: 'leo@example.com'}), log, [], {legacy: true}).state).toBe('not_contacted');
   });
   it('a contact whose contactedAt does not parse is ignored when picking the last contact', () => {
@@ -124,8 +124,8 @@ describe('review fixes', () => {
       C({email: 'mia@example.com', contactedAt: 'not a date', channel: 'call'}),
       C({email: 'mia@example.com', contactedAt: '2026-11-12T02:00:00Z', channel: 'sms'}),
     ], []);
-    expect(s).toEqual({state: 'contacted', lastAt: '2026-11-12T02:00:00Z', lastChannel: 'sms'});
-    expect(contactStatus(P({email: 'mia@example.com'}), [C({email: 'mia@example.com', contactedAt: 'x'})], [])).toEqual({state: 'contacted', lastAt: null, lastChannel: null});
+    expect(s).toEqual({state: 'contacted', lastAt: '2026-11-12T02:00:00Z', lastChannel: 'sms', attempts: 1, stop: false, lastReplyAt: null});
+    expect(contactStatus(P({email: 'mia@example.com'}), [C({email: 'mia@example.com', contactedAt: 'x'})], [])).toEqual({state: 'contacted', lastAt: null, lastChannel: null, attempts: 0, stop: false, lastReplyAt: null});
   });
 });
 
@@ -188,5 +188,66 @@ describe('a fixed handle keeps the old Wrong IG log in the history', () => {
     expect(isStaleContact(P({instagram: 'karlasy'}), stale)).toBe(false);
     expect(isStaleContact(FIXED, C({instagram: 'karla.sy', outcome: 'invalid_handle'}))).toBe(false);
     expect(isStaleContact(FIXED, C({instagram: 'karlasy', outcome: 'replied'}))).toBe(false);
+  });
+});
+
+// RET-21/RET-22 Task 2: Private IG is a status, and attempts = Manila days with a no-reply / liked contact since the last reply.
+describe('attempts (RET-22)', () => {
+  const M = P({email: 'mia@example.com'});
+  const at = (contactedAt: string, o: Partial<CustomerContact> = {}) => C({email: 'mia@example.com', contactedAt, ...o});
+  it('the limit is 3', () => {
+    expect(ATTEMPT_LIMIT).toBe(3);
+  });
+  it('3 contacts on 3 Manila days: 3 attempts, stop', () => {
+    const s = contactStatus(M, [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z')], []);
+    expect(s).toMatchObject({state: 'contacted', attempts: 3, stop: true, lastReplyAt: null});
+  });
+  it('2 contacts on one Manila day count once (Review Focus 1)', () => {
+    expect(contactStatus(M, [at('2026-12-08T01:00:00Z'), at('2026-12-08T09:00:00Z', {channel: 'sms'})], []).attempts).toBe(1);
+  });
+  it('UTC Dec 7 17:00 and Dec 8 03:00 are both Manila Dec 8: 1 attempt', () => {
+    expect(contactStatus(M, [at('2026-12-07T17:00:00Z'), at('2026-12-08T03:00:00Z')], []).attempts).toBe(1);
+  });
+  it('a reply restarts the count; Stop comes back only after 3 new days (Review Focus 2)', () => {
+    const reply = at('2026-12-10T02:00:00Z', {outcome: 'replied', replied: true});
+    const log = [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z'), reply, at('2026-12-10T09:00:00Z'), at('2026-12-11T02:00:00Z'), at('2026-12-12T02:00:00Z')];
+    expect(contactStatus(M, log, [])).toMatchObject({state: 'replied', attempts: 2, stop: false, lastReplyAt: '2026-12-10T02:00:00Z'});
+    expect(contactStatus(M, [...log, at('2026-12-13T02:00:00Z')], [])).toMatchObject({state: 'replied', attempts: 3, stop: true});
+  });
+  it('Private IG after 3 days: state private_account, 3 attempts, never stop', () => {
+    const log = [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z'), at('2026-12-04T02:00:00Z', {outcome: 'private_account'})];
+    expect(contactStatus(M, log, [])).toMatchObject({state: 'private_account', attempts: 3, stop: false});
+  });
+  it('Wrong IG contacts are not attempts, and a Wrong IG state never stops', () => {
+    const log = [at('2026-12-01T02:00:00Z', {outcome: 'invalid_handle'}), at('2026-12-02T02:00:00Z', {outcome: 'invalid_handle'}), at('2026-12-03T02:00:00Z', {outcome: 'invalid_handle'})];
+    expect(contactStatus(M, log, [])).toMatchObject({state: 'invalid_handle', attempts: 0, stop: false});
+    const mixed = [...log, at('2026-12-04T02:00:00Z'), at('2026-12-05T02:00:00Z'), at('2026-12-06T02:00:00Z')];
+    expect(contactStatus(M, mixed, [])).toMatchObject({state: 'invalid_handle', attempts: 3, stop: false});
+  });
+  it('a liked contact counts as an attempt', () => {
+    expect(contactStatus(M, [at('2026-12-01T02:00:00Z', {outcome: 'liked'}), at('2026-12-02T02:00:00Z')], [])).toMatchObject({state: 'liked', attempts: 2});
+  });
+  it('an unparseable contactedAt is not an attempt and does not throw (Review Focus 3)', () => {
+    expect(contactStatus(M, [at('not a date'), at('2026-12-02T02:00:00Z')], [])).toMatchObject({state: 'contacted', attempts: 1, stop: false});
+    expect(contactStatus(M, [at('nope', {outcome: 'replied'}), at('2026-12-02T02:00:00Z')], [])).toMatchObject({state: 'replied', attempts: 1, lastReplyAt: null});
+  });
+  it('an unread log stays unknown: attempts null, no stop', () => {
+    expect(contactStatus(M, null, [])).toMatchObject({state: 'unknown', attempts: null, stop: false});
+  });
+  it('precedence: liked beats private, private beats wrong IG', () => {
+    expect(contactStatus(M, [at('2026-12-01T02:00:00Z', {outcome: 'private_account'}), at('2026-12-02T02:00:00Z', {outcome: 'liked'})], []).state).toBe('liked');
+    expect(contactStatus(M, [at('2026-12-01T02:00:00Z', {outcome: 'invalid_handle'}), at('2026-12-02T02:00:00Z', {outcome: 'private_account'})], []).state).toBe('private_account');
+  });
+  it('a handle fix never makes a Private IG log stale (only Wrong IG goes stale)', () => {
+    const FIXED = P({instagram: 'karla.sy', instagramAlts: ['karlasy']});
+    const priv = C({instagram: 'karlasy', outcome: 'private_account'});
+    expect(isStaleContact(FIXED, priv)).toBe(false);
+    expect(contactStatus(FIXED, [priv], []).state).toBe('private_account');
+  });
+});
+
+describe('ordinal', () => {
+  it('reads 1st 2nd 3rd 4th 11th 12th 13th 21st', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st']);
   });
 });
