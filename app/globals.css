@@ -180,6 +180,9 @@
   --sheet-2: #2F6496; /* blue: the categories sheet */
   --sheet-3: #7B4B8F; /* plum */
   --sheet-4: #B0602A; /* clay */
+  /* Business Health leads chart (owner 2026-12-17): booth red, PawSport blue. A series, so not the status red. */
+  --lead-booth: #B5483A;
+  --lead-pawsport: #2F6496;
   /* Status — always shipped with an icon + label, never a series. */
   /* Light-mode status inks darkened to clear AA as text (Nov 30; dark mode already did). */
   --status-good: #336C4F;
@@ -240,6 +243,8 @@
   --sheet-2: #6FA3D6;
   --sheet-3: #B88BD0;
   --sheet-4: #D98B52;
+  --lead-booth: #E07A6A;
+  --lead-pawsport: #6FA3D6;
   --status-good: #4FAE7C;
   --status-warn: #D8A33E;
   --status-crit: #E0876B;
