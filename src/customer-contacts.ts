@@ -121,6 +121,8 @@ const isOldEmailNotNull = (e: DbError): boolean => e.code === '23502' && /custom
 /** Wrong IG and Private IG are about a handle: they cannot be logged on someone who has none (it would sit on their email and mark nobody's handle). */
 export const NEEDS_INSTAGRAM = 'Wrong IG and Private IG need an Instagram handle.';
 export const needsInstagram = (o: ContactOutcome | null): boolean => o === 'invalid_handle' || o === 'private_account';
+/** The Result choices a Log offers, in order (null = No reply yet). Wrong IG and Private IG only when there is a handle to mark. */
+export const resultChoices = (hasInstagram: boolean): (ContactOutcome | null)[] => [null, ...CONTACT_OUTCOMES.filter((o) => hasInstagram || !needsInstagram(o))];
 /** The widened outcome check (customer_contacts_outcome_private.sql) is not applied: Postgres check_violation 23514. */
 const isOldOutcomeCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_outcome_check/.test(e.message);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

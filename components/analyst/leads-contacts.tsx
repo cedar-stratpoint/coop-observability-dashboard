@@ -5,7 +5,7 @@
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
 import {useEffect, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil, Plus, TriangleAlert} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, Pencil, Plus, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import type {ContactState, ContactStatus} from '@/src/person-identity';
 import {
@@ -24,7 +24,7 @@ import {
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
-import {BULK_MAX, hasLoggableKey, loggableKeys} from '@/src/customer-contacts';
+import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
 import {logContacts} from '@/src/customer-contacts-actions';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
@@ -203,7 +203,7 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
 }
 
 /** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog, onWrong, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; wrongBusy?: boolean}) {
+function Actions({lead, onLog, onWrong, onPrivate, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; onPrivate?: () => void; wrongBusy?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const who = leadName(lead);
@@ -225,6 +225,21 @@ function Actions({lead, onLog, onWrong, wrongBusy = false}: {lead: SpinLead; onL
         >
           <TriangleAlert className="size-3" aria-hidden />
           Wrong IG
+        </button>
+      )}
+      {onPrivate && (
+        <button
+          type="button"
+          onClick={onPrivate}
+          disabled={wrongBusy}
+          aria-label={`Mark @${handle} as private IG`}
+          className={cn(
+            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
+            OUTCOME_UI.private_account.chip,
+          )}
+        >
+          <Lock className="size-3" aria-hidden />
+          Private
         </button>
       )}
       {ig && (
@@ -387,17 +402,18 @@ export function LeadsContacts({
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
   const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
-  // Task 9: one click logs "Wrong / can't find IG" on Instagram, no dialog (the row's button, and the bulk bar for the selection).
+  // Task 9 / RET-21: one click logs "Wrong / can't find IG" or "Private IG" on Instagram, no dialog (the row's buttons, and the bulk bar for the selection).
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
   const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle';
-  function markWrong(people: SpinLead[], clearAfter = false) {
+  const canMarkPrivate = (l: SpinLead): boolean => canMarkWrong(l) && statusOf(l).state !== 'private_account';
+  function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
         const p = leadPerson(l);
         return {email: p.email, instagram: p.instagram, mobile: p.mobile};
-      }), {channel: 'instagram', outcome: 'invalid_handle'}, legacy);
+      }), {channel: 'instagram', outcome}, legacy);
       if (!res.ok) return push({kind: 'error', text: res.error});
       if (clearAfter) clear();
       bulkLoggedToast(res, push, () => router.refresh());
@@ -449,6 +465,7 @@ export function LeadsContacts({
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const notYetOn = status === 'not_contacted';
   const wrongOn = status === 'invalid_handle';
+  const privateOn = status === 'private_account';
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
@@ -465,6 +482,7 @@ export function LeadsContacts({
         <div className="flex flex-wrap items-center gap-2">
           <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
           <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
+          <StatusToggle on={privateOn} onToggle={() => reset(setStatus)(privateOn ? 'all' : 'private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
         </div>
       </div>
 
@@ -510,7 +528,7 @@ export function LeadsContacts({
           label="Status"
           value={status}
           onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'unknown'] as const).map((s): [string, string] => [
+          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'private_account', 'unknown'] as const).map((s): [string, string] => [
             s,
             `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
           ])}
@@ -628,7 +646,7 @@ export function LeadsContacts({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
+                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
                     <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
@@ -689,7 +707,7 @@ export function LeadsContacts({
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
+                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
                 {leadHandle(l) && l.leadId && (
                   <button
                     type="button"
@@ -729,10 +747,16 @@ export function LeadsContacts({
             Copy IG handles
           </CopyButton>
           {!legacy && (
-            <button type="button" onClick={() => markWrong(chosen, true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
-              <TriangleAlert className="size-3.5" aria-hidden />
-              Mark wrong IG
-            </button>
+            <>
+              <button type="button" onClick={() => markOutcome(chosen, 'invalid_handle', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+                <TriangleAlert className="size-3.5" aria-hidden />
+                Mark wrong IG
+              </button>
+              <button type="button" onClick={() => markOutcome(chosen, 'private_account', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+                <Lock className="size-3.5" aria-hidden />
+                Mark private IG
+              </button>
+            </>
           )}
         </BulkLogBar>
       )}
