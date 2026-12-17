@@ -3,7 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
-import {ATTEMPT_LIMIT, contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
+import {ATTEMPT_LIMIT, ordinal, contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
 
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
@@ -243,5 +243,11 @@ describe('attempts (RET-22)', () => {
     const priv = C({instagram: 'karlasy', outcome: 'private_account'});
     expect(isStaleContact(FIXED, priv)).toBe(false);
     expect(contactStatus(FIXED, [priv], []).state).toBe('private_account');
+  });
+});
+
+describe('ordinal', () => {
+  it('reads 1st 2nd 3rd 4th 11th 12th 13th 21st', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st']);
   });
 });

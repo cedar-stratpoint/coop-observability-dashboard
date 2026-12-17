@@ -52,7 +52,8 @@ export function personFacts(facts: PeopleFacts | null) {
     // contacted / replied stay, they were seen.
     const unsure = states.some((s) => s.state === 'unknown') || (facts !== null && facts.links === null);
     const state: ContactState = best.state === 'not_contacted' && unsure ? 'unknown' : best.state;
-    const attempts = state === 'unknown' ? null : best.attempts;
+    // Wrong / Private IG: attempts are not counted (same as the page), so min_attempts never matches them.
+    const attempts = state === 'unknown' || state === 'invalid_handle' || state === 'private_account' ? null : best.attempts;
     const stop = state !== 'unknown' && best.stop;
     const lastAt = states.map((s) => s.lastAt).filter((x): x is string => x !== null).sort().pop() ?? null;
     let contacts: CustomerContact[] | null = null;
