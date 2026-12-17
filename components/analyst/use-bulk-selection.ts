@@ -33,12 +33,15 @@ export function useBulkSelection<T>(pageRows: readonly T[], keyOf: (row: T) => s
   return {selected, clear: () => setSelected(new Set()), toggle, togglePage, allOnPage, someOnPage, pageBox};
 }
 
-/** What to do when a bulk log saved: the "N logged · M skipped" toast with Undo, which deletes those rows and refreshes. */
-export function bulkLoggedToast(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}, push: (t: Omit<ToastItem, 'id'>) => void, refresh: () => void) {
+/**
+ * What to do when a bulk log saved: the "N logged · M skipped" toast with Undo, which deletes those rows and refreshes.
+ * `atLimit` (RET-22, Event leads only): how many were already at Stop before the log, added as "· k already had 3+ attempts".
+ */
+export function bulkLoggedToast(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}, push: (t: Omit<ToastItem, 'id'>) => void, refresh: () => void, atLimit = 0) {
   const ids = res.ids;
   push({
     kind: 'ok',
-    text: bulkLoggedText(res),
+    text: bulkLoggedText(res, atLimit),
     action: {
       label: 'Undo',
       onClick: () => {
