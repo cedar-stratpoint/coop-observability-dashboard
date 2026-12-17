@@ -76,6 +76,7 @@ export function LeadsView({
           history={historyOf(logFor)}
           viewer={viewer}
           legacy={legacy}
+          status={statusOf(logFor)}
           onClose={() => setLogFor(null)}
         />
       )}

@@ -4,7 +4,7 @@ import {fmtPh, fmtPhDate} from './crm-compute';
 import {leadKey} from './lead-order-match';
 import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import type {SpinVoucherInfo} from './spin-voucher';
-import {contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
+import {ATTEMPT_LIMIT, contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
 
 /** One spin-the-wheel booth lead, as the event card consumes it. */
 export interface SpinLead {
@@ -138,6 +138,33 @@ export function attemptsLabel(s: ContactStatus): string | null {
   if (s.attempts === null || s.state === 'unknown' || s.state === 'invalid_handle' || s.state === 'private_account') return null;
   const n = `${s.attempts} ${s.attempts === 1 ? 'attempt' : 'attempts'}`;
   return s.lastReplyAt ? `${n} since reply` : n;
+}
+
+/**
+ * RET-22: what the Attempts cell shows. `empty` (a muted dash) for Not contacted and Unknown; `not_counted` for Wrong IG and
+ * Private IG; otherwise the count ("2 attempts", attemptsLabel without " since reply", which the cell mutes) and whether it is Stop.
+ */
+export type AttemptsCell = {kind: 'empty'} | {kind: 'not_counted'} | {kind: 'count'; count: string; sinceReply: boolean; stop: boolean};
+export function attemptsCell(s: ContactStatus): AttemptsCell {
+  if (s.state === 'invalid_handle' || s.state === 'private_account') return {kind: 'not_counted'};
+  const label = s.state === 'not_contacted' ? null : attemptsLabel(s);
+  if (label === null) return {kind: 'empty'};
+  const sinceReply = label.endsWith(' since reply');
+  return {kind: 'count', count: sinceReply ? label.slice(0, -' since reply'.length) : label, sinceReply, stop: s.stop};
+}
+
+/** RET-22: the Stop banner's first sentence: "1 lead reached 3 attempts with no reply." / "4 leads reached ...". */
+export const stopBannerText = (n: number): string =>
+  `${n.toLocaleString()} ${n === 1 ? 'lead' : 'leads'} reached ${ATTEMPT_LIMIT} attempts with no reply.`;
+
+/**
+ * RET-22: the Log dialog's attempts line for one person: "Attempts so far" or "Attempts since their reply on Dec 9", with the
+ * number and whether it is Stop. Null when attempts mean nothing (unknown, Wrong IG, Private IG).
+ */
+export function attemptsSoFar(s: ContactStatus): {label: string; n: number; stop: boolean} | null {
+  if (attemptsLabel(s) === null || s.attempts === null) return null;
+  const reply = s.lastReplyAt && Number.isFinite(Date.parse(s.lastReplyAt)) ? s.lastReplyAt : null;
+  return {label: reply ? `Attempts since their reply on ${phDayShort(reply)}` : 'Attempts so far', n: s.attempts, stop: s.stop};
 }
 
 /** The Event leads CSV: status first (status, last contacted, replied, attempts), then the lead, then the website order since the spin. */
