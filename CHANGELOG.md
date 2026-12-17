@@ -8,6 +8,17 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Private IG result and attempts counter, Stop at 3 (Dec 17)
+
+Owner 2026-12-17 (RET-21, RET-22): Syl will not contact a lead past 3 attempts; the owner asked for a private-account option beside Wrong IG.
+
+- **Private IG (RET-21)** = the handle is right but the account is private, so the DM lands in requests. A new contact result `private_account` beside Wrong IG: it needs a handle, never asks to fix the handle, and shows as a one-click tag, a bulk action, a filter chip and a Log option (`components/analyst/contact-outcome-ui.ts`, `leads-contacts.tsx`, `contact-log-dialog.tsx`).
+- **An attempt (RET-22)** = one Manila day with a contact that reached the person (No reply yet or Liked). Wrong IG and Private IG never count. A reply resets the count: only days after the latest reply are counted (`src/person-identity.ts`, `src/spin-leads-types.ts`).
+- **Stop at 3** = red count, a Stop tag, a banner and a "3+ attempts, no reply" filter on /customers/leads. It never blocks logging a contact.
+- **No new storage:** attempts are derived from the existing `customer_contacts` log. The only SQL is widening the outcome check (`supabase/customer_contacts_outcome_private.sql` + `_down.sql`), applied by hand, Staging first.
+- **Ask Coop:** `contact_status` accepts `private_account`, a `min_attempts` filter, and lead rows carry `attempts` / `stop` (`src/chat/contacts/status.ts`, `src/chat/tool-defs.ts`, topic `contacts.md`).
+- **Website CRM:** per-row attempts are not shown (no status column there yet).
+
 ## Unreleased — "Lead count" with an All · Booth · PawSport toggle (Dec 17)
 
 Owner 2026-12-17: "dapat lead count na lang, hindi totally offline lead count, kasi pawsport is online leads ... Lead Count na lang, tas pawsport and booth".
