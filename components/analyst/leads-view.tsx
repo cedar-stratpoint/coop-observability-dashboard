@@ -21,7 +21,7 @@ const VIEWS = [
   {value: 'followups', label: 'Follow-ups'},
 ] as const;
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
 
 /**
  * /customers/leads: the contact list (status first, RET-17), or the day's follow-up messages built from it. One Log dialog
@@ -76,6 +76,7 @@ export function LeadsView({
           history={historyOf(logFor)}
           viewer={viewer}
           legacy={legacy}
+          status={statusOf(logFor)}
           onClose={() => setLogFor(null)}
         />
       )}

@@ -3,7 +3,7 @@
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {
-  CONTACT_OUTCOMES, loadContactLog, loadContactRows, logContactWith, OUTCOME_LABEL, readContactInput,
+  CONTACT_OUTCOMES, loadContactLog, loadContactRows, logContactWith, NEEDS_INSTAGRAM, needsInstagram, OUTCOME_LABEL, readContactInput, resultChoices,
   type ContactLogDeps, type NewContactRow,
 } from '../src/customer-contacts';
 import {contactStatus} from '../src/person-identity';
@@ -33,7 +33,7 @@ describe('readContactInput: the outcome', () => {
     expect(readContactInput({...base, outcome: 'ghosted'})).toEqual({error: expect.stringMatching(/result/i)});
   });
   it('has the labels', () => {
-    expect(OUTCOME_LABEL).toEqual({liked: 'Liked, no reply', replied: 'Replied', invalid_handle: "Wrong / can't find IG"});
+    expect(OUTCOME_LABEL).toEqual({liked: 'Liked, no reply', replied: 'Replied', invalid_handle: "Wrong / can't find IG", private_account: 'Private IG (DM in requests)'});
   });
 });
 
@@ -61,7 +61,7 @@ describe('logContactWith: the outcome column is not there yet', () => {
     rows.push(r);
     return null;
   });
-  it.each(['liked', 'invalid_handle'])('%s is refused naming the SQL file, and nothing is saved', async (outcome) => {
+  it.each(['liked', 'invalid_handle', 'private_account'])('%s is refused naming the SQL file, and nothing is saved', async (outcome) => {
     const rows: NewContactRow[] = [];
     const r = await logContactWith(legacyDb(rows), {...base, outcome});
     expect(r).toEqual({ok: false, error: expect.stringContaining('supabase/customer_contacts_outcome.sql')});
@@ -135,6 +135,55 @@ describe('contactStatus precedence: replied > liked > invalid_handle > contacted
   });
 });
 
+describe('Private IG (RET-21)', () => {
+  it('NEEDS_INSTAGRAM names both results', () => {
+    expect(NEEDS_INSTAGRAM).toBe('Wrong IG and Private IG need an Instagram handle.');
+  });
+  it('needsInstagram is true for invalid_handle and private_account only', () => {
+    expect([...CONTACT_OUTCOMES, null].filter((o) => needsInstagram(o))).toEqual(['invalid_handle', 'private_account']);
+  });
+  it('resultChoices: with a handle, Private IG comes right after Wrong IG', () => {
+    expect(resultChoices(true)).toEqual([null, 'liked', 'replied', 'invalid_handle', 'private_account']);
+  });
+  it('resultChoices: without a handle, neither Wrong IG nor Private IG is offered', () => {
+    expect(resultChoices(false)).toEqual([null, 'liked', 'replied']);
+  });
+  it('accepts private_account with a handle: replied false', () => {
+    expect(readContactInput({...base, outcome: 'private_account'})).toMatchObject({outcome: 'private_account', replied: false});
+  });
+  it('refuses private_account without a handle', () => {
+    expect(readContactInput({email: 'a@b.co', channel: 'email', outcome: 'private_account'})).toEqual({error: NEEDS_INSTAGRAM});
+  });
+  it('a check violation on the outcome check says not set up, and saves nothing', async () => {
+    const d = deps(async () => ({code: '23514', message: 'new row for relation "customer_contacts" violates check constraint "customer_contacts_outcome_check"'}));
+    const r = await logContactWith(d, {...base, outcome: 'private_account'});
+    expect(r).toEqual({ok: false, error: expect.stringMatching(/Private IG.*customer_contacts_outcome_private\.sql.*Nothing was saved\./)});
+  });
+  it('other results still save when the widened check is missing', async () => {
+    const rows: NewContactRow[] = [];
+    const d = deps(async (r) => (r.outcome === 'private_account' ? {code: '23514', message: 'violates check constraint "customer_contacts_outcome_check"'} : (rows.push(r), null)));
+    expect(await logContactWith(d, {...base, outcome: 'invalid_handle'})).toEqual({ok: true});
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe('supabase/customer_contacts_outcome_private.sql', () => {
+  const up = readFileSync('supabase/customer_contacts_outcome_private.sql', 'utf8').replace(/--.*$/gm, '');
+  const down = readFileSync('supabase/customer_contacts_outcome_private_down.sql', 'utf8').replace(/--.*$/gm, '');
+  it('widens the check in one transaction', () => {
+    expect(up).toMatch(/^\s*begin;/i);
+    expect(up).toMatch(/commit;\s*$/i);
+    expect(up).toMatch(/drop constraint if exists customer_contacts_outcome_check/i);
+    expect(up).toMatch(/outcome is null or outcome in \('liked', 'replied', 'invalid_handle', 'private_account'\)/);
+    expect(up).not.toMatch(/create policy|grant /i);
+  });
+  it('down refuses while private_account rows exist, then restores the 3-value check', () => {
+    expect(down).toMatch(/raise exception/i);
+    expect(down).toMatch(/outcome = 'private_account'/);
+    expect(down).toMatch(/outcome is null or outcome in \('liked', 'replied', 'invalid_handle'\)/);
+  });
+});
+
 describe('supabase/customer_contacts_outcome.sql', () => {
   const sql = readFileSync('supabase/customer_contacts_outcome.sql', 'utf8').replace(/--.*$/gm, '');
   it('is additive and idempotent, with the check and the backfill', () => {
@@ -149,8 +198,8 @@ describe('supabase/customer_contacts_outcome.sql', () => {
 // RET-19 fix wave I1: Wrong IG is about an Instagram handle, so a person without one cannot be marked.
 describe('Wrong IG needs an Instagram handle', () => {
   it('readContactInput refuses invalid_handle without an Instagram handle', () => {
-    expect(readContactInput({email: 'a@b.co', channel: 'email', outcome: 'invalid_handle'})).toEqual({error: 'Wrong IG needs an Instagram handle.'});
-    expect(readContactInput({mobile: '09171234567', channel: 'sms', outcome: 'invalid_handle'})).toEqual({error: 'Wrong IG needs an Instagram handle.'});
+    expect(readContactInput({email: 'a@b.co', channel: 'email', outcome: 'invalid_handle'})).toEqual({error: NEEDS_INSTAGRAM});
+    expect(readContactInput({mobile: '09171234567', channel: 'sms', outcome: 'invalid_handle'})).toEqual({error: NEEDS_INSTAGRAM});
   });
   it('still accepts it with a handle (alone or with an email), and other results without one', () => {
     expect(readContactInput({...base, outcome: 'invalid_handle'})).toMatchObject({outcome: 'invalid_handle'});

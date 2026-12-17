@@ -199,12 +199,26 @@ describe('buildBulkRows with Wrong IG', () => {
   });
 });
 
+describe('buildBulkRows with Private IG (RET-21)', () => {
+  it('skips people with no handle and counts them, like Wrong IG', () => {
+    const r = buildBulkRows([person('luna'), person(null, 'a@b.co'), person('mia')], {...input, outcome: 'private_account'}, false, ME, NOW);
+    expect(r).toMatchObject({skipped: 1, noInstagram: 1});
+    expect('rows' in r && r.rows).toHaveLength(2);
+    expect('rows' in r && r.rows.every((x) => x.outcome === 'private_account')).toBe(true);
+  });
+});
+
 describe('bulkLoggedText', () => {
   it('says logged, and what was skipped and why', () => {
     expect(bulkLoggedText({logged: 3, skipped: 0})).toBe('3 logged');
     expect(bulkLoggedText({logged: 3, skipped: 2})).toBe('3 logged · 2 skipped: no contact info');
     expect(bulkLoggedText({logged: 3, skipped: 2, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram');
     expect(bulkLoggedText({logged: 3, skipped: 5, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram · 3 skipped: no contact info');
+  });
+  it('RET-22: adds "· k already had 3+ attempts" only when k > 0', () => {
+    expect(bulkLoggedText({logged: 3, skipped: 0}, 2)).toBe('3 logged · 2 already had 3+ attempts');
+    expect(bulkLoggedText({logged: 3, skipped: 2}, 1)).toBe('3 logged · 2 skipped: no contact info · 1 already had 3+ attempts');
+    expect(bulkLoggedText({logged: 3, skipped: 0}, 0)).toBe('3 logged');
   });
 });
 

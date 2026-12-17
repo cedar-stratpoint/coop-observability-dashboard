@@ -5,10 +5,11 @@
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
 import {useEffect, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Mail, MessageSquarePlus, Pencil, Plus, TriangleAlert} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
-import type {ContactState, ContactStatus} from '@/src/person-identity';
+import {ATTEMPT_LIMIT, ordinal, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
+  attemptsCell,
   contactStatusLabel,
   countStates,
   inDayRange,
@@ -17,6 +18,7 @@ import {
   leadsCsv,
   matchesLeadSearch,
   prizeTally,
+  stopBannerText,
   withState,
   type SpinLead,
   type StatusFilter,
@@ -24,7 +26,7 @@ import {
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
-import {BULK_MAX, hasLoggableKey, loggableKeys} from '@/src/customer-contacts';
+import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
 import {logContacts} from '@/src/customer-contacts-actions';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
@@ -32,7 +34,7 @@ import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
-import {OUTCOME_UI} from './contact-outcome-ui';
+import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
@@ -81,7 +83,7 @@ function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
   );
 }
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
 /** RET-18 P1b: a lead's PawSport state; no usable email or mobile (Instagram-only) can't be matched, so it reads unknown ("Can't tell"). */
 const leadPawsport = (l: SpinLead, passports: LeadsContactsData['passports'], read: LeadsContactsData['pawsportRead']) =>
   pawsportState(passports[leadKey(l)], read, pawsportMatchable(leadPerson(l)));
@@ -93,10 +95,11 @@ const STATE_TONE: Record<ContactState, string> = {
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
   replied: OUTCOME_UI.replied.chip,
   liked: OUTCOME_UI.liked.chip,
+  private_account: OUTCOME_UI.private_account.chip,
   invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -146,6 +149,25 @@ export function LogButton({onClick, name, compact = false}: {onClick: () => void
       <MessageSquarePlus className="size-3.5" aria-hidden />
       Log
     </button>
+  );
+}
+
+/**
+ * RET-22: "1 attempt", "2 attempts since reply", or at Stop "3 attempts" in red with a Stop tag. "not counted" for Wrong IG and
+ * Private IG; a muted dash (table) or nothing (`compact`, phone card) for Not contacted and Unknown.
+ */
+function AttemptsText({status, compact = false}: {status: ContactStatus; compact?: boolean}) {
+  const c = attemptsCell(status);
+  if (c.kind === 'empty') return compact ? null : <span className="text-muted-foreground">—</span>;
+  if (c.kind === 'not_counted') return <span className="text-muted-foreground">not counted</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+      <span className={cn(c.stop && 'font-semibold text-[var(--status-crit)]')}>
+        {c.count}
+        {c.sinceReply && <span className="font-normal text-muted-foreground"> since reply</span>}
+      </span>
+      {c.stop && <span className={STOP_CHIP}>Stop</span>}
+    </span>
   );
 }
 
@@ -202,7 +224,7 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
 }
 
 /** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog, onWrong, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; wrongBusy?: boolean}) {
+function Actions({lead, onLog, onWrong, onPrivate, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; onPrivate?: () => void; wrongBusy?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const who = leadName(lead);
@@ -224,6 +246,21 @@ function Actions({lead, onLog, onWrong, wrongBusy = false}: {lead: SpinLead; onL
         >
           <TriangleAlert className="size-3" aria-hidden />
           Wrong IG
+        </button>
+      )}
+      {onPrivate && (
+        <button
+          type="button"
+          onClick={onPrivate}
+          disabled={wrongBusy}
+          aria-label={`Mark @${handle} as private IG`}
+          className={cn(
+            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
+            OUTCOME_UI.private_account.chip,
+          )}
+        >
+          <Lock className="size-3" aria-hidden />
+          Private
         </button>
       )}
       {ig && (
@@ -257,10 +294,10 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', invalid_handle: 'Wrong IG', unknown: 'Unknown'};
+const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: `${ATTEMPT_LIMIT}+ attempts, no reply`};
 
 /** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
-function StatusToggle({on, onToggle, icon: Icon, label, count}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number}) {
+function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number; crit?: boolean}) {
   return (
     <button
       type="button"
@@ -268,7 +305,13 @@ function StatusToggle({on, onToggle, icon: Icon, label, count}: {on: boolean; on
       onClick={onToggle}
       className={cn(
         'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none',
-        on ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
+        crit
+          ? on
+            ? 'border-[var(--status-crit)] bg-[var(--status-crit)] text-background hover:bg-[color-mix(in_oklab,var(--status-crit)_80%,var(--foreground))]'
+            : cn(CRIT_TINT, 'hover:bg-[color-mix(in_oklab,var(--status-crit)_14%,transparent)]')
+          : on
+            ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90'
+            : 'border-primary/40 bg-primary/5 text-primary hover:bg-primary/10',
       )}
     >
       <Icon className="size-3.5" aria-hidden />
@@ -315,6 +358,8 @@ export function LeadsContacts({
   const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
   // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
   const [bulkOpen, setBulkOpen] = useState(false);
+  // RET-22: how many of the selection were already at Stop when the bulk Log opened, for the toast ("· 2 already had 3+ attempts").
+  const [bulkAtLimit, setBulkAtLimit] = useState(0);
   const [fixing, setFixing] = useState<SpinLead | null>(null);
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
@@ -386,17 +431,20 @@ export function LeadsContacts({
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
   const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
-  // Task 9: one click logs "Wrong / can't find IG" on Instagram, no dialog (the row's button, and the bulk bar for the selection).
+  // Task 9 / RET-21: one click logs "Wrong / can't find IG" or "Private IG" on Instagram, no dialog (the row's buttons, and the bulk bar for the selection).
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle';
-  function markWrong(people: SpinLead[], clearAfter = false) {
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle' && statusOf(l).state !== 'private_account';
+  // Private IG outranks Wrong IG in the status, so a Wrong IG log on a private lead would change nothing visible: hide it there.
+  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'private_account';
+  const wrongTargets = chosen.filter((l) => statusOf(l).state !== 'private_account');
+  function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
         const p = leadPerson(l);
         return {email: p.email, instagram: p.instagram, mobile: p.mobile};
-      }), {channel: 'instagram', outcome: 'invalid_handle'}, legacy);
+      }), {channel: 'instagram', outcome}, legacy);
       if (!res.ok) return push({kind: 'error', text: res.error});
       if (clearAfter) clear();
       bulkLoggedToast(res, push, () => router.refresh());
@@ -406,7 +454,7 @@ export function LeadsContacts({
   function onBulkLogged(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}) {
     setBulkOpen(false);
     clear();
-    bulkLoggedToast(res, push, () => router.refresh());
+    bulkLoggedToast(res, push, () => router.refresh(), bulkAtLimit);
   }
 
   // "Open lead" from the duplicate warning: clear every filter, go to the page that holds it, then scroll to it and flash it.
@@ -448,6 +496,8 @@ export function LeadsContacts({
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   const notYetOn = status === 'not_contacted';
   const wrongOn = status === 'invalid_handle';
+  const privateOn = status === 'private_account';
+  const stopOn = status === 'stop';
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
@@ -464,6 +514,8 @@ export function LeadsContacts({
         <div className="flex flex-wrap items-center gap-2">
           <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
           <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
+          <StatusToggle on={privateOn} onToggle={() => reset(setStatus)(privateOn ? 'all' : 'private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
+          <StatusToggle on={stopOn} onToggle={() => reset(setStatus)(stopOn ? 'all' : 'stop')} icon={OctagonX} label={STATUS_LABEL.stop} count={counts.stop} crit />
         </div>
       </div>
 
@@ -509,7 +561,7 @@ export function LeadsContacts({
           label="Status"
           value={status}
           onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'unknown'] as const).map((s): [string, string] => [
+          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'private_account', 'stop', 'unknown'] as const).map((s): [string, string] => [
             s,
             `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
           ])}
@@ -576,6 +628,24 @@ export function LeadsContacts({
         </button>
       </div>
 
+      {/* RET-22: leads at 3 attempts with no reply, over the current filters. Nothing is blocked: it only points at them. */}
+      {counts.stop > 0 && (
+        <div role="status" className={cn('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5 text-xs', CRIT_TINT)}>
+          <p className="min-w-0 leading-snug">
+            <span className="font-semibold">{stopBannerText(counts.stop)}</span> Marked Stop so nobody chats them a {ordinal(ATTEMPT_LIMIT + 1)} time.
+          </p>
+          {!stopOn && (
+            <button
+              type="button"
+              onClick={() => reset(setStatus)('stop')}
+              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[color-mix(in_oklab,var(--status-crit)_35%,transparent)] bg-card px-3 text-xs font-semibold text-[var(--status-crit)] transition-[background-color,transform] duration-150 hover:bg-[color-mix(in_oklab,var(--status-crit)_10%,var(--card))] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
+            >
+              Show them
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Desktop: one table. Phone: a card per lead with the chip and the actions. */}
       <div className="hidden overflow-x-auto rounded-xl border md:block">
         {/* w-max: columns size to their content, so a nowrap cell never spills into the next one; the card scrolls instead of the
@@ -590,6 +660,7 @@ export function LeadsContacts({
                 </th>
               )}
               <th className="px-3 py-2 font-semibold">Status</th>
+              <th className="px-3 py-2 font-semibold">Attempts</th>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Actions</th>
               <th className="px-3 py-2 font-semibold">Instagram</th>
@@ -619,6 +690,9 @@ export function LeadsContacts({
                   <td className="px-3 py-2">
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                   </td>
+                  <td className="px-3 py-2">
+                    <AttemptsText status={statusOf(l)} />
+                  </td>
                   <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
                     <span className="flex min-w-0 items-center">
                       <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
@@ -627,7 +701,7 @@ export function LeadsContacts({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
+                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
                     <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
@@ -681,14 +755,17 @@ export function LeadsContacts({
                     {[l.email, l.mobile].filter(Boolean).join(' · ') || (leadHandle(l) ? '' : 'No contact details')}
                   </div>
                 </div>
-                <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+                <div className="flex shrink-0 flex-col items-end gap-1 text-[11px]">
+                  <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+                  <AttemptsText status={statusOf(l)} compact />
+                </div>
               </div>
               <div className="text-xs text-muted-foreground">
                 {[l.pet, l.prize, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markWrong([l]) : undefined} wrongBusy={marking} />
+                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
                 {leadHandle(l) && l.leadId && (
                   <button
                     type="button"
@@ -723,15 +800,24 @@ export function LeadsContacts({
         />
       )}
       {canSelect && (
-        <BulkLogBar count={chosen.length} scope="from the current filter" noun="leads" onClear={() => clear()} onLog={() => setBulkOpen(true)}>
+        <BulkLogBar count={chosen.length} scope="from the current filter" noun="leads" onClear={() => clear()} onLog={() => {
+          setBulkAtLimit(chosen.filter((l) => statusOf(l).stop).length);
+          setBulkOpen(true);
+        }}>
           <CopyButton text={chosenHandles.join('\n')} disabled={!chosenHandles.length} className={BULK_BAR_BTN}>
             Copy IG handles
           </CopyButton>
           {!legacy && (
-            <button type="button" onClick={() => markWrong(chosen, true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
-              <TriangleAlert className="size-3.5" aria-hidden />
-              Mark wrong IG
-            </button>
+            <>
+              <button type="button" onClick={() => markOutcome(wrongTargets, 'invalid_handle', true)} disabled={marking || wrongTargets.length > BULK_MAX || !wrongTargets.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+                <TriangleAlert className="size-3.5" aria-hidden />
+                Mark wrong IG
+              </button>
+              <button type="button" onClick={() => markOutcome(chosen, 'private_account', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+                <Lock className="size-3.5" aria-hidden />
+                Mark private IG
+              </button>
+            </>
           )}
         </BulkLogBar>
       )}

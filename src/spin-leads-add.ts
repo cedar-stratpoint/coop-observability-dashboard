@@ -2,6 +2,7 @@
 // Nothing is sent: it records a person the team met or heard from. Imports only leaf modules (no value import of spin-leads-types:
 // that reaches crm-compute and would bring back the load-order cycle test/load-order.test.ts guards).
 import {emailKey, phoneKey} from './contacts-merge';
+import type {ContactOutcome} from './customer-contacts';
 import {igHandle} from './customer-links';
 import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import {manilaDayKey} from './pos-sales-compute';
@@ -74,7 +75,7 @@ export function findDuplicateLead(leads: readonly SpinLead[], keys: LeadKeys): S
 }
 
 /** The "Also log a contact now" call: logged NOW (no contactedAt), channel from the best key, Result only on a log that has the column. */
-export function logNowInput(keys: LeadKeys, outcome: 'liked' | 'replied' | 'invalid_handle' | null, legacy: boolean) {
+export function logNowInput(keys: LeadKeys, outcome: ContactOutcome | null, legacy: boolean) {
   const channel = keys.instagram ? 'instagram' : keys.email ? 'email' : 'sms';
   return {...keys, channel, note: '', outcome: legacy ? null : outcome};
 }
