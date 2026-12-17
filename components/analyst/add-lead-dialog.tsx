@@ -20,7 +20,8 @@ import {useDialogA11y} from './use-dialog-a11y';
 
 const field = 'mt-1 h-9 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 const label = 'text-xs font-medium text-muted-foreground';
-const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES];
+// Private IG is not offered here yet (RET-21 Task 3).
+const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES.filter((o) => o !== 'private_account')];
 
 export function AddLeadDialog({
   leads,
