@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — "Lead count" with an All · Booth · PawSport toggle (Dec 17)
+
+Owner 2026-12-17: "dapat lead count na lang, hindi totally offline lead count, kasi pawsport is online leads ... Lead Count na lang, tas pawsport and booth".
+
+- **Decision: the chart is "Lead count", not offline leads** (PawSport joins via the website form, My Account, or a printed QR, so mostly online).
+- A toggle **All · Booth · PawSport** under the heading (the shared `SegmentedControl`; its red and blue dots are the legend). All = the stacked view,
+  each person once under the source where we first met them. Booth or PawSport = that list alone, everyone in it once (so a PawSport holder who
+  first spun at a booth counts under PawSport here, and under Booth in All). `leadSplitByMonth` also returns `boothOwn` / `pawsportOwn`.
+- PawSport unread: the toggle offers All and Booth only.
+
 ## Unreleased — Leads chart splits booth (red) and PawSport (blue), one count per person (Dec 17)
 
 Owner 2026-12-17: "Count of CRM leads → booth (red), pawsport (blue); on hover, see the split; dedupe if possible".
