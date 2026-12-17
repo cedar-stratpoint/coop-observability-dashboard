@@ -23,7 +23,8 @@ import {useDialogA11y} from './use-dialog-a11y';
 const fmtDay = (day: string): string => new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
 /** The Result choices; null = "No reply yet". Picking Wrong IG also picks Instagram (you only find out on Instagram). */
-const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES];
+// Private IG is not offered here yet (RET-21 Task 3).
+const RESULTS: (ContactOutcome | null)[] = [null, ...CONTACT_OUTCOMES.filter((o) => o !== 'private_account')];
 /** The icon of a result, from the shared map. */
 function OutcomeIcon({outcome}: {outcome: ContactOutcome}) {
   const Icon = OUTCOME_UI[outcome].icon;

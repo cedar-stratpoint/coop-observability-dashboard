@@ -33,12 +33,13 @@ export const CHANNEL_LABEL: Readonly<Record<ContactChannel, string>> = Object.fr
  * The Contact Result (RET-19, supabase/customer_contacts_outcome.sql): what came back from a contact. null = no reply yet.
  * `replied` on a contact stays as the derived boolean `outcome === 'replied'` for older callers.
  */
-export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle'] as const;
+export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle', 'private_account'] as const;
 export type ContactOutcome = (typeof CONTACT_OUTCOMES)[number];
 export const OUTCOME_LABEL: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   liked: 'Liked, no reply',
   replied: 'Replied',
   invalid_handle: "Wrong / can't find IG",
+  private_account: 'Private IG (DM in requests)',
 });
 const NO_REPLY_LABEL = 'No reply yet';
 /** The label of a result; null = "No reply yet". */
@@ -111,14 +112,17 @@ export interface ContactLogDeps {
 const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
 const SIGN_IN = 'Sign in again to log contacts.';
 const LEAD_KEYS_NOT_SET_UP = 'Logging by Instagram or mobile, and "they replied", is not set up yet in this environment (supabase/customer_contacts_lead_keys.sql has not been applied). Nothing was saved.';
-const OUTCOME_NOT_SET_UP = 'Logging "Liked" or "Wrong IG" is not set up yet in this environment (supabase/customer_contacts_outcome.sql has not been applied). Nothing was saved.';
+const OUTCOME_NOT_SET_UP = 'Logging "Liked", "Wrong IG" or "Private IG" is not set up yet in this environment (supabase/customer_contacts_outcome.sql and supabase/customer_contacts_outcome_private.sql have not both been applied). Nothing was saved.';
 const CHANNEL_NOT_ENABLED = "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql). Nothing was saved.";
 /** The pre-7B channel check refused the row (Postgres check_violation 23514 on customer_contacts_channel_check). */
 const isOldChannelCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_channel_check/.test(e.message);
 /** The pre-RET-17 NOT NULL on customer_email refused a row without an email (Postgres not_null_violation 23502). */
 const isOldEmailNotNull = (e: DbError): boolean => e.code === '23502' && /customer_email/.test(e.message);
-/** Wrong IG is about a handle: it cannot be logged on someone who has none (it would sit on their email and mark nobody's handle). */
-export const NEEDS_INSTAGRAM = 'Wrong IG needs an Instagram handle.';
+/** Wrong IG and Private IG are about a handle: they cannot be logged on someone who has none (it would sit on their email and mark nobody's handle). */
+export const NEEDS_INSTAGRAM = 'Wrong IG and Private IG need an Instagram handle.';
+export const needsInstagram = (o: ContactOutcome | null): boolean => o === 'invalid_handle' || o === 'private_account';
+/** The widened outcome check (customer_contacts_outcome_private.sql) is not applied: Postgres check_violation 23514. */
+const isOldOutcomeCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_outcome_check/.test(e.message);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HANDLE = /^[a-z0-9._]{1,30}$/;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -191,7 +195,7 @@ export function readContactInput(input: unknown, now: Date = new Date()): Contac
   if (o.outcome !== undefined && o.outcome !== null && !(CONTACT_OUTCOMES as readonly unknown[]).includes(o.outcome)) return {error: `Pick a result: ${CONTACT_OUTCOMES.join(', ')}.`};
   // The legacy `replied: true` means 'replied'; when both are given, `outcome` wins.
   const outcome: ContactOutcome | null = (o.outcome as ContactOutcome | undefined | null) ?? (o.replied === true ? 'replied' : null);
-  if (outcome === 'invalid_handle' && !instagram) return {error: NEEDS_INSTAGRAM};
+  if (needsInstagram(outcome) && !instagram) return {error: NEEDS_INSTAGRAM};
   const when = readContactedAt(o.contactedAt, now);
   if ('error' in when) return when;
   return {email, instagram, mobile, channel: o.channel as ContactChannel, note: note || null, replied: outcome === 'replied', outcome, ...(when.at ? {contactedAt: when.at} : {})};
@@ -221,7 +225,8 @@ const withoutOutcome = (row: NewContactRow): NewContactRow => {
 /** The message for a failed insert (single or bulk); nothing was saved in either case. */
 function insertFailure(error: DbError, outcome: ContactOutcome | null): {ok: false; error: string} {
   if (isMissingTable(error)) return fail(NOT_SET_UP);
-  if (isMissingColumn(error) && (outcome === 'liked' || outcome === 'invalid_handle')) return fail(OUTCOME_NOT_SET_UP);
+  if (isMissingColumn(error) && (outcome === 'liked' || outcome === 'invalid_handle' || outcome === 'private_account')) return fail(OUTCOME_NOT_SET_UP);
+  if (isOldOutcomeCheck(error)) return fail(OUTCOME_NOT_SET_UP);
   if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
   if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
   console.warn(`customer_contacts insert failed: ${error.code ?? ''} ${error.message}`);
@@ -261,7 +266,7 @@ export function buildBulkRows(
   const rows: NewContactRow[] = [];
   let skipped = 0;
   let noInstagram = 0;
-  const wrongIg = input.outcome === 'invalid_handle';
+  const wrongIg = needsInstagram((input.outcome as ContactOutcome | undefined) ?? null);
   // One person, one row. People are the same person when linked, directly or through others, by an email or an Instagram handle
   // (connected components, so input order never matters). A mobile does not link: a household phone can belong to two customers.
   // The row uses the first member, in input order, that has a loggable key.
