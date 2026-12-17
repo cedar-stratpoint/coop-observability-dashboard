@@ -127,7 +127,7 @@ export function readOrdersInput(input: unknown): CrmOrdersRequest | MetricError 
 const MAX_VOUCHER_TEXT = 40;
 
 export function readCustomersInput(input: unknown): CrmCustomersRequest | MetricError {
-  const o = closed(input, ['joined_from', 'joined_to', 'tier', 'buyers', 'group_by', 'sort', 'min_orders', 'audience', 'cohort', 'cohort_group', 'not_contacted_days', 'voucher', 'contact_status', 'has_pawsport', 'contacted_since', 'limit', 'offset'], {joined_from: '', joined_to: '', tier: 'all', buyers: 'all', group_by: 'none', sort: 'newest', min_orders: 0, audience: 'all', cohort: '', cohort_group: '', not_contacted_days: 0, voucher: '', contact_status: 'all', has_pawsport: 'all', contacted_since: '', ...PAGE_DEFAULTS});
+  const o = closed(input, ['joined_from', 'joined_to', 'tier', 'buyers', 'group_by', 'sort', 'min_orders', 'audience', 'cohort', 'cohort_group', 'not_contacted_days', 'voucher', 'contact_status', 'has_pawsport', 'contacted_since', 'min_attempts', 'limit', 'offset'], {joined_from: '', joined_to: '', tier: 'all', buyers: 'all', group_by: 'none', sort: 'newest', min_orders: 0, audience: 'all', cohort: '', cohort_group: '', not_contacted_days: 0, voucher: '', contact_status: 'all', has_pawsport: 'all', contacted_since: '', min_attempts: 0, ...PAGE_DEFAULTS});
   if (isMetricError(o)) return o;
   const joined = readDates(o, 'joined_from', 'joined_to', true);
   if (isMetricError(joined)) return joined;

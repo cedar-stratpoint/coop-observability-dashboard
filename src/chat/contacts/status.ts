@@ -14,16 +14,16 @@ import type {MetricRow, ResultColumn} from '../result-types';
 export type PeopleFacts = {log: {rows: CustomerContact[]; legacy: boolean} | null; links: CustomerLink[] | null; pawsport: PawsportRead};
 export type PeopleFactsRead = () => Promise<PeopleFacts>;
 
-export const CONTACT_STATUSES = ['all', 'not_contacted', 'contacted', 'liked', 'invalid_handle', 'replied', 'unknown'] as const;
+export const CONTACT_STATUSES = ['all', 'not_contacted', 'contacted', 'liked', 'private_account', 'invalid_handle', 'replied', 'unknown'] as const;
 export const HAS_PAWSPORT = ['all', 'yes', 'no', 'unknown'] as const;
-export type FactFilter = {contact_status: (typeof CONTACT_STATUSES)[number]; has_pawsport: (typeof HAS_PAWSPORT)[number]; contacted_since: string};
-export const NO_FACT_FILTER: FactFilter = {contact_status: 'all', has_pawsport: 'all', contacted_since: ''};
-export const factFilterOn = (f: FactFilter): boolean => f.contact_status !== 'all' || f.has_pawsport !== 'all' || f.contacted_since !== '';
+export type FactFilter = {contact_status: (typeof CONTACT_STATUSES)[number]; has_pawsport: (typeof HAS_PAWSPORT)[number]; contacted_since: string; /** RET-22: 0 = no filter; unknown attempts (null) never pass a filter above 0. */ min_attempts: number};
+export const NO_FACT_FILTER: FactFilter = {contact_status: 'all', has_pawsport: 'all', contacted_since: '', min_attempts: 0};
+export const factFilterOn = (f: FactFilter): boolean => f.contact_status !== 'all' || f.has_pawsport !== 'all' || f.contacted_since !== '' || f.min_attempts > 0;
 
 /** Every key a person is known by (a merged person can carry several emails and mobiles). */
 export type PersonKeys = {emails: readonly (string | null)[]; mobiles: readonly (string | null)[]; instagram: string | null; /** RET-19: the original handle of a lead whose handle was fixed (leadPerson's instagramAlts). */ instagramAlts?: readonly string[]; shopifyCustomerId?: string | null};
 export type PawsportYesNo = 'yes' | 'no' | 'unknown';
-export type PersonFacts = {state: ContactState; lastAt: string | null; contacts: CustomerContact[] | null; pawsport: PawsportYesNo; badge: PawsportBadge | null};
+export type PersonFacts = {state: ContactState; lastAt: string | null; /** RET-22: null when unknown. */ attempts: number | null; stop: boolean; contacts: CustomerContact[] | null; pawsport: PawsportYesNo; badge: PawsportBadge | null};
 
 const YES_NO: Record<PawsportState, PawsportYesNo> = {has: 'yes', none: 'no', unknown: 'unknown'};
 const MAX_KEYS = 5;
@@ -46,11 +46,14 @@ export function personFacts(facts: PeopleFacts | null) {
     const read = {legacy: log?.legacy ?? false};
     const states = persons.map((p) => contactStatus(p, log?.rows ?? null, links, read));
     // Replied beats contacted beats not contacted; "not contacted" only when every key says so (any unknown key keeps it unknown).
-    const best = states.reduce((a, b) => (RANK[b.state] > RANK[a.state] ? b : a));
+    // On a tie the key with more attempts wins (attempts and stop follow the best state's key).
+    const best = states.reduce((a, b) => (RANK[b.state] > RANK[a.state] || (RANK[b.state] === RANK[a.state] && (b.attempts ?? -1) > (a.attempts ?? -1)) ? b : a));
     // Unread Same person links: a contact logged under a linked key could be missed, so "not contacted" cannot be told (unknown);
     // contacted / replied stay, they were seen.
     const unsure = states.some((s) => s.state === 'unknown') || (facts !== null && facts.links === null);
     const state: ContactState = best.state === 'not_contacted' && unsure ? 'unknown' : best.state;
+    const attempts = state === 'unknown' ? null : best.attempts;
+    const stop = state !== 'unknown' && best.stop;
     const lastAt = states.map((s) => s.lastAt).filter((x): x is string => x !== null).sort().pop() ?? null;
     let contacts: CustomerContact[] | null = null;
     if (state !== 'unknown' && log) {
@@ -58,22 +61,23 @@ export function personFacts(facts: PeopleFacts | null) {
       for (const p of persons) for (const c of contactsOf(p, log.rows, links, read) ?? []) if (!isStaleContact(p, c)) seen.set(c.id, c);
       contacts = [...seen.values()];
     }
-    if (!facts || !match) return {state, lastAt, contacts, pawsport: 'unknown', badge: null};
+    if (!facts || !match) return {state, lastAt, attempts, stop, contacts, pawsport: 'unknown', badge: null};
     const badge = persons.map((p, i) => match({...p, shopifyCustomerId: i === 0 ? (k.shopifyCustomerId ?? null) : null})).find((b) => b !== null) ?? null;
-    return {state, lastAt, contacts, pawsport: YES_NO[pawsportState(badge, facts.pawsport)], badge};
+    return {state, lastAt, attempts, stop, contacts, pawsport: YES_NO[pawsportState(badge, facts.pawsport)], badge};
   };
 }
 
-const RESULT_OF: Record<string, true | undefined> = {replied: true, liked: true, invalid_handle: true};
+const RESULT_OF: Record<string, true | undefined> = {replied: true, liked: true, private_account: true, invalid_handle: true};
 const resultOf = (c: CustomerContact): string | null => c.outcome ?? (c.replied ? 'replied' : null);
 
 /** The filter: unknown matches only "unknown" (never "not contacted" or "no"); contacted_since needs a logged contact on or after that PH day (a replied one with contact_status replied). */
 export function keepFacts(f: PersonFacts, filter: FactFilter): boolean {
   // With a contact day, "contacted" includes those who replied (a reply implies a contact); without one it is "contacted, no reply yet".
-  const logged = f.state === 'replied' || f.state === 'liked' || f.state === 'invalid_handle';
+  const logged = f.state === 'replied' || f.state === 'liked' || f.state === 'private_account' || f.state === 'invalid_handle';
   const okState = f.state === filter.contact_status || (filter.contacted_since !== '' && filter.contact_status === 'contacted' && logged);
   if (filter.contact_status !== 'all' && !okState) return false;
   if (filter.has_pawsport !== 'all' && f.pawsport !== filter.has_pawsport) return false;
+  if (filter.min_attempts > 0 && (f.attempts === null || f.attempts < filter.min_attempts)) return false;
   if (filter.contacted_since) {
     const since = filter.contacted_since;
     return (f.contacts ?? []).some((c) => Number.isFinite(Date.parse(c.contactedAt)) && manilaDayKey(c.contactedAt) >= since && (!RESULT_OF[filter.contact_status] || resultOf(c) === filter.contact_status));
@@ -81,16 +85,18 @@ export function keepFacts(f: PersonFacts, filter: FactFilter): boolean {
   return true;
 }
 
-/** Reads the three filter keys from an already-defaulted input object. */
+/** Reads the filter keys from an already-defaulted input object. */
 export function readFactFilter(o: Record<string, unknown>): FactFilter | {error: string} {
   const cs = o.contact_status ?? 'all';
   const hp = o.has_pawsport ?? 'all';
   const since = o.contacted_since ?? '';
+  const minAttempts = o.min_attempts ?? 0;
   if (!(CONTACT_STATUSES as readonly unknown[]).includes(cs)) return {error: `contact_status must be one of: ${CONTACT_STATUSES.join(', ')}.`};
   if (!(HAS_PAWSPORT as readonly unknown[]).includes(hp)) return {error: `has_pawsport must be one of: ${HAS_PAWSPORT.join(', ')}.`};
   if (typeof since !== 'string' || (since !== '' && !realDay(since))) return {error: 'contacted_since must be a real PH day YYYY-MM-DD, or "" for no filter.'};
+  if (typeof minAttempts !== 'number' || !Number.isInteger(minAttempts) || minAttempts < 0) return {error: 'min_attempts must be a whole number 0 or more (0 for no filter).'};
   if (since !== '' && (cs === 'not_contacted' || cs === 'unknown')) return {error: `contacted_since keeps people with a contact logged on or after that day, so it cannot go with contact_status ${cs}. For "not contacted since <day>" use not_contacted_days (list_crm_customers) or drop contacted_since.`};
-  return {contact_status: cs as FactFilter['contact_status'], has_pawsport: hp as FactFilter['has_pawsport'], contacted_since: since};
+  return {contact_status: cs as FactFilter['contact_status'], has_pawsport: hp as FactFilter['has_pawsport'], contacted_since: since, min_attempts: minAttempts};
 }
 
 const realDay = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
@@ -98,7 +104,7 @@ const realDay = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Dat
 /** The filter in words, for a result title or headline: says "replied included" where the filter includes them. */
 export function factFilterText(f: FactFilter): string {
   const status = f.contact_status === 'all' ? null : f.contact_status === 'contacted' && f.contacted_since ? 'contacted (replied included)' : f.contact_status.replace('_', ' ');
-  return [f.has_pawsport !== 'all' ? `PawSport ${f.has_pawsport}` : null, status, f.contacted_since ? `contacted by the team since ${f.contacted_since}` : null].filter(Boolean).join(', ');
+  return [f.has_pawsport !== 'all' ? `PawSport ${f.has_pawsport}` : null, status, f.contacted_since ? `contacted by the team since ${f.contacted_since}` : null, f.min_attempts > 0 ? `${f.min_attempts}+ attempts` : null].filter(Boolean).join(', ');
 }
 
 /** A PawSport read with its own time budget (chat only): past it, PawSport reads unknown with a note, and the rest of the answer goes on. */
@@ -119,6 +125,8 @@ export const factColumns = (identity: boolean): ResultColumn[] => [
   col('team_last_contacted', 'Last contacted by the team (PH day)', 'date', 'time'),
   col('replied', 'Replied'),
   col('result', 'Result (team)'),
+  col('attempts', 'Attempts since reply', 'count', 'measure'),
+  col('stop', 'Stop'),
   col('pawsport', 'PawSport'),
   ...(identity ? [col('pawsport_detail', 'PawSport details')] : []),
 ];
@@ -132,6 +140,8 @@ export function factRow(f: PersonFacts, identity: boolean): MetricRow {
     team_last_contacted: f.lastAt && Number.isFinite(Date.parse(f.lastAt)) ? manilaDayKey(f.lastAt) : null,
     replied: f.state === 'unknown' ? null : f.state === 'replied' ? 'yes' : 'no',
     result: RESULT_LABEL[f.state],
+    attempts: f.attempts,
+    stop: f.state === 'unknown' ? null : f.stop ? 'yes' : 'no', // MetricRow cells are text / number, like replied
     pawsport: f.pawsport,
     ...(identity ? {pawsport_detail: f.badge ? plain(pawsportLine(f.badge)) : null} : {}),
   };
@@ -149,7 +159,7 @@ export function factCounts(all: readonly PersonFacts[]): FactCounts {
 
 /** The rules said once (tool result notes; the skill topic says them too). */
 export const STATUS_RULE =
-  'contact_status is the team\'s own log in Coop (a DM, SMS, call, email by hand or other contact a team member logged): not_contacted, contacted (logged, no reply yet), liked (they liked a post or story, no reply), invalid_handle (Wrong / can\'t find IG: the handle did not work), replied (the person answered a logged contact) or unknown. A person with several logs shows the best result: replied > liked > invalid_handle > contacted. A lead whose Instagram was fixed matches on both the fixed and the original handle, and a wrong-IG log on the old handle stops counting once it is fixed. Automated emails (cart reminder, win-back, Leave a review email, birthday voucher, membership email) never count as contacted. unknown means it could not be told: never say "not contacted" or "never" for it. The log keeps no reply time: "replied this week" = a replied contact logged this week (contacted_since).';
+  'contact_status is the team\'s own log in Coop (a DM, SMS, call, email by hand or other contact a team member logged): not_contacted, contacted (logged, no reply yet), liked (they liked a post or story, no reply), private_account (Private IG: right handle, private account, DM in requests; try email or SMS), invalid_handle (Wrong / can\'t find IG: the handle did not work), replied (the person answered a logged contact) or unknown. A person with several logs shows the best result: replied > liked > private_account > invalid_handle > contacted. attempts = days the team reached out since the person\'s last reply (null = unknown); stop yes = 3+ attempts with no reply: don\'t message again (never for Wrong or Private IG). A lead whose Instagram was fixed matches on both the fixed and the original handle, and a wrong-IG log on the old handle stops counting once it is fixed. Automated emails (cart reminder, win-back, Leave a review email, birthday voucher, membership email) never count as contacted. unknown means it could not be told: never say "not contacted" or "never" for it. The log keeps no reply time: "replied this week" = a replied contact logged this week (contacted_since).';
 export const PAWSPORT_RULE = 'PawSport = Zoomy\'s pet passport (a ZMY26-… number on the Shopify customer, also the raffle entry). pawsport yes / no / unknown: unknown = Shopify could not be read (or the list was cut off) for this person, never "no".';
 
 /** Notes about what could not be read, and the open count of holders (D3: counts are for everyone). */
