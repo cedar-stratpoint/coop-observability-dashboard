@@ -123,6 +123,9 @@ const STATE_WORD: Record<ContactStatus['state'], string> = {
   unknown: 'Unknown',
 };
 
+/** The status word for one state ("Wrong IG"), for menus and the RET-26 hidden line. */
+export const stateWord = (s: ContactState): string => STATE_WORD[s];
+
 /** The chip text: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". */
 export function contactStatusLabel(s: ContactStatus): string {
   if (s.state === 'unknown') return 'Unknown';
