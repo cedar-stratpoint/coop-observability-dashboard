@@ -42,6 +42,9 @@ export interface ChatToolContext {
   digest?: () => Promise<import('./digest-lookup').DigestSource>;
   /** The saved per-day Shopee and Lazada sales (marketplace_daily_sales) as digests carrying `daily`, merged into get_channel_report's rollup. Absent or empty: the stored digests alone. */
   daily?: () => Promise<import('../period-rollup').RollupDigest[]>;
+  /** Lazada live from its API (the Sales page's reader) for fromDay..toDay (PH days, toDay already capped to today); it wins per day over the
+   * stored digests. Null or a throw (not configured, token expired, API down) leaves the stored digests in charge. Absent: no live read. */
+  lazadaLive?: (fromDay: string, toDay: string) => Promise<import('../period-rollup').RollupDigest | null>;
   /** F.6: live CRM orders for get_channel_report's Website row, read lazily. Absent means the CRM is not connected. */
   crmOrders?: () => Promise<{orders: import('../custom-range').RangeOrder[]; asOf: string}>;
   now: Date;
