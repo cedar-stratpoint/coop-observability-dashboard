@@ -8,7 +8,9 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Customer result, editable attempts, status checkboxes, range select, lead total (Dec 18)
+## v1.53.0 — Event leads: Private IG, attempts (every log counts), Customer, status checkboxes, range select; Lead count total (Dec 18)
+
+### Customer result, editable attempts, status checkboxes, range select, lead total (Dec 18)
 
 Owner 2026-12-18 (RET-23 to RET-27, BHR-17), on the Event leads list and the Lead count chart.
 
@@ -22,7 +24,7 @@ Owner 2026-12-18 (RET-23 to RET-27, BHR-17), on the Event leads list and the Lea
 - **Note for the owner (P8):** a Customer tag is a logged row, so the Website CRM manual "times contacted" counts it (1 per row). Left as is.
 - **Staging SQL (run by hand, Staging first):** `supabase/customer_contacts_outcome_customer.sql` and `supabase/customer_contacts_attempts_set.sql` (each has a `_down.sql`). Until they run the page still loads and says it is not set up. Then re-run `supabase/coop_chat_explore.sql` and `select coop_explore_admin.reapply_all();` so Ask Coop sees the new column and result. Ask Coop SQL: filter `attempts_set is null` to count contacts.
 
-## Unreleased — Private IG result and attempts counter, Stop at 3 (Dec 17)
+### Private IG result and attempts counter, Stop at 3 (Dec 17)
 
 Owner 2026-12-17 (RET-21, RET-22): Syl will not contact a lead past 3 attempts; the owner asked for a private-account option beside Wrong IG.
 
