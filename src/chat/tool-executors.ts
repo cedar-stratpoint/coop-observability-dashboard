@@ -184,8 +184,12 @@ export function createExecutors(ctx: ChatToolContext): ChatExecutors {
           websiteReason = crmReason(e);
         }
       }
+      // Lazada live for the asked dates up to today (PH), the same reader as the Sales page: it wins per day; a failure is no live digest.
+      const liveTo = req.to < phtDate(ctx.now) ? req.to : phtDate(ctx.now);
+      const live = wants('lazada') && ctx.lazadaLive && req.from <= liveTo ? await ctx.lazadaLive(req.from, liveTo).catch(() => null) : null;
+      const stored = digest ? [...(await digestsFor(digest, req.from, req.to)), ...(await (ctx.daily?.() ?? Promise.resolve([])).catch(() => []))] : null;
       const result = shapeChannelReport(req, {
-        digests: digest ? [...(await digestsFor(digest, req.from, req.to)), ...(await (ctx.daily?.() ?? Promise.resolve([])).catch(() => []))] : null,
+        digests: stored || live ? [...(stored ?? []), ...(live ? [live] : [])] : null,
         mock: digest?.source === 'mock',
         website,
         websiteFailed,

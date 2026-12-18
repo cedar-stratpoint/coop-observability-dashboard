@@ -9,6 +9,7 @@ import {
   extractImports,
   LEADS_SEAM,
   SKU_SEAM,
+  LAZADA_LIVE_SEAM,
   CONTACTS_LOG_SEAM,
   COHORTS_SEAM,
   PEOPLE_SEAM,
@@ -42,7 +43,7 @@ describe('real tree', () => {
   });
 
   it('the only legacy exception is the old digest import, and it is not traversed (Train 4 removed the CRM one)', () => {
-    expect([...closure.legacyHits].sort()).toEqual(['app/api/chat/cohorts-seam.ts', 'app/api/chat/contacts-log-seam.ts', 'app/api/chat/leads-seam.ts', 'app/api/chat/people-seam.ts', 'app/api/chat/plan-seam.ts', 'app/api/chat/sku-seam.ts', 'src/data.ts']);
+    expect([...closure.legacyHits].sort()).toEqual(['app/api/chat/cohorts-seam.ts', 'app/api/chat/contacts-log-seam.ts', 'app/api/chat/lazada-live-seam.ts', 'app/api/chat/leads-seam.ts', 'app/api/chat/people-seam.ts', 'app/api/chat/plan-seam.ts', 'app/api/chat/sku-seam.ts', 'src/data.ts']);
     expect(closure.files.has('src/data.ts')).toBe(false);
     expect(closure.files.has('src/crm-data.ts')).toBe(false);
   });
@@ -74,6 +75,10 @@ describe('real tree', () => {
 
   it('BHR-14: the plan seam reaches only the loaders /health-report itself uses (plus the pure month key), never an action', () => {
     expect(extractImports(files[PLAN_SEAM] ?? '').sort()).toEqual(['@/src/plan-compute', '@/src/plan-data']);
+  });
+
+  it('the live Lazada seam reaches only the Sales page\'s live Lazada reader (get_channel_report, 2026-12-18)', () => {
+    expect(extractImports(files[LAZADA_LIVE_SEAM] ?? '').sort()).toEqual(['@/src/lazada-live-data']);
   });
 
   it('the SKU seam reaches only the two loaders behind the comparison (compare_sku)', () => {

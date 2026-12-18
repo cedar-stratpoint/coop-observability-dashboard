@@ -8,6 +8,37 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.53.1 (2026-12-18): Ask Coop reads Lazada live; Shopee week from loaded days; staging deploy lock (prod release)
+
+Ships the two Dec 18 entries below (Ask Coop reads Lazada live, like the Sales page; Shopee week shows its loaded days even when the digest has no Shopee) and the staging-only CI lock rename (`vercel-staging-2`).
+
+## Unreleased — Ask Coop reads Lazada live, like the Sales page (Dec 18)
+
+Owner 2026-12-18: "ask coop cant seem to find the data"; "even asking ask coop to use lazada api he cant even answer". The Sales page read
+Lazada live from its API, but `get_channel_report` only had the stored digests and saved per-day rows, which stop at the newest digest.
+
+- **Decision:** Ask Coop uses the same Lazada source as the Sales page. `get_channel_report` reads the live Lazada API for the asked dates up
+  to today (PH), through `app/api/chat/lazada-live-seam.ts` (the Sales page's `getLazadaLive`, cached 10 min); the live day wins over a
+  digest day. Not configured, an expired token or an API failure = no live digest, and the stored data answer as before.
+- **Shopee:** a day not loaded yet (today, or yesterday before a Sync) is said to be not loaded yet with "Sync loads it", never only "the
+  newest digest ends on …". Shopee's My Orders Gross/Net is not added to Ask Coop here: it would switch Ask Coop's Shopee revenue basis
+  to the payout without a decision.
+- Prompt text (`src/chat/context.ts`, `config.ts`, `coverage.ts`, `tool-defs.ts`, `channel-report.ts`) names these sources; the cached
+  Explore prompt stays within its 15,100 budget (snapshot updated for one line).
+
+## Unreleased — Shopee week shows its loaded days even when the digest has no Shopee (Dec 18)
+
+Owner 2026-12-18: "dec 7-13 weekly on shopee isnt loading". All 7 Shopee days were in `marketplace_daily_sales`, but the Dec 7–13
+`digest_archive` row was a numbers-only digest written Dec 14 09:07 PHT, before that week's Sync, with no `comparison.shopee`
+(its summary step failed: the digest's Anthropic key is out of credit). The week view only overlaid the daily facts onto an
+existing Shopee entry, so it said "Not loaded this week".
+
+- **Decision:** Shopee's week figures come from the imported daily facts whenever every day is loaded, with or without a Shopee
+  entry in the digest. Ad spend and ROAS stay unknown in that case (their source is the digest). Rows with no `comparison` at all
+  (old figure-shaped digests) are unchanged (`src/shopee-facts-overlay.ts`).
+- The summary text for the week still needs a digest rebuild once the digest key has credit.
+
+## Unreleased — Private IG result and attempts counter, Stop at 3 (Dec 17)
 ## v1.53.0 — Event leads: Private IG, attempts (every log counts), Customer, status checkboxes, range select; Lead count total (Dec 18)
 
 ### Customer result, editable attempts, status checkboxes, range select, lead total (Dec 18)

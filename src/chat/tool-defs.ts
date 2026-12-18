@@ -118,7 +118,7 @@ const getChannelReport: ToolDefinition = {
   name: 'get_channel_report',
   description:
     'Totals per sales channel for ANY dates the owner names (a month, a quarter, a custom range), or a channel trend by week or month: revenue, orders, units and average order value. ' +
-    'Shopee and Lazada are summed from the stored digests\' per-day sales (newest digest wins per day), Website from live CRM orders, Offline from completed POS orders; AOV is recomputed from the totals. ' +
+    'Lazada live up to today, Shopee through the last Sync, else digests\' per-day sales (newest digest wins per day); Website from live CRM orders, Offline from completed POS orders; AOV is recomputed from the totals. ' +
     'Call it for "the September report per channel", "Shopee vs Lazada this quarter" or "week by week online vs offline". It returns a result id for render_chart / render_table and coverage notes: say every note that names missing days or "not combinable" windows BEFORE any figure, and never fill a gap yourself. ' +
     'Ad spend, ROAS and top products are not in it (use get_digest for one published window). Pass the owner\'s dates; ask if they gave none.',
   strict: true,
