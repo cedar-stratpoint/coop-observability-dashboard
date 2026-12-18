@@ -1,7 +1,10 @@
 'use server';
 
 import {revalidatePath, updateTag} from 'next/cache';
-import {CUSTOMER_CONTACTS_TAG} from './customer-contacts-data';
+import {setAttemptsWith} from './attempts-set';
+import {CUSTOMER_CONTACTS_TAG, getCustomerContactLog} from './customer-contacts-data';
+import {getCustomerLinks} from './customer-links-data';
+import {contactStatus, type Person} from './person-identity';
 import {deleteContactWith, logContactsWith, logContactWith, undoContactsWith, type BulkContactDeps, type BulkLogResult, type ContactChannel, type ContactKeys, type ContactLogDeps, type ContactOutcome, type ContactResult, type UndoResult} from './customer-contacts';
 import {posClient, usingPosMock} from './pos-data';
 import {reportsViewerEmail} from './reports-session';
@@ -80,4 +83,24 @@ export async function logContacts(
 export async function undoContacts(ids: string[]): Promise<UndoResult> {
   if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
   return done(await undoContactsWith(bulkDeps(), ids));
+}
+
+/**
+ * RET-23: sets a lead's attempts by hand (0 to ATTEMPTS_SET_MAX). The server reads the lead's status first and refuses Customer,
+ * Wrong IG, Private IG and Unknown (P2). Returns the new row's id: Undo = deleteContact(id).
+ */
+export async function setAttempts(person: Person, attempts: number): Promise<{ok: true; id: string} | {ok: false; error: string}> {
+  if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
+  const supabase = posClient();
+  return done(await setAttemptsWith({
+    actor: reportsViewerEmail,
+    statusOf: async (p) => {
+      const [log, links] = await Promise.all([getCustomerContactLog().catch(() => null), getCustomerLinks().catch(() => null)]);
+      return contactStatus(p, log?.rows ?? null, links ?? [], {legacy: log?.legacy ?? false, sets: log?.sets ?? []});
+    },
+    insert: async (row) => {
+      const r = await supabase.from('customer_contacts').insert(row).select('id'); // pagination-ok: returns the one row just inserted
+      return {error: writeError(r), id: r.data?.[0]?.id ? String(r.data[0].id) : null};
+    },
+  }, person, attempts));
 }

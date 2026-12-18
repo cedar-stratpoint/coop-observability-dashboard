@@ -3,7 +3,7 @@
 // RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
 // status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useEffect, useMemo, useState, useTransition} from 'react';
+import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
@@ -29,7 +29,8 @@ import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
-import {logContacts} from '@/src/customer-contacts-actions';
+import {deleteContact, logContacts, setAttempts} from '@/src/customer-contacts-actions';
+import {ATTEMPTS_SET_MAX, canSetAttempts} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
 import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
@@ -170,6 +171,106 @@ function AttemptsText({status, compact = false}: {status: ContactStatus; compact
         {c.sinceReply && <span className="font-normal text-muted-foreground"> since reply</span>}
       </span>
       {c.stop && <span className={STOP_CHIP}>Stop</span>}
+    </span>
+  );
+}
+
+/**
+ * RET-23: the Attempts cell as an editor. The count reads the same; a click (or Enter on it) opens a number field with Save and
+ * Cancel. Enter saves, Esc or leaving the field cancels. On an error the editor stays open (the toast says why). No motion on
+ * open: it is keyboard reachable and used often.
+ */
+function AttemptsEditor({status, name, compact = false, onSave}: {status: ContactStatus; name: string; compact?: boolean; onSave: (n: number) => Promise<boolean>}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [saving, startSaving] = useTransition();
+  // Back to the cell after Save / Cancel / Esc, so a keyboard user is not dropped at the top of the page (not after a click
+  // elsewhere: that click keeps its focus).
+  const cell = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!editing && refocus.current) cell.current?.focus();
+    refocus.current = false;
+  }, [editing]);
+  function close() {
+    refocus.current = true;
+    setEditing(false);
+  }
+  const current = status.attempts ?? 0;
+  const n = Number(value);
+  const valid = value.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= ATTEMPTS_SET_MAX;
+  function open() {
+    setValue(String(current));
+    setEditing(true);
+  }
+  function save() {
+    if (!valid || saving) return;
+    startSaving(async () => {
+      if (await onSave(n)) close();
+    });
+  }
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        ref={cell}
+        onClick={open}
+        aria-label={`Edit attempts for ${name}`}
+        className="group inline-flex min-h-6 items-center gap-1 rounded-md text-left transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none"
+      >
+        <AttemptsText status={status} compact={compact} />
+        <Pencil className={cn('size-3 shrink-0 text-muted-foreground transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none', compact ? 'opacity-60' : 'opacity-0')} aria-hidden />
+      </button>
+    );
+  }
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1', compact && 'justify-end')}
+      onBlur={(e) => {
+        if (!saving && !e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false);
+      }}
+    >
+      <input
+        type="number"
+        min={0}
+        max={ATTEMPTS_SET_MAX}
+        step={1}
+        inputMode="numeric"
+        autoFocus
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            save();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            close();
+          }
+        }}
+        aria-label={`Attempts for ${name}, 0 to ${ATTEMPTS_SET_MAX}`}
+        aria-invalid={!valid}
+        className="h-7 w-14 rounded-md border border-input bg-background px-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-[invalid=true]:border-destructive"
+      />
+      <button
+        type="button"
+        // Keeps focus in the field (Safari does not focus a clicked button, so the blur would cancel first).
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={save}
+        disabled={!valid || saving}
+        className="inline-flex h-7 items-center rounded-md border border-primary/40 bg-primary/5 px-2 text-[11px] font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] disabled:opacity-50 motion-reduce:transition-none"
+      >
+        Save
+      </button>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={close}
+        disabled={saving}
+        className="inline-flex h-7 items-center rounded-md px-1.5 text-[11px] text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground active:scale-[0.97] motion-reduce:transition-none"
+      >
+        Cancel
+      </button>
     </span>
   );
 }
@@ -461,6 +562,33 @@ export function LeadsContacts({
   const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account'));
   // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
   const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
+  // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
+  const canEditAttempts = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && canSetAttempts(statusOf(l));
+  async function saveAttempts(l: SpinLead, n: number): Promise<boolean> {
+    const res = await setAttempts(leadPerson(l), n);
+    if (!res.ok) {
+      push({kind: 'error', text: res.error});
+      return false;
+    }
+    const id = res.id;
+    push({
+      kind: 'ok',
+      text: `Attempts set to ${n} for ${leadName(l)}`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void deleteContact(id).then((r) => {
+            push(r.ok ? {kind: 'ok', text: `Attempts for ${leadName(l)} restored`} : {kind: 'error', text: r.error});
+            if (r.ok) router.refresh();
+          });
+        },
+      },
+    });
+    router.refresh();
+    return true;
+  }
+  const attemptsFor = (l: SpinLead, compact = false) =>
+    canEditAttempts(l) ? <AttemptsEditor status={statusOf(l)} name={leadName(l)} compact={compact} onSave={(n) => saveAttempts(l, n)} /> : <AttemptsText status={statusOf(l)} compact={compact} />;
   function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account' | 'customer'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
@@ -715,7 +843,7 @@ export function LeadsContacts({
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                   </td>
                   <td className="px-3 py-2">
-                    <AttemptsText status={statusOf(l)} />
+                    {attemptsFor(l)}
                   </td>
                   <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
                     <span className="flex min-w-0 items-center">
@@ -781,7 +909,7 @@ export function LeadsContacts({
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-[11px]">
                   <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
-                  <AttemptsText status={statusOf(l)} compact />
+                  {attemptsFor(l, true)}
                 </div>
               </div>
               <div className="text-xs text-muted-foreground">

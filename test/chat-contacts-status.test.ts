@@ -461,3 +461,14 @@ describe('RET-24: customer', () => {
     expect(rule).toMatch(/customer > replied > liked > private_account > invalid_handle > contacted/);
   });
 });
+
+// RET-23: a hand-set attempts count reaches Ask Coop through the seam's log.sets.
+describe('RET-23: attempts set by hand', () => {
+  it('a set of 3 reads attempts 3, stop yes, and min_attempts 3 keeps them', () => {
+    const facts: PeopleFacts = {...FACTS, log: {rows: [], legacy: false, sets: [{id: 's1', email: 'set@example.com', instagram: null, mobile: null, attempts: 3, at: '2026-10-05T02:00:00Z', createdBy: ''}]}};
+    const f = personFacts(facts)({emails: ['set@example.com'], mobiles: [], instagram: null});
+    expect(f).toMatchObject({state: 'contacted', attempts: 3, stop: true});
+    expect(factRow(f, false)).toMatchObject({attempts: 3, stop: 'yes'});
+    expect(keepFacts(f, {...NO_FACT_FILTER, min_attempts: 3})).toBe(true);
+  });
+});

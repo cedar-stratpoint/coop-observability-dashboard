@@ -3,7 +3,7 @@
 // (app/api/chat/people-seam.ts), shared by the `contacts` tool and list_crm_customers so both answer the same way.
 // Unknown is never "never": an unreadable log reads 'unknown', never 'not_contacted'; an unread or cut-off Shopify list reads
 // PawSport 'unknown', never 'no'. Passport details (number, pet) are identity data (D3): only for an allowlisted viewer.
-import type {CustomerContact} from '../../customer-contacts';
+import type {AttemptSet, CustomerContact} from '../../customer-contacts';
 import type {CustomerLink} from '../../customer-links';
 import {pawsportLine, pawsportMatcher, pawsportState, type PawsportBadge, type PawsportRead, type PawsportState} from '../../pawsport';
 import {ATTEMPT_LIMIT, contactsOf, contactStatus, isStaleContact, type ContactState, type Person} from '../../person-identity';
@@ -11,7 +11,7 @@ import {manilaDayKey} from '../../pos-sales-compute';
 import type {MetricRow, ResultColumn} from '../result-types';
 
 /** What the seam reads: the team's contact log (null = unreadable), the Same person links (null = unread) and the PawSport holders. */
-export type PeopleFacts = {log: {rows: CustomerContact[]; legacy: boolean} | null; links: CustomerLink[] | null; pawsport: PawsportRead};
+export type PeopleFacts = {log: {rows: CustomerContact[]; legacy: boolean; /** RET-23: attempts set by hand (counts, not contacts). */ sets?: AttemptSet[]} | null; links: CustomerLink[] | null; pawsport: PawsportRead};
 export type PeopleFactsRead = () => Promise<PeopleFacts>;
 
 export const CONTACT_STATUSES = ['all', 'not_contacted', 'contacted', 'liked', 'private_account', 'invalid_handle', 'replied', 'customer', 'unknown'] as const;
@@ -43,7 +43,7 @@ export function personFacts(facts: PeopleFacts | null) {
   return (k: PersonKeys): PersonFacts => {
     const persons = expand(k);
     const log = facts?.log ?? null;
-    const read = {legacy: log?.legacy ?? false};
+    const read = {legacy: log?.legacy ?? false, sets: log?.sets ?? []};
     const states = persons.map((p) => contactStatus(p, log?.rows ?? null, links, read));
     // Customer beats replied beats contacted beats not contacted; "not contacted" only when every key says so (any unknown key keeps it unknown).
     // On a tie the key with more attempts wins (attempts and stop follow the best state's key).

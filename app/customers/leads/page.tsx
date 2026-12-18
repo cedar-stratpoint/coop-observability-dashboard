@@ -54,7 +54,8 @@ export default async function Page() {
   const matches = matchLeadsToOrders(leads, orders, new Set(prizeOrders));
   // RET-17: status and each lead's contacts are computed here, so the links (website customers' emails) never reach the browser.
   const contacts = log?.rows ?? null;
-  const read = {legacy: log?.legacy ?? false};
+  // RET-23: the attempts set by hand are read with the log (counts, never contacts: the histories below leave them out).
+  const read = {legacy: log?.legacy ?? false, sets: log?.sets ?? []};
   const statuses = leadStatuses(leads, contacts, links ?? [], read);
   // Only what a dialog would show: a lead with contacts, or one whose contacts cannot be read (null). Absent = none yet, or
   // (logRead false) the whole log is unread.

@@ -9,6 +9,7 @@ import {
   CONTACT_CHANNELS,
   CONTACT_NOTE_MAX,
   deleteContactWith,
+  loadContactLog,
   loadContactRows,
   logContactWith,
   readContactInput,
@@ -117,7 +118,7 @@ describe('S5.0 deleteContact: only the person who logged it', () => {
 describe('S5.0 the read: a missing table is null ("unavailable"), never an empty list', () => {
   const page = (rows: Record<string, unknown>[] | null, error: {code?: string; message: string} | null = null) => async () => ({data: rows, error});
   it('rows are projected (email lower-cased)', async () => {
-    const rows = await loadContactRows(page([{id: ID, customer_email: 'Mia@Example.com', channel: 'sms', note: 'hi', contacted_at: '2026-11-10T02:00:00Z', created_by: ME}]));
+    const rows = (await loadContactRows(page([{id: ID, customer_email: 'Mia@Example.com', channel: 'sms', note: 'hi', contacted_at: '2026-11-10T02:00:00Z', created_by: ME}])))?.rows;
     expect(rows).toEqual([{id: ID, email: 'mia@example.com', instagram: null, mobile: null, channel: 'sms', note: 'hi', replied: false, outcome: null, contactedAt: '2026-11-10T02:00:00Z', createdBy: ME}]);
   });
   it.each([
@@ -224,7 +225,7 @@ describe('S7B Instagram / Facebook / Viber channels', () => {
   });
   it('an old dm row still reads and labels fine', async () => {
     const page = async () => ({data: [{id: ID, customer_email: 'mia@example.com', channel: 'dm', note: null, contacted_at: '2026-11-01T02:00:00Z', created_by: ME}], error: null});
-    const rows = await loadContactRows(page);
+    const rows = (await loadContactRows(page))?.rows;
     expect(rows?.[0].channel).toBe('dm');
     expect(CHANNEL_LABEL[rows![0].channel]).toBe('DM (other app)');
   });
@@ -268,5 +269,42 @@ describe('S7B Instagram / Facebook / Viber channels', () => {
     const sql7b = readFileSync('supabase/customer_contacts_channels_7b.sql', 'utf8');
     expect(sql7b).toMatch(widen);
     expect(sql7b).toMatch(/BEFORE deploying/);
+  });
+});
+
+// RET-23: a row with attempts_set is a hand-set attempts count, not a contact: the read splits it out.
+describe('RET-23 the read splits set-rows', () => {
+  const contactRow = {id: ID, customer_email: 'mia@example.com', contact_instagram: null, contact_mobile: null, replied: false, outcome: null, attempts_set: null, channel: 'sms', note: null, contacted_at: '2026-12-09T02:00:00Z', created_by: ME};
+  const setRow = {...contactRow, id: 'set-1', customer_email: 'Mia@Example.com', contact_mobile: '+63 917 148 8749', attempts_set: 2, channel: 'other', contacted_at: '2026-12-10T03:00:00Z'};
+  it('one contact and one attempts_set row: rows has the contact, sets has the set', async () => {
+    const r = await loadContactRows(async () => ({data: [setRow, contactRow], error: null}));
+    expect(r?.rows).toHaveLength(1);
+    expect(r?.rows[0].id).toBe(ID);
+    expect(r?.sets).toEqual([{id: 'set-1', email: 'mia@example.com', instagram: null, mobile: '9171488749', attempts: 2, at: '2026-12-10T03:00:00Z', createdBy: ME}]);
+  });
+  it('primary answering 42703 falls back to the select with outcome, not to the legacy select', async () => {
+    const used: string[] = [];
+    const missing = {code: '42703', message: 'column customer_contacts.attempts_set does not exist'};
+    const page = (name: string, rows: Record<string, unknown>[] | null, error: {code: string; message: string} | null = null) => async () => {
+      used.push(name);
+      return {data: rows, error};
+    };
+    const {attempts_set: _a, ...withOutcome} = {...contactRow, outcome: 'private_account'};
+    const log = await loadContactLog(
+      page('primary', null, missing),
+      page('legacy', [{id: ID, customer_email: 'mia@example.com', channel: 'sms', note: null, contacted_at: '2026-12-09T02:00:00Z', created_by: ME}]),
+      page('outcome', [withOutcome]),
+      page('lead-keys', []),
+    );
+    expect(used).toEqual(['primary', 'outcome']);
+    expect(log).toMatchObject({legacy: false, sets: []});
+    expect(log?.rows[0].outcome).toBe('private_account');
+  });
+  it('every newer select missing: the legacy select, legacy true', async () => {
+    const missing = {code: '42703', message: 'column does not exist'};
+    const no = async () => ({data: null, error: missing});
+    const log = await loadContactLog(no, async () => ({data: [{id: ID, customer_email: 'mia@example.com', channel: 'sms', note: null, contacted_at: '2026-12-09T02:00:00Z', created_by: ME}], error: null}), no, no);
+    expect(log).toMatchObject({legacy: true, sets: []});
+    expect(log?.rows).toHaveLength(1);
   });
 });

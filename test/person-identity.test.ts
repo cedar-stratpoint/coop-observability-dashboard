@@ -1,9 +1,10 @@
 // RET-17 Task 2 (plan knowledge/tasks/2026-11-25-ret17-implementation-plan.md, D3 + Review Focus 1, 2, 5): one person across
 // email, Instagram, mobile and saved Same person links, and their contact status from the manual log.
 import {describe, expect, it} from 'vitest';
-import type {CustomerContact} from '../src/customer-contacts';
+import type {AttemptSet, CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
 import {ATTEMPT_LIMIT, ordinal, contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
+import {attemptsLabel} from '../src/spin-leads-types';
 
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
@@ -272,5 +273,56 @@ describe('Customer (RET-24)', () => {
 describe('ordinal', () => {
   it('reads 1st 2nd 3rd 4th 11th 12th 13th 21st', () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st']);
+  });
+});
+
+// RET-23: attempts set by hand. A set-row is a base count (not a contact): the newest set after the last reply, plus the Manila
+// days with a no-reply / liked contact after the set's day. P1: a set above 0 with no logged contact reads Contacted, no date.
+describe('attempts set by hand (RET-23)', () => {
+  const M = P({email: 'mia@example.com'});
+  const at = (contactedAt: string, o: Partial<CustomerContact> = {}) => C({email: 'mia@example.com', contactedAt, ...o});
+  let k = 0;
+  const S = (attempts: number, when: string, o: Partial<AttemptSet> = {}): AttemptSet => ({id: `s${++k}`, email: 'mia@example.com', instagram: null, mobile: null, attempts, at: when, createdBy: 'ana@zoomy.ph', ...o});
+  const DEC10 = '2026-12-10T03:00:00Z';
+  it('set 2, no contacts: contacted, no date, 2 attempts, no stop (P1)', () => {
+    expect(contactStatus(M, [], [], {sets: [S(2, DEC10)]})).toEqual({state: 'contacted', lastAt: null, lastChannel: null, attempts: 2, stop: false, lastReplyAt: null});
+  });
+  it('set 0, no contacts: not contacted, 0 attempts', () => {
+    expect(contactStatus(M, [], [], {sets: [S(0, DEC10)]})).toMatchObject({state: 'not_contacted', attempts: 0, stop: false});
+  });
+  it('a contact on the set day is not added; one on a later day is', () => {
+    expect(contactStatus(M, [at('2026-12-10T05:00:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'contacted', attempts: 2, stop: false});
+    expect(contactStatus(M, [at('2026-12-11T02:00:00Z'), at('2026-12-10T05:00:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({attempts: 3, stop: true});
+  });
+  it('set 3: stop at once', () => {
+    expect(contactStatus(M, [], [], {sets: [S(3, DEC10)]})).toMatchObject({attempts: 3, stop: true});
+  });
+  it('the newest set wins', () => {
+    expect(contactStatus(M, [], [], {sets: [S(2, '2026-12-06T03:00:00Z'), S(1, '2026-12-05T03:00:00Z')]}).attempts).toBe(2);
+    expect(contactStatus(M, [], [], {sets: [S(1, '2026-12-05T03:00:00Z'), S(2, '2026-12-06T03:00:00Z')]}).attempts).toBe(2);
+  });
+  it('a reply after the set resets the count: the set no longer applies', () => {
+    const log = [at('2026-12-13T02:00:00Z'), at('2026-12-12T02:00:00Z', {outcome: 'replied', replied: true})];
+    expect(contactStatus(M, log, [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'replied', attempts: 1});
+  });
+  it('a set after a reply counts from the set; the reply time is kept ("3 attempts since reply")', () => {
+    const log = [at('2026-12-13T02:00:00Z'), at('2026-12-10T02:00:00Z', {outcome: 'replied', replied: true})];
+    const s = contactStatus(M, log, [], {sets: [S(2, '2026-12-12T03:00:00Z')]});
+    expect(s).toMatchObject({state: 'replied', attempts: 3, stop: true, lastReplyAt: '2026-12-10T02:00:00Z'});
+    expect(attemptsLabel(s)).toBe('3 attempts since reply');
+  });
+  it('a set on a customer lead: attempts null', () => {
+    expect(contactStatus(M, [at('2026-12-11T02:00:00Z', {outcome: 'customer'})], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'customer', attempts: null, stop: false});
+  });
+  it('a mobile-only set matches a mobile-only lead, not a person with an email on that mobile', () => {
+    const set = S(2, DEC10, {email: null, mobile: '9171488749'});
+    expect(contactStatus(P({mobile: '0917 148 8749'}), [], [], {sets: [set]})).toMatchObject({state: 'contacted', attempts: 2});
+    expect(contactStatus(P({email: 'a@x.com', mobile: '09171488749'}), [], [], {sets: [set]})).toMatchObject({state: 'not_contacted', attempts: 0});
+  });
+  it('contactsOf and lastAt never include a set', () => {
+    const log = [at('2026-12-08T02:00:00Z')];
+    const read = {sets: [S(2, DEC10)]};
+    expect(contactsOf(M, log, [], read)).toEqual(log);
+    expect(contactStatus(M, log, [], read)).toMatchObject({lastAt: '2026-12-08T02:00:00Z', attempts: 2});
   });
 });
