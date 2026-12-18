@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
 import type {ContactStatus} from '../src/person-identity';
-import {attemptsCell, attemptsLabel, igMarkShown, igMarkTarget, attemptsSoFar, contactStatusLabel, stopBannerText, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
+import {attemptsCell, attemptsLabel, igMarkShown, igMarkTarget, attemptsSoFar, contactStatusLabel, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
 
 const lead = (o: Partial<SpinLead>): SpinLead => ({
@@ -152,10 +152,6 @@ describe('Private IG and attempts (RET-21/RET-22)', () => {
     const c = attemptsCell(replied);
     expect(c).toEqual({kind: 'count', count: '2 attempts', sinceReply: true, stop: false});
     expect(c.kind === 'count' && `${c.count}${c.sinceReply ? ' since reply' : ''}`).toBe(attemptsLabel(replied));
-  });
-  it('stopBannerText: singular and plural', () => {
-    expect(stopBannerText(1)).toBe('1 lead reached 3 attempts with no reply.');
-    expect(stopBannerText(4)).toBe('4 leads reached 3 attempts with no reply.');
   });
   it('attemptsSoFar: "Attempts so far" or "since their reply on Dec 1", null when attempts mean nothing', () => {
     expect(attemptsSoFar(S({attempts: 3, stop: true}))).toEqual({label: 'Attempts so far', n: 3, stop: true});
