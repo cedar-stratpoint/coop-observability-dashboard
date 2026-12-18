@@ -7,7 +7,7 @@
  * compared the way they are stored: emailKey, igHandle (no "@", lower case), phoneKey (last 10 digits).
  */
 import {emailKey} from './contacts-merge';
-import {loggableKeys, type ContactChannel, type CustomerContact} from './customer-contacts';
+import {loggableKeys, type AttemptSet, type ContactChannel, type CustomerContact} from './customer-contacts';
 import {igHandle, type CustomerLink} from './customer-links';
 import {manilaDayKey} from './pos-sales-compute';
 
@@ -57,15 +57,18 @@ export function samePerson(a: Person, b: Person, links: readonly CustomerLink[])
  * person who has an email by that mobile alone (one household phone: it would attach to every emailed person on it). It
  * still joins a person without an email, or a customer a saved Same person link ties that mobile to.
  */
-function isTheirs(p: Person, c: CustomerContact, links: readonly CustomerLink[]): boolean {
+function isTheirs(p: Person, c: Pick<CustomerContact, 'email' | 'instagram' | 'mobile'>, links: readonly CustomerLink[]): boolean {
   const kp = keysOf(p);
   const kc = keysOf(c);
   if (kc.mobile && !kc.email && !kc.handles.length && kp.email) return links.some((l) => linkedBy(l, kp, kc));
   return samePerson(p, c, links);
 }
 
-/** How the log was read: `legacy` = before supabase/customer_contacts_lead_keys.sql (no Instagram / mobile / replied columns). */
-export type LogRead = {legacy?: boolean};
+/**
+ * How the log was read: `legacy` = before supabase/customer_contacts_lead_keys.sql (no Instagram / mobile / replied columns).
+ * `sets` (RET-23) = the attempts set by hand: counts, never contacts (contactsOf leaves them out; contactStatus starts from them).
+ */
+export type LogRead = {legacy?: boolean; sets?: readonly AttemptSet[]};
 
 /**
  * The logged contacts of this person, in the log's order (newest first). Null when the log could not be read, or when it was
@@ -90,7 +93,8 @@ export function isStaleContact(p: Person, c: CustomerContact): boolean {
 export type ContactState = 'not_contacted' | 'contacted' | 'customer' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
 /**
  * `attempts` (RET-22) = Manila days with a no-reply or liked contact after the Manila day of the latest reply; null when unknown
- * or Customer (RET-24: they already bought, so attempts mean nothing).
+ * or Customer (RET-24: they already bought, so attempts mean nothing). RET-23: a count set by hand after the latest reply is the
+ * base instead, plus the days after the set's Manila day.
  * `stop` = attempts reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG / Customer. Nothing is ever blocked by it.
  */
 export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null; attempts: number | null; stop: boolean; lastReplyAt: string | null};
@@ -112,7 +116,16 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   const all = contactsOf(p, contacts, links, read);
   if (all === null) return UNKNOWN;
   const mine = all.filter((c) => !isStaleContact(p, c));
-  if (mine.length === 0) return {state: 'not_contacted', lastAt: null, lastChannel: null, attempts: 0, stop: false, lastReplyAt: null};
+  const mySets = (read.sets ?? []).filter((s) => Number.isFinite(Date.parse(s.at)) && isTheirs(p, s, links));
+  // RET-23: the newest set after `after` (any, with no reply) is the base count.
+  const baseAfter = (after: string | null): AttemptSet | null =>
+    mySets.filter((s) => after === null || Date.parse(s.at) > Date.parse(after)).reduce<AttemptSet | null>((a, s) => (!a || Date.parse(s.at) > Date.parse(a.at) ? s : a), null);
+  const stopAt = (n: number) => n >= ATTEMPT_LIMIT;
+  if (mine.length === 0) {
+    // P1: a set above 0 with no logged contact reads Contacted, no date; a set of 0 leaves Not contacted.
+    const n = baseAfter(null)?.attempts ?? 0;
+    return {state: n > 0 ? 'contacted' : 'not_contacted', lastAt: null, lastChannel: null, attempts: n, stop: stopAt(n), lastReplyAt: null};
+  }
   const parses = (c: CustomerContact) => Number.isFinite(Date.parse(c.contactedAt));
   const outcomeOf = (c: CustomerContact) => c.outcome ?? (c.replied ? 'replied' : null);
   // The newest contact with a readable time; an unparseable contactedAt still counts as a contact but never as "last".
@@ -135,7 +148,10 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
     const day = manilaDayKey(c.contactedAt);
     if (day > replyDay) days.add(day);
   }
-  const attempts = state === 'customer' ? null : days.size;
-  const stop = attempts !== null && attempts >= ATTEMPT_LIMIT && state !== 'invalid_handle' && state !== 'private_account';
+  const base = baseAfter(reply?.contactedAt ?? null);
+  const baseDay = base ? manilaDayKey(base.at) : '';
+  const counted = base ? base.attempts + [...days].filter((d) => d > baseDay).length : days.size;
+  const attempts = state === 'customer' ? null : counted;
+  const stop = attempts !== null && stopAt(attempts) && state !== 'invalid_handle' && state !== 'private_account';
   return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null, attempts, stop, lastReplyAt: reply?.contactedAt ?? null};
 }

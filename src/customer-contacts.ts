@@ -111,8 +111,8 @@ export interface ContactLogDeps {
   deleteOwn: (id: string, by: string) => Promise<{error: DbError | null; deleted: number}>;
 }
 
-const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
-const SIGN_IN = 'Sign in again to log contacts.';
+export const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
+export const SIGN_IN = 'Sign in again to log contacts.';
 const LEAD_KEYS_NOT_SET_UP = 'Logging by Instagram or mobile, and "they replied", is not set up yet in this environment (supabase/customer_contacts_lead_keys.sql has not been applied). Nothing was saved.';
 const OUTCOME_NOT_SET_UP = 'Logging "Liked", "Wrong IG", "Private IG" or "Customer" is not set up yet in this environment (supabase/customer_contacts_outcome.sql, supabase/customer_contacts_outcome_private.sql and supabase/customer_contacts_outcome_customer.sql have not all been applied). Nothing was saved.';
 const CHANNEL_NOT_ENABLED = "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql). Nothing was saved.";
@@ -372,29 +372,48 @@ export async function deleteContactWith(deps: ContactLogDeps, id: unknown): Prom
 }
 
 /**
- * Every logged contact, newest first, paged (PostgREST caps a response at 1000 rows). Null when the table is not applied
- * or the read failed: the page and Ask Coop then say "unavailable", never 0.
+ * RET-23: a lead's attempts set by hand. Stored as a customer_contacts row with `attempts_set` (supabase/
+ * customer_contacts_attempts_set.sql): a base count from `at` on, never a contact (contactStatus in src/person-identity.ts).
  */
-export async function loadContactRows(makePage: MakePage): Promise<CustomerContact[] | null> {
+export type AttemptSet = {id: string; email: string | null; instagram: string | null; mobile: string | null; attempts: number; at: string; createdBy: string};
+
+/**
+ * Every logged contact, newest first, paged (PostgREST caps a response at 1000 rows), and apart from them the attempts set by
+ * hand (RET-23: a row with `attempts_set` goes to `sets`, never `rows`). Null when the table is not applied or the read
+ * failed: the page and Ask Coop then say "unavailable", never 0.
+ */
+export async function loadContactRows(makePage: MakePage): Promise<{rows: CustomerContact[]; sets: AttemptSet[]} | null> {
   let lastError: DbError | null = null;
   try {
-    const rows = await fetchAllRows('customer_contacts', async (from, to) => {
+    const all = await fetchAllRows('customer_contacts', async (from, to) => {
       const r = await makePage(from, to);
       if (r.error) lastError = r.error;
       return r;
     });
-    return rows.map((r) => ({
+    const keys = (r: Record<string, unknown>) => ({
       id: String(r.id),
       email: emailKey(r.customer_email as string | null),
       instagram: igHandle(r.contact_instagram as string | null),
       mobile: phoneKey(r.contact_mobile as string | null),
-      channel: r.channel as ContactChannel,
-      note: (r.note as string | null) ?? null,
-      replied: outcomeOfRow(r.outcome, r.replied) === 'replied',
-      outcome: outcomeOfRow(r.outcome, r.replied),
-      contactedAt: String(r.contacted_at),
-      createdBy: String(r.created_by),
-    }));
+    });
+    const rows: CustomerContact[] = [];
+    const sets: AttemptSet[] = [];
+    for (const r of all) {
+      if (r.attempts_set !== null && r.attempts_set !== undefined) {
+        sets.push({...keys(r), attempts: Number(r.attempts_set), at: String(r.contacted_at), createdBy: String(r.created_by)});
+        continue;
+      }
+      rows.push({
+        ...keys(r),
+        channel: r.channel as ContactChannel,
+        note: (r.note as string | null) ?? null,
+        replied: outcomeOfRow(r.outcome, r.replied) === 'replied',
+        outcome: outcomeOfRow(r.outcome, r.replied),
+        contactedAt: String(r.contacted_at),
+        createdBy: String(r.created_by),
+      });
+    }
+    return {rows, sets};
   } catch (e) {
     if (!isMissingTable(lastError)) console.warn(`customer_contacts read failed: ${e instanceof Error ? e.message : String(e)}`);
     return null;
@@ -425,17 +444,22 @@ export function withColumnFallback(primary: MakePage, legacy: MakePage, onFallba
  * Instagram or mobile cannot exist or be seen, so a person without an email has an UNKNOWN status, never "not contacted"
  * (see contactStatus in src/person-identity.ts).
  */
-export type ContactLog = {rows: CustomerContact[]; legacy: boolean};
+export type ContactLog = {rows: CustomerContact[]; legacy: boolean; /** RET-23: attempts set by hand; [] when the column is not there yet. */ sets: AttemptSet[]};
 
-/** {@link loadContactRows} through {@link withColumnFallback}, saying whether the legacy select was used. Null = unreadable. */
-export async function loadContactLog(primary: MakePage, legacy: MakePage, withoutOutcome?: MakePage): Promise<ContactLog | null> {
+/**
+ * {@link loadContactRows} through {@link withColumnFallback}: `primary` first, then each `between` in order, then `legacy`, each
+ * tried when the one before answers "column does not exist". `legacy: true` only when the `legacy` select was used, so a
+ * database missing only the newest column (RET-23 attempts_set) still reads its outcomes. Null = unreadable.
+ */
+export async function loadContactLog(primary: MakePage, legacy: MakePage, ...between: MakePage[]): Promise<ContactLog | null> {
   let usedLegacy = false;
-  const onLegacy = () => (usedLegacy = true);
-  // RET-19: `primary` selects `outcome`; `withoutOutcome` (the RET-17 select) is tried before `legacy`, so a database with the
-  // lead-key columns but not the outcome column is not read as legacy.
-  const make = withoutOutcome ? withColumnFallback(primary, withColumnFallback(withoutOutcome, legacy, onLegacy)) : withColumnFallback(primary, legacy, onLegacy);
-  const rows = await loadContactRows(make);
-  return rows === null ? null : {rows, legacy: usedLegacy};
+  const last: MakePage = (from, to) => {
+    usedLegacy = true;
+    return legacy(from, to);
+  };
+  const make = [primary, ...between].reduceRight<MakePage>((rest, page) => withColumnFallback(page, rest), last);
+  const read = await loadContactRows(make);
+  return read === null ? null : {rows: read.rows, legacy: usedLegacy, sets: read.sets};
 }
 
 /**
