@@ -81,7 +81,7 @@ export const leadPerson = (l: SpinLead): Person => ({
 export type StatusCounts = Record<ContactState | 'stop', number>;
 /** How many leads are in each status, from statuses already computed (a lead missing from `statuses` counts as unknown). */
 export function countStates(leads: readonly SpinLead[], statuses: Readonly<Record<string, ContactStatus>>): StatusCounts {
-  const c: StatusCounts = {not_contacted: 0, contacted: 0, replied: 0, liked: 0, private_account: 0, invalid_handle: 0, unknown: 0, stop: 0};
+  const c: StatusCounts = {not_contacted: 0, contacted: 0, customer: 0, replied: 0, liked: 0, private_account: 0, invalid_handle: 0, unknown: 0, stop: 0};
   for (const l of leads) {
     const s = statuses[leadKey(l)];
     c[s?.state ?? 'unknown']++;
@@ -111,10 +111,11 @@ export const filterByStatus = (leads: readonly SpinLead[], status: StatusFilter,
 const phDayShort = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
-/** The status word alone: "Not contacted", "Contacted", "Liked", "Replied", "Private IG", "Wrong IG" or "Unknown". */
+/** The status word alone: "Not contacted", "Contacted", "Customer", "Liked", "Replied", "Private IG", "Wrong IG" or "Unknown". */
 const STATE_WORD: Record<ContactStatus['state'], string> = {
   not_contacted: 'Not contacted',
   contacted: 'Contacted',
+  customer: 'Customer',
   liked: 'Liked',
   replied: 'Replied',
   private_account: 'Private IG',
@@ -130,23 +131,26 @@ export function contactStatusLabel(s: ContactStatus): string {
   return s.lastAt && Number.isFinite(Date.parse(s.lastAt)) ? `${word} · ${phDayShort(s.lastAt)}` : word;
 }
 
+/** Attempts are not counted for Wrong IG, Private IG and Customer (RET-24). */
+const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.state === 'customer';
+
 /**
  * RET-22: "1 attempt", "3 attempts", or "2 attempts since reply" after a reply. Null when attempts mean nothing: unknown,
- * Wrong IG (fix the handle) and Private IG (the DM sits in their requests).
+ * Wrong IG (fix the handle), Private IG (the DM sits in their requests) and Customer (RET-24: they already bought).
  */
 export function attemptsLabel(s: ContactStatus): string | null {
-  if (s.attempts === null || s.state === 'unknown' || s.state === 'invalid_handle' || s.state === 'private_account') return null;
+  if (s.attempts === null || s.state === 'unknown' || notCounted(s)) return null;
   const n = `${s.attempts} ${s.attempts === 1 ? 'attempt' : 'attempts'}`;
   return s.lastReplyAt ? `${n} since reply` : n;
 }
 
 /**
- * RET-22: what the Attempts cell shows. `empty` (a muted dash) for Not contacted and Unknown; `not_counted` for Wrong IG and
- * Private IG; otherwise the count ("2 attempts", attemptsLabel without " since reply", which the cell mutes) and whether it is Stop.
+ * RET-22: what the Attempts cell shows. `empty` (a muted dash) for Not contacted and Unknown; `not_counted` for Wrong IG,
+ * Private IG and Customer; otherwise the count ("2 attempts", attemptsLabel without " since reply", which the cell mutes) and whether it is Stop.
  */
 export type AttemptsCell = {kind: 'empty'} | {kind: 'not_counted'} | {kind: 'count'; count: string; sinceReply: boolean; stop: boolean};
 export function attemptsCell(s: ContactStatus): AttemptsCell {
-  if (s.state === 'invalid_handle' || s.state === 'private_account') return {kind: 'not_counted'};
+  if (notCounted(s)) return {kind: 'not_counted'};
   const label = s.state === 'not_contacted' ? null : attemptsLabel(s);
   if (label === null) return {kind: 'empty'};
   const sinceReply = label.endsWith(' since reply');
@@ -159,7 +163,7 @@ export const stopBannerText = (n: number): string =>
 
 /**
  * RET-22: the Log dialog's attempts line for one person: "Attempts so far" or "Attempts since their reply on Dec 9", with the
- * number and whether it is Stop. Null when attempts mean nothing (unknown, Wrong IG, Private IG).
+ * number and whether it is Stop. Null when attempts mean nothing (unknown, Wrong IG, Private IG, Customer).
  */
 export function attemptsSoFar(s: ContactStatus): {label: string; n: number; stop: boolean} | null {
   if (attemptsLabel(s) === null || s.attempts === null) return null;
@@ -182,8 +186,9 @@ export function leadsCsv(
     return [
       STATE_WORD[s.state],
       !known ? 'Unknown' : s.lastAt ? fmtPhDate(s.lastAt) : 'Never',
-      !known ? 'Unknown' : s.state === 'replied' ? 'Yes' : 'No',
-      s.attempts === null || s.state === 'invalid_handle' || s.state === 'private_account' ? '' : String(s.attempts),
+      // RET-24: "replied" is a fact about a reply, not the status: a Customer who replied first still reads Yes.
+      !known ? 'Unknown' : s.state === 'replied' || s.lastReplyAt ? 'Yes' : 'No',
+      s.attempts === null || notCounted(s) ? '' : String(s.attempts),
       l.name ?? '',
       leadHandle(l) ? `@${leadHandle(l)}` : '',
       l.email ?? '',

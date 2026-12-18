@@ -34,13 +34,14 @@ export const CHANNEL_LABEL: Readonly<Record<ContactChannel, string>> = Object.fr
  * The Contact Result (RET-19, supabase/customer_contacts_outcome.sql): what came back from a contact. null = no reply yet.
  * `replied` on a contact stays as the derived boolean `outcome === 'replied'` for older callers.
  */
-export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle', 'private_account'] as const;
+export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle', 'private_account', 'customer'] as const;
 export type ContactOutcome = (typeof CONTACT_OUTCOMES)[number];
 export const OUTCOME_LABEL: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   liked: 'Liked, no reply',
   replied: 'Replied',
   invalid_handle: "Wrong / can't find IG",
   private_account: 'Private IG (DM in requests)',
+  customer: 'Customer (already bought)',
 });
 const NO_REPLY_LABEL = 'No reply yet';
 /** The label of a result; null = "No reply yet". */
@@ -113,7 +114,7 @@ export interface ContactLogDeps {
 const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
 const SIGN_IN = 'Sign in again to log contacts.';
 const LEAD_KEYS_NOT_SET_UP = 'Logging by Instagram or mobile, and "they replied", is not set up yet in this environment (supabase/customer_contacts_lead_keys.sql has not been applied). Nothing was saved.';
-const OUTCOME_NOT_SET_UP = 'Logging "Liked", "Wrong IG" or "Private IG" is not set up yet in this environment (supabase/customer_contacts_outcome.sql and supabase/customer_contacts_outcome_private.sql have not both been applied). Nothing was saved.';
+const OUTCOME_NOT_SET_UP = 'Logging "Liked", "Wrong IG", "Private IG" or "Customer" is not set up yet in this environment (supabase/customer_contacts_outcome.sql, supabase/customer_contacts_outcome_private.sql and supabase/customer_contacts_outcome_customer.sql have not all been applied). Nothing was saved.';
 const CHANNEL_NOT_ENABLED = "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql). Nothing was saved.";
 /** The pre-7B channel check refused the row (Postgres check_violation 23514 on customer_contacts_channel_check). */
 const isOldChannelCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_channel_check/.test(e.message);
@@ -124,7 +125,7 @@ export const NEEDS_INSTAGRAM = 'Wrong IG and Private IG need an Instagram handle
 export const needsInstagram = (o: ContactOutcome | null): boolean => o === 'invalid_handle' || o === 'private_account';
 /** The Result choices a Log offers, in order (null = No reply yet). Wrong IG and Private IG only when there is a handle to mark. */
 export const resultChoices = (hasInstagram: boolean): (ContactOutcome | null)[] => [null, ...CONTACT_OUTCOMES.filter((o) => hasInstagram || !needsInstagram(o))];
-/** The widened outcome check (customer_contacts_outcome_private.sql) is not applied: Postgres check_violation 23514. */
+/** A widened outcome check (customer_contacts_outcome_private.sql, customer_contacts_outcome_customer.sql) is not applied: Postgres check_violation 23514. */
 const isOldOutcomeCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_outcome_check/.test(e.message);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HANDLE = /^[a-z0-9._]{1,30}$/;
@@ -228,7 +229,8 @@ const withoutOutcome = (row: NewContactRow): NewContactRow => {
 /** The message for a failed insert (single or bulk); nothing was saved in either case. */
 function insertFailure(error: DbError, outcome: ContactOutcome | null): {ok: false; error: string} {
   if (isMissingTable(error)) return fail(NOT_SET_UP);
-  if (isMissingColumn(error) && (outcome === 'liked' || outcome === 'invalid_handle' || outcome === 'private_account')) return fail(OUTCOME_NOT_SET_UP);
+  // Every result but 'replied' (which falls back to the old `replied` column) needs the outcome column.
+  if (isMissingColumn(error) && outcome !== null && outcome !== 'replied') return fail(OUTCOME_NOT_SET_UP);
   if (isOldOutcomeCheck(error)) return fail(OUTCOME_NOT_SET_UP);
   if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
   if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
