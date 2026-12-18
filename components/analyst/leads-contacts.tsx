@@ -39,7 +39,7 @@ import {FilterSelect} from './filter-select';
 import {StatusChecklist} from './status-checklist';
 import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
-import {clickIntent, ROW_CONTROL_SELECTOR} from '../../src/range-select';
+import {clickIntent, rowSelectHandlers} from '../../src/range-select';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
 import {FixHandleDialog} from './fix-handle-dialog';
@@ -547,12 +547,6 @@ export function LeadsContacts({
   // Only leads still shown count, so a stale key can never be logged.
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
-  // RET-27 (desktop table only): shift-click on a row selects a range, Cmd/Ctrl-click toggles; a control inside the row keeps its own click.
-  const rowClick = (e: React.MouseEvent<HTMLElement>, l: Parameters<typeof leadKey>[0]) => {
-    const intent = clickIntent(e, (e.target as HTMLElement).closest(ROW_CONTROL_SELECTOR) ? 'control' : 'row');
-    if (intent === 'range') toggleRange(l);
-    else if (intent === 'toggle') toggle(l);
-  };
   const chosenHandles = chosen.flatMap((l) => (leadHandle(l) ? [`@${leadHandle(l)}`] : []));
   // Task 9 / RET-21: one click logs "Wrong / can't find IG" or "Private IG" on Instagram, no dialog (the row's buttons, and the bulk bar for the selection).
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
@@ -845,8 +839,7 @@ export function LeadsContacts({
                 <tr
                   key={leadKey(l)}
                   data-lead-key={leadKey(l)}
-                  onMouseDown={canSelect ? (e) => e.shiftKey && e.preventDefault() : undefined}
-                  onClick={canSelect ? (e) => rowClick(e, l) : undefined}
+                  {...(canSelect ? rowSelectHandlers<React.MouseEvent<HTMLElement>>(() => toggleRange(l), () => toggle(l)) : {})}
                   className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
                   {canSelect && (
                     <td className="px-3 py-2">
