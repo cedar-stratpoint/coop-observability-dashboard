@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {ContactState, ContactStatus} from '../src/person-identity';
 import type {SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shownFrom, writeHidden} from '../src/lead-status-filter';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
 
 const lead = (n: number): SpinLead => ({
   email: `l${n}@example.com`, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: 'm',
@@ -111,5 +111,44 @@ describe('hiddenText', () => {
   });
   it('is null when every status shows', () => {
     expect(hiddenText(ALL)).toBeNull();
+  });
+});
+
+describe('shortcutView (a status shortcut beside the heading)', () => {
+  it('turning one on shows only that status and turns Stop off', () => {
+    expect(shortcutView('invalid_handle', ALL, ALL, false)).toEqual({shown: new Set(['invalid_handle']), stopOnly: false});
+    expect(shortcutView('invalid_handle', ALL, ALL, true)).toEqual({shown: new Set(['invalid_handle']), stopOnly: false});
+  });
+  it('turning it off returns to the saved ticks', () => {
+    const saved = without('invalid_handle');
+    expect(shortcutView('customer', new Set<ContactState>(['customer']), saved, false)).toEqual({shown: saved, stopOnly: false});
+  });
+  it('turning it off when the saved ticks are exactly that status returns to every status (I1: never stuck on)', () => {
+    const only = new Set<ContactState>(['customer']);
+    const v = shortcutView('customer', only, only, false);
+    expect(v).toEqual({shown: ALL, stopOnly: false});
+    expect(isOnly(v.shown, 'customer')).toBe(false);
+  });
+  it('returns a copy, never the saved set itself', () => {
+    const saved = without('invalid_handle');
+    expect(shortcutView('customer', new Set<ContactState>(['customer']), saved, false).shown).not.toBe(saved);
+  });
+});
+
+describe('stopView (the Stop toggle and the banner "Show them")', () => {
+  it('turning Stop on shows every status, so the list matches the Stop count (I2)', () => {
+    const v = stopView(true, without('contacted'));
+    expect(v).toEqual({shown: ALL, stopOnly: true});
+    expect(byStatuses(LEADS, v.shown, v.stopOnly, STATUSES)).toEqual([STOP]);
+  });
+  it('turning Stop on after a shortcut still shows the Stop leads', () => {
+    const v = stopView(true, new Set<ContactState>(['not_contacted']));
+    expect(byStatuses(LEADS, v.shown, v.stopOnly, STATUSES)).toEqual([STOP]);
+  });
+  it('turning Stop off returns to the saved ticks', () => {
+    const saved = without('contacted');
+    const v = stopView(false, saved);
+    expect(v).toEqual({shown: saved, stopOnly: false});
+    expect(v.shown).not.toBe(saved);
   });
 });

@@ -2,7 +2,7 @@
 // A set is a row in customer_contacts with attempts_set (a base count, never a contact). Pure rules; the action only wires them.
 import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
-import {ATTEMPTS_NOT_SET_UP, ATTEMPTS_SET_MAX, attemptsSetRow, canSetAttempts, readAttemptsInput, setAttemptsWith} from '../src/attempts-set';
+import {ATTEMPTS_NOT_SET_UP, ATTEMPTS_SET_MAX, attemptsSetRow, canSetAttempts, readAttemptsInput, readAttemptsText, setAttemptsWith} from '../src/attempts-set';
 import type {DbError} from '../src/supabase-errors';
 import type {ContactState, ContactStatus, Person} from '../src/person-identity';
 
@@ -36,6 +36,17 @@ describe('readAttemptsInput', () => {
   });
   it.each([21, -1, 2.5, '2', null, Number.NaN])('refuses %j', (n) => {
     expect(readAttemptsInput(n)).toEqual({error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
+  });
+});
+
+describe('readAttemptsText (the editor box)', () => {
+  it('reads the typed text through readAttemptsInput', () => {
+    expect(readAttemptsText('3')).toBe(3);
+    expect(readAttemptsText(' 0 ')).toBe(0);
+    expect(readAttemptsText(String(ATTEMPTS_SET_MAX))).toBe(ATTEMPTS_SET_MAX);
+  });
+  it.each(['', '  ', '21', '-1', '2.5', 'abc'])('refuses %j (an empty box is not 0)', (t) => {
+    expect(readAttemptsText(t)).toEqual({error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
   });
 });
 

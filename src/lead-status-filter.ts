@@ -58,3 +58,22 @@ export function hiddenText(shown: ReadonlySet<ContactState>): string | null {
   if (hidden.length > 3) return `${hidden.length} statuses hidden`;
   return `${hidden.map(stateWord).join(', ')} hidden`;
 }
+
+/** The Status view: the ticked statuses and the Stop flag. */
+export type StatusView = {shown: Set<ContactState>; stopOnly: boolean};
+
+/**
+ * A status shortcut pressed. On: only that status, Stop off. Off: back to the saved ticks, or to every status when the saved
+ * ticks are exactly that status (else the shortcut would stay pressed).
+ */
+export function shortcutView(s: ContactState, shown: ReadonlySet<ContactState>, saved: ReadonlySet<ContactState>, stopOnly: boolean): StatusView {
+  if (!isOnly(shown, s) || stopOnly) return {shown: new Set([s]), stopOnly: false};
+  return {shown: new Set(isOnly(saved, s) ? STATUS_CHOICES : saved), stopOnly: false};
+}
+
+/**
+ * Stop turned on (the toggle or the banner's "Show them") or off. On shows every status, like a shortcut, so the list holds every
+ * lead the Stop count names; off returns to the saved ticks.
+ */
+export const stopView = (on: boolean, saved: ReadonlySet<ContactState>): StatusView =>
+  on ? {shown: new Set(STATUS_CHOICES), stopOnly: true} : {shown: new Set(saved), stopOnly: false};

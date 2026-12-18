@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {draftLeads} from '../src/chat/contacts/draft';
 import {listEventLeads, readContactsInput, type LeadsSource} from '../src/chat/contacts/leads';
 import {listPeople, findPeople, type PeopleSource} from '../src/chat/contacts/people';
-import {factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, type PeopleFacts} from '../src/chat/contacts/status';
+import {factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
 import {crmCustomersResult, readCustomersInput, type CrmGet} from '../src/chat/crm/tools';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {EnrichedCustomer} from '../src/crm-compute';
@@ -470,5 +470,12 @@ describe('RET-23: attempts set by hand', () => {
     expect(f).toMatchObject({state: 'contacted', attempts: 3, stop: true});
     expect(factRow(f, false)).toMatchObject({attempts: 3, stop: 'yes'});
     expect(keepFacts(f, {...NO_FACT_FILTER, min_attempts: 3})).toBe(true);
+  });
+});
+
+describe('STATUS_RULE: attempts_set not applied yet (RET-23, fix wave T2-m2)', () => {
+  it('tells the model to query without attempts_set where the column does not exist', () => {
+    expect(STATUS_RULE).toMatch(/attempts_set does not exist \(E_COLUMN, 42703\)/);
+    expect(STATUS_RULE).toMatch(/query without it/);
   });
 });

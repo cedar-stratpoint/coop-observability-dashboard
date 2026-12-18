@@ -33,20 +33,29 @@ export function rowIntent(e: Mods, isControl: boolean): 'range' | 'toggle' | 'no
   return clickIntent(e, isControl ? 'control' : 'row');
 }
 
-/** Shift+mousedown on row whitespace would start a text selection; on a control it must behave natively. */
-export function shouldBlockTextSelect(e: Mods, isControl: boolean): boolean {
-  return e.shiftKey && !isControl;
+/** The row selection checkbox: a shift-click on it is the main range target. */
+export const ROW_BOX_SELECTOR = 'input[type=checkbox]';
+
+/** Where a row event landed: the selection checkbox, another control (link, button, Attempts input...), or row whitespace. */
+export function rowTarget(target: EventTarget): 'box' | 'control' | 'row' {
+  const el = target as Element;
+  if (el.closest?.(ROW_BOX_SELECTOR)) return 'box';
+  return el.closest?.(ROW_CONTROL_SELECTOR) ? 'control' : 'row';
+}
+
+/** Shift+mousedown on row whitespace or the selection checkbox would start a text selection; any other control stays native. */
+export function shouldBlockTextSelect(e: Mods, where: 'box' | 'control' | 'row'): boolean {
+  return e.shiftKey && where !== 'control';
 }
 
 /** Row event wiring shared by the desktop bulk tables: spread onto the `<tr>`. */
 export function rowSelectHandlers<E extends Mods & {target: EventTarget; preventDefault(): void}>(onRange: () => void, onToggle: () => void) {
-  const isControl = (e: E) => !!(e.target as Element).closest?.(ROW_CONTROL_SELECTOR);
   return {
     onMouseDown: (e: E) => {
-      if (shouldBlockTextSelect(e, isControl(e))) e.preventDefault();
+      if (shouldBlockTextSelect(e, rowTarget(e.target))) e.preventDefault();
     },
     onClick: (e: E) => {
-      const intent = rowIntent(e, isControl(e));
+      const intent = rowIntent(e, rowTarget(e.target) !== 'row');
       if (intent === 'range') onRange();
       else if (intent === 'toggle') onToggle();
     },
