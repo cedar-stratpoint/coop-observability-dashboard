@@ -33,7 +33,7 @@ describe('readContactInput: the outcome', () => {
     expect(readContactInput({...base, outcome: 'ghosted'})).toEqual({error: expect.stringMatching(/result/i)});
   });
   it('has the labels', () => {
-    expect(OUTCOME_LABEL).toEqual({liked: 'Liked, no reply', replied: 'Replied', invalid_handle: "Wrong / can't find IG", private_account: 'Private IG (DM in requests)'});
+    expect(OUTCOME_LABEL).toEqual({liked: 'Liked, no reply', replied: 'Replied', invalid_handle: "Wrong / can't find IG", private_account: 'Private IG (DM in requests)', customer: 'Customer (already bought)'});
   });
 });
 
@@ -84,11 +84,11 @@ describe('the read', () => {
   const row = {id: ID, customer_email: 'mia@example.com', channel: 'sms', note: null, contacted_at: '2026-11-10T02:00:00Z', created_by: ME};
   const page = (rows: Record<string, unknown>[]) => async () => ({data: rows, error: null});
   it('maps outcome and derives replied', async () => {
-    const rows = await loadContactRows(page([{...row, outcome: 'liked'}, {...row, outcome: 'replied'}, {...row, outcome: null}]));
+    const rows = (await loadContactRows(page([{...row, outcome: 'liked'}, {...row, outcome: 'replied'}, {...row, outcome: null}])))?.rows;
     expect(rows?.map((r) => [r.outcome, r.replied])).toEqual([['liked', false], ['replied', true], [null, false]]);
   });
   it("an older row with replied but no outcome reads as 'replied'", async () => {
-    const rows = await loadContactRows(page([{...row, replied: true}]));
+    const rows = (await loadContactRows(page([{...row, replied: true}])))?.rows;
     expect(rows?.[0]).toMatchObject({outcome: 'replied', replied: true});
   });
   it('outcome column missing: falls back to the RET-17 select, which is not legacy', async () => {
@@ -143,10 +143,10 @@ describe('Private IG (RET-21)', () => {
     expect([...CONTACT_OUTCOMES, null].filter((o) => needsInstagram(o))).toEqual(['invalid_handle', 'private_account']);
   });
   it('resultChoices: with a handle, Private IG comes right after Wrong IG', () => {
-    expect(resultChoices(true)).toEqual([null, 'liked', 'replied', 'invalid_handle', 'private_account']);
+    expect(resultChoices(true)).toEqual([null, 'liked', 'replied', 'invalid_handle', 'private_account', 'customer']);
   });
   it('resultChoices: without a handle, neither Wrong IG nor Private IG is offered', () => {
-    expect(resultChoices(false)).toEqual([null, 'liked', 'replied']);
+    expect(resultChoices(false)).toEqual([null, 'liked', 'replied', 'customer']);
   });
   it('accepts private_account with a handle: replied false', () => {
     expect(readContactInput({...base, outcome: 'private_account'})).toMatchObject({outcome: 'private_account', replied: false});
@@ -205,5 +205,48 @@ describe('Wrong IG needs an Instagram handle', () => {
     expect(readContactInput({...base, outcome: 'invalid_handle'})).toMatchObject({outcome: 'invalid_handle'});
     expect(readContactInput({...base, email: 'a@b.co', outcome: 'invalid_handle'})).toMatchObject({outcome: 'invalid_handle'});
     expect(readContactInput({email: 'a@b.co', channel: 'email', outcome: 'liked'})).toMatchObject({outcome: 'liked'});
+  });
+});
+
+// RET-24: Customer = the lead already bought; the team tags it. Not about a handle, so it needs none.
+describe('Customer (RET-24)', () => {
+  const MOBILE_ONLY = {mobile: '09171234567', channel: 'other', outcome: 'customer'};
+  it('is accepted with only a mobile: outcome customer, replied false', () => {
+    expect(readContactInput(MOBILE_ONLY)).toMatchObject({outcome: 'customer', replied: false, mobile: '9171234567'});
+  });
+  it('needs no handle and is offered without one', () => {
+    expect(needsInstagram('customer')).toBe(false);
+    expect(resultChoices(false)).toContain('customer');
+  });
+  it('the old outcome check refusing it says not set up, naming Customer and its SQL file', async () => {
+    const d = deps(async () => ({code: '23514', message: 'new row for relation "customer_contacts" violates check constraint "customer_contacts_outcome_check"'}));
+    const r = await logContactWith(d, MOBILE_ONLY);
+    expect(r).toEqual({ok: false, error: expect.stringMatching(/Customer.*supabase\/customer_contacts_outcome_customer\.sql.*Nothing was saved\./)});
+  });
+  it('a missing outcome column says the same, and saves nothing', async () => {
+    const rows: NewContactRow[] = [];
+    const d = deps(async (r) => ('outcome' in r ? MISSING_COLUMN : (rows.push(r), null)));
+    const r = await logContactWith(d, MOBILE_ONLY);
+    expect(r).toEqual({ok: false, error: expect.stringMatching(/Customer.*supabase\/customer_contacts_outcome_customer\.sql.*Nothing was saved\./)});
+    expect(rows).toEqual([]);
+  });
+});
+
+describe('supabase/customer_contacts_outcome_customer.sql', () => {
+  const up = readFileSync('supabase/customer_contacts_outcome_customer.sql', 'utf8').replace(/--.*$/gm, '');
+  const down = readFileSync('supabase/customer_contacts_outcome_customer_down.sql', 'utf8').replace(/--.*$/gm, '');
+  it('widens the check in one transaction', () => {
+    expect(up).toMatch(/^\s*begin;/i);
+    expect(up).toMatch(/commit;\s*$/i);
+    expect(up).toMatch(/drop constraint if exists customer_contacts_outcome_check/i);
+    expect(up).toMatch(/outcome is null or outcome in \('liked', 'replied', 'invalid_handle', 'private_account', 'customer'\)/);
+    expect(up).not.toMatch(/create policy|grant /i);
+  });
+  it('down refuses while customer rows exist, then restores the 4-value check, in one transaction', () => {
+    expect(down).toMatch(/^\s*begin;/i);
+    expect(down).toMatch(/commit;\s*$/i);
+    expect(down).toMatch(/raise exception/i);
+    expect(down).toMatch(/outcome = 'customer'/);
+    expect(down).toMatch(/outcome is null or outcome in \('liked', 'replied', 'invalid_handle', 'private_account'\)/);
   });
 });

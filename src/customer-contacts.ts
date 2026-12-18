@@ -34,13 +34,14 @@ export const CHANNEL_LABEL: Readonly<Record<ContactChannel, string>> = Object.fr
  * The Contact Result (RET-19, supabase/customer_contacts_outcome.sql): what came back from a contact. null = no reply yet.
  * `replied` on a contact stays as the derived boolean `outcome === 'replied'` for older callers.
  */
-export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle', 'private_account'] as const;
+export const CONTACT_OUTCOMES = ['liked', 'replied', 'invalid_handle', 'private_account', 'customer'] as const;
 export type ContactOutcome = (typeof CONTACT_OUTCOMES)[number];
 export const OUTCOME_LABEL: Readonly<Record<ContactOutcome, string>> = Object.freeze({
   liked: 'Liked, no reply',
   replied: 'Replied',
   invalid_handle: "Wrong / can't find IG",
   private_account: 'Private IG (DM in requests)',
+  customer: 'Customer (already bought)',
 });
 const NO_REPLY_LABEL = 'No reply yet';
 /** The label of a result; null = "No reply yet". */
@@ -110,10 +111,10 @@ export interface ContactLogDeps {
   deleteOwn: (id: string, by: string) => Promise<{error: DbError | null; deleted: number}>;
 }
 
-const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
-const SIGN_IN = 'Sign in again to log contacts.';
+export const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
+export const SIGN_IN = 'Sign in again to log contacts.';
 const LEAD_KEYS_NOT_SET_UP = 'Logging by Instagram or mobile, and "they replied", is not set up yet in this environment (supabase/customer_contacts_lead_keys.sql has not been applied). Nothing was saved.';
-const OUTCOME_NOT_SET_UP = 'Logging "Liked", "Wrong IG" or "Private IG" is not set up yet in this environment (supabase/customer_contacts_outcome.sql and supabase/customer_contacts_outcome_private.sql have not both been applied). Nothing was saved.';
+const OUTCOME_NOT_SET_UP = 'Logging "Liked", "Wrong IG", "Private IG" or "Customer" is not set up yet in this environment (supabase/customer_contacts_outcome.sql, supabase/customer_contacts_outcome_private.sql and supabase/customer_contacts_outcome_customer.sql have not all been applied). Nothing was saved.';
 const CHANNEL_NOT_ENABLED = "This channel isn't enabled in the database yet — run the Stage 7B SQL (supabase/customer_contacts_channels_7b.sql). Nothing was saved.";
 /** The pre-7B channel check refused the row (Postgres check_violation 23514 on customer_contacts_channel_check). */
 const isOldChannelCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_channel_check/.test(e.message);
@@ -124,7 +125,7 @@ export const NEEDS_INSTAGRAM = 'Wrong IG and Private IG need an Instagram handle
 export const needsInstagram = (o: ContactOutcome | null): boolean => o === 'invalid_handle' || o === 'private_account';
 /** The Result choices a Log offers, in order (null = No reply yet). Wrong IG and Private IG only when there is a handle to mark. */
 export const resultChoices = (hasInstagram: boolean): (ContactOutcome | null)[] => [null, ...CONTACT_OUTCOMES.filter((o) => hasInstagram || !needsInstagram(o))];
-/** The widened outcome check (customer_contacts_outcome_private.sql) is not applied: Postgres check_violation 23514. */
+/** A widened outcome check (customer_contacts_outcome_private.sql, customer_contacts_outcome_customer.sql) is not applied: Postgres check_violation 23514. */
 const isOldOutcomeCheck = (e: DbError): boolean => e.code === '23514' && /customer_contacts_outcome_check/.test(e.message);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HANDLE = /^[a-z0-9._]{1,30}$/;
@@ -228,7 +229,8 @@ const withoutOutcome = (row: NewContactRow): NewContactRow => {
 /** The message for a failed insert (single or bulk); nothing was saved in either case. */
 function insertFailure(error: DbError, outcome: ContactOutcome | null): {ok: false; error: string} {
   if (isMissingTable(error)) return fail(NOT_SET_UP);
-  if (isMissingColumn(error) && (outcome === 'liked' || outcome === 'invalid_handle' || outcome === 'private_account')) return fail(OUTCOME_NOT_SET_UP);
+  // Every result but 'replied' (which falls back to the old `replied` column) needs the outcome column.
+  if (isMissingColumn(error) && outcome !== null && outcome !== 'replied') return fail(OUTCOME_NOT_SET_UP);
   if (isOldOutcomeCheck(error)) return fail(OUTCOME_NOT_SET_UP);
   if (isMissingColumn(error) || isOldEmailNotNull(error)) return fail(LEAD_KEYS_NOT_SET_UP);
   if (isOldChannelCheck(error)) return fail(CHANNEL_NOT_ENABLED);
@@ -355,44 +357,70 @@ export async function undoContactsWith(deps: BulkContactDeps, ids: unknown): Pro
   return {ok: true, undone: deleted};
 }
 
+/** What a delete-own removes: a logged contact, or (RET-23 Undo) an attempts edit; only the wording differs. */
+const DELETE_TEXT = {
+  contact: {missing: 'That contact could not be found.', failed: 'Deleting the contact failed; try again.', notMine: 'You can only delete a contact you logged (or it is already gone).'},
+  attempts: {missing: 'That attempts edit could not be found.', failed: 'Undoing the attempts edit failed; try again.', notMine: 'You can only undo an attempts edit you made (or it is already undone).'},
+} as const;
+
 /** Delete-own: the delete is filtered by id AND the caller's email, so another person's row matches nothing and stays. */
-export async function deleteContactWith(deps: ContactLogDeps, id: unknown): Promise<ContactResult> {
-  if (typeof id !== 'string' || !UUID.test(id)) return fail('That contact could not be found.');
+export async function deleteContactWith(deps: ContactLogDeps, id: unknown, what: keyof typeof DELETE_TEXT = 'contact'): Promise<ContactResult> {
+  const t = DELETE_TEXT[what];
+  if (typeof id !== 'string' || !UUID.test(id)) return fail(t.missing);
   const by = await deps.actor();
   if (!by) return fail(SIGN_IN);
   const {error, deleted} = await deps.deleteOwn(id, by);
   if (error) {
     if (isMissingTable(error)) return fail(NOT_SET_UP.replace('Nothing was saved.', 'Nothing was deleted.'));
     console.warn(`customer_contacts delete failed: ${error.code ?? ''} ${error.message}`);
-    return fail('Deleting the contact failed; try again.');
+    return fail(t.failed);
   }
-  return deleted > 0 ? {ok: true} : fail('You can only delete a contact you logged (or it is already gone).');
+  return deleted > 0 ? {ok: true} : fail(t.notMine);
 }
 
 /**
- * Every logged contact, newest first, paged (PostgREST caps a response at 1000 rows). Null when the table is not applied
- * or the read failed: the page and Ask Coop then say "unavailable", never 0.
+ * RET-23: a lead's attempts set by hand. Stored as a customer_contacts row with `attempts_set` (supabase/
+ * customer_contacts_attempts_set.sql): a base count from `at` on, never a contact (contactStatus in src/person-identity.ts).
  */
-export async function loadContactRows(makePage: MakePage): Promise<CustomerContact[] | null> {
+export type AttemptSet = {id: string; email: string | null; instagram: string | null; mobile: string | null; attempts: number; at: string; createdBy: string};
+
+/**
+ * Every logged contact, newest first, paged (PostgREST caps a response at 1000 rows), and apart from them the attempts set by
+ * hand (RET-23: a row with `attempts_set` goes to `sets`, never `rows`). Null when the table is not applied or the read
+ * failed: the page and Ask Coop then say "unavailable", never 0.
+ */
+export async function loadContactRows(makePage: MakePage): Promise<{rows: CustomerContact[]; sets: AttemptSet[]} | null> {
   let lastError: DbError | null = null;
   try {
-    const rows = await fetchAllRows('customer_contacts', async (from, to) => {
+    const all = await fetchAllRows('customer_contacts', async (from, to) => {
       const r = await makePage(from, to);
       if (r.error) lastError = r.error;
       return r;
     });
-    return rows.map((r) => ({
+    const keys = (r: Record<string, unknown>) => ({
       id: String(r.id),
       email: emailKey(r.customer_email as string | null),
       instagram: igHandle(r.contact_instagram as string | null),
       mobile: phoneKey(r.contact_mobile as string | null),
-      channel: r.channel as ContactChannel,
-      note: (r.note as string | null) ?? null,
-      replied: outcomeOfRow(r.outcome, r.replied) === 'replied',
-      outcome: outcomeOfRow(r.outcome, r.replied),
-      contactedAt: String(r.contacted_at),
-      createdBy: String(r.created_by),
-    }));
+    });
+    const rows: CustomerContact[] = [];
+    const sets: AttemptSet[] = [];
+    for (const r of all) {
+      if (r.attempts_set !== null && r.attempts_set !== undefined) {
+        sets.push({...keys(r), attempts: Number(r.attempts_set), at: String(r.contacted_at), createdBy: String(r.created_by)});
+        continue;
+      }
+      rows.push({
+        ...keys(r),
+        channel: r.channel as ContactChannel,
+        note: (r.note as string | null) ?? null,
+        replied: outcomeOfRow(r.outcome, r.replied) === 'replied',
+        outcome: outcomeOfRow(r.outcome, r.replied),
+        contactedAt: String(r.contacted_at),
+        createdBy: String(r.created_by),
+      });
+    }
+    return {rows, sets};
   } catch (e) {
     if (!isMissingTable(lastError)) console.warn(`customer_contacts read failed: ${e instanceof Error ? e.message : String(e)}`);
     return null;
@@ -423,17 +451,22 @@ export function withColumnFallback(primary: MakePage, legacy: MakePage, onFallba
  * Instagram or mobile cannot exist or be seen, so a person without an email has an UNKNOWN status, never "not contacted"
  * (see contactStatus in src/person-identity.ts).
  */
-export type ContactLog = {rows: CustomerContact[]; legacy: boolean};
+export type ContactLog = {rows: CustomerContact[]; legacy: boolean; /** RET-23: attempts set by hand; [] when the column is not there yet. */ sets: AttemptSet[]};
 
-/** {@link loadContactRows} through {@link withColumnFallback}, saying whether the legacy select was used. Null = unreadable. */
-export async function loadContactLog(primary: MakePage, legacy: MakePage, withoutOutcome?: MakePage): Promise<ContactLog | null> {
+/**
+ * {@link loadContactRows} through {@link withColumnFallback}: `primary` first, then each `between` in order, then `legacy`, each
+ * tried when the one before answers "column does not exist". `legacy: true` only when the `legacy` select was used, so a
+ * database missing only the newest column (RET-23 attempts_set) still reads its outcomes. Null = unreadable.
+ */
+export async function loadContactLog(primary: MakePage, legacy: MakePage, ...between: MakePage[]): Promise<ContactLog | null> {
   let usedLegacy = false;
-  const onLegacy = () => (usedLegacy = true);
-  // RET-19: `primary` selects `outcome`; `withoutOutcome` (the RET-17 select) is tried before `legacy`, so a database with the
-  // lead-key columns but not the outcome column is not read as legacy.
-  const make = withoutOutcome ? withColumnFallback(primary, withColumnFallback(withoutOutcome, legacy, onLegacy)) : withColumnFallback(primary, legacy, onLegacy);
-  const rows = await loadContactRows(make);
-  return rows === null ? null : {rows, legacy: usedLegacy};
+  const last: MakePage = (from, to) => {
+    usedLegacy = true;
+    return legacy(from, to);
+  };
+  const make = [primary, ...between].reduceRight<MakePage>((rest, page) => withColumnFallback(page, rest), last);
+  const read = await loadContactRows(make);
+  return read === null ? null : {rows: read.rows, legacy: usedLegacy, sets: read.sets};
 }
 
 /**

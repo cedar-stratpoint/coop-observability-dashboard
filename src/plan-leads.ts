@@ -42,3 +42,12 @@ export function leadSplitByMonth(months: readonly string[], booth: readonly Lead
   const all = firstOfEach([...b, ...p]);
   return {booth: row(all, 'booth'), pawsport: pawsport ? row(all, 'pawsport') : null, boothOwn: row(firstOfEach(b), 'booth'), pawsportOwn: pawsport ? row(firstOfEach(p), 'pawsport') : null};
 }
+
+/** What the Lead count chart draws for one view (BHR-17): months not yet started are 0 in the parts and null in the series; total = Σ series. */
+export function leadsShown(leads: LeadSplit, view: 'all' | 'booth' | 'pawsport', past: readonly boolean[]): {booth: number[] | null; pawsport: number[] | null; series: (number | null)[]; total: number} {
+  const zero = (vals: readonly number[] | null) => (vals ? vals.map((v, k) => (past[k] ? v : 0)) : null);
+  const booth = zero(view === 'pawsport' ? null : view === 'booth' ? leads.boothOwn : leads.booth);
+  const pawsport = zero(view === 'booth' ? null : view === 'pawsport' ? leads.pawsportOwn : leads.pawsport);
+  const series = past.map((p, k) => (p ? (booth?.[k] ?? 0) + (pawsport?.[k] ?? 0) : null));
+  return {booth, pawsport, series, total: series.reduce<number>((t, v) => t + (v ?? 0), 0)};
+}

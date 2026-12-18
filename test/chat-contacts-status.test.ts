@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {draftLeads} from '../src/chat/contacts/draft';
 import {listEventLeads, readContactsInput, type LeadsSource} from '../src/chat/contacts/leads';
 import {listPeople, findPeople, type PeopleSource} from '../src/chat/contacts/people';
-import {factNotes, PAWSPORT_SLOW, pawsportWithin, personFacts, type PeopleFacts} from '../src/chat/contacts/status';
+import {factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
 import {crmCustomersResult, readCustomersInput, type CrmGet} from '../src/chat/crm/tools';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {EnrichedCustomer} from '../src/crm-compute';
@@ -417,5 +417,65 @@ describe('RET-21 / RET-22: Private IG and attempts in Ask Coop', () => {
     expect(rule).toMatch(/replied > liked > private_account > invalid_handle > contacted/);
     expect(rule).toMatch(/attempts/);
     expect(rule).toMatch(/stop/);
+  });
+});
+
+describe('RET-24: customer', () => {
+  const at = (day: string) => `${day}T02:00:00Z`;
+  const facts = (rows: CustomerContact[]): PeopleFacts => ({...FACTS, log: {rows, legacy: false}});
+  const LOG = [
+    contact({email: 'buyer@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-01')}),
+    contact({email: 'buyer@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-06')}),
+    contact({email: 'other@example.com', contactedAt: at('2026-10-02')}),
+  ];
+  const read = personFacts(facts(LOG));
+  const keys = (email: string) => ({emails: [email], mobiles: [], instagram: null});
+  it('a tagged person reads customer: result Customer, attempts null, stop no, replied yes when they replied before', () => {
+    const f = read(keys('buyer@example.com'));
+    expect(f).toMatchObject({state: 'customer', attempts: null, stop: false, lastReplyAt: at('2026-10-01')});
+    expect(factRow(f, false)).toMatchObject({contact_status: 'customer', result: 'Customer', attempts: null, stop: 'no', replied: 'yes'});
+  });
+  it('contact_status customer keeps only tagged people', () => {
+    const filter = {...NO_FACT_FILTER, contact_status: 'customer' as const};
+    expect(keepFacts(read(keys('buyer@example.com')), filter)).toBe(true);
+    expect(keepFacts(read(keys('other@example.com')), filter)).toBe(false);
+    expect(readContactsInput({mode: 'people', contact_status: 'customer'})).toMatchObject({filter: {contact_status: 'customer'}});
+  });
+  it('two keys, one replied one customer: customer wins', () => {
+    const two = personFacts(facts([
+      contact({email: 'a@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-01')}),
+      contact({email: 'b@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-02')}),
+    ]))({emails: ['a@example.com', 'b@example.com'], mobiles: [], instagram: null});
+    expect(two.state).toBe('customer');
+  });
+  it('factCounts counts status_customer', () => {
+    expect(factCounts([read(keys('buyer@example.com')), read(keys('other@example.com'))])).toMatchObject({status_customer: 1, status_contacted: 1});
+  });
+  it('contacted_since with contact_status contacted includes a customer tagged that week', () => {
+    const f = read(keys('buyer@example.com'));
+    expect(keepFacts(f, {...NO_FACT_FILTER, contact_status: 'contacted', contacted_since: '2026-10-05'})).toBe(true);
+  });
+  it('the status rule names customer and the new precedence', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/customer \(Customer: already bought/);
+    expect(rule).toMatch(/customer > replied > liked > private_account > invalid_handle > contacted/);
+  });
+});
+
+// RET-23: a hand-set attempts count reaches Ask Coop through the seam's log.sets.
+describe('RET-23: attempts set by hand', () => {
+  it('a set of 3 reads attempts 3, stop yes, and min_attempts 3 keeps them', () => {
+    const facts: PeopleFacts = {...FACTS, log: {rows: [], legacy: false, sets: [{id: 's1', email: 'set@example.com', instagram: null, mobile: null, attempts: 3, at: '2026-10-05T02:00:00Z', createdBy: ''}]}};
+    const f = personFacts(facts)({emails: ['set@example.com'], mobiles: [], instagram: null});
+    expect(f).toMatchObject({state: 'contacted', attempts: 3, stop: true});
+    expect(factRow(f, false)).toMatchObject({attempts: 3, stop: 'yes'});
+    expect(keepFacts(f, {...NO_FACT_FILTER, min_attempts: 3})).toBe(true);
+  });
+});
+
+describe('STATUS_RULE: attempts_set not applied yet (RET-23, fix wave T2-m2)', () => {
+  it('tells the model to query without attempts_set where the column does not exist', () => {
+    expect(STATUS_RULE).toMatch(/attempts_set does not exist \(E_COLUMN, 42703\)/);
+    expect(STATUS_RULE).toMatch(/query without it/);
   });
 });
