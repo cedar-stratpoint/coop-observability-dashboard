@@ -109,6 +109,9 @@ deploy:staging:
   # (or pause the runner in GitLab before leave): that was the 2026-12-16 v1.51.0 stall.
   tags:
     - coop
+  # Own lock name: 2026-12-18 a deploy hung on a sleeping runner stayed "canceling" and held vercel-staging for good (only that runner
+  # can confirm a cancel). Still one staging deploy at a time. Main keeps vercel-main.
+  resource_group: vercel-staging-2
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
