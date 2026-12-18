@@ -8,6 +8,10 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.53.1 (2026-12-18): Ask Coop reads Lazada live; Shopee week from loaded days; staging deploy lock (prod release)
+
+Ships the two Dec 18 entries below (Ask Coop reads Lazada live, like the Sales page; Shopee week shows its loaded days even when the digest has no Shopee) and the staging-only CI lock rename (`vercel-staging-2`).
+
 ## Unreleased — Ask Coop reads Lazada live, like the Sales page (Dec 18)
 
 Owner 2026-12-18: "ask coop cant seem to find the data"; "even asking ask coop to use lazada api he cant even answer". The Sales page read
