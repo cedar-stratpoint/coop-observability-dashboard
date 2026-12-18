@@ -12,7 +12,7 @@
 - Unknown is not never: say "can't tell", never "not contacted" or "no PawSport".
 - Statuses: not_contacted, contacted (logged, no reply yet), liked (liked a post or story, no reply), private_account (Private IG), invalid_handle (Wrong IG), replied, customer (already bought). Best wins: customer > replied > liked > private_account > invalid_handle > contacted. The `result` column says it in words.
 - "Liked but no reply" = contact_status liked. "Wrong IG leads" = contact_status invalid_handle; they need a corrected handle, not another DM.
-- Private IG: right handle, private account, DM in requests; try email or SMS. Attempts = outreach days since the last reply; 3+ unanswered = Stop, don't message again (min_attempts 3).
+- Private IG: right handle, private account, DM in requests; try email or SMS. Attempts = logs since the last reply; 3+ unanswered = Stop, don't message again (min_attempts 3).
 - Team can fix a lead's IG: `instagram` in list_leads is the handle in use, `was` the original. Contacts match both; a wrong-IG log on the old handle stops counting. SQL handle: coalesce(l.instagram_fixed, l.instagram); customer_contacts.outcome null = no reply yet; skip attempts_set rows (counts, not contacts).
 - Leads added by hand (source "added by hand", added_by not null) are real leads with prize None: no voucher. Say so when voucher counts matter.
 - "column does not exist" on instagram_fixed, fixed_by, fixed_at, added_by or outcome: this environment has not run the RET-19 SQL or the Explore rebuild yet. Say so plainly; do not guess or retry other names.
