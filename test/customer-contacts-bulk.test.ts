@@ -237,3 +237,14 @@ describe('Mark wrong IG (one-click)', () => {
     expect(r).toEqual({ok: false, error: expect.stringMatching(/not set up yet.*customer_contacts_outcome\.sql.*Nothing was saved\./)});
   });
 });
+
+// RET-24: bulk "Mark customer" needs no handle: a mobile-only or email-only person is logged, nobody is skipped.
+describe('Mark customer (bulk)', () => {
+  it('logs every person with any key on channel other, none skipped for a missing handle', async () => {
+    const d = deps();
+    const r = await logContactsWith(d, [person('luna', 'l@x.co'), person(null, null, '09171234567'), person(null, 'm@x.co')], {channel: 'other', outcome: 'customer'}, false, NOW);
+    expect(r).toMatchObject({ok: true, logged: 3, skipped: 0, noInstagram: 0});
+    expect(d.calls[0]).toHaveLength(3);
+    expect(d.calls[0].every((row: NewContactRow) => row.channel === 'other' && row.outcome === 'customer' && !('replied' in row))).toBe(true);
+  });
+});

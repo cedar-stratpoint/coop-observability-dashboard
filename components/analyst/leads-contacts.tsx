@@ -5,7 +5,7 @@
 // mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
 import {useEffect, useMemo, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, TriangleAlert} from 'lucide-react';
+import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, ordinal, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
@@ -93,13 +93,14 @@ export const hasContactKey = (l: SpinLead): boolean => hasLoggableKey(l);
 const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
+  customer: OUTCOME_UI.customer.chip,
   replied: OUTCOME_UI.replied.chip,
   liked: OUTCOME_UI.liked.chip,
   private_account: OUTCOME_UI.private_account.chip,
   invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, customer: OUTCOME_UI.customer.icon, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -224,7 +225,7 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
 }
 
 /** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog, onWrong, onPrivate, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; onPrivate?: () => void; wrongBusy?: boolean}) {
+function Actions({lead, onLog, onWrong, onPrivate, onCustomer, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; onPrivate?: () => void; onCustomer?: () => void; wrongBusy?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const who = leadName(lead);
@@ -263,6 +264,21 @@ function Actions({lead, onLog, onWrong, onPrivate, wrongBusy = false}: {lead: Sp
           Private
         </button>
       )}
+      {onCustomer && (
+        <button
+          type="button"
+          onClick={onCustomer}
+          disabled={wrongBusy}
+          aria-label={`Mark ${who} as customer (already bought)`}
+          className={cn(
+            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
+            OUTCOME_UI.customer.chip,
+          )}
+        >
+          <ShoppingBag className="size-3" aria-hidden />
+          Customer
+        </button>
+      )}
       {ig && (
         <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${handle} on Instagram`} title="Open on Instagram">
           <AtSign className="size-3.5" aria-hidden />
@@ -294,7 +310,7 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: `${ATTEMPT_LIMIT}+ attempts, no reply`};
+const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', customer: 'Customer', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: `${ATTEMPT_LIMIT}+ attempts, no reply`};
 
 /** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
 function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number; crit?: boolean}) {
@@ -439,12 +455,14 @@ export function LeadsContacts({
   // Private IG outranks Wrong IG in the status, so a Wrong IG log on a private lead would change nothing visible: hide it there.
   const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'private_account';
   const wrongTargets = chosen.filter((l) => statusOf(l).state !== 'private_account');
-  function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account'>, clearAfter = false) {
+  // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
+  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
+  function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account' | 'customer'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
         const p = leadPerson(l);
         return {email: p.email, instagram: p.instagram, mobile: p.mobile};
-      }), {channel: 'instagram', outcome}, legacy);
+      }), {channel: outcome === 'customer' ? 'other' : 'instagram', outcome}, legacy);
       if (!res.ok) return push({kind: 'error', text: res.error});
       if (clearAfter) clear();
       bulkLoggedToast(res, push, () => router.refresh());
@@ -497,6 +515,7 @@ export function LeadsContacts({
   const notYetOn = status === 'not_contacted';
   const wrongOn = status === 'invalid_handle';
   const privateOn = status === 'private_account';
+  const customerOn = status === 'customer';
   const stopOn = status === 'stop';
 
   return (
@@ -515,6 +534,7 @@ export function LeadsContacts({
           <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
           <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
           <StatusToggle on={privateOn} onToggle={() => reset(setStatus)(privateOn ? 'all' : 'private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
+          <StatusToggle on={customerOn} onToggle={() => reset(setStatus)(customerOn ? 'all' : 'customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
           <StatusToggle on={stopOn} onToggle={() => reset(setStatus)(stopOn ? 'all' : 'stop')} icon={OctagonX} label={STATUS_LABEL.stop} count={counts.stop} crit />
         </div>
       </div>
@@ -561,7 +581,7 @@ export function LeadsContacts({
           label="Status"
           value={status}
           onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'private_account', 'stop', 'unknown'] as const).map((s): [string, string] => [
+          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'customer', 'invalid_handle', 'private_account', 'stop', 'unknown'] as const).map((s): [string, string] => [
             s,
             `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
           ])}
@@ -701,7 +721,7 @@ export function LeadsContacts({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
+                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
                     <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
@@ -765,7 +785,7 @@ export function LeadsContacts({
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
+                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
                 {leadHandle(l) && l.leadId && (
                   <button
                     type="button"
@@ -816,6 +836,10 @@ export function LeadsContacts({
               <button type="button" onClick={() => markOutcome(chosen, 'private_account', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
                 <Lock className="size-3.5" aria-hidden />
                 Mark private IG
+              </button>
+              <button type="button" onClick={() => markOutcome(chosen, 'customer', true)} disabled={marking || chosen.length > BULK_MAX} className={BULK_BAR_BTN}>
+                <ShoppingBag className="size-3.5" aria-hidden />
+                Mark customer
               </button>
             </>
           )}

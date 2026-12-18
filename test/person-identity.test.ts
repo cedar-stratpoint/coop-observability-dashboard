@@ -246,6 +246,29 @@ describe('attempts (RET-22)', () => {
   });
 });
 
+// RET-24: Customer (already bought) is the best result; attempts mean nothing for it and it never stops.
+describe('Customer (RET-24)', () => {
+  const M = P({email: 'mia@example.com'});
+  const at = (contactedAt: string, o: Partial<CustomerContact> = {}) => C({email: 'mia@example.com', contactedAt, ...o});
+  it('replied then customer: customer, attempts null, no stop, the reply time kept', () => {
+    const s = contactStatus(M, [at('2026-12-09T02:00:00Z', {outcome: 'replied', replied: true}), at('2026-12-10T02:00:00Z', {outcome: 'customer'})], []);
+    expect(s).toMatchObject({state: 'customer', attempts: null, stop: false, lastReplyAt: '2026-12-09T02:00:00Z'});
+  });
+  it('customer then a later reply: still customer', () => {
+    expect(contactStatus(M, [at('2026-12-08T02:00:00Z', {outcome: 'customer'}), at('2026-12-09T02:00:00Z', {outcome: 'replied', replied: true})], []).state).toBe('customer');
+  });
+  it('3 no-reply days then customer: no stop, attempts null', () => {
+    const log = [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z'), at('2026-12-04T02:00:00Z', {outcome: 'customer'})];
+    expect(contactStatus(M, log, [])).toMatchObject({state: 'customer', attempts: null, stop: false});
+  });
+  it('customer beats Wrong IG', () => {
+    expect(contactStatus(M, [at('2026-12-01T02:00:00Z', {outcome: 'invalid_handle'}), at('2026-12-02T02:00:00Z', {outcome: 'customer'})], []).state).toBe('customer');
+  });
+  it('a mobile-only person with a mobile-only customer log reads customer', () => {
+    expect(contactStatus(P({mobile: '0917 148 8749'}), [C({mobile: '9171488749', channel: 'other', outcome: 'customer'})], []).state).toBe('customer');
+  });
+});
+
 describe('ordinal', () => {
   it('reads 1st 2nd 3rd 4th 11th 12th 13th 21st', () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st']);

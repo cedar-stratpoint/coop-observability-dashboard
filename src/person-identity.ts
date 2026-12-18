@@ -87,10 +87,11 @@ export function isStaleContact(p: Person, c: CustomerContact): boolean {
   return c.outcome === 'invalid_handle' && old.includes(igHandle(c.instagram) ?? '');
 }
 
-export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
+export type ContactState = 'not_contacted' | 'contacted' | 'customer' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
 /**
- * `attempts` (RET-22) = Manila days with a no-reply or liked contact after the Manila day of the latest reply; null when unknown.
- * `stop` = attempts reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG. Nothing is ever blocked by it.
+ * `attempts` (RET-22) = Manila days with a no-reply or liked contact after the Manila day of the latest reply; null when unknown
+ * or Customer (RET-24: they already bought, so attempts mean nothing).
+ * `stop` = attempts reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG / Customer. Nothing is ever blocked by it.
  */
 export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null; attempts: number | null; stop: boolean; lastReplyAt: string | null};
 
@@ -122,9 +123,9 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
     if (!last || Date.parse(c.contactedAt) > Date.parse(last.contactedAt)) last = c;
     if (outcomeOf(c) === 'replied' && (!reply || Date.parse(c.contactedAt) > Date.parse(reply.contactedAt))) reply = c;
   }
-  // Precedence over several logs (RET-19 D2, RET-21): replied > liked > private_account > invalid_handle > contacted.
+  // Precedence over several logs (RET-19 D2, RET-21, RET-24): customer > replied > liked > private_account > invalid_handle > contacted.
   const has = (o: string) => mine.some((c) => outcomeOf(c) === o);
-  const state: ContactState = has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
+  const state: ContactState = has('customer') ? 'customer' : has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
   // Attempts (RET-22): one per Manila day with a no-reply / liked contact, strictly after the reply's Manila day.
   const replyDay = reply ? manilaDayKey(reply.contactedAt) : '';
   const days = new Set<string>();
@@ -134,7 +135,7 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
     const day = manilaDayKey(c.contactedAt);
     if (day > replyDay) days.add(day);
   }
-  const attempts = days.size;
-  const stop = attempts >= ATTEMPT_LIMIT && state !== 'invalid_handle' && state !== 'private_account';
+  const attempts = state === 'customer' ? null : days.size;
+  const stop = attempts !== null && attempts >= ATTEMPT_LIMIT && state !== 'invalid_handle' && state !== 'private_account';
   return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null, attempts, stop, lastReplyAt: reply?.contactedAt ?? null};
 }
