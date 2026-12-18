@@ -113,6 +113,15 @@ describe('S5.0 deleteContact: only the person who logged it', () => {
     const r = await deleteContactWith(fakeDeps({missing: true}).deps, ID);
     expect(!r.ok && r.error).toMatch(/not set up/i);
   });
+  it('RET-23: undoing an attempts edit speaks of the attempts edit, not a contact', async () => {
+    const failing: ContactLogDeps = {...fakeDeps().deps, deleteOwn: async () => ({error: {code: '500', message: 'boom'}, deleted: 0})};
+    const r = await deleteContactWith(failing, ID, 'attempts');
+    expect(!r.ok && r.error).toBe('Undoing the attempts edit failed; try again.');
+    const other = await deleteContactWith(fakeDeps({owner: 'ben@zoomy.ph'}).deps, ID, 'attempts');
+    expect(!other.ok && other.error).toMatch(/only undo an attempts edit you made/i);
+    const bad = await deleteContactWith(fakeDeps().deps, 'nope', 'attempts');
+    expect(!bad.ok && bad.error).toMatch(/attempts edit could not be found/i);
+  });
 });
 
 describe('S5.0 the read: a missing table is null ("unavailable"), never an empty list', () => {

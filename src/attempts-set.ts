@@ -2,7 +2,7 @@
  * RET-23 (plan knowledge/tasks/2026-12-18-ret23-27-implementation-plan.md, Task 2, P1, P2): the team sets a lead's attempts by
  * hand. A set is one customer_contacts row with `attempts_set` (supabase/customer_contacts_attempts_set.sql): channel other, no
  * note, no result. It is a base count from that moment on, never a contact (contactStatus in src/person-identity.ts). Pure;
- * src/customer-contacts-actions.ts wires the session, the status read and the insert. Undo = deleteContact(id).
+ * src/customer-contacts-actions.ts wires the session, the status read and the insert. Undo = undoAttempts(id).
  */
 import {loggableKeys, NOT_SET_UP as LOG_NOT_SET_UP, SIGN_IN, type ContactKeys, type NewContactRow} from './customer-contacts';
 import type {ContactState, ContactStatus, Person} from './person-identity';
@@ -23,6 +23,9 @@ const NOT_COUNTED_FOR: Partial<Record<ContactState, string>> = {customer: 'Custo
 export function readAttemptsInput(n: unknown): number | {error: string} {
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= ATTEMPTS_SET_MAX ? n : {error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`};
 }
+
+/** The editor's typed text, read through readAttemptsInput; an empty box is refused (Number('') would be 0). */
+export const readAttemptsText = (text: string): number | {error: string} => readAttemptsInput(text.trim() === '' ? null : Number(text));
 
 /** The row a set writes: only the keys given (already loggableKeys), no outcome and no contacted_at (the database stamps now()). */
 export function attemptsSetRow(k: ContactKeys, n: number, by: string): NewContactRow & {attempts_set: number} {

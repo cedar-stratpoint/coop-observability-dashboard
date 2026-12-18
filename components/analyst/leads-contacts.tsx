@@ -23,13 +23,13 @@ import {
   stopBannerText,
   type SpinLead,
 } from '@/src/spin-leads-types';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shownFrom, writeHidden} from '@/src/lead-status-filter';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
-import {deleteContact, logContacts, setAttempts} from '@/src/customer-contacts-actions';
-import {ATTEMPTS_SET_MAX, canSetAttempts} from '@/src/attempts-set';
+import {logContacts, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
+import {ATTEMPTS_SET_MAX, canSetAttempts, readAttemptsText} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
 import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
@@ -181,16 +181,16 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
     setEditing(false);
   }
   const current = status.attempts ?? 0;
-  const n = Number(value);
-  const valid = value.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= ATTEMPTS_SET_MAX;
+  const read = readAttemptsText(value);
+  const valid = typeof read === 'number';
   function open() {
     setValue(String(current));
     setEditing(true);
   }
   function save() {
-    if (!valid || saving) return;
+    if (typeof read !== 'number' || saving) return;
     startSaving(async () => {
-      if (await onSave(n)) close();
+      if (await onSave(read)) close();
     });
   }
   if (!editing) {
@@ -448,7 +448,7 @@ export function LeadsContacts({
   const [collectedFrom, setCollectedFrom] = useState('all');
   const [collectedTo, setCollectedTo] = useState('all');
   // RET-26 (P5): the ticked statuses. `saved` = the ticks remembered on this browser; a shortcut sets a temporary `shown`, and
-  // turning it off returns to `saved`. Stop is a separate flag (P4), ANDed with the ticks.
+  // turning it off returns to `saved`. Stop is a separate flag (P4), ANDed with the ticks; turning it on shows every status.
   const [shown, setShown] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
   const [saved, setSaved] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
   const [stopOnly, setStopOnly] = useState(false);
@@ -558,6 +558,7 @@ export function LeadsContacts({
   // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
   const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle'));
   const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account'));
+  const customerTargets = chosen.filter((l) => statusOf(l).state !== 'customer');
   // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
   const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
   // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
@@ -575,7 +576,7 @@ export function LeadsContacts({
       action: {
         label: 'Undo',
         onClick: () => {
-          void deleteContact(id).then((r) => {
+          void undoAttempts(id).then((r) => {
             push(r.ok ? {kind: 'ok', text: `Attempts for ${leadName(l)} restored`} : {kind: 'error', text: r.error});
             if (r.ok) router.refresh();
           });
@@ -653,11 +654,12 @@ export function LeadsContacts({
       /* blocked storage: the ticks hold until reload */
     }
   };
-  const shortcut = (s: ContactState) => {
-    const on = isOnly(shown, s) && !stopOnly;
-    reset(setShown)(on ? saved : new Set([s]));
-    setStopOnly(false);
+  // A shortcut or Stop sets a temporary view (not saved); see shortcutView / stopView.
+  const view = (v: StatusView) => {
+    reset(setShown)(v.shown);
+    setStopOnly(v.stopOnly);
   };
+  const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly));
   const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly;
   const hidden = hiddenText(shown);
 
@@ -678,7 +680,7 @@ export function LeadsContacts({
           <StatusToggle on={onOf('invalid_handle')} onToggle={() => shortcut('invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
           <StatusToggle on={onOf('private_account')} onToggle={() => shortcut('private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
           <StatusToggle on={onOf('customer')} onToggle={() => shortcut('customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
-          <StatusToggle on={stopOnly} onToggle={() => reset(setStopOnly)(!stopOnly)} icon={OctagonX} label={STOP_LABEL} count={counts.stop} crit />
+          <StatusToggle on={stopOnly} onToggle={() => view(stopView(!stopOnly, saved))} icon={OctagonX} label={STOP_LABEL} count={counts.stop} crit />
         </div>
       </div>
 
@@ -792,7 +794,7 @@ export function LeadsContacts({
           {!stopOnly && (
             <button
               type="button"
-              onClick={() => reset(setStopOnly)(true)}
+              onClick={() => view(stopView(true, saved))}
               className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[color-mix(in_oklab,var(--status-crit)_35%,transparent)] bg-card px-3 text-xs font-semibold text-[var(--status-crit)] transition-[background-color,transform] duration-150 hover:bg-[color-mix(in_oklab,var(--status-crit)_10%,var(--card))] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
             >
               Show them
@@ -805,7 +807,7 @@ export function LeadsContacts({
       <div className="hidden overflow-x-auto rounded-xl border md:block">
         {/* w-max: columns size to their content, so a nowrap cell never spills into the next one; the card scrolls instead of the
             page. Actions sit right after the name (owner 2026-11-25 on the Website CRM: Log next to the name), so nothing is pinned
-            over another column and Log is in reach without scrolling. Bought at booth, the widest and least used, goes last. */}
+            over another column and the status chip is in reach without scrolling. Bought at booth, the widest and least used, goes last. */}
         <table className="w-max min-w-full text-xs">
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
@@ -984,7 +986,7 @@ export function LeadsContacts({
                 <Lock className="size-3.5" aria-hidden />
                 Mark private IG
               </button>
-              <button type="button" onClick={() => markOutcome(chosen, 'customer', true)} disabled={marking || chosen.length > BULK_MAX} className={BULK_BAR_BTN}>
+              <button type="button" onClick={() => markOutcome(customerTargets, 'customer', true)} disabled={marking || customerTargets.length === 0 || customerTargets.length > BULK_MAX} className={BULK_BAR_BTN}>
                 <ShoppingBag className="size-3.5" aria-hidden />
                 Mark customer
               </button>
