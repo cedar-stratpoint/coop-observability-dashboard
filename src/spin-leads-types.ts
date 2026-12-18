@@ -169,10 +169,6 @@ export function attemptsCell(s: ContactStatus): AttemptsCell {
   return {kind: 'count', count: sinceReply ? label.slice(0, -' since reply'.length) : label, sinceReply, stop: s.stop};
 }
 
-/** RET-22: the Stop banner's first sentence: "1 lead reached 3 attempts with no reply." / "4 leads reached ...". */
-export const stopBannerText = (n: number): string =>
-  `${n.toLocaleString()} ${n === 1 ? 'lead' : 'leads'} reached ${ATTEMPT_LIMIT} attempts with no reply.`;
-
 /**
  * RET-22: the Log dialog's attempts line for one person: "Attempts so far" or "Attempts since their reply on Dec 9", with the
  * number and whether it is Stop. Null when attempts mean nothing (unknown, Wrong IG, Private IG, Customer).
