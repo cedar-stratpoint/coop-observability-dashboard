@@ -1,17 +1,19 @@
 'use client';
 
-// RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
-// status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
-// mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
-import {useEffect, useMemo, useState, useTransition} from 'react';
+// RET-17 Task 4 / RET-25: the Event leads list, status first. The status chip (= last contacted) is the way into the Log dialog for
+// every lead with an email, Instagram or mobile; there is no separate Log button. Nothing is sent from Coop: Instagram opens
+// instagram.com, email is a mailto link, mobile is copied. A lead with none of the three has a plain chip and reads "Unknown", never "Not contacted".
+import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, TriangleAlert} from 'lucide-react';
+import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Mail, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, ordinal, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
   attemptsCell,
   contactStatusLabel,
   countStates,
+  igMarkShown,
+  igMarkTarget,
   inDayRange,
   leadHandle,
   leadPerson,
@@ -19,23 +21,25 @@ import {
   matchesLeadSearch,
   prizeTally,
   stopBannerText,
-  withState,
   type SpinLead,
-  type StatusFilter,
 } from '@/src/spin-leads-types';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
-import {logContacts} from '@/src/customer-contacts-actions';
+import {logContacts, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
+import {ATTEMPTS_SET_MAX, canSetAttempts, readAttemptsText} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
 import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
+import {StatusChecklist} from './status-checklist';
 import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {clickIntent, rowSelectHandlers} from '../../src/range-select';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
 import {FixHandleDialog} from './fix-handle-dialog';
@@ -93,13 +97,14 @@ export const hasContactKey = (l: SpinLead): boolean => hasLoggableKey(l);
 const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
+  customer: OUTCOME_UI.customer.chip,
   replied: OUTCOME_UI.replied.chip,
   liked: OUTCOME_UI.liked.chip,
   private_account: OUTCOME_UI.private_account.chip,
   invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, customer: OUTCOME_UI.customer.icon, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -126,28 +131,11 @@ export function StatusChip({status, onLog, name}: {status: ContactStatus; onLog?
       onClick={onLog}
       title="Log a contact, on the day it happened"
       aria-label={`${text}. Log a contact${name ? ` with ${name}` : ''}`}
-      className={cn(cls, 'transition-[transform,box-shadow] duration-150 hover:ring-2 hover:ring-ring/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none')}
+      className={cn(cls, 'transition-[transform,box-shadow] duration-150 cursor-pointer hover:brightness-95 hover:ring-2 hover:ring-ring/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none')}
     >
       <Icon className="size-3" aria-hidden />
       {text}
-    </button>
-  );
-}
-
-/** The Website CRM's Log contact button, so both pages read the same. */
-export function LogButton({onClick, name, compact = false}: {onClick: () => void; name: string; compact?: boolean}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Log a contact with ${name}`}
-      className={cn(
-        'inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-primary/40 bg-primary/5 font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] motion-reduce:transition-none',
-        compact ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs',
-      )}
-    >
-      <MessageSquarePlus className="size-3.5" aria-hidden />
-      Log
+      <ChevronDown className="size-3 opacity-60" data-chip-chevron aria-hidden />
     </button>
   );
 }
@@ -167,6 +155,106 @@ function AttemptsText({status, compact = false}: {status: ContactStatus; compact
         {c.sinceReply && <span className="font-normal text-muted-foreground"> since reply</span>}
       </span>
       {c.stop && <span className={STOP_CHIP}>Stop</span>}
+    </span>
+  );
+}
+
+/**
+ * RET-23: the Attempts cell as an editor. The count reads the same; a click (or Enter on it) opens a number field with Save and
+ * Cancel. Enter saves, Esc or leaving the field cancels. On an error the editor stays open (the toast says why). No motion on
+ * open: it is keyboard reachable and used often.
+ */
+function AttemptsEditor({status, name, compact = false, onSave}: {status: ContactStatus; name: string; compact?: boolean; onSave: (n: number) => Promise<boolean>}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [saving, startSaving] = useTransition();
+  // Back to the cell after Save / Cancel / Esc, so a keyboard user is not dropped at the top of the page (not after a click
+  // elsewhere: that click keeps its focus).
+  const cell = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!editing && refocus.current) cell.current?.focus();
+    refocus.current = false;
+  }, [editing]);
+  function close() {
+    refocus.current = true;
+    setEditing(false);
+  }
+  const current = status.attempts ?? 0;
+  const read = readAttemptsText(value);
+  const valid = typeof read === 'number';
+  function open() {
+    setValue(String(current));
+    setEditing(true);
+  }
+  function save() {
+    if (typeof read !== 'number' || saving) return;
+    startSaving(async () => {
+      if (await onSave(read)) close();
+    });
+  }
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        ref={cell}
+        onClick={open}
+        aria-label={`Edit attempts for ${name}`}
+        className="group inline-flex min-h-6 items-center gap-1 rounded-md text-left transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none"
+      >
+        <AttemptsText status={status} compact={compact} />
+        <Pencil className={cn('size-3 shrink-0 text-muted-foreground transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none', compact ? 'opacity-60' : 'opacity-0')} aria-hidden />
+      </button>
+    );
+  }
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1', compact && 'justify-end')}
+      onBlur={(e) => {
+        if (!saving && !e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false);
+      }}
+    >
+      <input
+        type="number"
+        min={0}
+        max={ATTEMPTS_SET_MAX}
+        step={1}
+        inputMode="numeric"
+        autoFocus
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            save();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            close();
+          }
+        }}
+        aria-label={`Attempts for ${name}, 0 to ${ATTEMPTS_SET_MAX}`}
+        aria-invalid={!valid}
+        className="h-7 w-14 rounded-md border border-input bg-background px-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-[invalid=true]:border-destructive"
+      />
+      <button
+        type="button"
+        // Keeps focus in the field (Safari does not focus a clicked button, so the blur would cancel first).
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={save}
+        disabled={!valid || saving}
+        className="inline-flex h-7 items-center rounded-md border border-primary/40 bg-primary/5 px-2 text-[11px] font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] disabled:opacity-50 motion-reduce:transition-none"
+      >
+        Save
+      </button>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={close}
+        disabled={saving}
+        className="inline-flex h-7 items-center rounded-md px-1.5 text-[11px] text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground active:scale-[0.97] motion-reduce:transition-none"
+      >
+        Cancel
+      </button>
     </span>
   );
 }
@@ -223,15 +311,13 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
   );
 }
 
-/** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog, onWrong, onPrivate, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; onPrivate?: () => void; wrongBusy?: boolean}) {
+/** Wrong IG · Private · Customer · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
+export function LeadActions({lead, onWrong, onPrivate, onCustomer, wrongBusy = false}: {lead: SpinLead; onWrong?: () => void; onPrivate?: () => void; onCustomer?: () => void; wrongBusy?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const who = leadName(lead);
   return (
     <span className="inline-flex items-center gap-1">
-      {/* Log first, so it lines up row to row whatever else the lead gave. */}
-      {hasContactKey(lead) && <LogButton onClick={onLog} name={who} compact />}
       {onWrong && (
         <button
           type="button"
@@ -261,6 +347,21 @@ function Actions({lead, onLog, onWrong, onPrivate, wrongBusy = false}: {lead: Sp
         >
           <Lock className="size-3" aria-hidden />
           Private
+        </button>
+      )}
+      {onCustomer && (
+        <button
+          type="button"
+          onClick={onCustomer}
+          disabled={wrongBusy}
+          aria-label={`Mark ${who} as customer (already bought)`}
+          className={cn(
+            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
+            OUTCOME_UI.customer.chip,
+          )}
+        >
+          <ShoppingBag className="size-3" aria-hidden />
+          Customer
         </button>
       )}
       {ig && (
@@ -294,9 +395,10 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: `${ATTEMPT_LIMIT}+ attempts, no reply`};
+// RET-26 (P4): Stop is a flag across statuses, not a status, so it is its own shortcut and not a Status checkbox.
+const STOP_LABEL = `${ATTEMPT_LIMIT}+ attempts, no reply`;
 
-/** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
+/** A quick filter beside the heading: one click = only that Status, again = back to the saved ticks. The count is the checklist's. */
 function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number; crit?: boolean}) {
   return (
     <button
@@ -345,7 +447,22 @@ export function LeadsContacts({
   const [prize, setPrize] = useState('all');
   const [collectedFrom, setCollectedFrom] = useState('all');
   const [collectedTo, setCollectedTo] = useState('all');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  // RET-26 (P5): the ticked statuses. `saved` = the ticks remembered on this browser; a shortcut sets a temporary `shown`, and
+  // turning it off returns to `saved`. Stop is a separate flag (P4), ANDed with the ticks; turning it on shows every status.
+  const [shown, setShown] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
+  const [saved, setSaved] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
+  const [stopOnly, setStopOnly] = useState(false);
+  useEffect(() => {
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(STATUS_HIDDEN_KEY);
+    } catch {
+      /* blocked storage: show every status */
+    }
+    const next = shownFrom(readHidden(raw));
+    setShown(next);
+    setSaved(next);
+  }, []);
   const [unused, setUnused] = useState(false);
   // RET-19: Source All / Booth / Added by hand; the add dialog; the row to flash after "Open lead".
   const [source, setSource] = useState<'all' | 'booth' | 'hand'>('all');
@@ -415,10 +532,10 @@ export function LeadsContacts({
   );
   const counts = useMemo(() => countStates(psScoped, statuses), [psScoped, statuses]);
   const psCounts = useMemo(
-    () => countPawsportStates(withState(scoped, status, statuses), (l) => leadPawsport(l, passports, pawsportRead)),
-    [scoped, status, statuses, passports, pawsportRead],
+    () => countPawsportStates(byStatuses(scoped, shown, stopOnly, statuses), (l) => leadPawsport(l, passports, pawsportRead)),
+    [scoped, shown, stopOnly, statuses, passports, pawsportRead],
   );
-  const filtered = useMemo(() => withState(psScoped, status, statuses), [psScoped, status, statuses]);
+  const filtered = useMemo(() => byStatuses(psScoped, shown, stopOnly, statuses), [psScoped, shown, stopOnly, statuses]);
   const filtering = filtered.length !== leads.length;
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / size));
@@ -426,7 +543,7 @@ export function LeadsContacts({
   const start = (current - 1) * size;
   const rows = filtered.slice(start, start + size);
 
-  const {selected, clear, toggle, togglePage, allOnPage, pageBox} = useBulkSelection(rows, leadKey);
+  const {selected, clear, toggle, toggleRange, togglePage, allOnPage, pageBox} = useBulkSelection(rows, leadKey);
   // Only leads still shown count, so a stale key can never be logged.
   const chosen = useMemo(() => filtered.filter((l) => selected.has(leadKey(l))), [filtered, selected]);
   const canSelect = logRead;
@@ -435,16 +552,48 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle' && statusOf(l).state !== 'private_account';
-  // Private IG outranks Wrong IG in the status, so a Wrong IG log on a private lead would change nothing visible: hide it there.
-  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'private_account';
-  const wrongTargets = chosen.filter((l) => statusOf(l).state !== 'private_account');
-  function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account'>, clearAfter = false) {
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle');
+  // Private IG outranks Wrong IG and Customer outranks both (RET-24), so a mark that would change nothing visible is hidden (igMarkShown).
+  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account');
+  // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
+  const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle'));
+  const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account'));
+  const customerTargets = chosen.filter((l) => statusOf(l).state !== 'customer');
+  // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
+  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
+  // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
+  const canEditAttempts = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && canSetAttempts(statusOf(l));
+  async function saveAttempts(l: SpinLead, n: number): Promise<boolean> {
+    const res = await setAttempts(leadPerson(l), n);
+    if (!res.ok) {
+      push({kind: 'error', text: res.error});
+      return false;
+    }
+    const id = res.id;
+    push({
+      kind: 'ok',
+      text: `Attempts set to ${n} for ${leadName(l)}`,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void undoAttempts(id).then((r) => {
+            push(r.ok ? {kind: 'ok', text: `Attempts for ${leadName(l)} restored`} : {kind: 'error', text: r.error});
+            if (r.ok) router.refresh();
+          });
+        },
+      },
+    });
+    router.refresh();
+    return true;
+  }
+  const attemptsFor = (l: SpinLead, compact = false) =>
+    canEditAttempts(l) ? <AttemptsEditor status={statusOf(l)} name={leadName(l)} compact={compact} onSave={(n) => saveAttempts(l, n)} /> : <AttemptsText status={statusOf(l)} compact={compact} />;
+  function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account' | 'customer'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
         const p = leadPerson(l);
         return {email: p.email, instagram: p.instagram, mobile: p.mobile};
-      }), {channel: 'instagram', outcome}, legacy);
+      }), {channel: outcome === 'customer' ? 'other' : 'instagram', outcome}, legacy);
       if (!res.ok) return push({kind: 'error', text: res.error});
       if (clearAfter) clear();
       bulkLoggedToast(res, push, () => router.refresh());
@@ -465,7 +614,8 @@ export function LeadsContacts({
     setPrize('all');
     setCollectedFrom('all');
     setCollectedTo('all');
-    setStatus('all');
+    setShown(new Set(STATUS_CHOICES));
+    setStopOnly(false);
     setPsFilter('all');
     setUnused(false);
     setSource('all');
@@ -494,10 +644,24 @@ export function LeadsContacts({
     } else downloadCsv(`event-leads (${filtered.length}).csv`, leadsCsv(filtered, statuses, vouchers, asOf));
   };
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-  const notYetOn = status === 'not_contacted';
-  const wrongOn = status === 'invalid_handle';
-  const privateOn = status === 'private_account';
-  const stopOn = status === 'stop';
+  // RET-26: a checkbox change is remembered on this browser; a shortcut is a temporary view over the saved ticks.
+  const tick = (next: Set<ContactState>) => {
+    reset(setShown)(next);
+    setSaved(next);
+    try {
+      window.localStorage.setItem(STATUS_HIDDEN_KEY, writeHidden(new Set(STATUS_CHOICES.filter((s) => !next.has(s)))));
+    } catch {
+      /* blocked storage: the ticks hold until reload */
+    }
+  };
+  // A shortcut or Stop sets a temporary view (not saved); see shortcutView / stopView.
+  const view = (v: StatusView) => {
+    reset(setShown)(v.shown);
+    setStopOnly(v.stopOnly);
+  };
+  const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly));
+  const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly;
+  const hidden = hiddenText(shown);
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
@@ -512,10 +676,11 @@ export function LeadsContacts({
           {!logRead && <p className="mt-0.5 text-xs text-muted-foreground">The contact log could not be read, so every status shows as Unknown.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
-          <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
-          <StatusToggle on={privateOn} onToggle={() => reset(setStatus)(privateOn ? 'all' : 'private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
-          <StatusToggle on={stopOn} onToggle={() => reset(setStatus)(stopOn ? 'all' : 'stop')} icon={OctagonX} label={STATUS_LABEL.stop} count={counts.stop} crit />
+          <StatusToggle on={onOf('not_contacted')} onToggle={() => shortcut('not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
+          <StatusToggle on={onOf('invalid_handle')} onToggle={() => shortcut('invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
+          <StatusToggle on={onOf('private_account')} onToggle={() => shortcut('private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
+          <StatusToggle on={onOf('customer')} onToggle={() => shortcut('customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
+          <StatusToggle on={stopOnly} onToggle={() => view(stopView(!stopOnly, saved))} icon={OctagonX} label={STOP_LABEL} count={counts.stop} crit />
         </div>
       </div>
 
@@ -557,15 +722,7 @@ export function LeadsContacts({
           options={[['all', 'All'], ['booth', 'Booth'], ['hand', 'Added by hand']]}
         />
         <FilterSelect label="Prize" value={prize} onChange={reset(setPrize)} options={[['all', 'All prizes'], ...prizes.map((p): [string, string] => [p.prize, `${p.prize} (${p.count})`])]} />
-        <FilterSelect
-          label="Status"
-          value={status}
-          onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'invalid_handle', 'private_account', 'stop', 'unknown'] as const).map((s): [string, string] => [
-            s,
-            `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
-          ])}
-        />
+        <StatusChecklist shown={shown} counts={counts} onChange={tick} />
         <FilterSelect
           label="PawSport"
           value={psEffective}
@@ -634,10 +791,10 @@ export function LeadsContacts({
           <p className="min-w-0 leading-snug">
             <span className="font-semibold">{stopBannerText(counts.stop)}</span> Marked Stop so nobody chats them a {ordinal(ATTEMPT_LIMIT + 1)} time.
           </p>
-          {!stopOn && (
+          {!stopOnly && (
             <button
               type="button"
-              onClick={() => reset(setStatus)('stop')}
+              onClick={() => view(stopView(true, saved))}
               className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[color-mix(in_oklab,var(--status-crit)_35%,transparent)] bg-card px-3 text-xs font-semibold text-[var(--status-crit)] transition-[background-color,transform] duration-150 hover:bg-[color-mix(in_oklab,var(--status-crit)_10%,var(--card))] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
             >
               Show them
@@ -650,7 +807,7 @@ export function LeadsContacts({
       <div className="hidden overflow-x-auto rounded-xl border md:block">
         {/* w-max: columns size to their content, so a nowrap cell never spills into the next one; the card scrolls instead of the
             page. Actions sit right after the name (owner 2026-11-25 on the Website CRM: Log next to the name), so nothing is pinned
-            over another column and Log is in reach without scrolling. Bought at booth, the widest and least used, goes last. */}
+            over another column and the status chip is in reach without scrolling. Bought at booth, the widest and least used, goes last. */}
         <table className="w-max min-w-full text-xs">
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
@@ -681,17 +838,21 @@ export function LeadsContacts({
             {rows.map((l) => {
               const w = websiteText(vouchers[leadKey(l)]);
               return (
-                <tr key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
+                <tr
+                  key={leadKey(l)}
+                  data-lead-key={leadKey(l)}
+                  {...(canSelect ? rowSelectHandlers<React.MouseEvent<HTMLElement>>(() => toggleRange(l), () => toggle(l)) : {})}
+                  className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
                   {canSelect && (
                     <td className="px-3 py-2">
-                      <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
+                      <input type="checkbox" checked={selected.has(leadKey(l))} onClick={(e) => (clickIntent(e, 'box') === 'range' ? toggleRange(l) : toggle(l))} onChange={() => {}} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
                     </td>
                   )}
                   <td className="px-3 py-2">
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                   </td>
                   <td className="px-3 py-2">
-                    <AttemptsText status={statusOf(l)} />
+                    {attemptsFor(l)}
                   </td>
                   <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
                     <span className="flex min-w-0 items-center">
@@ -701,7 +862,7 @@ export function LeadsContacts({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
+                    <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
                     <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
@@ -757,7 +918,7 @@ export function LeadsContacts({
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-[11px]">
                   <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
-                  <AttemptsText status={statusOf(l)} compact />
+                  {attemptsFor(l, true)}
                 </div>
               </div>
               <div className="text-xs text-muted-foreground">
@@ -765,7 +926,7 @@ export function LeadsContacts({
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} wrongBusy={marking} />
+                <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
                 {leadHandle(l) && l.leadId && (
                   <button
                     type="button"
@@ -784,6 +945,14 @@ export function LeadsContacts({
         {rows.length === 0 && <li className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</li>}
       </ul>
 
+      {hidden && (
+        <p className="px-1 text-xs text-muted-foreground">
+          {hidden} ·{' '}
+          <button type="button" onClick={() => tick(new Set(STATUS_CHOICES))} className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none">
+            Show all
+          </button>
+        </p>
+      )}
       {filtered.length > 0 && (
         <PagerBar
           page={current}
@@ -813,9 +982,13 @@ export function LeadsContacts({
                 <TriangleAlert className="size-3.5" aria-hidden />
                 Mark wrong IG
               </button>
-              <button type="button" onClick={() => markOutcome(chosen, 'private_account', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+              <button type="button" onClick={() => markOutcome(privateTargets, 'private_account', true)} disabled={marking || privateTargets.length > BULK_MAX || !privateTargets.some((l) => igOf(l))} className={BULK_BAR_BTN}>
                 <Lock className="size-3.5" aria-hidden />
                 Mark private IG
+              </button>
+              <button type="button" onClick={() => markOutcome(customerTargets, 'customer', true)} disabled={marking || customerTargets.length === 0 || customerTargets.length > BULK_MAX} className={BULK_BAR_BTN}>
+                <ShoppingBag className="size-3.5" aria-hidden />
+                Mark customer
               </button>
             </>
           )}
@@ -844,7 +1017,7 @@ export function LeadsContacts({
       )}
       <ToastStack toasts={toasts} dismiss={dismiss} />
       <p className="text-xs text-muted-foreground">
-        Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and Log records a contact you already made.
+        Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and clicking a status logs a contact you already made.
         Public codes like GRAND300 have no recipient list: Coop can only show who used them (Website CRM &rarr; Used code (any order)).
       </p>
     </section>
