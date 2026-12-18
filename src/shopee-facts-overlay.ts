@@ -24,8 +24,9 @@ export type ShopeeOverlay = {row: DigestArchiveRow; published: number | null; fa
 export function overlayShopeeFacts(row: DigestArchiveRow, daily: readonly DailySalesRow[]): ShopeeOverlay {
   const published = row.digest.comparison?.shopee?.revenue ?? null;
   const untouched = {row, published, facts: null};
-  const base = row.digest.comparison?.shopee;
-  if (!base) return untouched;
+  // A comparison with no Shopee = a digest made before Shopee's Sync (e.g. a numbers-only row): the facts still stand, ads unknown.
+  if (!row.digest.comparison) return untouched;
+  const base = row.digest.comparison.shopee ?? {revenue: null, orders: null, aov: null, units: null, adSpend: null, roas: null};
   const {min, max} = periodDays(row.window_from, row.window_to);
   const byDay = new Map(daily.filter((r) => r.channel === 'shopee').map((r) => [r.day, r]));
   const days = eachDay(min, max);

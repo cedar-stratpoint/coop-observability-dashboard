@@ -29,4 +29,13 @@ describe('overlayShopeeFacts', () => {
     const bare = {...row, digest: {}} as unknown as DigestArchiveRow;
     expect(overlayShopeeFacts(bare, all).row).toBe(bare);
   });
+  it('builds Shopee from the facts when the digest comparison has no Shopee (a numbers-only digest made before Sync), ads unknown', () => {
+    const noShopee = {...row, digest: {comparison: {website: {revenue: 9, orders: 1, aov: 9, units: 1, adSpend: null, roas: null}}}} as unknown as DigestArchiveRow;
+    const o = overlayShopeeFacts(noShopee, all);
+    expect(o.row.digest.comparison!.shopee).toEqual({revenue: 150, orders: 6, aov: 25, units: 8, adSpend: null, roas: null});
+    expect(o.row.digest.comparison!.website).toEqual(noShopee.digest.comparison!.website);
+    expect(o.published).toBeNull();
+    expect(o.facts).toBe(150);
+    expect(overlayShopeeFacts(noShopee, all.slice(0, 2)).row).toBe(noShopee);
+  });
 });
