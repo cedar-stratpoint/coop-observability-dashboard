@@ -7,7 +7,7 @@ export const CHAT_EFFORT = 'medium' as const;
 
 // The behavioural contract lines. Explore mode (spec 6.4) swaps exactly two of them; the rest is shared.
 // Where Shopee and Lazada figures come from. One sentence, shared by every variant, so no variant can deny the tool.
-const SHOPEE_LAZADA_SOURCE = 'Shopee and Lazada figures: get_digest (one window) or get_channel_report (any dates); when dates are named, call it, never send the owner to a page.';
+const SHOPEE_LAZADA_SOURCE = 'Shopee and Lazada figures: get_channel_report (any dates, Lazada live) or get_digest; when dates are named, call it, never send the owner to a page.';
 /**
  * BHR-14: where P&L, plan and target figures come from, in the per-turn preamble of every request that sends get_plan_pnl (the tool is sent whenever
  * the tools are; digest-only mode sends neither). Kept out of the cached prompt, which sits at its token budget; the tool description carries the rest.
