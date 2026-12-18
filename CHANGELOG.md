@@ -8,6 +8,20 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Ask Coop reads Lazada live, like the Sales page (Dec 18)
+
+Owner 2026-12-18: "ask coop cant seem to find the data"; "even asking ask coop to use lazada api he cant even answer". The Sales page read
+Lazada live from its API, but `get_channel_report` only had the stored digests and saved per-day rows, which stop at the newest digest.
+
+- **Decision:** Ask Coop uses the same Lazada source as the Sales page. `get_channel_report` reads the live Lazada API for the asked dates up
+  to today (PH), through `app/api/chat/lazada-live-seam.ts` (the Sales page's `getLazadaLive`, cached 10 min); the live day wins over a
+  digest day. Not configured, an expired token or an API failure = no live digest, and the stored data answer as before.
+- **Shopee:** a day not loaded yet (today, or yesterday before a Sync) is said to be not loaded yet with "Sync loads it", never only "the
+  newest digest ends on …". Shopee's My Orders Gross/Net is not added to Ask Coop here: it would switch Ask Coop's Shopee revenue basis
+  to the payout without a decision.
+- Prompt text (`src/chat/context.ts`, `config.ts`, `coverage.ts`, `tool-defs.ts`, `channel-report.ts`) names these sources; the cached
+  Explore prompt stays within its 15,100 budget (snapshot updated for one line).
+
 ## Unreleased — Shopee week shows its loaded days even when the digest has no Shopee (Dec 18)
 
 Owner 2026-12-18: "dec 7-13 weekly on shopee isnt loading". All 7 Shopee days were in `marketplace_daily_sales`, but the Dec 7–13

@@ -33,7 +33,7 @@ describe('prompt truth with the CRM tools on (Review Focus: never call an enable
   it('the live context block, the preamble and describe_data agree', () => {
     expect(buildLiveContextBlock({crm: true})).toMatch(/list_crm_orders/);
     expect(buildLiveContextBlock({crm: true})).not.toMatch(STALE_WEBSITE);
-    expect(buildLiveContextBlock()).toMatch(/Shopee, Lazada and Website figures come from the stored digests/);
+    expect(buildLiveContextBlock()).toMatch(/Website figures come from the stored digests/);
     const p = buildPreamble(data(), NOW, undefined, null, {flags: {crm: true}});
     expect(p).toMatch(/Website orders, customers and abandoned checkouts ARE available live/);
     expect(p).not.toMatch(STALE_WEBSITE);
@@ -94,7 +94,7 @@ describe('three CRM states across every prompt text', () => {
     expect(buildGuardrails({crm: true, website: true, explore: true})).toMatch(/exploratory and website CRM results/);
   });
   it('live context block', () => {
-    expect(buildLiveContextBlock(STATES.none)).toMatch(/Shopee, Lazada and Website figures come from the stored digests/);
+    expect(buildLiveContextBlock(STATES.none)).toMatch(/Website figures come from the stored digests/);
     expect(buildLiveContextBlock(STATES.report)).toMatch(/Website totals[^.]*get_channel_report[^.]*live CRM orders/);
     expect(buildLiveContextBlock(STATES.report)).not.toMatch(/list_crm/);
     expect(buildLiveContextBlock(STATES.tools)).toMatch(/list_crm_orders/);
@@ -199,7 +199,7 @@ describe('Shopee and Lazada source: no variant denies get_channel_report', () =>
     for (const v of VARIANTS) {
       const prompt = buildStaticSystem({tools: true, ...v});
       expect(prompt, JSON.stringify(v)).not.toMatch(DENIES);
-      expect(prompt, JSON.stringify(v)).toMatch(/Shopee and Lazada figures: get_digest \(one window\) or get_channel_report \(any dates\); when dates are named, call it/);
+      expect(prompt, JSON.stringify(v)).toMatch(/Shopee and Lazada figures: get_channel_report \(any dates, Lazada live\) or get_digest; when dates are named, call it/);
     }
   });
   it('the per-turn preamble and describe_data agree in every CRM state', () => {
