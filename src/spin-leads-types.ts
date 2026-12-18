@@ -131,6 +131,15 @@ export function contactStatusLabel(s: ContactStatus): string {
   return s.lastAt && Number.isFinite(Date.parse(s.lastAt)) ? `${word} · ${phDayShort(s.lastAt)}` : word;
 }
 
+/**
+ * RET-21 / RET-24: a Wrong IG or Private IG mark is left out where a better result already shows, since it would change nothing
+ * visible: Customer outranks both, Private IG outranks Wrong IG. `igMarkTarget` = the bulk bar's targets.
+ */
+export const igMarkTarget = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean =>
+  state !== 'customer' && !(mark === 'invalid_handle' && state === 'private_account');
+/** The row's one-click button: also hidden on a lead that already has that result. */
+export const igMarkShown = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean => state !== mark && igMarkTarget(state, mark);
+
 /** Attempts are not counted for Wrong IG, Private IG and Customer (RET-24). */
 const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.state === 'customer';
 
