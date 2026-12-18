@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
 import type {ContactStatus} from '../src/person-identity';
-import {attemptsCell, attemptsLabel, attemptsSoFar, contactStatusLabel, stopBannerText, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
+import {attemptsCell, attemptsLabel, igMarkShown, igMarkTarget, attemptsSoFar, contactStatusLabel, stopBannerText, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
 
 const lead = (o: Partial<SpinLead>): SpinLead => ({
@@ -202,5 +202,26 @@ describe('Customer (RET-24)', () => {
   it('the CSV Replied column reads the reply time, not the state', () => {
     const noReply = leadsCsv([BOUGHT], {[leadKey(BOUGHT)]: {...CUSTOMER, lastReplyAt: null}}, {}, '2026-12-18T03:00:00Z');
     expect(noReply[2][noReply[1].indexOf('Replied')]).toBe('No');
+  });
+});
+
+// RET-24 review: a Wrong IG / Private IG mark changes nothing visible on a lead a better result already outranks, so it is not offered.
+describe('Wrong IG / Private IG marks on Customer leads (RET-24)', () => {
+  it('the row buttons: Wrong IG hidden on Wrong IG, Private IG and Customer; Private hidden on Private IG and Customer', () => {
+    expect((['not_contacted', 'contacted', 'liked', 'replied'] as const).every((s) => igMarkShown(s, 'invalid_handle') && igMarkShown(s, 'private_account'))).toBe(true);
+    expect(igMarkShown('customer', 'invalid_handle')).toBe(false);
+    expect(igMarkShown('customer', 'private_account')).toBe(false);
+    expect(igMarkShown('private_account', 'invalid_handle')).toBe(false);
+    expect(igMarkShown('invalid_handle', 'invalid_handle')).toBe(false);
+    expect(igMarkShown('private_account', 'private_account')).toBe(false);
+    expect(igMarkShown('invalid_handle', 'private_account')).toBe(true);
+  });
+  it('the bulk targets: customers are left out of both marks, Private IG leads out of Wrong IG', () => {
+    expect(igMarkTarget('customer', 'invalid_handle')).toBe(false);
+    expect(igMarkTarget('customer', 'private_account')).toBe(false);
+    expect(igMarkTarget('private_account', 'invalid_handle')).toBe(false);
+    expect(igMarkTarget('private_account', 'private_account')).toBe(true);
+    expect(igMarkTarget('invalid_handle', 'invalid_handle')).toBe(true);
+    expect(igMarkTarget('contacted', 'private_account')).toBe(true);
   });
 });
