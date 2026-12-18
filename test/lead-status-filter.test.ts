@@ -96,6 +96,16 @@ describe('hiddenText', () => {
     expect(hiddenText(without('invalid_handle', 'private_account'))).toBe('Private IG, Wrong IG hidden');
     expect(hiddenText(without('invalid_handle'))).toBe('Wrong IG hidden');
   });
+  it('names up to 3 hidden statuses', () => {
+    expect(hiddenText(without('invalid_handle', 'private_account', 'unknown'))).toBe('Private IG, Wrong IG, Unknown hidden');
+  });
+  it('counts them when more than 3 are hidden and more than one shows', () => {
+    expect(hiddenText(new Set<ContactState>(['not_contacted', 'contacted', 'liked', 'replied']))).toBe('4 statuses hidden');
+    expect(hiddenText(new Set<ContactState>(['not_contacted', 'contacted']))).toBe('6 statuses hidden');
+  });
+  it('says which one status shows when exactly one is ticked', () => {
+    expect(hiddenText(new Set<ContactState>(['invalid_handle']))).toBe('Only Wrong IG shown');
+  });
   it('says when every status is hidden', () => {
     expect(hiddenText(new Set())).toBe('All statuses hidden');
   });
