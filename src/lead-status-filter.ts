@@ -45,10 +45,16 @@ export const shownFrom = (hidden: ReadonlySet<ContactState>): Set<ContactState> 
 /** Exactly that one status ticked: its shortcut reads as on. */
 export const isOnly = (shown: ReadonlySet<ContactState>, s: ContactState): boolean => shown.size === 1 && shown.has(s);
 
-/** "Wrong IG, Private IG hidden", "All statuses hidden", or null when every status shows. */
+/**
+ * The line under the list: "Private IG, Wrong IG hidden" (up to 3 named), "5 statuses hidden", "Only Wrong IG shown" (one
+ * ticked, e.g. a shortcut), "All statuses hidden", or null when every status shows.
+ */
 export function hiddenText(shown: ReadonlySet<ContactState>): string | null {
   const hidden = STATUS_CHOICES.filter((s) => !shown.has(s));
+  const visible = STATUS_CHOICES.filter((s) => shown.has(s));
   if (hidden.length === 0) return null;
-  if (hidden.length === STATUS_CHOICES.length) return 'All statuses hidden';
+  if (visible.length === 0) return 'All statuses hidden';
+  if (visible.length === 1) return `Only ${stateWord(visible[0])} shown`;
+  if (hidden.length > 3) return `${hidden.length} statuses hidden`;
   return `${hidden.map(stateWord).join(', ')} hidden`;
 }
