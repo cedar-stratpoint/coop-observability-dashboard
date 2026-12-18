@@ -4,7 +4,7 @@ import {fmtPh, fmtPhDate} from './crm-compute';
 import {leadKey} from './lead-order-match';
 import {ADDED_BY_HAND, leadHandle} from './lead-handle';
 import type {SpinVoucherInfo} from './spin-voucher';
-import {contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
+import {ATTEMPT_LIMIT, contactStatus, type ContactState, type ContactStatus, type LogRead, type Person} from './person-identity';
 
 /** One spin-the-wheel booth lead, as the event card consumes it. */
 export interface SpinLead {
@@ -77,18 +77,26 @@ export const leadPerson = (l: SpinLead): Person => ({
   instagramAlts: l.instagramFixed && l.instagramFixed !== l.instagram && l.instagram ? [l.instagram] : [],
 });
 
-export type StatusCounts = Record<ContactState, number>;
+/** Leads per status, plus `stop` (RET-22): leads at ATTEMPT_LIMIT attempts with no reply, across statuses. */
+export type StatusCounts = Record<ContactState | 'stop', number>;
 /** How many leads are in each status, from statuses already computed (a lead missing from `statuses` counts as unknown). */
 export function countStates(leads: readonly SpinLead[], statuses: Readonly<Record<string, ContactStatus>>): StatusCounts {
-  const c: StatusCounts = {not_contacted: 0, contacted: 0, replied: 0, liked: 0, invalid_handle: 0, unknown: 0};
-  for (const l of leads) c[statuses[leadKey(l)]?.state ?? 'unknown']++;
+  const c: StatusCounts = {not_contacted: 0, contacted: 0, customer: 0, replied: 0, liked: 0, private_account: 0, invalid_handle: 0, unknown: 0, stop: 0};
+  for (const l of leads) {
+    const s = statuses[leadKey(l)];
+    c[s?.state ?? 'unknown']++;
+    if (s?.stop) c.stop++;
+  }
   return c;
 }
 
-export type StatusFilter = ContactState | 'all';
-/** The leads in one status, from statuses already computed; 'all' keeps every lead. */
+/** A status, 'all', or 'stop' (RET-22: 3+ attempts, no reply). */
+export type StatusFilter = ContactState | 'all' | 'stop';
+/** The leads in one status, from statuses already computed; 'all' keeps every lead, 'stop' the leads whose status has `stop`. */
 export function withState<T extends SpinLead>(leads: readonly T[], status: StatusFilter, statuses: Readonly<Record<string, ContactStatus>>): T[] {
-  return status === 'all' ? [...leads] : leads.filter((l) => (statuses[leadKey(l)]?.state ?? 'unknown') === status);
+  if (status === 'all') return [...leads];
+  if (status === 'stop') return leads.filter((l) => statuses[leadKey(l)]?.stop === true);
+  return leads.filter((l) => (statuses[leadKey(l)]?.state ?? 'unknown') === status);
 }
 
 /** Counts per status straight from the log. */
@@ -103,15 +111,20 @@ export const filterByStatus = (leads: readonly SpinLead[], status: StatusFilter,
 const phDayShort = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
-/** The status word alone: "Not contacted", "Contacted", "Liked", "Replied", "Wrong IG" or "Unknown". */
+/** The status word alone: "Not contacted", "Contacted", "Customer", "Liked", "Replied", "Private IG", "Wrong IG" or "Unknown". */
 const STATE_WORD: Record<ContactStatus['state'], string> = {
   not_contacted: 'Not contacted',
   contacted: 'Contacted',
+  customer: 'Customer',
   liked: 'Liked',
   replied: 'Replied',
+  private_account: 'Private IG',
   invalid_handle: 'Wrong IG',
   unknown: 'Unknown',
 };
+
+/** The status word for one state ("Wrong IG"), for menus and the RET-26 hidden line. */
+export const stateWord = (s: ContactState): string => STATE_WORD[s];
 
 /** The chip text: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". */
 export function contactStatusLabel(s: ContactStatus): string {
@@ -121,22 +134,69 @@ export function contactStatusLabel(s: ContactStatus): string {
   return s.lastAt && Number.isFinite(Date.parse(s.lastAt)) ? `${word} · ${phDayShort(s.lastAt)}` : word;
 }
 
-/** The Event leads CSV: status first (status, last contacted, replied), then the lead, then the website order since the spin. */
+/**
+ * RET-21 / RET-24: a Wrong IG or Private IG mark is left out where a better result already shows, since it would change nothing
+ * visible: Customer outranks both, Private IG outranks Wrong IG. `igMarkTarget` = the bulk bar's targets.
+ */
+export const igMarkTarget = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean =>
+  state !== 'customer' && !(mark === 'invalid_handle' && state === 'private_account');
+/** The row's one-click button: also hidden on a lead that already has that result. */
+export const igMarkShown = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean => state !== mark && igMarkTarget(state, mark);
+
+/** Attempts are not counted for Wrong IG, Private IG and Customer (RET-24). */
+export const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.state === 'customer';
+
+/**
+ * RET-22: "1 attempt", "3 attempts", or "2 attempts since reply" after a reply. Null when attempts mean nothing: unknown,
+ * Wrong IG (fix the handle), Private IG (the DM sits in their requests) and Customer (RET-24: they already bought).
+ */
+export function attemptsLabel(s: ContactStatus): string | null {
+  if (s.attempts === null || s.state === 'unknown' || notCounted(s)) return null;
+  const n = `${s.attempts} ${s.attempts === 1 ? 'attempt' : 'attempts'}`;
+  return s.lastReplyAt ? `${n} since reply` : n;
+}
+
+/**
+ * RET-22: what the Attempts cell shows. `empty` (a muted dash) for Not contacted and Unknown; `not_counted` for Wrong IG,
+ * Private IG and Customer; otherwise the count ("2 attempts", attemptsLabel without " since reply", which the cell mutes) and whether it is Stop.
+ */
+export type AttemptsCell = {kind: 'empty'} | {kind: 'not_counted'} | {kind: 'count'; count: string; sinceReply: boolean; stop: boolean};
+export function attemptsCell(s: ContactStatus): AttemptsCell {
+  if (notCounted(s)) return {kind: 'not_counted'};
+  const label = s.state === 'not_contacted' ? null : attemptsLabel(s);
+  if (label === null) return {kind: 'empty'};
+  const sinceReply = label.endsWith(' since reply');
+  return {kind: 'count', count: sinceReply ? label.slice(0, -' since reply'.length) : label, sinceReply, stop: s.stop};
+}
+
+/**
+ * RET-22: the Log dialog's attempts line for one person: "Attempts so far" or "Attempts since their reply on Dec 9", with the
+ * number and whether it is Stop. Null when attempts mean nothing (unknown, Wrong IG, Private IG, Customer).
+ */
+export function attemptsSoFar(s: ContactStatus): {label: string; n: number; stop: boolean} | null {
+  if (attemptsLabel(s) === null || s.attempts === null) return null;
+  const reply = s.lastReplyAt && Number.isFinite(Date.parse(s.lastReplyAt)) ? s.lastReplyAt : null;
+  return {label: reply ? `Attempts since their reply on ${phDayShort(reply)}` : 'Attempts so far', n: s.attempts, stop: s.stop};
+}
+
+/** The Event leads CSV: status first (status, last contacted, replied, attempts), then the lead, then the website order since the spin. */
 export function leadsCsv(
   leads: readonly SpinLead[],
   statuses: Readonly<Record<string, ContactStatus>>,
   vouchers: Readonly<Record<string, SpinVoucherInfo>>,
   asOf: string,
 ): string[][] {
-  const head = ['Status', 'Last contacted', 'Replied', 'Name', 'Instagram', 'Email', 'Mobile', 'Pet', 'Prize', 'Event', 'Collected (PH)', 'Website order since spin'];
+  const head = ['Status', 'Last contacted', 'Replied', 'Attempts', 'Name', 'Instagram', 'Email', 'Mobile', 'Pet', 'Prize', 'Event', 'Collected (PH)', 'Website order since spin'];
   const body = leads.map((l) => {
-    const s = statuses[leadKey(l)] ?? {state: 'unknown' as const, lastAt: null, lastChannel: null};
+    const s = statuses[leadKey(l)] ?? {state: 'unknown' as const, lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
     const known = s.state !== 'unknown';
     const v = vouchers[leadKey(l)]?.state ?? null;
     return [
       STATE_WORD[s.state],
       !known ? 'Unknown' : s.lastAt ? fmtPhDate(s.lastAt) : 'Never',
-      !known ? 'Unknown' : s.state === 'replied' ? 'Yes' : 'No',
+      // RET-24: "replied" is a fact about a reply, not the status: a Customer who replied first still reads Yes.
+      !known ? 'Unknown' : s.state === 'replied' || s.lastReplyAt ? 'Yes' : 'No',
+      s.attempts === null || notCounted(s) ? '' : String(s.attempts),
       l.name ?? '',
       leadHandle(l) ? `@${leadHandle(l)}` : '',
       l.email ?? '',

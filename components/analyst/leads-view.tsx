@@ -8,7 +8,7 @@ import {FOLLOW_UP_DAYS, addDays, followUpMessage, leadKey, petName, treatPhrase,
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {SegmentedControl} from './segmented-control';
 import {LeadCapture} from './lead-capture';
-import {LeadsContacts, LogButton, StatusChip, hasContactKey} from './leads-contacts';
+import {LeadsContacts, StatusChip, hasContactKey} from './leads-contacts';
 import {ContactLogDialog} from './contact-log-dialog';
 import {leadPerson} from '@/src/spin-leads-types';
 import type {CustomerContact} from '@/src/customer-contacts';
@@ -21,7 +21,7 @@ const VIEWS = [
   {value: 'followups', label: 'Follow-ups'},
 ] as const;
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
 
 /**
  * /customers/leads: the contact list (status first, RET-17), or the day's follow-up messages built from it. One Log dialog
@@ -76,6 +76,7 @@ export function LeadsView({
           history={historyOf(logFor)}
           viewer={viewer}
           legacy={legacy}
+          status={statusOf(logFor)}
           onClose={() => setLogFor(null)}
         />
       )}
@@ -185,7 +186,6 @@ function FollowUpRow({lead, match, stage, statusOf, onLog}: {lead: SpinLead; mat
           {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           {copied ? 'Copied' : 'Copy'}
         </button>
-        {hasContactKey(lead) && <LogButton onClick={() => onLog(lead)} name={lead.name ?? lead.email ?? (lead.instagram ? `@${lead.instagram}` : 'this lead')} compact />}
       </span>
     </li>
   );

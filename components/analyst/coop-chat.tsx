@@ -40,6 +40,11 @@ const SUGGESTIONS = [
   'Not contacted yet',
   'Liked but no reply',
   'Wrong IG leads',
+  // RET-21 / RET-22
+  'Private IG leads',
+  'Leads at 3+ attempts',
+  // RET-24
+  'Leads who already bought',
   'PawSport holders not contacted yet',
 ];
 // Home screen: no period loaded yet, so orient the user instead.

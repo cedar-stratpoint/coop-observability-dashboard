@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {draftLeads} from '../src/chat/contacts/draft';
 import {listEventLeads, readContactsInput, type LeadsSource} from '../src/chat/contacts/leads';
 import {listPeople, findPeople, type PeopleSource} from '../src/chat/contacts/people';
-import {factNotes, PAWSPORT_SLOW, pawsportWithin, personFacts, type PeopleFacts} from '../src/chat/contacts/status';
+import {factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
 import {crmCustomersResult, readCustomersInput, type CrmGet} from '../src/chat/crm/tools';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {EnrichedCustomer} from '../src/crm-compute';
@@ -337,5 +337,145 @@ describe('RET-19 fix wave M1: hand-added leads without an event are not booth le
     const after = listEventLeads(contactsReq({mode: 'list_leads'}) as never, src);
     if (!('model' in before) || !('model' in after)) throw new Error('expected lists');
     expect(after.model.counts.in_event).toBe(before.model.counts.in_event);
+  });
+});
+
+describe('RET-21 / RET-22: Private IG and attempts in Ask Coop', () => {
+  const at = (day: string) => `${day}T02:00:00Z`;
+  const R21: LeadsSource = {
+    events: EVENT_SRC.events,
+    leads: [
+      lead({instagram: 'priv.cat', leadId: 'p1'}),
+      lead({email: 'three@example.com', leadId: 'p2'}),
+      lead({email: 'one@example.com', leadId: 'p3'}),
+      lead({email: 'fresh@example.com', leadId: 'p4'}),
+    ],
+    facts: {
+      ...FACTS,
+      log: {
+        rows: [
+          contact({instagram: 'priv.cat', outcome: 'private_account'}),
+          contact({email: 'three@example.com', contactedAt: at('2026-10-01')}),
+          contact({email: 'three@example.com', contactedAt: at('2026-10-02'), outcome: 'liked'}),
+          contact({email: 'three@example.com', contactedAt: at('2026-10-03')}),
+          contact({email: 'one@example.com', contactedAt: at('2026-10-02')}),
+        ],
+        legacy: false,
+      },
+    },
+  };
+  const list = (input: Record<string, unknown>, src: LeadsSource = R21) => {
+    const r = listEventLeads(contactsReq({mode: 'list_leads', ...input}) as never, src);
+    if (!('table' in r)) throw new Error(JSON.stringify(r));
+    return r;
+  };
+  it('a private log reads private_account, result "Private IG", counted in status_private_account', () => {
+    const r = list({});
+    expect(r.table.rows.find((x) => x.instagram === 'priv.cat')).toMatchObject({contact_status: 'private_account', result: 'Private IG', attempts: null, stop: 'no'});
+    expect(r.model.counts).toMatchObject({status_private_account: 1, status_contacted: 1, status_liked: 1, status_not_contacted: 1});
+    expect(list({contact_status: 'private_account'}).table.rows.map((x) => x.instagram)).toEqual(['priv.cat']);
+    expect(readContactsInput({mode: 'people', contact_status: 'private_account'})).toMatchObject({filter: {contact_status: 'private_account'}});
+  });
+  it('rows carry attempts and stop; min_attempts 3 keeps only people at 3+', () => {
+    const rows = list({}).table.rows;
+    expect(rows.find((x) => x.email === 'three@example.com')).toMatchObject({attempts: 3, stop: 'yes'});
+    expect(rows.find((x) => x.email === 'one@example.com')).toMatchObject({attempts: 1, stop: 'no'});
+    expect(list({}).table.columns.map((c) => c.key)).toEqual(expect.arrayContaining(['attempts', 'stop']));
+    expect(list({min_attempts: 3}).table.rows.map((x) => x.email)).toEqual(['three@example.com']);
+    expect(list({min_attempts: 0}).table.rows).toHaveLength(4);
+  });
+  it('Private IG and Wrong IG leads with 3 no-reply days read attempts null and never pass min_attempts', () => {
+    const days = ['2026-10-01', '2026-10-02', '2026-10-03'];
+    const src: LeadsSource = {
+      ...R21,
+      leads: [lead({instagram: 'priv.three', leadId: 'q1'}), lead({instagram: 'wrong.three', leadId: 'q2'}), lead({email: 'three@example.com', leadId: 'q3'})],
+      facts: {...FACTS, log: {legacy: false, rows: [
+        ...days.map((d) => contact({instagram: 'priv.three', contactedAt: at(d)})), contact({instagram: 'priv.three', outcome: 'private_account', contactedAt: at('2026-10-04')}),
+        ...days.map((d) => contact({instagram: 'wrong.three', contactedAt: at(d)})), contact({instagram: 'wrong.three', outcome: 'invalid_handle', contactedAt: at('2026-10-04')}),
+        ...days.map((d) => contact({email: 'three@example.com', contactedAt: at(d)})),
+      ]}},
+    };
+    const rows = list({}, src).table.rows;
+    expect(rows.find((x) => x.instagram === 'priv.three')).toMatchObject({contact_status: 'private_account', attempts: null, stop: 'no'});
+    expect(rows.find((x) => x.instagram === 'wrong.three')).toMatchObject({contact_status: 'invalid_handle', attempts: null, stop: 'no'});
+    expect(list({min_attempts: 3}, src).table.rows.map((x) => x.email)).toEqual(['three@example.com']);
+  });
+  it('an unread log gives attempts null, stop null (unknown), and never passes min_attempts', () => {
+    const unread = {...R21, facts: {...R21.facts!, log: null}};
+    expect(list({}, unread).table.rows.every((x) => x.attempts === null && x.stop === null)).toBe(true);
+    expect(listEventLeads(contactsReq({mode: 'list_leads', min_attempts: 1}) as never, unread)).toEqual({error: expect.stringMatching(/match that status, attempts or PawSport filter.*could not be read/)});
+  });
+  it('refuses a negative or non-integer min_attempts on both tools, accepts it on list_crm_customers', () => {
+    expect(readContactsInput({mode: 'people', min_attempts: -1})).toEqual({error: expect.stringMatching(/min_attempts/)});
+    expect(readContactsInput({mode: 'people', min_attempts: 1.5})).toEqual({error: expect.stringMatching(/min_attempts/)});
+    expect(readCustomersInput({min_attempts: 'x'})).toEqual({error: expect.stringMatching(/min_attempts/)});
+    expect(readCustomersInput({min_attempts: 3})).toMatchObject({facts: {min_attempts: 3}});
+  });
+  it('the status rule names private_account, the precedence, attempts and stop', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/private_account/);
+    expect(rule).toMatch(/replied > liked > private_account > invalid_handle > contacted/);
+    expect(rule).toMatch(/attempts/);
+    expect(rule).toMatch(/stop/);
+  });
+});
+
+describe('RET-24: customer', () => {
+  const at = (day: string) => `${day}T02:00:00Z`;
+  const facts = (rows: CustomerContact[]): PeopleFacts => ({...FACTS, log: {rows, legacy: false}});
+  const LOG = [
+    contact({email: 'buyer@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-01')}),
+    contact({email: 'buyer@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-06')}),
+    contact({email: 'other@example.com', contactedAt: at('2026-10-02')}),
+  ];
+  const read = personFacts(facts(LOG));
+  const keys = (email: string) => ({emails: [email], mobiles: [], instagram: null});
+  it('a tagged person reads customer: result Customer, attempts null, stop no, replied yes when they replied before', () => {
+    const f = read(keys('buyer@example.com'));
+    expect(f).toMatchObject({state: 'customer', attempts: null, stop: false, lastReplyAt: at('2026-10-01')});
+    expect(factRow(f, false)).toMatchObject({contact_status: 'customer', result: 'Customer', attempts: null, stop: 'no', replied: 'yes'});
+  });
+  it('contact_status customer keeps only tagged people', () => {
+    const filter = {...NO_FACT_FILTER, contact_status: 'customer' as const};
+    expect(keepFacts(read(keys('buyer@example.com')), filter)).toBe(true);
+    expect(keepFacts(read(keys('other@example.com')), filter)).toBe(false);
+    expect(readContactsInput({mode: 'people', contact_status: 'customer'})).toMatchObject({filter: {contact_status: 'customer'}});
+  });
+  it('two keys, one replied one customer: customer wins', () => {
+    const two = personFacts(facts([
+      contact({email: 'a@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-01')}),
+      contact({email: 'b@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-02')}),
+    ]))({emails: ['a@example.com', 'b@example.com'], mobiles: [], instagram: null});
+    expect(two.state).toBe('customer');
+  });
+  it('factCounts counts status_customer', () => {
+    expect(factCounts([read(keys('buyer@example.com')), read(keys('other@example.com'))])).toMatchObject({status_customer: 1, status_contacted: 1});
+  });
+  it('contacted_since with contact_status contacted includes a customer tagged that week', () => {
+    const f = read(keys('buyer@example.com'));
+    expect(keepFacts(f, {...NO_FACT_FILTER, contact_status: 'contacted', contacted_since: '2026-10-05'})).toBe(true);
+  });
+  it('the status rule names customer and the new precedence', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/customer \(Customer: already bought/);
+    expect(rule).toMatch(/customer > replied > liked > private_account > invalid_handle > contacted/);
+  });
+});
+
+// RET-23: a hand-set attempts count reaches Ask Coop through the seam's log.sets.
+describe('RET-23: attempts set by hand', () => {
+  it('a set of 3 reads attempts 3, stop yes, and min_attempts 3 keeps them', () => {
+    const facts: PeopleFacts = {...FACTS, log: {rows: [], legacy: false, sets: [{id: 's1', email: 'set@example.com', instagram: null, mobile: null, attempts: 3, at: '2026-10-05T02:00:00Z', createdBy: ''}]}};
+    const f = personFacts(facts)({emails: ['set@example.com'], mobiles: [], instagram: null});
+    expect(f).toMatchObject({state: 'contacted', attempts: 3, stop: true});
+    expect(factRow(f, false)).toMatchObject({attempts: 3, stop: 'yes'});
+    expect(keepFacts(f, {...NO_FACT_FILTER, min_attempts: 3})).toBe(true);
+  });
+});
+
+describe('STATUS_RULE: attempts_set not applied yet (RET-23, fix wave T2-m2)', () => {
+  it('tells the model to query without attempts_set where the column does not exist', () => {
+    expect(STATUS_RULE).toMatch(/attempts_set does not exist \(E_COLUMN, 42703\)/);
+    expect(STATUS_RULE).toMatch(/query without it/);
   });
 });

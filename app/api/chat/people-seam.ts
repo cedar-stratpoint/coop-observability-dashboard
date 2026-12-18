@@ -15,5 +15,5 @@ export async function loadPeopleFacts(): Promise<PeopleFacts> {
     // its own time budget (12 s) and the answer goes on without it; the walk keeps running and warms the cache for the next ask.
     pawsportWithin(getPawsportHolders()),
   ]);
-  return {log: log ? {rows: log.rows.map((r) => ({...r, note: null, createdBy: ''})), legacy: log.legacy} : null, links, pawsport};
+  return {log: log ? {rows: log.rows.map((r) => ({...r, note: null, createdBy: ''})), legacy: log.legacy, sets: log.sets.map((s) => ({...s, createdBy: ''}))} : null, links, pawsport};
 }

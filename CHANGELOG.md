@@ -8,6 +8,33 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## v1.53.0 — Event leads: Private IG, attempts (every log counts), Customer, status checkboxes, range select; Lead count total (Dec 18)
+
+### Customer result, editable attempts, status checkboxes, range select, lead total (Dec 18)
+
+Owner 2026-12-18 (RET-23 to RET-27, BHR-17), on the Event leads list and the Lead count chart.
+
+- **Customer result (RET-24):** a new contact result `customer` for a lead who already bought. **Decision:** precedence is customer > replied > liked > private_account > invalid_handle > contacted. A Customer has no attempts and never gets Stop. Wrong IG and Private IG are hidden on Customer leads (a logged one would change nothing visible).
+- **Editable attempts (RET-23):** the team can set the attempts count by hand for leads contacted before Coop logged them. **Decision:** it is a `customer_contacts` row with `attempts_set` that the reads split out (it is a set count, not a contact). The newest set after the latest reply is the base, every log after the set adds 1 to it, and a reply resets. Range 0 to 20. Refused for Customer, Wrong IG, Private IG and Unknown leads, in the UI and in the server action (P1/P2). **Decision (P1):** a base above 0 on a lead with no logged contact reads "Contacted" with no date. The pencil beside the count is always shown (owner 2026-12-18: "para mas visible na editable siya"), brighter on hover.
+- **Status chip replaces Log (RET-25):** on Event leads the status chip opens the Log dialog and the Log button is gone (also under the follow-up messages list). **Decision (P3):** the Website CRM keeps its own "Log contact" button.
+- **Status filter as checkboxes (RET-26):** untick a status to leave it out of the list. **Decision (P4/P5):** the hidden statuses are saved per browser (a status added later shows by default; a saved value that hides everything reads as show all). "3+ attempts" (Stop) stays a separate shortcut, not a tick. A line under the list says "Only X shown" or "{n} statuses hidden". **Decision (owner 2026-12-18):** the Stop banner above the list is removed; the "3+ attempts, no reply" toggle and the red count with its Stop tag already say it. **Decision (fix wave):** turning Stop on shows every status, so the list always holds the leads its count names; turning it off returns to the saved ticks. Turning a status shortcut off when the saved ticks are only that status returns to all statuses, so it never stays pressed.
+- **Every log counts (RET-22, RET-23):** owner on staging: logged "No reply yet" and the count did not move. **Decision:** Every log counts (owner 2026-12-18): the per-day rule from RET-22 is removed; two logs on one day are two attempts; a log after a hand-set count adds 1. Times are compared, not Manila days (`contactStatus` in `src/person-identity.ts`; Ask Coop copy in `src/chat/contacts/status.ts`, `src/chat/tool-defs.ts`, topic `contacts.md`).
+- **Range select (RET-27):** shift-click selects a range and Cmd/Ctrl-click toggles one row, on the desktop tables of Event leads and Website CRM.
+- **Lead count chart (BHR-17):** every month is drawn alike; the current month's label ends with a "◔". **Decision (P6/P7):** the total is distinct people (each person once, in the month of their earliest record), and the info tip says so.
+- **Note for the owner (P8):** a Customer tag is a logged row, so the Website CRM manual "times contacted" counts it (1 per row). Left as is.
+- **Staging SQL (run by hand, Staging first):** `supabase/customer_contacts_outcome_customer.sql` and `supabase/customer_contacts_attempts_set.sql` (each has a `_down.sql`). Until they run the page still loads and says it is not set up. Then re-run `supabase/coop_chat_explore.sql` and `select coop_explore_admin.reapply_all();` so Ask Coop sees the new column and result. Ask Coop SQL: filter `attempts_set is null` to count contacts.
+
+### Private IG result and attempts counter, Stop at 3 (Dec 17)
+
+Owner 2026-12-17 (RET-21, RET-22): Syl will not contact a lead past 3 attempts; the owner asked for a private-account option beside Wrong IG.
+
+- **Private IG (RET-21)** = the handle is right but the account is private, so the DM lands in requests. A new contact result `private_account` beside Wrong IG: it needs a handle, never asks to fix the handle, and shows as a one-click tag, a bulk action, a filter chip and a Log option (`components/analyst/contact-outcome-ui.ts`, `leads-contacts.tsx`, `contact-log-dialog.tsx`).
+- **An attempt (RET-22)** = one Manila day with a contact that reached the person (No reply yet or Liked); changed 2026-12-18 to every such log (see Dec 18 above). Wrong IG and Private IG never count. A reply resets the count: only contacts after the latest reply are counted (`src/person-identity.ts`, `src/spin-leads-types.ts`).
+- **Stop at 3** = red count, a Stop tag, a banner and a "3+ attempts, no reply" filter on /customers/leads. It never blocks logging a contact.
+- **No new storage:** attempts are derived from the existing `customer_contacts` log. The only SQL is widening the outcome check (`supabase/customer_contacts_outcome_private.sql` + `_down.sql`), applied by hand, Staging first.
+- **Ask Coop:** `contact_status` accepts `private_account`, a `min_attempts` filter, and lead rows carry `attempts` / `stop` (`src/chat/contacts/status.ts`, `src/chat/tool-defs.ts`, topic `contacts.md`).
+- **Website CRM:** per-row attempts are not shown (no status column there yet).
+
 ## v1.52.0 — Lead count: booth and PawSport, one count per person, with a toggle (Dec 17)
 
 ### "Lead count" with an All · Booth · PawSport toggle

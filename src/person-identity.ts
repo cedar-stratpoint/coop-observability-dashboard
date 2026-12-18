@@ -7,7 +7,7 @@
  * compared the way they are stored: emailKey, igHandle (no "@", lower case), phoneKey (last 10 digits).
  */
 import {emailKey} from './contacts-merge';
-import {loggableKeys, type ContactChannel, type CustomerContact} from './customer-contacts';
+import {loggableKeys, type AttemptSet, type ContactChannel, type CustomerContact} from './customer-contacts';
 import {igHandle, type CustomerLink} from './customer-links';
 
 /**
@@ -56,15 +56,18 @@ export function samePerson(a: Person, b: Person, links: readonly CustomerLink[])
  * person who has an email by that mobile alone (one household phone: it would attach to every emailed person on it). It
  * still joins a person without an email, or a customer a saved Same person link ties that mobile to.
  */
-function isTheirs(p: Person, c: CustomerContact, links: readonly CustomerLink[]): boolean {
+function isTheirs(p: Person, c: Pick<CustomerContact, 'email' | 'instagram' | 'mobile'>, links: readonly CustomerLink[]): boolean {
   const kp = keysOf(p);
   const kc = keysOf(c);
   if (kc.mobile && !kc.email && !kc.handles.length && kp.email) return links.some((l) => linkedBy(l, kp, kc));
   return samePerson(p, c, links);
 }
 
-/** How the log was read: `legacy` = before supabase/customer_contacts_lead_keys.sql (no Instagram / mobile / replied columns). */
-export type LogRead = {legacy?: boolean};
+/**
+ * How the log was read: `legacy` = before supabase/customer_contacts_lead_keys.sql (no Instagram / mobile / replied columns).
+ * `sets` (RET-23) = the attempts set by hand: counts, never contacts (contactsOf leaves them out; contactStatus starts from them).
+ */
+export type LogRead = {legacy?: boolean; sets?: readonly AttemptSet[]};
 
 /**
  * The logged contacts of this person, in the log's order (newest first). Null when the log could not be read, or when it was
@@ -86,10 +89,21 @@ export function isStaleContact(p: Person, c: CustomerContact): boolean {
   return c.outcome === 'invalid_handle' && old.includes(igHandle(c.instagram) ?? '');
 }
 
-export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'liked' | 'invalid_handle' | 'unknown';
-export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null};
+export type ContactState = 'not_contacted' | 'contacted' | 'customer' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
+/**
+ * `attempts` (RET-22) = no-reply or liked logs after the latest reply (every log counts, owner 2026-12-18: no per-day rule);
+ * null when unknown or Customer (RET-24: they already bought, so attempts mean nothing). RET-23: a count set by hand after the
+ * latest reply is the base instead, plus the logs after the set.
+ * `stop` = attempts reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG / Customer. Nothing is ever blocked by it.
+ */
+export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null; attempts: number | null; stop: boolean; lastReplyAt: string | null};
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null};
+/** RET-22: attempts without a reply before the lead shows Stop. A constant, not a setting. */
+export const ATTEMPT_LIMIT = 3;
+/** 1st, 2nd, 3rd, 4th ... (small numbers only; copy such as "a 4th time"). */
+export const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
 
 /**
  * Contacted = a contact the team logged (D1; automated CRM emails never count here). Replied = any of them has replied (D2).
@@ -101,12 +115,37 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   const all = contactsOf(p, contacts, links, read);
   if (all === null) return UNKNOWN;
   const mine = all.filter((c) => !isStaleContact(p, c));
-  if (mine.length === 0) return {state: 'not_contacted', lastAt: null, lastChannel: null};
+  const mySets = (read.sets ?? []).filter((s) => Number.isFinite(Date.parse(s.at)) && isTheirs(p, s, links));
+  // RET-23: the newest set after `after` (any, with no reply) is the base count.
+  const baseAfter = (after: string | null): AttemptSet | null =>
+    mySets.filter((s) => after === null || Date.parse(s.at) > Date.parse(after)).reduce<AttemptSet | null>((a, s) => (!a || Date.parse(s.at) > Date.parse(a.at) ? s : a), null);
+  const stopAt = (n: number) => n >= ATTEMPT_LIMIT;
+  if (mine.length === 0) {
+    // P1: a set above 0 with no logged contact reads Contacted, no date; a set of 0 leaves Not contacted.
+    const n = baseAfter(null)?.attempts ?? 0;
+    return {state: n > 0 ? 'contacted' : 'not_contacted', lastAt: null, lastChannel: null, attempts: n, stop: stopAt(n), lastReplyAt: null};
+  }
+  const parses = (c: CustomerContact) => Number.isFinite(Date.parse(c.contactedAt));
+  const outcomeOf = (c: CustomerContact) => c.outcome ?? (c.replied ? 'replied' : null);
   // The newest contact with a readable time; an unparseable contactedAt still counts as a contact but never as "last".
   let last: CustomerContact | null = null;
-  for (const c of mine) if (Number.isFinite(Date.parse(c.contactedAt)) && (!last || Date.parse(c.contactedAt) > Date.parse(last.contactedAt))) last = c;
-  // Precedence over several logs (RET-19 D2): replied > liked > invalid_handle > contacted.
-  const has = (o: string) => mine.some((c) => (c.outcome ?? (c.replied ? 'replied' : null)) === o);
-  const state: ContactState = has('replied') ? 'replied' : has('liked') ? 'liked' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
-  return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null};
+  let reply: CustomerContact | null = null;
+  for (const c of mine) {
+    if (!parses(c)) continue;
+    if (!last || Date.parse(c.contactedAt) > Date.parse(last.contactedAt)) last = c;
+    if (outcomeOf(c) === 'replied' && (!reply || Date.parse(c.contactedAt) > Date.parse(reply.contactedAt))) reply = c;
+  }
+  // Precedence over several logs (RET-19 D2, RET-21, RET-24): customer > replied > liked > private_account > invalid_handle > contacted.
+  const has = (o: string) => mine.some((c) => outcomeOf(c) === o);
+  const state: ContactState = has('customer') ? 'customer' : has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
+  // Attempts (RET-22, owner 2026-12-18: every log counts): each no-reply / liked log strictly after the reply (timestamps, not
+  // days), on top of the newest hand-set count after the reply (RET-23), counted from the set's time. An unparseable
+  // contactedAt is never an attempt (and never a reply, so it resets nothing).
+  const base = baseAfter(reply?.contactedAt ?? null);
+  const from = base ? Date.parse(base.at) : reply ? Date.parse(reply.contactedAt) : -Infinity;
+  const logs = mine.filter((c) => { const o = outcomeOf(c); return parses(c) && (o === null || o === 'liked') && Date.parse(c.contactedAt) > from; }).length;
+  const counted = (base?.attempts ?? 0) + logs;
+  const attempts = state === 'customer' ? null : counted;
+  const stop = attempts !== null && stopAt(attempts) && state !== 'invalid_handle' && state !== 'private_account';
+  return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null, attempts, stop, lastReplyAt: reply?.contactedAt ?? null};
 }
