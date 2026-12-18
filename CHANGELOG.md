@@ -8,6 +8,18 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Shopee week shows its loaded days even when the digest has no Shopee (Dec 18)
+
+Owner 2026-12-18: "dec 7-13 weekly on shopee isnt loading". All 7 Shopee days were in `marketplace_daily_sales`, but the Dec 7–13
+`digest_archive` row was a numbers-only digest written Dec 14 09:07 PHT, before that week's Sync, with no `comparison.shopee`
+(its summary step failed: the digest's Anthropic key is out of credit). The week view only overlaid the daily facts onto an
+existing Shopee entry, so it said "Not loaded this week".
+
+- **Decision:** Shopee's week figures come from the imported daily facts whenever every day is loaded, with or without a Shopee
+  entry in the digest. Ad spend and ROAS stay unknown in that case (their source is the digest). Rows with no `comparison` at all
+  (old figure-shaped digests) are unchanged (`src/shopee-facts-overlay.ts`).
+- The summary text for the week still needs a digest rebuild once the digest key has credit.
+
 ## Unreleased — Private IG result and attempts counter, Stop at 3 (Dec 17)
 
 Owner 2026-12-17 (RET-21, RET-22): Syl will not contact a lead past 3 attempts; the owner asked for a private-account option beside Wrong IG.
