@@ -9,7 +9,6 @@
 import {emailKey} from './contacts-merge';
 import {loggableKeys, type AttemptSet, type ContactChannel, type CustomerContact} from './customer-contacts';
 import {igHandle, type CustomerLink} from './customer-links';
-import {manilaDayKey} from './pos-sales-compute';
 
 /**
  * `instagram` is the handle in use. A lead whose handle was fixed (RET-19 D7) also carries `instagramAlts`, the original handle(s) it
@@ -92,9 +91,9 @@ export function isStaleContact(p: Person, c: CustomerContact): boolean {
 
 export type ContactState = 'not_contacted' | 'contacted' | 'customer' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
 /**
- * `attempts` (RET-22) = Manila days with a no-reply or liked contact after the Manila day of the latest reply; null when unknown
- * or Customer (RET-24: they already bought, so attempts mean nothing). RET-23: a count set by hand after the latest reply is the
- * base instead, plus the days after the set's Manila day.
+ * `attempts` (RET-22) = no-reply or liked logs after the latest reply (every log counts, owner 2026-12-18: no per-day rule);
+ * null when unknown or Customer (RET-24: they already bought, so attempts mean nothing). RET-23: a count set by hand after the
+ * latest reply is the base instead, plus the logs after the set.
  * `stop` = attempts reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG / Customer. Nothing is ever blocked by it.
  */
 export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null; attempts: number | null; stop: boolean; lastReplyAt: string | null};
@@ -139,18 +138,13 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   // Precedence over several logs (RET-19 D2, RET-21, RET-24): customer > replied > liked > private_account > invalid_handle > contacted.
   const has = (o: string) => mine.some((c) => outcomeOf(c) === o);
   const state: ContactState = has('customer') ? 'customer' : has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
-  // Attempts (RET-22): one per Manila day with a no-reply / liked contact, strictly after the reply's Manila day.
-  const replyDay = reply ? manilaDayKey(reply.contactedAt) : '';
-  const days = new Set<string>();
-  for (const c of mine) {
-    const o = outcomeOf(c);
-    if (!parses(c) || (o !== null && o !== 'liked')) continue;
-    const day = manilaDayKey(c.contactedAt);
-    if (day > replyDay) days.add(day);
-  }
+  // Attempts (RET-22, owner 2026-12-18: every log counts): each no-reply / liked log strictly after the reply (timestamps, not
+  // days), on top of the newest hand-set count after the reply (RET-23), counted from the set's time. An unparseable
+  // contactedAt is never an attempt (and never a reply, so it resets nothing).
   const base = baseAfter(reply?.contactedAt ?? null);
-  const baseDay = base ? manilaDayKey(base.at) : '';
-  const counted = base ? base.attempts + [...days].filter((d) => d > baseDay).length : days.size;
+  const from = base ? Date.parse(base.at) : reply ? Date.parse(reply.contactedAt) : -Infinity;
+  const logs = mine.filter((c) => { const o = outcomeOf(c); return parses(c) && (o === null || o === 'liked') && Date.parse(c.contactedAt) > from; }).length;
+  const counted = (base?.attempts ?? 0) + logs;
   const attempts = state === 'customer' ? null : counted;
   const stop = attempts !== null && stopAt(attempts) && state !== 'invalid_handle' && state !== 'private_account';
   return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null, attempts, stop, lastReplyAt: reply?.contactedAt ?? null};

@@ -203,7 +203,7 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
         className="group inline-flex min-h-6 items-center gap-1 rounded-md text-left transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none"
       >
         <AttemptsText status={status} compact={compact} />
-        <Pencil className={cn('size-3 shrink-0 text-muted-foreground transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none', compact ? 'opacity-60' : 'opacity-0')} aria-hidden />
+        <Pencil className="size-3 shrink-0 text-muted-foreground opacity-60 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" aria-hidden />
       </button>
     );
   }
