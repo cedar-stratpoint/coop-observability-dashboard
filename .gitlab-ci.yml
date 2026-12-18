@@ -10,7 +10,7 @@
 #
 # Setup (GitLab project, Settings > CI/CD > Variables): COOP_VERCEL_TOKEN (masked, protected),
 # VERCEL_ORG_ID, VERCEL_PROJECT_ID, GCHAT_WEBHOOK_URL (masked, optional). Protect the staging and main
-# branches so the protected token reaches them. Jobs need a runner with the tag "lance-macbook-stratty". Re-run a missed deploy with Build > Pipelines > Run pipeline.
+# branches so the protected token reaches them. Jobs need a runner with the tag "coop". Re-run a missed deploy with Build > Pipelines > Run pipeline.
 #
 # Both jobs deploy prebuilt (PREBUILT=1): the runner builds, Vercel only receives .vercel/output, so Vercel bills no
 # build time. Both run on Lance's MacBook (see the jobs below); on a macOS arm64 shell runner image: is ignored and
@@ -28,7 +28,7 @@ stages:
   stage: deploy
   image: node:24
   tags:
-    - lance-macbook-stratty # Lance MacBook M4 only (see deploy:staging)
+    - coop # any runner tagged coop (see deploy:staging)
   resource_group: coop-deploy-$CI_COMMIT_BRANCH # one deploy per branch at a time; newer pushes wait
   timeout: 30 minutes
   variables:
@@ -104,11 +104,11 @@ stages:
 
 deploy:staging:
   extends: .vercel_deploy
-  # Runs on Lance's MacBook only (owner, 2026-12-16: the v1.51.0 deploy landed on Dave's Mac while Dave was on leave,
-  # stalled when it slept and held the deploy slot). To share deploys again, use the tag coop here and in
-  # .vercel_deploy and deploy:production (Lance MacBook M4, Rick's M4 and Dave M5 all carry it).
+  # Any runner tagged coop (Lance MacBook M4, Rick's M4, Dave M5). Owner 2026-12-18: back to coop, since Lance-only
+  # left staging #278 stuck for hours while his Mac was off. A runner Mac must not sleep while its runner is on
+  # (or pause the runner in GitLab before leave): that was the 2026-12-16 v1.51.0 stall.
   tags:
-    - lance-macbook-stratty
+    - coop
   rules:
     - if: '$CI_COMMIT_BRANCH == "staging"'
   variables:
@@ -128,9 +128,9 @@ deploy:staging:
 
 deploy:production:
   extends: .vercel_deploy
-  # Same runner as staging.
+  # Same coop runners as staging.
   tags:
-    - lance-macbook-stratty
+    - coop
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
   variables:
