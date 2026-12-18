@@ -89,11 +89,11 @@ describe('logContactWith: new columns are written only when used', () => {
 describe('loadContactRows: the new columns, and their absence', () => {
   const page = (rows: Record<string, unknown>[]) => async () => ({data: rows, error: null});
   it('maps contact_instagram, contact_mobile and replied', async () => {
-    const rows = await loadContactRows(page([{id: ID, customer_email: null, contact_instagram: 'karla.sy', contact_mobile: '9171488749', replied: true, outcome: 'replied', channel: 'instagram', note: null, contacted_at: '2026-11-20T02:00:00Z', created_by: ME}]));
+    const rows = (await loadContactRows(page([{id: ID, customer_email: null, contact_instagram: 'karla.sy', contact_mobile: '9171488749', replied: true, outcome: 'replied', channel: 'instagram', note: null, contacted_at: '2026-11-20T02:00:00Z', created_by: ME}])))?.rows;
     expect(rows).toEqual([{id: ID, email: null, instagram: 'karla.sy', mobile: '9171488749', channel: 'instagram', note: null, replied: true, outcome: 'replied', contactedAt: '2026-11-20T02:00:00Z', createdBy: ME}]);
   });
   it('an old row without the columns reads null / false', async () => {
-    const rows = await loadContactRows(page([{id: ID, customer_email: 'Mia@Example.com', channel: 'sms', note: 'hi', contacted_at: '2026-11-10T02:00:00Z', created_by: ME}]));
+    const rows = (await loadContactRows(page([{id: ID, customer_email: 'Mia@Example.com', channel: 'sms', note: 'hi', contacted_at: '2026-11-10T02:00:00Z', created_by: ME}])))?.rows;
     expect(rows).toEqual([{id: ID, email: 'mia@example.com', instagram: null, mobile: null, channel: 'sms', note: 'hi', replied: false, outcome: null, contactedAt: '2026-11-10T02:00:00Z', createdBy: ME}]);
   });
   it('withColumnFallback: a 42703 on the new select switches to the old select (for every later page too)', async () => {
@@ -102,7 +102,7 @@ describe('loadContactRows: the new columns, and their absence', () => {
       calls.push(`${name}:${from}`);
       return {data: error ? null : [{id: ID, customer_email: 'mia@example.com', channel: 'sms', note: null, contacted_at: '2026-11-10T02:00:00Z', created_by: ME}].slice(0, to - from + 1), error};
     };
-    const rows = await loadContactRows(withColumnFallback(make('new', MISSING_COLUMN), make('old', null)));
+    const rows = (await loadContactRows(withColumnFallback(make('new', MISSING_COLUMN), make('old', null))))?.rows;
     expect(rows).toEqual([{id: ID, email: 'mia@example.com', instagram: null, mobile: null, channel: 'sms', note: null, replied: false, outcome: null, contactedAt: '2026-11-10T02:00:00Z', createdBy: ME}]);
     expect(calls[0]).toBe('new:0');
     expect(calls[1]).toBe('old:0');
@@ -123,7 +123,7 @@ describe('loadContactLog: says when the read fell back to the legacy columns', (
   });
   it('a 42703 on the new select: legacy true, rows from the old select', async () => {
     const log = await loadContactLog(async () => ({data: null, error: MISSING_COLUMN}), async () => ({data: [row], error: null}));
-    expect(log).toEqual({legacy: true, rows: [{id: ID, email: 'mia@example.com', instagram: null, mobile: null, channel: 'sms', note: null, replied: false, outcome: null, contactedAt: '2026-11-10T02:00:00Z', createdBy: ME}]});
+    expect(log).toEqual({legacy: true, sets: [], rows: [{id: ID, email: 'mia@example.com', instagram: null, mobile: null, channel: 'sms', note: null, replied: false, outcome: null, contactedAt: '2026-11-10T02:00:00Z', createdBy: ME}]});
   });
   it('an unreadable log is null', async () => {
     expect(await loadContactLog(async () => ({data: null, error: {code: '57014', message: 'timeout'}}), async () => ({data: [], error: null}))).toBeNull();

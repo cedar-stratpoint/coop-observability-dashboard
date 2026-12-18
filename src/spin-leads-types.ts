@@ -141,7 +141,7 @@ export const igMarkTarget = (state: ContactState, mark: 'invalid_handle' | 'priv
 export const igMarkShown = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean => state !== mark && igMarkTarget(state, mark);
 
 /** Attempts are not counted for Wrong IG, Private IG and Customer (RET-24). */
-const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.state === 'customer';
+export const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.state === 'customer';
 
 /**
  * RET-22: "1 attempt", "3 attempts", or "2 attempts since reply" after a reply. Null when attempts mean nothing: unknown,

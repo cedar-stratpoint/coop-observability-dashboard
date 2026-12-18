@@ -84,11 +84,11 @@ describe('the read', () => {
   const row = {id: ID, customer_email: 'mia@example.com', channel: 'sms', note: null, contacted_at: '2026-11-10T02:00:00Z', created_by: ME};
   const page = (rows: Record<string, unknown>[]) => async () => ({data: rows, error: null});
   it('maps outcome and derives replied', async () => {
-    const rows = await loadContactRows(page([{...row, outcome: 'liked'}, {...row, outcome: 'replied'}, {...row, outcome: null}]));
+    const rows = (await loadContactRows(page([{...row, outcome: 'liked'}, {...row, outcome: 'replied'}, {...row, outcome: null}])))?.rows;
     expect(rows?.map((r) => [r.outcome, r.replied])).toEqual([['liked', false], ['replied', true], [null, false]]);
   });
   it("an older row with replied but no outcome reads as 'replied'", async () => {
-    const rows = await loadContactRows(page([{...row, replied: true}]));
+    const rows = (await loadContactRows(page([{...row, replied: true}])))?.rows;
     expect(rows?.[0]).toMatchObject({outcome: 'replied', replied: true});
   });
   it('outcome column missing: falls back to the RET-17 select, which is not legacy', async () => {
