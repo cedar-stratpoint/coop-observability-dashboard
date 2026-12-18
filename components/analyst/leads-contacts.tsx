@@ -21,10 +21,9 @@ import {
   matchesLeadSearch,
   prizeTally,
   stopBannerText,
-  withState,
   type SpinLead,
-  type StatusFilter,
 } from '@/src/spin-leads-types';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shownFrom, writeHidden} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
@@ -37,6 +36,7 @@ import {spinVoucherCsv, type SpinVoucherInfo} from '@/src/spin-voucher';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {CopyButton} from './customer-profile';
 import {FilterSelect} from './filter-select';
+import {StatusChecklist} from './status-checklist';
 import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
@@ -394,9 +394,10 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
   return {text: 'Unknown', tone: 'muted'};
 }
 
-const STATUS_LABEL: Record<StatusFilter, string> = {all: 'All', not_contacted: 'Not contacted', contacted: 'Contacted', customer: 'Customer', replied: 'Replied', liked: 'Liked', private_account: 'Private IG', invalid_handle: 'Wrong IG', unknown: 'Unknown', stop: `${ATTEMPT_LIMIT}+ attempts, no reply`};
+// RET-26 (P4): Stop is a flag across statuses, not a status, so it is its own shortcut and not a Status checkbox.
+const STOP_LABEL = `${ATTEMPT_LIMIT}+ attempts, no reply`;
 
-/** A quick filter beside the heading: one click = that Status, again = All. The count is the one the Status filter shows. */
+/** A quick filter beside the heading: one click = only that Status, again = back to the saved ticks. The count is the checklist's. */
 function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number; crit?: boolean}) {
   return (
     <button
@@ -445,7 +446,22 @@ export function LeadsContacts({
   const [prize, setPrize] = useState('all');
   const [collectedFrom, setCollectedFrom] = useState('all');
   const [collectedTo, setCollectedTo] = useState('all');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  // RET-26 (P5): the ticked statuses. `saved` = the ticks remembered on this browser; a shortcut sets a temporary `shown`, and
+  // turning it off returns to `saved`. Stop is a separate flag (P4), ANDed with the ticks.
+  const [shown, setShown] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
+  const [saved, setSaved] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
+  const [stopOnly, setStopOnly] = useState(false);
+  useEffect(() => {
+    let raw: string | null = null;
+    try {
+      raw = window.localStorage.getItem(STATUS_HIDDEN_KEY);
+    } catch {
+      /* blocked storage: show every status */
+    }
+    const next = shownFrom(readHidden(raw));
+    setShown(next);
+    setSaved(next);
+  }, []);
   const [unused, setUnused] = useState(false);
   // RET-19: Source All / Booth / Added by hand; the add dialog; the row to flash after "Open lead".
   const [source, setSource] = useState<'all' | 'booth' | 'hand'>('all');
@@ -515,10 +531,10 @@ export function LeadsContacts({
   );
   const counts = useMemo(() => countStates(psScoped, statuses), [psScoped, statuses]);
   const psCounts = useMemo(
-    () => countPawsportStates(withState(scoped, status, statuses), (l) => leadPawsport(l, passports, pawsportRead)),
-    [scoped, status, statuses, passports, pawsportRead],
+    () => countPawsportStates(byStatuses(scoped, shown, stopOnly, statuses), (l) => leadPawsport(l, passports, pawsportRead)),
+    [scoped, shown, stopOnly, statuses, passports, pawsportRead],
   );
-  const filtered = useMemo(() => withState(psScoped, status, statuses), [psScoped, status, statuses]);
+  const filtered = useMemo(() => byStatuses(psScoped, shown, stopOnly, statuses), [psScoped, shown, stopOnly, statuses]);
   const filtering = filtered.length !== leads.length;
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / size));
@@ -596,7 +612,8 @@ export function LeadsContacts({
     setPrize('all');
     setCollectedFrom('all');
     setCollectedTo('all');
-    setStatus('all');
+    setShown(new Set(STATUS_CHOICES));
+    setStopOnly(false);
     setPsFilter('all');
     setUnused(false);
     setSource('all');
@@ -625,11 +642,23 @@ export function LeadsContacts({
     } else downloadCsv(`event-leads (${filtered.length}).csv`, leadsCsv(filtered, statuses, vouchers, asOf));
   };
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-  const notYetOn = status === 'not_contacted';
-  const wrongOn = status === 'invalid_handle';
-  const privateOn = status === 'private_account';
-  const customerOn = status === 'customer';
-  const stopOn = status === 'stop';
+  // RET-26: a checkbox change is remembered on this browser; a shortcut is a temporary view over the saved ticks.
+  const tick = (next: Set<ContactState>) => {
+    reset(setShown)(next);
+    setSaved(next);
+    try {
+      window.localStorage.setItem(STATUS_HIDDEN_KEY, writeHidden(new Set(STATUS_CHOICES.filter((s) => !next.has(s)))));
+    } catch {
+      /* blocked storage: the ticks hold until reload */
+    }
+  };
+  const shortcut = (s: ContactState) => {
+    const on = isOnly(shown, s) && !stopOnly;
+    reset(setShown)(on ? saved : new Set([s]));
+    setStopOnly(false);
+  };
+  const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly;
+  const hidden = hiddenText(shown);
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
@@ -644,11 +673,11 @@ export function LeadsContacts({
           {!logRead && <p className="mt-0.5 text-xs text-muted-foreground">The contact log could not be read, so every status shows as Unknown.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusToggle on={notYetOn} onToggle={() => reset(setStatus)(notYetOn ? 'all' : 'not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
-          <StatusToggle on={wrongOn} onToggle={() => reset(setStatus)(wrongOn ? 'all' : 'invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
-          <StatusToggle on={privateOn} onToggle={() => reset(setStatus)(privateOn ? 'all' : 'private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
-          <StatusToggle on={customerOn} onToggle={() => reset(setStatus)(customerOn ? 'all' : 'customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
-          <StatusToggle on={stopOn} onToggle={() => reset(setStatus)(stopOn ? 'all' : 'stop')} icon={OctagonX} label={STATUS_LABEL.stop} count={counts.stop} crit />
+          <StatusToggle on={onOf('not_contacted')} onToggle={() => shortcut('not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
+          <StatusToggle on={onOf('invalid_handle')} onToggle={() => shortcut('invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
+          <StatusToggle on={onOf('private_account')} onToggle={() => shortcut('private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
+          <StatusToggle on={onOf('customer')} onToggle={() => shortcut('customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
+          <StatusToggle on={stopOnly} onToggle={() => reset(setStopOnly)(!stopOnly)} icon={OctagonX} label={STOP_LABEL} count={counts.stop} crit />
         </div>
       </div>
 
@@ -690,15 +719,7 @@ export function LeadsContacts({
           options={[['all', 'All'], ['booth', 'Booth'], ['hand', 'Added by hand']]}
         />
         <FilterSelect label="Prize" value={prize} onChange={reset(setPrize)} options={[['all', 'All prizes'], ...prizes.map((p): [string, string] => [p.prize, `${p.prize} (${p.count})`])]} />
-        <FilterSelect
-          label="Status"
-          value={status}
-          onChange={(v) => reset(setStatus)(v as StatusFilter)}
-          options={(['all', 'not_contacted', 'contacted', 'liked', 'replied', 'customer', 'invalid_handle', 'private_account', 'stop', 'unknown'] as const).map((s): [string, string] => [
-            s,
-            `${STATUS_LABEL[s]} (${(s === 'all' ? psScoped.length : counts[s]).toLocaleString()})`,
-          ])}
-        />
+        <StatusChecklist shown={shown} counts={counts} onChange={tick} />
         <FilterSelect
           label="PawSport"
           value={psEffective}
@@ -767,10 +788,10 @@ export function LeadsContacts({
           <p className="min-w-0 leading-snug">
             <span className="font-semibold">{stopBannerText(counts.stop)}</span> Marked Stop so nobody chats them a {ordinal(ATTEMPT_LIMIT + 1)} time.
           </p>
-          {!stopOn && (
+          {!stopOnly && (
             <button
               type="button"
-              onClick={() => reset(setStatus)('stop')}
+              onClick={() => reset(setStopOnly)(true)}
               className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[color-mix(in_oklab,var(--status-crit)_35%,transparent)] bg-card px-3 text-xs font-semibold text-[var(--status-crit)] transition-[background-color,transform] duration-150 hover:bg-[color-mix(in_oklab,var(--status-crit)_10%,var(--card))] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
             >
               Show them
@@ -917,6 +938,14 @@ export function LeadsContacts({
         {rows.length === 0 && <li className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</li>}
       </ul>
 
+      {hidden && (
+        <p className="px-1 text-xs text-muted-foreground">
+          {hidden} ·{' '}
+          <button type="button" onClick={() => tick(new Set(STATUS_CHOICES))} className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none">
+            Show all
+          </button>
+        </p>
+      )}
       {filtered.length > 0 && (
         <PagerBar
           page={current}
