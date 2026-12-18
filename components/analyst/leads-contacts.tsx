@@ -1,11 +1,11 @@
 'use client';
 
-// RET-17 Task 4: the Event leads list, status first. Every lead with an email, Instagram or mobile has a Log button; the
-// status chip (= last contacted) opens the same dialog. Nothing is sent from Coop: Instagram opens instagram.com, email is a
-// mailto link, mobile is copied. A lead with none of the three has no Log button and reads "Unknown", never "Not contacted".
+// RET-17 Task 4 / RET-25: the Event leads list, status first. The status chip (= last contacted) is the way into the Log dialog for
+// every lead with an email, Instagram or mobile; there is no separate Log button. Nothing is sent from Coop: Instagram opens
+// instagram.com, email is a mailto link, mobile is copied. A lead with none of the three has a plain chip and reads "Unknown", never "Not contacted".
 import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, CircleDashed, CircleHelp, Check, Download, Lock, Mail, MessageSquarePlus, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
+import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Mail, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, ordinal, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
@@ -130,28 +130,11 @@ export function StatusChip({status, onLog, name}: {status: ContactStatus; onLog?
       onClick={onLog}
       title="Log a contact, on the day it happened"
       aria-label={`${text}. Log a contact${name ? ` with ${name}` : ''}`}
-      className={cn(cls, 'transition-[transform,box-shadow] duration-150 hover:ring-2 hover:ring-ring/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none')}
+      className={cn(cls, 'transition-[transform,box-shadow] duration-150 cursor-pointer hover:brightness-95 hover:ring-2 hover:ring-ring/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none')}
     >
       <Icon className="size-3" aria-hidden />
       {text}
-    </button>
-  );
-}
-
-/** The Website CRM's Log contact button, so both pages read the same. */
-export function LogButton({onClick, name, compact = false}: {onClick: () => void; name: string; compact?: boolean}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Log a contact with ${name}`}
-      className={cn(
-        'inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-primary/40 bg-primary/5 font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-primary/10 active:scale-[0.97] motion-reduce:transition-none',
-        compact ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs',
-      )}
-    >
-      <MessageSquarePlus className="size-3.5" aria-hidden />
-      Log
+      <ChevronDown className="size-3 opacity-60" data-chip-chevron aria-hidden />
     </button>
   );
 }
@@ -327,15 +310,13 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
   );
 }
 
-/** Log · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-function Actions({lead, onLog, onWrong, onPrivate, onCustomer, wrongBusy = false}: {lead: SpinLead; onLog: () => void; onWrong?: () => void; onPrivate?: () => void; onCustomer?: () => void; wrongBusy?: boolean}) {
+/** Wrong IG · Private · Customer · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
+export function LeadActions({lead, onWrong, onPrivate, onCustomer, wrongBusy = false}: {lead: SpinLead; onWrong?: () => void; onPrivate?: () => void; onCustomer?: () => void; wrongBusy?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const who = leadName(lead);
   return (
     <span className="inline-flex items-center gap-1">
-      {/* Log first, so it lines up row to row whatever else the lead gave. */}
-      {hasContactKey(lead) && <LogButton onClick={onLog} name={who} compact />}
       {onWrong && (
         <button
           type="button"
@@ -853,7 +834,7 @@ export function LeadsContacts({
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
-                    <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
+                    <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
                   </td>
                   <td className="max-w-[160px] px-3 py-2">
                     <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
@@ -917,7 +898,7 @@ export function LeadsContacts({
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <Actions lead={l} onLog={() => onLog(l)} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
+                <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
                 {leadHandle(l) && l.leadId && (
                   <button
                     type="button"
@@ -1000,7 +981,7 @@ export function LeadsContacts({
       )}
       <ToastStack toasts={toasts} dismiss={dismiss} />
       <p className="text-xs text-muted-foreground">
-        Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and Log records a contact you already made.
+        Nothing is sent from Coop: Instagram opens the profile, email opens your mail app, and clicking a status logs a contact you already made.
         Public codes like GRAND300 have no recipient list: Coop can only show who used them (Website CRM &rarr; Used code (any order)).
       </p>
     </section>
