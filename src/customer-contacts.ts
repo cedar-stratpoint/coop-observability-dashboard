@@ -357,18 +357,25 @@ export async function undoContactsWith(deps: BulkContactDeps, ids: unknown): Pro
   return {ok: true, undone: deleted};
 }
 
+/** What a delete-own removes: a logged contact, or (RET-23 Undo) an attempts edit; only the wording differs. */
+const DELETE_TEXT = {
+  contact: {missing: 'That contact could not be found.', failed: 'Deleting the contact failed; try again.', notMine: 'You can only delete a contact you logged (or it is already gone).'},
+  attempts: {missing: 'That attempts edit could not be found.', failed: 'Undoing the attempts edit failed; try again.', notMine: 'You can only undo an attempts edit you made (or it is already undone).'},
+} as const;
+
 /** Delete-own: the delete is filtered by id AND the caller's email, so another person's row matches nothing and stays. */
-export async function deleteContactWith(deps: ContactLogDeps, id: unknown): Promise<ContactResult> {
-  if (typeof id !== 'string' || !UUID.test(id)) return fail('That contact could not be found.');
+export async function deleteContactWith(deps: ContactLogDeps, id: unknown, what: keyof typeof DELETE_TEXT = 'contact'): Promise<ContactResult> {
+  const t = DELETE_TEXT[what];
+  if (typeof id !== 'string' || !UUID.test(id)) return fail(t.missing);
   const by = await deps.actor();
   if (!by) return fail(SIGN_IN);
   const {error, deleted} = await deps.deleteOwn(id, by);
   if (error) {
     if (isMissingTable(error)) return fail(NOT_SET_UP.replace('Nothing was saved.', 'Nothing was deleted.'));
     console.warn(`customer_contacts delete failed: ${error.code ?? ''} ${error.message}`);
-    return fail('Deleting the contact failed; try again.');
+    return fail(t.failed);
   }
-  return deleted > 0 ? {ok: true} : fail('You can only delete a contact you logged (or it is already gone).');
+  return deleted > 0 ? {ok: true} : fail(t.notMine);
 }
 
 /**

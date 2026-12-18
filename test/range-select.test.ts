@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {clickIntent, rangeSelect, rowIntent, shouldBlockTextSelect} from '../src/range-select';
+import {clickIntent, rangeSelect, rowIntent, rowSelectHandlers, rowTarget, shouldBlockTextSelect} from '../src/range-select';
 
 const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
 const set = (...k: string[]) => new Set(k);
@@ -49,9 +49,47 @@ describe('rowIntent', () => {
 
 describe('shouldBlockTextSelect', () => {
   it('blocks shift+mousedown on row whitespace only', () => {
-    expect(shouldBlockTextSelect(mods({shiftKey: true}), false)).toBe(true);
-    expect(shouldBlockTextSelect(mods({shiftKey: true}), true)).toBe(false);
-    expect(shouldBlockTextSelect(mods(), false)).toBe(false);
-    expect(shouldBlockTextSelect(mods({metaKey: true}), false)).toBe(false);
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), 'row')).toBe(true);
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), 'control')).toBe(false);
+    expect(shouldBlockTextSelect(mods(), 'row')).toBe(false);
+    expect(shouldBlockTextSelect(mods({metaKey: true}), 'row')).toBe(false);
+  });
+});
+
+// A stand-in for a DOM element: `closest` answers the selectors a real row would (no DOM in the node test env).
+const el = (matches: string[]) => ({closest: (sel: string) => (sel.split(',').some((x) => matches.includes(x.trim())) ? {} : null)});
+const BOX = el(['input', 'input[type=checkbox]']);
+const NUMBER = el(['input']);
+const LINK = el(['a']);
+const CELL = el([]);
+
+describe('rowTarget', () => {
+  it('tells the row checkbox from other controls and row whitespace', () => {
+    expect(rowTarget(BOX as unknown as EventTarget)).toBe('box');
+    expect(rowTarget(NUMBER as unknown as EventTarget)).toBe('control');
+    expect(rowTarget(LINK as unknown as EventTarget)).toBe('control');
+    expect(rowTarget(CELL as unknown as EventTarget)).toBe('row');
+  });
+});
+
+describe('shouldBlockTextSelect on the row checkbox (M1)', () => {
+  it('blocks shift+mousedown on the row checkbox too, keeps other controls native', () => {
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), 'box')).toBe(true);
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), 'row')).toBe(true);
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), 'control')).toBe(false);
+    expect(shouldBlockTextSelect(mods(), 'box')).toBe(false);
+  });
+  it('the row mousedown handler prevents the default on a shift+mousedown on the checkbox, not on the Attempts input or a link', () => {
+    const h = rowSelectHandlers(() => {}, () => {});
+    const down = (target: object, shiftKey = true) => {
+      let prevented = false;
+      h.onMouseDown({...mods({shiftKey}), target: target as unknown as EventTarget, preventDefault: () => (prevented = true)});
+      return prevented;
+    };
+    expect(down(BOX)).toBe(true);
+    expect(down(CELL)).toBe(true);
+    expect(down(NUMBER)).toBe(false);
+    expect(down(LINK)).toBe(false);
+    expect(down(BOX, false)).toBe(false);
   });
 });

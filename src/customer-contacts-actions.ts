@@ -50,6 +50,12 @@ export async function deleteContact(id: string): Promise<ContactResult> {
   return done(await deleteContactWith(deps(), id));
 }
 
+/** RET-23: Undo of an attempts edit (the row setAttempts returned); delete-own, worded as an attempts edit. */
+export async function undoAttempts(id: string): Promise<ContactResult> {
+  if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
+  return done(await deleteContactWith(deps(), id, 'attempts'));
+}
+
 function bulkDeps(): BulkContactDeps {
   const supabase = posClient();
   return {
@@ -87,7 +93,7 @@ export async function undoContacts(ids: string[]): Promise<UndoResult> {
 
 /**
  * RET-23: sets a lead's attempts by hand (0 to ATTEMPTS_SET_MAX). The server reads the lead's status first and refuses Customer,
- * Wrong IG, Private IG and Unknown (P2). Returns the new row's id: Undo = deleteContact(id).
+ * Wrong IG, Private IG and Unknown (P2). Returns the new row's id: Undo = undoAttempts(id).
  */
 export async function setAttempts(person: Person, attempts: number): Promise<{ok: true; id: string} | {ok: false; error: string}> {
   if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
