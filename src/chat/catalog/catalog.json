@@ -1468,7 +1468,7 @@
   {
    "id": "lazada-api",
    "source": "Lazada Open Platform (PH gateway)",
-   "askCoop": "none: only the digest figures are readable; the Lazada token never enters the chat"
+   "askCoop": "since 2026-12-18 get_channel_report reads Lazada live (per-day aggregates only, through app/api/chat/lazada-live-seam.ts → src/lazada-live-data.ts, the Sales page's reader) for the asked dates up to today; a failure falls back to the stored digests; the Lazada token never enters the chat"
   },
   {
    "id": "shopify-admin",

@@ -129,8 +129,8 @@ describe('explore variants of the period rule and the guardrails (spec 6.4)', ()
   it('the website flag says where Website figures come from (live orders through get_channel_report), never only "stored digests"', () => {
     const on = buildLiveContextBlock({website: true});
     expect(on).toMatch(/Website totals for any dates come from live website orders through get_channel_report/);
-    expect(on).not.toMatch(/Shopee, Lazada and Website figures come from the stored digests/);
-    expect(buildLiveContextBlock()).toMatch(/Shopee, Lazada and Website figures come from the stored digests/);
+    expect(on).not.toMatch(/Website figures come from the stored digests/);
+    expect(buildLiveContextBlock()).toMatch(/Website figures come from the stored digests/);
   });
   it('the explore period text makes a ranking or profile question with no period mean all available data', () => {
     const t = buildLiveContextBlock({explore: true});
