@@ -7,7 +7,7 @@ import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
 import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Mail, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
-import {ATTEMPT_LIMIT, ordinal, type ContactState, type ContactStatus} from '@/src/person-identity';
+import {ATTEMPT_LIMIT, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
   attemptsCell,
   contactStatusLabel,
@@ -20,7 +20,6 @@ import {
   leadsCsv,
   matchesLeadSearch,
   prizeTally,
-  stopBannerText,
   type SpinLead,
 } from '@/src/spin-leads-types';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
@@ -784,24 +783,6 @@ export function LeadsContacts({
           CSV
         </button>
       </div>
-
-      {/* RET-22: leads at 3 attempts with no reply, over the current filters. Nothing is blocked: it only points at them. */}
-      {counts.stop > 0 && (
-        <div role="status" className={cn('flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5 text-xs', CRIT_TINT)}>
-          <p className="min-w-0 leading-snug">
-            <span className="font-semibold">{stopBannerText(counts.stop)}</span> Marked Stop so nobody chats them a {ordinal(ATTEMPT_LIMIT + 1)} time.
-          </p>
-          {!stopOnly && (
-            <button
-              type="button"
-              onClick={() => view(stopView(true, saved))}
-              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[color-mix(in_oklab,var(--status-crit)_35%,transparent)] bg-card px-3 text-xs font-semibold text-[var(--status-crit)] transition-[background-color,transform] duration-150 hover:bg-[color-mix(in_oklab,var(--status-crit)_10%,var(--card))] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none"
-            >
-              Show them
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Desktop: one table. Phone: a card per lead with the chip and the actions. */}
       <div className="hidden overflow-x-auto rounded-xl border md:block">
