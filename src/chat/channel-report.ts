@@ -37,7 +37,7 @@ const MAX_NOTES = 16;
 const fail = (error: string): MetricError => ({error});
 const col = (key: string, label: string, unit: ResultColumn['unit'], role: ResultColumn['role']): ResultColumn => ({key, label, unit, role});
 
-const SOURCES = 'Shopee and Lazada from saved per-day sales rows (imported from the exports and the Lazada API) and the digests\' per-day sales (newest digest wins per day; a day inside a digest with no sales is a zero), Website from live CRM orders, Offline from completed POS orders';
+const SOURCES = 'Lazada live from the Lazada API up to today, Shopee from its imported daily sales (loaded through the last Sync), and for other days the saved per-day rows and the digests\' per-day sales (newest digest wins per day; a day inside a digest with no sales is a zero), Website from live CRM orders, Offline from completed POS orders';
 const BASIS = `Built in code: ${SOURCES}. AOV is revenue / orders of the totals. Say every coverage note below before any figure, and name the dates.`;
 const REVENUE: MeasureDecl = {key: 'revenue', label: 'Revenue', kind: 'measured', unit: 'PHP', method: `Summed per channel: ${SOURCES}.`};
 const ORDERS: MeasureDecl = {key: 'orders', label: 'Orders', kind: 'measured', unit: 'count', method: 'Orders summed over the same days.'};
@@ -72,8 +72,8 @@ export function totalOf(label: string, periods: readonly ChannelPeriod[]): Chann
   const why = excluded.map((e) => `${e.channel} ${e.reason}`).join('; ');
   // `ok` is all-or-nothing for a marketplace: marketplace() in period-rollup.ts gives `ok` only when per-day rows or whole published windows
   // (tile(), which returns null unless it covers every missing day exactly once) cover the dates, and `partial` otherwise. So `ok` is safe to trust here.
-  // The channels do not share a source though: Website is live CRM orders as of now, Shopee and Lazada are saved daily rows and published digests.
-  const basis = used.some((p) => p.channel === 'website') && used.length > 1 ? ' Website figures are live CRM orders while Shopee and Lazada come from saved daily rows and published digests, so say the total is not like for like.' : '';
+  // The channels do not share a source though: Website is live CRM orders as of now, Shopee and Lazada are live Lazada, imported Shopee days, saved daily rows and published digests.
+  const basis = used.some((p) => p.channel === 'website') && used.length > 1 ? ' Website figures are live CRM orders while Shopee and Lazada come from the Lazada API, imported Shopee days and published digests, so say the total is not like for like.' : '';
   const figure = used.length ? `${formatPeso(cents / 100)} revenue from ${orders} ${orders === 1 ? 'order' : 'orders'}` : '';
   const note =
     used.length === 0
