@@ -73,6 +73,7 @@ import {Metric} from './metric';
 import {RefreshControl} from './refresh-control';
 import {ContactLogDialog} from './contact-log-dialog';
 import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
+import {clickIntent, ROW_CONTROL_SELECTOR} from '../../src/range-select';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ToastStack, useToasts} from './toast-stack';
 import {FilterSelect} from './filter-select';
@@ -754,7 +755,13 @@ export function CrmView({
   // RET-19 bulk log on the Customers table: the keys per customer are the single "Log a contact"'s (crmPerson: email, plus the phone).
   // A customer with no email cannot be logged here, so has no checkbox. A filter, search or tab change clears the selection.
   const pageCustomers = useMemo(() => (tab === 'customers' ? shown(customerList).filter(canLog) : []), [tab, customerList, safePage, per]); // eslint-disable-line react-hooks/exhaustive-deps
-  const bulkSel = useBulkSelection(pageCustomers, (c) => c.shopifyCustomerId, JSON.stringify([tab, needle, customerFilter, preset, cohortSel, igFilter, psFilter]));
+  const bulkSel = useBulkSelection(pageCustomers, (c) => c.shopifyCustomerId, JSON.stringify([tab, needle, customerFilter, preset, cohortSel, igFilter, psFilter]), canLog);
+  // RET-27 (desktop table only): shift-click on a row selects a range, Cmd/Ctrl-click toggles; a control inside the row keeps its own click.
+  const rowClick = (e: React.MouseEvent<HTMLElement>, c: CustomerRow) => {
+    const intent = clickIntent(e, (e.target as HTMLElement).closest(ROW_CONTROL_SELECTOR) ? 'control' : 'row');
+    if (intent === 'range') bulkSel.toggleRange(c);
+    else if (intent === 'toggle') bulkSel.toggle(c);
+  };
   const chosen = useMemo(() => (tab === 'customers' ? customerList.filter((c) => bulkSel.selected.has(c.shopifyCustomerId) && canLog(c)) : []), [tab, customerList, bulkSel.selected]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosenEmails = chosen.flatMap((c) => (c.email ? [c.email] : []));
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -1567,9 +1574,14 @@ export function CrmView({
                       ))}
                     {tab === 'customers' &&
                       shown(customerList).map((c) => (
-                        <tr key={c.shopifyCustomerId} className={cn('border-b last:border-0', bulkSel.selected.has(c.shopifyCustomerId) && 'bg-primary/5')}>
+                        <tr
+                          key={c.shopifyCustomerId}
+                          onMouseDown={canLog(c) ? (e) => e.shiftKey && e.preventDefault() : undefined}
+                          onClick={canLog(c) ? (e) => rowClick(e, c) : undefined}
+                          className={cn('border-b last:border-0', bulkSel.selected.has(c.shopifyCustomerId) && 'bg-primary/5')}
+                        >
                           <td className="w-8 px-3 py-2.5">
-                            {canLog(c) && <input type="checkbox" checked={bulkSel.selected.has(c.shopifyCustomerId)} onChange={() => bulkSel.toggle(c)} aria-label={`Select ${nameOf(c) || c.email}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />}
+                            {canLog(c) && <input type="checkbox" checked={bulkSel.selected.has(c.shopifyCustomerId)} onClick={(e) => (clickIntent(e, 'box') === 'range' ? bulkSel.toggleRange(c) : bulkSel.toggle(c))} onChange={() => {}} aria-label={`Select ${nameOf(c) || c.email}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />}
                           </td>
                           <td className="px-4 py-2.5">
                             <ProfileLink onOpen={open} owner={c} className="font-medium">{nameOf(c) || '—'}</ProfileLink>
