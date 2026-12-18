@@ -8,7 +8,7 @@ import {FOLLOW_UP_DAYS, addDays, followUpMessage, leadKey, petName, treatPhrase,
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {SegmentedControl} from './segmented-control';
 import {LeadCapture} from './lead-capture';
-import {LeadsContacts, LogButton, StatusChip, hasContactKey} from './leads-contacts';
+import {LeadsContacts, StatusChip, hasContactKey} from './leads-contacts';
 import {ContactLogDialog} from './contact-log-dialog';
 import {leadPerson} from '@/src/spin-leads-types';
 import type {CustomerContact} from '@/src/customer-contacts';
@@ -186,7 +186,6 @@ function FollowUpRow({lead, match, stage, statusOf, onLog}: {lead: SpinLead; mat
           {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           {copied ? 'Copied' : 'Copy'}
         </button>
-        {hasContactKey(lead) && <LogButton onClick={() => onLog(lead)} name={lead.name ?? lead.email ?? (lead.instagram ? `@${lead.instagram}` : 'this lead')} compact />}
       </span>
     </li>
   );
