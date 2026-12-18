@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {clickIntent, rangeSelect} from '../src/range-select';
+import {clickIntent, rangeSelect, rowIntent, shouldBlockTextSelect} from '../src/range-select';
 
 const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
 const set = (...k: string[]) => new Set(k);
@@ -34,5 +34,24 @@ describe('clickIntent', () => {
   it('control', () => {
     expect(clickIntent(mods({metaKey: true}), 'control')).toBe('none');
     expect(clickIntent(mods({shiftKey: true}), 'control')).toBe('none');
+  });
+});
+
+describe('rowIntent', () => {
+  it('maps a click inside a control to none, else the row intent', () => {
+    expect(rowIntent(mods({shiftKey: true}), true)).toBe('none');
+    expect(rowIntent(mods({metaKey: true}), true)).toBe('none');
+    expect(rowIntent(mods({shiftKey: true}), false)).toBe('range');
+    expect(rowIntent(mods({ctrlKey: true}), false)).toBe('toggle');
+    expect(rowIntent(mods(), false)).toBe('none');
+  });
+});
+
+describe('shouldBlockTextSelect', () => {
+  it('blocks shift+mousedown on row whitespace only', () => {
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), false)).toBe(true);
+    expect(shouldBlockTextSelect(mods({shiftKey: true}), true)).toBe(false);
+    expect(shouldBlockTextSelect(mods(), false)).toBe(false);
+    expect(shouldBlockTextSelect(mods({metaKey: true}), false)).toBe(false);
   });
 });

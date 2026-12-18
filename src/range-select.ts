@@ -25,3 +25,30 @@ export function clickIntent(e: {shiftKey: boolean; metaKey: boolean; ctrlKey: bo
 
 /** The row-level click handler's selector for "a control inside the row". */
 export const ROW_CONTROL_SELECTOR = 'a,button,input,label,select,textarea';
+
+type Mods = {shiftKey: boolean; metaKey: boolean; ctrlKey: boolean};
+
+/** A click on a table row: `isControl` = the click landed on a link, button, input, label, select or textarea inside it. */
+export function rowIntent(e: Mods, isControl: boolean): 'range' | 'toggle' | 'none' {
+  return clickIntent(e, isControl ? 'control' : 'row');
+}
+
+/** Shift+mousedown on row whitespace would start a text selection; on a control it must behave natively. */
+export function shouldBlockTextSelect(e: Mods, isControl: boolean): boolean {
+  return e.shiftKey && !isControl;
+}
+
+/** Row event wiring shared by the desktop bulk tables: spread onto the `<tr>`. */
+export function rowSelectHandlers<E extends Mods & {target: EventTarget; preventDefault(): void}>(onRange: () => void, onToggle: () => void) {
+  const isControl = (e: E) => !!(e.target as Element).closest?.(ROW_CONTROL_SELECTOR);
+  return {
+    onMouseDown: (e: E) => {
+      if (shouldBlockTextSelect(e, isControl(e))) e.preventDefault();
+    },
+    onClick: (e: E) => {
+      const intent = rowIntent(e, isControl(e));
+      if (intent === 'range') onRange();
+      else if (intent === 'toggle') onToggle();
+    },
+  };
+}
