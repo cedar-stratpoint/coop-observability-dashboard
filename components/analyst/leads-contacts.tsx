@@ -12,6 +12,8 @@ import {
   attemptsCell,
   contactStatusLabel,
   countStates,
+  igMarkShown,
+  igMarkTarget,
   inDayRange,
   leadHandle,
   leadPerson,
@@ -451,10 +453,12 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'invalid_handle' && statusOf(l).state !== 'private_account';
-  // Private IG outranks Wrong IG in the status, so a Wrong IG log on a private lead would change nothing visible: hide it there.
-  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && statusOf(l).state !== 'private_account';
-  const wrongTargets = chosen.filter((l) => statusOf(l).state !== 'private_account');
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle');
+  // Private IG outranks Wrong IG and Customer outranks both (RET-24), so a mark that would change nothing visible is hidden (igMarkShown).
+  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account');
+  // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
+  const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle'));
+  const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account'));
   // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
   const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
   function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account' | 'customer'>, clearAfter = false) {
@@ -833,7 +837,7 @@ export function LeadsContacts({
                 <TriangleAlert className="size-3.5" aria-hidden />
                 Mark wrong IG
               </button>
-              <button type="button" onClick={() => markOutcome(chosen, 'private_account', true)} disabled={marking || chosen.length > BULK_MAX || !chosen.some((l) => igOf(l))} className={BULK_BAR_BTN}>
+              <button type="button" onClick={() => markOutcome(privateTargets, 'private_account', true)} disabled={marking || privateTargets.length > BULK_MAX || !privateTargets.some((l) => igOf(l))} className={BULK_BAR_BTN}>
                 <Lock className="size-3.5" aria-hidden />
                 Mark private IG
               </button>
