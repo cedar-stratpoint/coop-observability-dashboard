@@ -192,30 +192,35 @@ describe('a fixed handle keeps the old Wrong IG log in the history', () => {
   });
 });
 
-// RET-21/RET-22 Task 2: Private IG is a status, and attempts = Manila days with a no-reply / liked contact since the last reply.
+// RET-21/RET-22 Task 2: Private IG is a status. Attempts = no-reply / liked logs after the last reply (every log counts, owner
+// 2026-12-18: no per-day rule; timestamps, not days).
 describe('attempts (RET-22)', () => {
   const M = P({email: 'mia@example.com'});
   const at = (contactedAt: string, o: Partial<CustomerContact> = {}) => C({email: 'mia@example.com', contactedAt, ...o});
   it('the limit is 3', () => {
     expect(ATTEMPT_LIMIT).toBe(3);
   });
-  it('3 contacts on 3 Manila days: 3 attempts, stop', () => {
+  it('3 logs: 3 attempts, stop', () => {
     const s = contactStatus(M, [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z')], []);
     expect(s).toMatchObject({state: 'contacted', attempts: 3, stop: true, lastReplyAt: null});
   });
-  it('2 contacts on one Manila day count once (Review Focus 1)', () => {
-    expect(contactStatus(M, [at('2026-12-08T01:00:00Z'), at('2026-12-08T09:00:00Z', {channel: 'sms'})], []).attempts).toBe(1);
+  it('two no-reply logs on one day are 2 attempts (every log counts)', () => {
+    expect(contactStatus(M, [at('2026-12-08T01:00:00Z'), at('2026-12-08T09:00:00Z', {channel: 'sms'})], []).attempts).toBe(2);
+    expect(contactStatus(M, [at('2026-12-08T01:00:00Z'), at('2026-12-08T01:00:00Z')], []).attempts).toBe(2);
   });
-  it('UTC Dec 7 17:00 and Dec 8 03:00 are both Manila Dec 8: 1 attempt', () => {
-    expect(contactStatus(M, [at('2026-12-07T17:00:00Z'), at('2026-12-08T03:00:00Z')], []).attempts).toBe(1);
-  });
-  it('a reply restarts the count; Stop comes back only after 3 new days (Review Focus 2)', () => {
+  it('a reply restarts the count; Stop comes back only after 3 new logs (Review Focus 2)', () => {
     const reply = at('2026-12-10T02:00:00Z', {outcome: 'replied', replied: true});
-    const log = [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z'), reply, at('2026-12-10T09:00:00Z'), at('2026-12-11T02:00:00Z'), at('2026-12-12T02:00:00Z')];
+    const log = [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z'), reply, at('2026-12-11T02:00:00Z'), at('2026-12-12T02:00:00Z')];
     expect(contactStatus(M, log, [])).toMatchObject({state: 'replied', attempts: 2, stop: false, lastReplyAt: '2026-12-10T02:00:00Z'});
     expect(contactStatus(M, [...log, at('2026-12-13T02:00:00Z')], [])).toMatchObject({state: 'replied', attempts: 3, stop: true});
   });
-  it('Private IG after 3 days: state private_account, 3 attempts, never stop', () => {
+  it('a log later the same day as the reply counts; one before it, or at the same instant, does not', () => {
+    const reply = at('2026-12-10T02:00:00Z', {outcome: 'replied', replied: true});
+    expect(contactStatus(M, [reply, at('2026-12-10T05:00:00Z')], [])).toMatchObject({state: 'replied', attempts: 1});
+    expect(contactStatus(M, [reply, at('2026-12-10T01:00:00Z')], [])).toMatchObject({state: 'replied', attempts: 0});
+    expect(contactStatus(M, [reply, at('2026-12-10T02:00:00Z')], [])).toMatchObject({state: 'replied', attempts: 0});
+  });
+  it('Private IG after 3 logs: state private_account, 3 attempts, never stop', () => {
     const log = [at('2026-12-01T02:00:00Z'), at('2026-12-02T02:00:00Z'), at('2026-12-03T02:00:00Z'), at('2026-12-04T02:00:00Z', {outcome: 'private_account'})];
     expect(contactStatus(M, log, [])).toMatchObject({state: 'private_account', attempts: 3, stop: false});
   });
@@ -225,8 +230,15 @@ describe('attempts (RET-22)', () => {
     const mixed = [...log, at('2026-12-04T02:00:00Z'), at('2026-12-05T02:00:00Z'), at('2026-12-06T02:00:00Z')];
     expect(contactStatus(M, mixed, [])).toMatchObject({state: 'invalid_handle', attempts: 3, stop: false});
   });
-  it('a liked contact counts as an attempt', () => {
+  it('a liked contact counts as an attempt, same day too', () => {
     expect(contactStatus(M, [at('2026-12-01T02:00:00Z', {outcome: 'liked'}), at('2026-12-02T02:00:00Z')], [])).toMatchObject({state: 'liked', attempts: 2});
+    expect(contactStatus(M, [at('2026-12-01T02:00:00Z', {outcome: 'liked'}), at('2026-12-01T06:00:00Z')], [])).toMatchObject({state: 'liked', attempts: 2});
+  });
+  it('Wrong IG, Private IG and Customer logs are not attempts', () => {
+    for (const outcome of ['invalid_handle', 'private_account'] as const) {
+      expect(contactStatus(M, [at('2026-12-01T02:00:00Z'), at('2026-12-01T03:00:00Z', {outcome})], [])).toMatchObject({attempts: 1});
+    }
+    expect(contactStatus(M, [at('2026-12-01T02:00:00Z'), at('2026-12-01T03:00:00Z', {outcome: 'customer'})], [])).toMatchObject({attempts: null});
   });
   it('an unparseable contactedAt is not an attempt and does not throw (Review Focus 3)', () => {
     expect(contactStatus(M, [at('not a date'), at('2026-12-02T02:00:00Z')], [])).toMatchObject({state: 'contacted', attempts: 1, stop: false});
@@ -276,8 +288,8 @@ describe('ordinal', () => {
   });
 });
 
-// RET-23: attempts set by hand. A set-row is a base count (not a contact): the newest set after the last reply, plus the Manila
-// days with a no-reply / liked contact after the set's day. P1: a set above 0 with no logged contact reads Contacted, no date.
+// RET-23: attempts set by hand. A set-row is a base count (not a contact): the newest set after the last reply, plus every
+// no-reply / liked log after the set (timestamps; owner 2026-12-18: every log counts). P1: a set above 0 with no logged contact reads Contacted, no date.
 describe('attempts set by hand (RET-23)', () => {
   const M = P({email: 'mia@example.com'});
   const at = (contactedAt: string, o: Partial<CustomerContact> = {}) => C({email: 'mia@example.com', contactedAt, ...o});
@@ -290,9 +302,12 @@ describe('attempts set by hand (RET-23)', () => {
   it('set 0, no contacts: not contacted, 0 attempts', () => {
     expect(contactStatus(M, [], [], {sets: [S(0, DEC10)]})).toMatchObject({state: 'not_contacted', attempts: 0, stop: false});
   });
-  it('a contact on the set day is not added; one on a later day is', () => {
-    expect(contactStatus(M, [at('2026-12-10T05:00:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'contacted', attempts: 2, stop: false});
-    expect(contactStatus(M, [at('2026-12-11T02:00:00Z'), at('2026-12-10T05:00:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({attempts: 3, stop: true});
+  it('a log 1 minute after the set, same day, adds 1; two logs add 2', () => {
+    expect(contactStatus(M, [at('2026-12-10T03:01:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'contacted', attempts: 3, stop: true});
+    expect(contactStatus(M, [at('2026-12-11T02:00:00Z'), at('2026-12-10T05:00:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({attempts: 4, stop: true});
+  });
+  it('a backdated log before the set (same day) is not added', () => {
+    expect(contactStatus(M, [at('2026-12-10T01:00:00Z')], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'contacted', attempts: 2, stop: false});
   });
   it('set 3: stop at once', () => {
     expect(contactStatus(M, [], [], {sets: [S(3, DEC10)]})).toMatchObject({attempts: 3, stop: true});

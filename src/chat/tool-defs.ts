@@ -199,7 +199,7 @@ const FACT_PROPS = {
   contact_status: {type: 'string', enum: [...CONTACT_STATUSES], description: 'The team\'s own contact log (automated emails never count): not_contacted, contacted (no reply yet), liked (liked a post or story, no reply), private_account (Private IG), invalid_handle (Wrong / can\'t find IG), replied, customer (already bought), unknown (could not be told; never "not contacted"), or all.'},
   has_pawsport: {type: 'string', enum: [...HAS_PAWSPORT], description: 'PawSport (pet passport, the raffle entry): yes, no, unknown (Shopify unread; never "no"), or all.'},
   contacted_since: {type: 'string', description: 'Only people with a team-logged contact on or after this PH day (YYYY-MM-DD); with contact_status replied, a replied one ("who replied this week"). "" for no filter.'},
-  min_attempts: {type: 'integer', description: 'Only people the team reached out to on N+ days since their last reply (3 = Stop: no reply after 3 attempts); unknown never matches. 0 for no filter.'},
+  min_attempts: {type: 'integer', description: 'Only people with N+ logged attempts (no-reply / liked logs) since their last reply (3 = Stop: no reply after 3 attempts); unknown never matches. 0 for no filter.'},
 } as const;
 
 const listCrmCustomers: ToolDefinition = {
