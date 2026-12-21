@@ -28,7 +28,7 @@ import {copiedText, markOptions, primaryReach, type MarkKind, type MarkOption} f
 import {leadsSummary} from '@/src/leads-summary';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
-import {fmtPhDate} from '@/src/crm-compute';
+import {eventLabel, leadName, stamp, websiteText} from './lead-fields';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, restoreDay, type ContactOutcome} from '@/src/customer-contacts';
 import {InfoTip} from '@/components/analyst/info-tip';
@@ -49,7 +49,7 @@ import {ContactLogDialog} from './contact-log-dialog';
 import {HandleEditPopover, handleSavedToast} from './handle-edit';
 import {MENU_POPUP, RowMenu, RowMenuItems, type RowMenuItem} from './table-parts';
 import {AddLeadDialog} from './add-lead-dialog';
-import {ADDED_BY_HAND, addedByHand} from '@/src/spin-leads-add';
+import {addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
 import {PawsportCardButton} from './pawsport-dialog';
@@ -296,12 +296,6 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
     </span>
   );
 }
-
-/** The handle the lead originally gave when the team corrected it ("was @old"); null when not fixed. RET-31: no longer in the row; kept for the details view (Task 9). */
-const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
-
-/** An event as the page names it: its key as stored, except leads added with no event, which read "Added by hand" (as in Add lead). */
-const eventLabel = (campaign: string | null): string => (campaign === ADDED_BY_HAND ? 'Added by hand' : (campaign ?? ''));
 
 /** A muted "—" for a missing value: text, not a button, so there is nothing to click. */
 const NoValue = () => <span className="text-muted-foreground">—</span>;
@@ -564,21 +558,8 @@ export function LeadRowActions({
   );
 }
 
-const leadName = (l: SpinLead): string => l.name ?? (leadHandle(l) ? `@${leadHandle(l)}` : (l.email ?? l.mobile ?? 'this lead'));
-
 /** "2026-09-18" → "Sep 18" for the date filter. */
 const dayShort = (key: string): string => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'});
-
-/** "Sep 20, 9:32 PM" (Manila). */
-const stamp = (iso: string): string =>
-  new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
-
-function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good' | 'muted'} {
-  if (v?.state === 'ordered') return {text: `Ordered ${fmtPhDate(v.orderAt)}`, tone: 'good'};
-  if (v?.state === 'not_used') return {text: 'No order', tone: 'muted'};
-  if (v?.state === 'no_email') return {text: 'No email to check', tone: 'muted'};
-  return {text: 'Unknown', tone: 'muted'};
-}
 
 // RET-26 (P4): Stop is a flag across statuses, not a status, so it is its own shortcut and not a Status checkbox.
 const STOP_LABEL = `${ATTEMPT_LIMIT}+ contacts, no reply`;
@@ -806,7 +787,7 @@ export function LeadsContacts({
           label: 'Undo',
           onClick: () => {
             void logContacts([{email: p.email, instagram: p.instagram, mobile: p.mobile}], {channel: 'other', outcome: 'customer', contactedAt: restoreDay(res.newestAt)}, legacy).then((r) => {
-              push(r.ok ? {kind: 'ok', text: `Customer tag back on ${name}`} : {kind: 'error', text: r.error});
+              push(r.ok ? {kind: 'ok', text: `Customer tag restored for ${name}`} : {kind: 'error', text: r.error});
               if (r.ok) router.refresh();
             });
           },

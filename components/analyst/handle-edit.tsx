@@ -62,6 +62,7 @@ export function HandleEditForm({
   onSaved,
   onCancel,
   compact = false,
+  autoFocus = true,
   inputRef,
 }: {
   lead: SpinLead;
@@ -70,6 +71,8 @@ export function HandleEditForm({
   onSaved: (handle: string | null) => void;
   onCancel: () => void;
   compact?: boolean;
+  /** Focus and select the field on open (default). Off when the form sits inside a bigger dialog that owns focus. */
+  autoFocus?: boolean;
   inputRef?: React.RefObject<HTMLInputElement>;
 }) {
   const router = useRouter();
@@ -85,9 +88,10 @@ export function HandleEditForm({
   const wrote = lead.instagramFixed && lead.instagram && lead.instagramFixed !== lead.instagram ? lead.instagram : null;
 
   useEffect(() => {
+    if (!autoFocus) return;
     input.current?.focus();
     input.current?.select();
-  }, [input]);
+  }, [input, autoFocus]);
 
   function save() {
     if (pending) return;
@@ -114,7 +118,7 @@ export function HandleEditForm({
       </h3>
       <input
         ref={input}
-        data-autofocus
+        data-autofocus={autoFocus ? '' : undefined}
         value={value}
         onChange={(e) => {
           setValue(e.target.value);
