@@ -202,7 +202,7 @@ export function leadsCsv(
       l.prize,
       l.campaign ?? '',
       fmtPh(l.collectedAt),
-      v === 'ordered' ? fmtPhDate(vouchers[leadKey(l)]?.orderAt) : v === 'not_used' ? 'No' : v === 'no_email' ? 'No email' : 'Unknown',
+      v === 'ordered' ? fmtPhDate(vouchers[leadKey(l)]?.orderAt) : v === 'not_used' ? 'No' : v === 'no_email' ? 'No email' : v === 'not_voucher' ? 'Not a website voucher' : 'Unknown',
     ];
   });
   return [[`Event leads, as of ${fmtPh(asOf)}`], head, ...body];
