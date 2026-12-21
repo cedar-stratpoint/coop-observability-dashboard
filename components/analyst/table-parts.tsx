@@ -164,38 +164,85 @@ export function Exception({tone, children, className}: {tone?: string | null; ch
   );
 }
 
-const MENU_POPUP =
+export const MENU_POPUP =
   'z-50 min-w-48 origin-[var(--transform-origin)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-md outline-none transition-[opacity,transform] duration-150 ease-out data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0';
-const MENU_ITEM =
-  'flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-muted';
+// Phone (<768px): every item is a 44px tap target.
+export const MENU_ITEM =
+  'flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-muted max-md:min-h-11';
 
-export type RowMenuItem = {label: string; icon?: LucideIcon; onClick?: () => void; href?: string; danger?: boolean; disabled?: boolean};
+export type RowMenuItem = {
+  label: string;
+  icon?: LucideIcon;
+  /** The icon's colour (default muted; red for danger). */
+  iconClassName?: string;
+  onClick?: () => void;
+  href?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  /** Why a disabled item is off: a second muted line under it, and its aria-description. */
+  hint?: string;
+};
 
-/** The ⋯ menu at the end of a row. `name` is the row's record ("Page 4 of 4"), used in the trigger's label. */
-export function RowMenu({name, items, className}: {name: string; items: RowMenuItem[]; className?: string}) {
+/** The items of a row menu, rendered inside a Menu.Popup: safe items first, destructive ones last after a separator. */
+export function RowMenuItems({items}: {items: RowMenuItem[]}) {
   const safe = items.filter((i) => !i.danger);
   const danger = items.filter((i) => i.danger);
   const item = (i: RowMenuItem) => {
     const Icon = i.icon;
+    const hint = i.disabled && i.hint ? i.hint : undefined;
     const body = (
       <>
-        {Icon && <Icon aria-hidden className={cn('size-4', i.danger ? 'text-[var(--status-crit)]' : 'text-muted-foreground')} />}
-        {i.label}
+        {Icon && <Icon aria-hidden className={cn('size-4 shrink-0', i.danger ? 'text-[var(--status-crit)]' : (i.iconClassName ?? 'text-muted-foreground'))} />}
+        {hint ? (
+          <span className="flex flex-col items-start leading-tight">
+            {i.label}
+            <small aria-hidden className="text-[11.5px] text-muted-foreground">{hint}</small>
+          </span>
+        ) : (
+          i.label
+        )}
       </>
     );
     return i.href ? (
-      <Menu.Item key={i.label} className={MENU_ITEM} disabled={i.disabled} render={<Link href={i.href} />}>
+      <Menu.Item key={i.label} className={MENU_ITEM} disabled={i.disabled} aria-description={hint} render={<Link href={i.href} />}>
         {body}
       </Menu.Item>
     ) : (
-      <Menu.Item key={i.label} className={cn(MENU_ITEM, i.danger && 'text-[var(--status-crit)]')} disabled={i.disabled} onClick={i.onClick}>
+      <Menu.Item key={i.label} className={cn(MENU_ITEM, i.danger && 'text-[var(--status-crit)]')} disabled={i.disabled} aria-description={hint} onClick={i.onClick}>
         {body}
       </Menu.Item>
     );
   };
   return (
+    <>
+      {safe.map(item)}
+      {safe.length > 0 && danger.length > 0 && <Menu.Separator className="my-1 h-px bg-border" />}
+      {danger.map(item)}
+    </>
+  );
+}
+
+/**
+ * The ⋯ menu at the end of a row. `name` is the row's record ("Page 4 of 4"), used in the trigger's label. `finalFocus` is passed to
+ * the popup (where focus goes on close; false when an item hands focus to something else, such as a popover).
+ */
+export function RowMenu({
+  name,
+  items,
+  className,
+  triggerRef,
+  finalFocus,
+}: {
+  name: string;
+  items: RowMenuItem[];
+  className?: string;
+  triggerRef?: React.Ref<HTMLButtonElement>;
+  finalFocus?: React.ComponentProps<typeof Menu.Popup>['finalFocus'];
+}) {
+  return (
     <Menu.Root>
       <Menu.Trigger
+        ref={triggerRef}
         aria-label={`More actions for ${name}`}
         className={cn(
           'relative z-10 grid size-7 place-items-center rounded-md text-muted-foreground outline-none transition-[background-color,color,transform] duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] data-[popup-open]:bg-muted',
@@ -206,10 +253,8 @@ export function RowMenu({name, items, className}: {name: string; items: RowMenuI
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-50">
-          <Menu.Popup className={MENU_POPUP}>
-            {safe.map(item)}
-            {safe.length > 0 && danger.length > 0 && <Menu.Separator className="my-1 h-px bg-border" />}
-            {danger.map(item)}
+          <Menu.Popup className={MENU_POPUP} finalFocus={finalFocus}>
+            <RowMenuItems items={items} />
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
