@@ -86,3 +86,30 @@ export const customerView = (on: boolean, saved: ReadonlySet<ContactState>): Sta
 
 /** RET-30: the states that count as "contacted" (the Contacted bar and the summary figure). */
 export const CONTACTED_STATES: readonly ContactState[] = ['contacted', 'liked', 'replied', 'private_account', 'invalid_handle'];
+
+/** The summary bars that act as filters. */
+export type Band = 'collected' | 'contacted' | 'replied' | 'customer';
+
+/**
+ * A summary bar pressed. Pressing the active bar returns to the saved ticks. Collected shows every status with the flags off and
+ * asks the caller to clear the other filters too (`clearFilters`).
+ */
+export function bandView(bar: Band, active: Band | null, saved: ReadonlySet<ContactState>): StatusView & {clearFilters: boolean} {
+  if (active === bar) return {...stopView(false, saved), clearFilters: false};
+  switch (bar) {
+    case 'contacted': return {shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: false, clearFilters: false};
+    case 'replied': return {shown: new Set<ContactState>(['replied']), stopOnly: false, customerOnly: false, clearFilters: false};
+    case 'customer': return {...customerView(true, saved), clearFilters: false};
+    case 'collected': return {shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: false, clearFilters: true};
+  }
+}
+
+/** The bar a view lights (aria-pressed), derived from the view so the quick toggles and checklist agree. Never `collected` (that one is tracked on click). */
+export function activeBand(view: StatusView): Band | null {
+  if (view.stopOnly) return null;
+  if (view.customerOnly) return 'customer';
+  const {shown} = view;
+  if (isOnly(shown, 'replied')) return 'replied';
+  if (shown.size === CONTACTED_STATES.length && CONTACTED_STATES.every((s) => shown.has(s))) return 'contacted';
+  return null;
+}

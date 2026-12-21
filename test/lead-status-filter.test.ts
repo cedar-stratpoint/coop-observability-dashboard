@@ -177,3 +177,39 @@ describe('stopView (the Stop toggle and the banner "Show them")', () => {
     expect(v.shown).not.toBe(saved);
   });
 });
+
+// RET-30: the summary bars as filters.
+import {CONTACTED_STATES, activeBand, bandView} from '../src/lead-status-filter';
+describe('bandView / activeBand (RET-30)', () => {
+  const saved = new Set<ContactState>(['not_contacted', 'unknown']);
+  it('contacted shows the five contacted states', () => {
+    const v = bandView('contacted', null, saved);
+    expect([...v.shown].sort()).toEqual([...CONTACTED_STATES].sort());
+    expect(v).toMatchObject({stopOnly: false, customerOnly: false, clearFilters: false});
+  });
+  it('replied shows only replied', () => {
+    expect([...bandView('replied', null, saved).shown]).toEqual(['replied']);
+  });
+  it('customer matches customerView(true)', () => {
+    expect(bandView('customer', null, saved)).toMatchObject({...customerView(true, saved), clearFilters: false});
+  });
+  it('collected shows everything and asks to clear the other filters', () => {
+    const v = bandView('collected', null, saved);
+    expect([...v.shown]).toEqual([...STATUS_CHOICES]);
+    expect(v).toMatchObject({stopOnly: false, customerOnly: false, clearFilters: true});
+  });
+  it.each(['collected', 'contacted', 'replied', 'customer'] as const)('pressing the active %s bar returns to the saved ticks', (bar) => {
+    const v = bandView(bar, bar, saved);
+    expect([...v.shown]).toEqual([...saved]);
+    expect(v).toMatchObject({stopOnly: false, customerOnly: false, clearFilters: false});
+  });
+  it('activeBand is the inverse (never collected)', () => {
+    expect(activeBand(bandView('contacted', null, saved))).toBe('contacted');
+    expect(activeBand(bandView('replied', null, saved))).toBe('replied');
+    expect(activeBand(bandView('customer', null, saved))).toBe('customer');
+    expect(activeBand(bandView('collected', null, saved))).toBeNull();
+    expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: false})).toBe('contacted');
+    expect(activeBand(stopView(true, saved))).toBeNull();
+    expect(activeBand({shown: new Set<ContactState>(['contacted']), stopOnly: false, customerOnly: false})).toBeNull();
+  });
+});
