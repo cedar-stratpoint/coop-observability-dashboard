@@ -70,6 +70,14 @@ describe('RET-31 columns', () => {
     expect(t).not.toContain('w-max');
     expect(t.match(/<col\b/g)).toHaveLength(8);
   });
+  it('fits a 1280px window: the fixed columns leave Lead at least 190px of the ~1135px table, Prize 150px', () => {
+    const cols = [...table(render([full])).matchAll(/<col(?: class="([^"]*)")?\/>/g)].map((m) => m[1] ?? '');
+    const px = cols.map((c) => (c === 'w-10' ? 40 : c === 'w-20' ? 80 : Number(/w-\[(\d+)px\]/.exec(c)?.[1] ?? NaN)));
+    expect(cols[3]).toBe(''); // Lead takes the slack
+    expect(px[6]).toBeGreaterThanOrEqual(150); // Prize
+    const fixed = px.filter((n) => !Number.isNaN(n)).reduce((a, b) => a + b, 0);
+    expect(1135 - fixed).toBeGreaterThanOrEqual(190);
+  });
   it('Pet, Website and Bought at booth are not in the row', () => {
     const t = table(render([full]));
     expect(t).not.toContain('Mimi');
@@ -144,5 +152,15 @@ describe('RET-31 CopyValue', () => {
     const push = vi.fn();
     await click(CopyValue({kind: 'email', value: 'a@b.co', push}));
     expect(push).toHaveBeenCalledWith({kind: 'error', text: 'Copy blocked; select the text instead'});
+  });
+});
+
+describe('RET-31 Prize cell', () => {
+  it('names the event under the prize; a lead added with no event reads "Added by hand", not its key', () => {
+    const hand = {...full, leadId: 'l9', email: 'h@example.com', instagram: null, campaign: 'added-by-hand', addedBy: 'a@b.co'} as SpinLead;
+    const t = table(render([full, hand]));
+    expect(t).toMatch(/>Free shipping<\/span><span[^>]*>bgc-weekend<\/span>/);
+    expect(t).toMatch(/>Added by hand<\/span><\/div><\/td>/);
+    expect(t).not.toContain('>added-by-hand<');
   });
 });

@@ -48,7 +48,7 @@ import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
 import {FixHandleDialog} from './fix-handle-dialog';
 import {AddLeadDialog} from './add-lead-dialog';
-import {addedByHand} from '@/src/spin-leads-add';
+import {ADDED_BY_HAND, addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
 import {PawsportCardButton} from './pawsport-dialog';
@@ -231,7 +231,10 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
   }
   return (
     <span
-      className={cn('inline-flex items-center gap-1', compact && 'justify-end')}
+      // Table: an overlay above the row (the column is narrower than the field + Save + Cancel), so nothing is pushed or overlapped
+      // as text. Phone card: inline.
+      className={cn('inline-flex items-center gap-1', compact ? 'justify-end' : 'absolute left-0 top-1/2 z-20 -translate-y-1/2 rounded-lg border bg-popover p-1 shadow-md')}
+      data-attempts-editor
       onBlur={(e) => {
         if (!saving && !e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false);
       }}
@@ -286,6 +289,9 @@ const iconLink =
 
 /** The handle the lead originally gave when the team corrected it ("was @old"); null when not fixed. RET-31: no longer in the row; kept for the details view (Task 9). */
 const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
+
+/** An event as the page names it: its key as stored, except leads added with no event, which read "Added by hand" (as in Add lead). */
+const eventLabel = (campaign: string | null): string => (campaign === ADDED_BY_HAND ? 'Added by hand' : (campaign ?? ''));
 
 /** A muted "—" for a missing value: text, not a button, so there is nothing to click. */
 const NoValue = () => <span className="text-muted-foreground">—</span>;
@@ -676,7 +682,7 @@ export function LeadsContacts({
   }
   // The pill sits beside the editor button, not inside it (no button in a button).
   const attemptsFor = (l: SpinLead, compact = false) => (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="relative inline-flex items-center gap-1.5">
       {canEditAttempts(l) ? <AttemptsEditor status={statusOf(l)} name={leadName(l)} compact={compact} onSave={(n) => saveAttempts(l, n)} /> : <AttemptsText status={statusOf(l)} compact={compact} />}
       <StopPill status={statusOf(l)} />
     </span>
@@ -817,7 +823,7 @@ export function LeadsContacts({
           className="h-8 w-64 rounded-lg border border-border bg-background px-3 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-primary max-sm:w-full"
         />
         {events.length > 1 && (
-          <FilterSelect label="Event" value={event} onChange={reset(setEvent)} options={[['all', 'All events'], ...events.map(([e, n]): [string, string] => [e, `${e} (${n})`])]} />
+          <FilterSelect label="Event" value={event} onChange={reset(setEvent)} options={[['all', 'All events'], ...events.map(([e, n]): [string, string] => [e, `${eventLabel(e)} (${n})`])]} />
         )}
         {days.length > 1 && (
           <>
@@ -910,19 +916,19 @@ export function LeadsContacts({
 
       {/* Desktop: one table. Phone: a card per lead with the chip and the actions. */}
       <div className="hidden overflow-x-auto rounded-xl border md:block">
-        {/* RET-31: fixed layout with the approved column widths (v11 mock), so every column holds one x on every row and page; the
-            Lead and Contact cells are always two 22px lines, so every row is one height. Pet, Website and Bought at booth moved to
-            the lead's details. Prize takes what is left. */}
+        {/* RET-31: fixed layout, so every column holds one x on every row and page; the Lead and Contact cells are always two 22px
+            lines, so every row is one height. Widths fit a 1280px window with the rail (table ~1135px, no sideways scroll); Lead takes
+            the slack. Pet, Website and Bought at booth moved to the lead's details. */}
         <table className="w-full table-fixed text-[13px]">
           <colgroup>
             {canSelect && <col className="w-10" />}
-            <col className="w-[176px]" />
-            <col className="w-[142px]" />
-            <col className="w-[290px]" />
-            <col className="w-[250px]" />
-            <col className="w-[214px]" />
+            <col className="w-[150px]" />
+            <col className="w-[112px]" />
             <col />
-            <col className="w-[104px]" />
+            <col className="w-[210px]" />
+            <col className="w-[200px]" />
+            <col className="w-[150px]" />
+            <col className="w-20" />
           </colgroup>
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
@@ -932,7 +938,7 @@ export function LeadsContacts({
                 </th>
               )}
               <th className="px-2 py-2 font-semibold">Status</th>
-              <th className="px-3 py-2 font-semibold">Times contacted</th>
+              <th className="whitespace-normal px-3 py-2 font-semibold leading-tight">Times contacted</th>
               <th className="px-3 py-2 font-semibold">Lead</th>
               <th className="px-3 py-2 font-semibold">Contact</th>
               <th className="px-1.5 py-2 font-semibold">Actions</th>
@@ -969,7 +975,7 @@ export function LeadsContacts({
                 <td className="px-3 py-1">
                   <div className={TWO_LINES}>
                     <span className="truncate">{l.prize}</span>
-                    <span className="truncate text-xs text-muted-foreground">{l.campaign ?? ''}</span>
+                    <span className="truncate text-xs text-muted-foreground">{eventLabel(l.campaign)}</span>
                   </div>
                 </td>
                 <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums text-muted-foreground">{phDayShort(l.collectedAt)}</td>
@@ -1005,7 +1011,7 @@ export function LeadsContacts({
                 </div>
               </div>
               <div className="text-xs text-muted-foreground">
-                {[l.prize, l.campaign, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
+                {[l.prize, eventLabel(l.campaign), stamp(l.collectedAt)].filter(Boolean).join(' · ')}
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
