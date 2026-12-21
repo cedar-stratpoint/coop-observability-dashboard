@@ -112,6 +112,9 @@ export function HandleEditForm({
       let res: FixResult;
       try {
         res = await submitHandle(lead, value);
+      } catch {
+        // The request itself failed (offline, server down): say so instead of silently un-pending.
+        res = {ok: false, error: 'Could not save. Check your connection and try again.'};
       } finally {
         if (busyRef) busyRef.current = false;
       }
