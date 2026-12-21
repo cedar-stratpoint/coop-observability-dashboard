@@ -18,6 +18,7 @@ function fakeDeps(insertError: {code?: string; message: string} | null = null) {
       return insertError;
     },
     deleteOwn: async () => ({error: null, deleted: 0}),
+    deleteCustomerMark: async () => ({error: null, deleted: 0}),
   };
   return {deps, inserted};
 }

@@ -10,7 +10,7 @@
 import {emailKey, phoneKey} from './contacts-merge';
 import {igHandle} from './customer-links';
 import {fetchAllRows, type MakePage} from './pos-fetch-paginate';
-import {ATTEMPT_LIMIT} from './person-identity';
+import {ATTEMPT_LIMIT, type Person} from './person-identity';
 import {manilaDayKey} from './pos-sales-compute';
 import {isMissingColumn, isMissingTable, type DbError} from './supabase-errors';
 
@@ -109,6 +109,8 @@ export interface ContactLogDeps {
   insert: (row: NewContactRow) => Promise<DbError | null>;
   /** Deletes the row with this id ONLY when created_by is `by`; returns how many rows went. */
   deleteOwn: (id: string, by: string) => Promise<{error: DbError | null; deleted: number}>;
+  /** RET-34: deletes the row with this id ONLY when its outcome is 'customer' (any author); returns how many rows went. */
+  deleteCustomerMark: (id: string) => Promise<{error: DbError | null; deleted: number}>;
 }
 
 export const NOT_SET_UP = 'The contact log is not set up yet in this environment (supabase/customer_contacts.sql has not been applied). Nothing was saved.';
@@ -363,19 +365,69 @@ const DELETE_TEXT = {
   attempts: {missing: 'That times-contacted edit could not be found.', failed: 'Undoing the times-contacted edit failed; try again.', notMine: 'You can only undo a times-contacted edit you made (or it is already undone).'},
 } as const;
 
-/** Delete-own: the delete is filtered by id AND the caller's email, so another person's row matches nothing and stays. */
+/**
+ * Whether the viewer may delete this row (the UI mirror of the server rule below): their own row, or a Customer mark by anyone.
+ * Every other contact stays delete-own. No viewer = no.
+ */
+export function canDeleteContact(row: Pick<CustomerContact, 'createdBy' | 'outcome'>, viewer: string | null): boolean {
+  if (!viewer) return false;
+  return row.createdBy === viewer || row.outcome === 'customer';
+}
+
+/**
+ * Delete-own, plus (RET-34) the Customer mark of anyone. The first delete is filtered by id AND the caller's email, so another
+ * person's row matches nothing and stays; only then, and never for the 'attempts' variant, a second delete filtered by id AND
+ * outcome = 'customer' removes a wrong Customer tag whoever logged it. The server enforces it, not the UI.
+ */
 export async function deleteContactWith(deps: ContactLogDeps, id: unknown, what: keyof typeof DELETE_TEXT = 'contact'): Promise<ContactResult> {
   const t = DELETE_TEXT[what];
   if (typeof id !== 'string' || !UUID.test(id)) return fail(t.missing);
   const by = await deps.actor();
   if (!by) return fail(SIGN_IN);
-  const {error, deleted} = await deps.deleteOwn(id, by);
+  let {error, deleted} = await deps.deleteOwn(id, by);
+  if (!error && deleted === 0 && what === 'contact') ({error, deleted} = await deps.deleteCustomerMark(id));
   if (error) {
     if (isMissingTable(error)) return fail(NOT_SET_UP.replace('Nothing was saved.', 'Nothing was deleted.'));
     console.warn(`customer_contacts delete failed: ${error.code ?? ''} ${error.message}`);
     return fail(t.failed);
   }
   return deleted > 0 ? {ok: true} : fail(t.notMine);
+}
+
+export type RemoveTagResult = {ok: true; removed: number; /** The newest removed mark's contactedAt, for Undo. */ newestAt: string} | {ok: false; error: string};
+
+export interface RemoveTagDeps {
+  actor: ContactLogDeps['actor'];
+  /** The Customer-outcome rows that make this lead's tag (linked rows included); null when the log cannot be read. */
+  customerRowsOf: (person: Person) => Promise<CustomerContact[] | null>;
+  /** Deletes these ids ONLY where outcome = 'customer'; returns how many rows went. */
+  deleteCustomerMarks: (ids: string[]) => Promise<{error: DbError | null; deleted: number}>;
+}
+
+/** RET-34: removes a lead's Customer tag = every Customer mark behind it, whoever logged them. Undo re-logs a mark (restoreDay). */
+export async function removeCustomerTagWith(deps: RemoveTagDeps, person: Person): Promise<RemoveTagResult> {
+  const by = await deps.actor();
+  if (!by) return fail(SIGN_IN);
+  const rows = await deps.customerRowsOf(person);
+  if (!rows) return fail('The contact log could not be read; nothing was removed.');
+  const marks = rows.filter((r) => r.outcome === 'customer');
+  if (marks.length === 0) return fail('This lead has no Customer tag.');
+  const {error} = await deps.deleteCustomerMarks(marks.map((r) => r.id));
+  if (error) {
+    if (isMissingTable(error)) return fail(NOT_SET_UP.replace('Nothing was saved.', 'Nothing was removed.'));
+    console.warn(`customer_contacts tag removal failed: ${error.code ?? ''} ${error.message}`);
+    return fail('Removing the Customer tag failed; try again.');
+  }
+  const newestAt = marks.reduce((a, r) => (Date.parse(r.contactedAt) > Date.parse(a) ? r.contactedAt : a), marks[0].contactedAt);
+  return {ok: true, removed: marks.length, newestAt};
+}
+
+/** The PH day (YYYY-MM-DD) to log an Undone Customer mark on: only a day before today (PH) is accepted as "When", else undefined (= today). */
+export function restoreDay(newestAt: string, now: Date = new Date()): string | undefined {
+  const t = Date.parse(newestAt);
+  if (!Number.isFinite(t)) return undefined;
+  const day = manilaDayKey(newestAt);
+  return day < manilaDayKey(now.toISOString()) ? day : undefined;
 }
 
 /**
