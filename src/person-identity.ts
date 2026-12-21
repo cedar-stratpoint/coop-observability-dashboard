@@ -138,7 +138,7 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   if (mine.length === 0) {
     // P1: a set above 0 with no logged contact reads Contacted, no date; a set of 0 leaves Not contacted.
     const n = newestSet?.attempts ?? 0;
-    return {state: n > 0 ? 'contacted' : 'not_contacted', lastAt: null, lastChannel: null, contacts: n, attempts: n, stop: stopAt(n), lastReplyAt: null, ...tag, streakAt: [], streakSetAt: newestSet ? newestSet.at : null};
+    return {state: n > 0 ? 'contacted' : 'not_contacted', lastAt: null, lastChannel: null, contacts: n, attempts: n, stop: !tag.customer && stopAt(n), lastReplyAt: null, ...tag, streakAt: [], streakSetAt: newestSet ? newestSet.at : null};
   }
   // The newest contact with a readable time; an unparseable contactedAt still counts as a contact but never as "last".
   let last: CustomerContact | null = null;

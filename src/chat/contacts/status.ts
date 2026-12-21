@@ -59,7 +59,7 @@ export function personFacts(facts: PeopleFacts | null) {
     const attempts = state === 'unknown' || state === 'invalid_handle' || state === 'private_account' || customer ? null : best.attempts;
     const stop = state !== 'unknown' && !customer && best.stop;
     // RET-28: the shown total: the key with the most logged contacts (not a sum: one contact can be read under several keys).
-    const timesContacted = state === 'unknown' ? null : Math.max(0, ...states.map((s) => s.contacts ?? 0));
+    const timesContacted = state === 'unknown' || (best.state === 'not_contacted' && unsure) ? null : Math.max(0, ...states.map((s) => s.contacts ?? 0));
     const lastAt = states.map((s) => s.lastAt).filter((x): x is string => x !== null).sort().pop() ?? null;
     const lastReplyAt = state === 'unknown' ? null : (states.map((s) => s.lastReplyAt).filter((x): x is string => x !== null).sort().pop() ?? null);
     let contacts: CustomerContact[] | null = null;
