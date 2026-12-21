@@ -197,3 +197,29 @@ describe('RET-31 phone card tap targets', () => {
     expect(t.match(/grid-rows-\[22px_22px\]/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('I2 phone card contact lines', () => {
+  const cards = (html: string) => html.slice(html.indexOf('</table>'));
+  it('only the contact lines with a value; no "—" taking a 44px line', () => {
+    const noMobile = {...full, mobile: null} as SpinLead;
+    const c = cards(render([noMobile]));
+    expect(c).toContain('aria-label="Copy email ana@example.com"');
+    expect(c).not.toContain('Copy mobile');
+    expect(c).not.toContain('>—<');
+    expect(c).not.toContain('No email or mobile');
+  });
+  it('neither email nor mobile: one muted 22px "No email or mobile" line', () => {
+    const none = {...full, email: null, mobile: null} as SpinLead;
+    const html = render([none]);
+    const c = cards(html);
+    expect(c).toMatch(/<span class="[^"]*h-\[22px\][^"]*text-muted-foreground[^"]*">No email or mobile<\/span>/);
+    expect(c.match(/No email or mobile/g)?.length).toBe(1);
+    expect(c).not.toContain('>—<');
+    // The table keeps its fixed two lines with "—".
+    expect(cell(html, 'contact').match(/>—</g)?.length).toBe(2);
+  });
+  it('the card no longer carries a Website line (Lead details only)', () => {
+    expect(cards(render([full]))).not.toContain('Website:');
+  });
+});
+
