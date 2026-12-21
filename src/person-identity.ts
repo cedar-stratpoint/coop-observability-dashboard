@@ -89,21 +89,27 @@ export function isStaleContact(p: Person, c: CustomerContact): boolean {
   return c.outcome === 'invalid_handle' && old.includes(igHandle(c.instagram) ?? '');
 }
 
-export type ContactState = 'not_contacted' | 'contacted' | 'customer' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
+export type ContactState = 'not_contacted' | 'contacted' | 'replied' | 'liked' | 'private_account' | 'invalid_handle' | 'unknown';
 /**
- * `attempts` (RET-22) = no-reply or liked logs after the latest reply (every log counts, owner 2026-12-18: no per-day rule);
- * null when unknown or Customer (RET-24: they already bought, so attempts mean nothing). RET-23: a count set by hand after the
- * latest reply is the base instead, plus the logs after the set.
- * `stop` = attempts reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG / Customer. Nothing is ever blocked by it.
+ * RET-28: `contacts` = Times contacted, the running total (every logged contact with a readable time except Customer marks;
+ * never reset by a reply; a hand-set count is the total at its time, plus the logs after it). Null only when unknown.
+ * `attempts` (RET-22) = the Stop streak: no-reply or liked logs after the latest reply (every log counts, owner 2026-12-18: no
+ * per-day rule); null when unknown. RET-23: a count set by hand after the latest reply is the base instead, plus the logs after
+ * the set. `streakAt` = contactedAt of the logged contacts in the streak (oldest first); `streakSetAt` = the hand-set base's time.
+ * `stop` = streak reached ATTEMPT_LIMIT and the lead is not Wrong IG / Private IG / Customer. Nothing is ever blocked by it.
+ * RET-29: Customer is a tag (`customer`, `customerAt` = newest Customer log), not a state.
  */
-export type ContactStatus = {state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null; attempts: number | null; stop: boolean; lastReplyAt: string | null};
+export type ContactStatus = {
+  state: ContactState; lastAt: string | null; lastChannel: ContactChannel | null; contacts: number | null; attempts: number | null;
+  stop: boolean; lastReplyAt: string | null; customer: boolean; customerAt: string | null; streakAt: string[]; streakSetAt: string | null;
+};
 
 /** RET-22: attempts without a reply before the lead shows Stop. A constant, not a setting. */
 export const ATTEMPT_LIMIT = 3;
 /** 1st, 2nd, 3rd, 4th ... (small numbers only; copy such as "a 4th time"). */
 export const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, contacts: null, attempts: null, stop: false, lastReplyAt: null, customer: false, customerAt: null, streakAt: [], streakSetAt: null};
 
 /**
  * Contacted = a contact the team logged (D1; automated CRM emails never count here). Replied = any of them has replied (D2).
@@ -114,19 +120,26 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   if (!k.email && !k.handles.length && !k.mobile) return UNKNOWN;
   const all = contactsOf(p, contacts, links, read);
   if (all === null) return UNKNOWN;
-  const mine = all.filter((c) => !isStaleContact(p, c));
+  const outcomeOf = (c: CustomerContact) => c.outcome ?? (c.replied ? 'replied' : null);
+  const parses = (c: CustomerContact) => Number.isFinite(Date.parse(c.contactedAt));
+  const live = all.filter((c) => !isStaleContact(p, c));
+  // RET-29: a Customer mark is a tag, never a contact: it is not counted and does not set the state.
+  const mine = live.filter((c) => outcomeOf(c) !== 'customer');
+  const customerAt = live.filter((c) => outcomeOf(c) === 'customer' && parses(c)).reduce<string | null>((a, c) => (a === null || Date.parse(c.contactedAt) > Date.parse(a) ? c.contactedAt : a), null);
+  const tag = {customer: live.length > mine.length, customerAt};
   const mySets = (read.sets ?? []).filter((s) => Number.isFinite(Date.parse(s.at)) && isTheirs(p, s, links));
   // RET-23: the newest set after `after` (any, with no reply) is the base count.
   const baseAfter = (after: string | null): AttemptSet | null =>
     mySets.filter((s) => after === null || Date.parse(s.at) > Date.parse(after)).reduce<AttemptSet | null>((a, s) => (!a || Date.parse(s.at) > Date.parse(a.at) ? s : a), null);
   const stopAt = (n: number) => n >= ATTEMPT_LIMIT;
+  // RET-28: the running total = the newest set's value plus the logs strictly after it (no set: every log). Replies never reset it.
+  const newestSet = baseAfter(null);
+  const total = (newestSet?.attempts ?? 0) + mine.filter((c) => parses(c) && (!newestSet || Date.parse(c.contactedAt) > Date.parse(newestSet.at))).length;
   if (mine.length === 0) {
     // P1: a set above 0 with no logged contact reads Contacted, no date; a set of 0 leaves Not contacted.
-    const n = baseAfter(null)?.attempts ?? 0;
-    return {state: n > 0 ? 'contacted' : 'not_contacted', lastAt: null, lastChannel: null, attempts: n, stop: stopAt(n), lastReplyAt: null};
+    const n = newestSet?.attempts ?? 0;
+    return {state: n > 0 ? 'contacted' : 'not_contacted', lastAt: null, lastChannel: null, contacts: n, attempts: n, stop: !tag.customer && stopAt(n), lastReplyAt: null, ...tag, streakAt: [], streakSetAt: newestSet ? newestSet.at : null};
   }
-  const parses = (c: CustomerContact) => Number.isFinite(Date.parse(c.contactedAt));
-  const outcomeOf = (c: CustomerContact) => c.outcome ?? (c.replied ? 'replied' : null);
   // The newest contact with a readable time; an unparseable contactedAt still counts as a contact but never as "last".
   let last: CustomerContact | null = null;
   let reply: CustomerContact | null = null;
@@ -135,17 +148,17 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
     if (!last || Date.parse(c.contactedAt) > Date.parse(last.contactedAt)) last = c;
     if (outcomeOf(c) === 'replied' && (!reply || Date.parse(c.contactedAt) > Date.parse(reply.contactedAt))) reply = c;
   }
-  // Precedence over several logs (RET-19 D2, RET-21, RET-24): customer > replied > liked > private_account > invalid_handle > contacted.
+  // Precedence over several logs (RET-19 D2, RET-21, RET-29): replied > liked > private_account > invalid_handle > contacted.
   const has = (o: string) => mine.some((c) => outcomeOf(c) === o);
-  const state: ContactState = has('customer') ? 'customer' : has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
-  // Attempts (RET-22, owner 2026-12-18: every log counts): each no-reply / liked log strictly after the reply (timestamps, not
-  // days), on top of the newest hand-set count after the reply (RET-23), counted from the set's time. An unparseable
-  // contactedAt is never an attempt (and never a reply, so it resets nothing).
-  const base = baseAfter(reply?.contactedAt ?? null);
+  const state: ContactState = has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
+  // Streak (RET-22, owner 2026-12-18: every log counts): each no-reply / liked log strictly after the reply (timestamps, not
+  // days). RET-23 / RET-28: the newest hand-set count seeds the streak (counted from the set's time) only when no reply was ever
+  // logged; with a logged reply the set is the shown total only. An unparseable contactedAt is never counted (and never a reply).
+  const base = reply ? null : newestSet;
   const from = base ? Date.parse(base.at) : reply ? Date.parse(reply.contactedAt) : -Infinity;
-  const logs = mine.filter((c) => { const o = outcomeOf(c); return parses(c) && (o === null || o === 'liked') && Date.parse(c.contactedAt) > from; }).length;
-  const counted = (base?.attempts ?? 0) + logs;
-  const attempts = state === 'customer' ? null : counted;
-  const stop = attempts !== null && stopAt(attempts) && state !== 'invalid_handle' && state !== 'private_account';
-  return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null, attempts, stop, lastReplyAt: reply?.contactedAt ?? null};
+  const inStreak = mine.filter((c) => { const o = outcomeOf(c); return parses(c) && (o === null || o === 'liked') && Date.parse(c.contactedAt) > from; })
+    .sort((a, b) => Date.parse(a.contactedAt) - Date.parse(b.contactedAt));
+  const attempts = (base?.attempts ?? 0) + inStreak.length;
+  const stop = stopAt(attempts) && !tag.customer && state !== 'invalid_handle' && state !== 'private_account';
+  return {state, lastAt: last?.contactedAt ?? null, lastChannel: last?.channel ?? null, contacts: total, attempts, stop, lastReplyAt: reply?.contactedAt ?? null, ...tag, streakAt: inStreak.map((c) => c.contactedAt), streakSetAt: base ? base.at : null};
 }

@@ -6,8 +6,8 @@ import {Popover} from '@base-ui/react/popover';
 import {ChevronDown} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {FILTER_POPUP} from '@/components/ui/filter-select';
-import type {ContactState} from '@/src/person-identity';
 import {STATUS_CHOICES} from '@/src/lead-status-filter';
+import type {ContactState} from '@/src/person-identity';
 import {stateWord} from '@/src/spin-leads-types';
 
 const BOX = 'size-3.5 cursor-pointer accent-[var(--primary)]';

@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Popover} from '@base-ui/react/popover';
 import {Info} from 'lucide-react';
@@ -8,10 +8,11 @@ import {cn} from '@/lib/utils';
 
 const TIP_W = 220;
 
-/** A small ⓘ trigger that reveals an explanatory tooltip on hover/focus. The
+/** A small ⓘ trigger that reveals an explanatory tooltip on hover, keyboard focus and tap. The
  *  bubble is portaled to <body> with fixed positioning + viewport clamping, so
- *  it is never cropped by an ancestor's overflow or the screen edge. */
-export function InfoTip({text, className}: {text: string; className?: string}) {
+ *  it is never cropped by an ancestor's overflow or the screen edge.
+ *  `children` replaces the ⓘ as the trigger (a pill, say); `label` overrides the button's aria-label (default: the text). */
+export function InfoTip({text, className, children, label, triggerClassName}: {text: string; className?: string; children?: React.ReactNode; label?: string; triggerClassName?: string}) {
   const ref = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{top: number; left: number} | null>(null);
 
@@ -24,20 +25,43 @@ export function InfoTip({text, className}: {text: string; className?: string}) {
     setPos({top: r.bottom + 7, left});
   }, []);
   const hide = useCallback(() => setPos(null), []);
+  const touch = useRef(false);
+  // A tap (no hover on a phone) toggles it; a tap elsewhere or Esc closes it. A mouse click keeps what hover opened.
+  useEffect(() => {
+    if (!pos) return;
+    const away = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setPos(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPos(null);
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [pos]);
 
   return (
     <span className={cn('inline-flex align-middle', className)}>
       <button
         ref={ref}
         type="button"
-        aria-label={text}
-        onMouseEnter={show}
+        aria-label={label ?? text}
+        onPointerDown={(e) => {
+          touch.current = e.pointerType === 'touch' || e.pointerType === 'pen';
+        }}
+        onClick={() => {
+          if (!touch.current) return;
+          if (pos) hide();
+          else show();
+        }}
+        onMouseEnter={() => !touch.current && show()}
         onMouseLeave={hide}
-        onFocus={show}
+        onFocus={(e) => e.currentTarget.matches(':focus-visible') && show()}
         onBlur={hide}
-        className="inline-flex items-center rounded-full text-muted-foreground/55 outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
+        className={cn('inline-flex items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40', triggerClassName ?? 'text-muted-foreground/55 hover:text-foreground focus-visible:text-foreground')}
       >
-        <Info className="size-[13px]" />
+        {children ?? <Info className="size-[13px]" />}
       </button>
       {pos &&
         typeof document !== 'undefined' &&
