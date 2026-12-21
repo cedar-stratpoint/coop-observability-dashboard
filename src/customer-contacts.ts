@@ -360,7 +360,7 @@ export async function undoContactsWith(deps: BulkContactDeps, ids: unknown): Pro
 /** What a delete-own removes: a logged contact, or (RET-23 Undo) an attempts edit; only the wording differs. */
 const DELETE_TEXT = {
   contact: {missing: 'That contact could not be found.', failed: 'Deleting the contact failed; try again.', notMine: 'You can only delete a contact you logged (or it is already gone).'},
-  attempts: {missing: 'That attempts edit could not be found.', failed: 'Undoing the attempts edit failed; try again.', notMine: 'You can only undo an attempts edit you made (or it is already undone).'},
+  attempts: {missing: 'That times-contacted edit could not be found.', failed: 'Undoing the times-contacted edit failed; try again.', notMine: 'You can only undo a times-contacted edit you made (or it is already undone).'},
 } as const;
 
 /** Delete-own: the delete is filtered by id AND the caller's email, so another person's row matches nothing and stays. */
@@ -480,6 +480,6 @@ export function bulkLoggedText(res: {logged: number; skipped: number; noInstagra
     `${res.logged.toLocaleString()} logged`,
     noIg > 0 ? `${noIg.toLocaleString()} skipped: no Instagram` : '',
     other > 0 ? `${other.toLocaleString()} skipped: no contact info` : '',
-    atLimit > 0 ? `${atLimit.toLocaleString()} already had ${ATTEMPT_LIMIT}+ attempts` : '',
+    atLimit > 0 ? `${atLimit.toLocaleString()} already had ${ATTEMPT_LIMIT}+ contacts, no reply` : '',
   ].filter(Boolean).join(' · ');
 }

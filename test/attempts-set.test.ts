@@ -40,7 +40,7 @@ describe('readAttemptsInput', () => {
     expect(readAttemptsInput(20)).toBe(20);
   });
   it.each([21, -1, 2.5, '2', null, Number.NaN])('refuses %j', (n) => {
-    expect(readAttemptsInput(n)).toEqual({error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
+    expect(readAttemptsInput(n)).toEqual({error: `Times contacted must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
   });
 });
 
@@ -51,7 +51,7 @@ describe('readAttemptsText (the editor box)', () => {
     expect(readAttemptsText(String(ATTEMPTS_SET_MAX))).toBe(ATTEMPTS_SET_MAX);
   });
   it.each(['', '  ', '21', '-1', '2.5', 'abc'])('refuses %j (an empty box is not 0)', (t) => {
-    expect(readAttemptsText(t)).toEqual({error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
+    expect(readAttemptsText(t)).toEqual({error: `Times contacted must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
   });
 });
 

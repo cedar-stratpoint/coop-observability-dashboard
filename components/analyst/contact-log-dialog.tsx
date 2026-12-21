@@ -62,7 +62,7 @@ export function ContactLogDialog({
   legacy?: boolean;
   /** Offer the handle results ("Wrong / can't find IG", "Private IG") at all (false on the Website CRM, whose customers have no Instagram handle). They also need a handle on the person (bulk: on someone selected). */
   wrongIg?: boolean;
-  /** RET-22 (Event leads): this person's status, for the "Attempts so far" line and the Stop warning. Unused in bulk mode. */
+  /** RET-22 (Event leads): this person's status, for the "Times contacted so far" line and the Stop warning. Unused in bulk mode. */
   status?: ContactStatus;
   onClose: () => void;
 }) {
@@ -197,6 +197,7 @@ export function ContactLogDialog({
                   {tally.stop && (
                     <p className={cn('rounded-lg border px-3 py-2 text-xs font-medium leading-snug', CRIT_TINT)}>
                       Already {ATTEMPT_LIMIT} contacts in a row with no reply. You can still log it.
+                      {tally.reason && <span className="mt-0.5 block font-normal">{tally.reason}</span>}
                     </p>
                   )}
                 </div>
