@@ -23,7 +23,9 @@ import {
   prizeTally,
   type SpinLead,
 } from '@/src/spin-leads-types';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
+import {LeadsSummary} from '@/components/analyst/leads-summary';
+import {leadsSummary} from '@/src/leads-summary';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, activeBand, bandView, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
@@ -687,12 +689,37 @@ export function LeadsContacts({
     setStopOnly(v.stopOnly);
     setCustomerOnly(v.customerOnly);
   };
+  // RET-30: the summary bars. Collected is the "everything" view, so it is only lit right after it was pressed and while nothing
+  // narrows the list (owner v8.4: no bar reads as selected when nothing is filtered); activeBand never returns it.
+  const [collectedOn, setCollectedOn] = useState(false);
+  const summary = useMemo(() => leadsSummary(leads, statuses, logRead), [leads, statuses, logRead]);
+  const narrowed = q.trim() !== '' || event !== 'all' || prize !== 'all' || collectedFrom !== 'all' || collectedTo !== 'all' || source !== 'all' || psFilter !== 'all' || unused;
+  const everything = shown.size === STATUS_CHOICES.length && !stopOnly && !customerOnly && !narrowed;
+  const lit: Band | null = activeBand({shown, stopOnly, customerOnly}) ?? (collectedOn && everything ? 'collected' : null);
+  const pressBand = (bar: Band) => {
+    const v = bandView(bar, lit, saved);
+    view(v);
+    setCollectedOn(bar === 'collected' && lit !== 'collected');
+    if (v.clearFilters) {
+      setQ('');
+      setEvent('all');
+      setPrize('all');
+      setCollectedFrom('all');
+      setCollectedTo('all');
+      setSource('all');
+      setPsFilter('all');
+      setUnused(false);
+    }
+  };
   const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly || customerOnly));
   const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly && !customerOnly;
   const hidden = hiddenText(shown);
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
+      <div className="mb-3">
+        <LeadsSummary summary={summary} active={lit} onBar={pressBand} />
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="leads-contacts-title" className="text-sm font-semibold">
