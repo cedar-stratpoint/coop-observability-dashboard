@@ -311,21 +311,26 @@ const NoValue = () => <span className="text-muted-foreground">—</span>;
 // RET-31: Lead and Contact are ALWAYS two lines of 22px, so every row is one height and each element sits at the same place on every row.
 const TWO_LINES = 'grid min-w-0 grid-rows-[22px_22px] items-center';
 const LINE = 'flex h-[22px] min-w-0 items-center';
+// The phone card (`card`): the same lines, but every link and button is a 44px tap target.
+const CARD_LINES = 'grid min-w-0 items-center';
+const CARD_LINE = 'flex min-h-11 min-w-0 items-center';
+/** A truncating link or copy button 44px tall on the phone card (the line box, so the ellipsis still works). */
+const CARD_HIT = 'block leading-[44px]';
 
 /**
  * RET-31 Lead cell. Line 1: the name (opens Instagram when there is a handle; "—" when none) and its chips, which never shrink.
  * Line 2 (12px, muted): the @handle link, struck through when logged as wrong, or "No handle"; the pencil fixes or adds it.
  */
-function LeadLines({lead, status, badge, onFix, compactTag = false}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onFix: () => void; compactTag?: boolean}) {
+function LeadLines({lead, status, badge, onFix, card = false}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onFix: () => void; card?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const wrong = status.state === 'invalid_handle';
   return (
-    <div className={TWO_LINES}>
-      <span className={cn(LINE, 'gap-2')}>
+    <div className={card ? CARD_LINES : TWO_LINES}>
+      <span className={cn(card ? CARD_LINE : LINE, 'gap-2')}>
         {lead.name ? (
           ig ? (
-            <a href={ig} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none">
+            <a href={ig} target="_blank" rel="noopener noreferrer" className={cn('min-w-0 truncate text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none', card && CARD_HIT)}>
               {lead.name}
             </a>
           ) : (
@@ -336,23 +341,24 @@ function LeadLines({lead, status, badge, onFix, compactTag = false}: {lead: Spin
         )}
         <HandChip lead={lead} />
         <PawsportChip badge={badge} />
-        <CustomerTag status={status} compact={compactTag} />
+        {/* The table's name line shows just "Customer" (the name has priority); the phone card has room for the date. */}
+        <CustomerTag status={status} compact={!card} />
       </span>
-      <span className={cn(LINE, 'gap-0.5 text-xs text-muted-foreground')}>
+      <span className={cn(card ? CARD_LINE : LINE, 'gap-0.5 text-xs text-muted-foreground')}>
         {handle && ig ? (
           <a
             href={ig}
             target="_blank"
             rel="noopener noreferrer"
             title={wrong ? 'Logged as wrong handle' : undefined}
-            className={cn('min-w-0 truncate underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline', wrong && 'line-through')}
+            className={cn('min-w-0 truncate underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline', wrong && 'line-through', card && CARD_HIT)}
           >
             @{handle}
           </a>
         ) : (
           <span>No handle</span>
         )}
-        <FixPencil lead={lead} onFix={onFix} />
+        <FixPencil lead={lead} onFix={onFix} card={card} />
       </span>
     </div>
   );
@@ -361,7 +367,7 @@ function LeadLines({lead, status, badge, onFix, compactTag = false}: {lead: Spin
 type Push = (t: {kind: 'ok' | 'error'; text: string}) => void;
 
 /** RET-31: a contact value that copies itself on click (Copied … toast); the full value is in the tooltip when it is cut short. Missing = "—". */
-export function CopyValue({kind, value, push}: {kind: 'email' | 'mobile'; value: string | null; push: Push}) {
+export function CopyValue({kind, value, push, card = false}: {kind: 'email' | 'mobile'; value: string | null; push: Push; card?: boolean}) {
   if (!value) return <NoValue />;
   const copy = () => {
     const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
@@ -380,6 +386,7 @@ export function CopyValue({kind, value, push}: {kind: 'email' | 'mobile'; value:
       className={cn(
         '-mx-1 block min-w-0 max-w-[calc(100%+0.5rem)] cursor-copy truncate rounded-[5px] px-1 text-left transition-[background-color,transform] duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none',
         kind === 'mobile' && 'tabular-nums',
+        card && CARD_HIT,
       )}
     >
       {value}
@@ -388,21 +395,21 @@ export function CopyValue({kind, value, push}: {kind: 'email' | 'mobile'; value:
 }
 
 /** RET-31 Contact cell: line 1 the email, line 2 the mobile (12px, muted), each copied on click. */
-function ContactLines({lead, push}: {lead: SpinLead; push: Push}) {
+function ContactLines({lead, push, card = false}: {lead: SpinLead; push: Push; card?: boolean}) {
   return (
-    <div className={TWO_LINES}>
-      <span className={LINE}>
-        <CopyValue kind="email" value={lead.email} push={push} />
+    <div className={card ? CARD_LINES : TWO_LINES}>
+      <span className={card ? CARD_LINE : LINE}>
+        <CopyValue kind="email" value={lead.email} push={push} card={card} />
       </span>
-      <span className={cn(LINE, 'text-xs text-muted-foreground')}>
-        <CopyValue kind="mobile" value={lead.mobile} push={push} />
+      <span className={cn(card ? CARD_LINE : LINE, 'text-xs text-muted-foreground')}>
+        <CopyValue kind="mobile" value={lead.mobile} push={push} card={card} />
       </span>
     </div>
   );
 }
 
 /** The pencil beside a handle (or "No handle"): opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
-function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
+function FixPencil({lead, onFix, card = false}: {lead: SpinLead; onFix: () => void; card?: boolean}) {
   if (!lead.leadId) return null;
   return (
     <button
@@ -410,7 +417,7 @@ function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
       onClick={onFix}
       aria-label={`${leadHandle(lead) ? 'Fix' : 'Add'} Instagram handle for ${leadName(lead)}`}
       title={leadHandle(lead) ? 'Fix handle' : 'Add handle'}
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]"
+      className={cn('inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]', card ? 'size-11' : 'size-6')}
     >
       <Pencil className="size-3" aria-hidden />
     </button>
@@ -975,7 +982,7 @@ export function LeadsContacts({
                 </td>
                 <td className="px-3 py-1">{attemptsFor(l)}</td>
                 <td className="px-3 py-1" data-cell="lead">
-                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} compactTag />
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} />
                 </td>
                 <td className="px-3 py-1" data-cell="contact">
                   <ContactLines lead={l} push={push} />
@@ -1013,9 +1020,9 @@ export function LeadsContacts({
                 {canSelect && (
                   <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
                 )}
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} />
-                  <ContactLines lead={l} push={push} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} card />
+                  <ContactLines lead={l} push={push} card />
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                     {attemptsFor(l, true)}

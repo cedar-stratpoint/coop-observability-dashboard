@@ -176,3 +176,22 @@ describe('RET-31 Customer tag on the name line', () => {
     expect(html.slice(html.indexOf('</table>'))).toContain('Customer · Dec 18');
   });
 });
+
+describe('RET-31 phone card tap targets', () => {
+  /** The phone cards only (after the desktop table). */
+  const cards = (html: string) => html.slice(html.indexOf('</table>'));
+  it('on the card every link and button in the Lead and Contact lines is 44px tall; the table keeps 22px lines', () => {
+    const html = render([full]);
+    const c = cards(html);
+    expect(c).toMatch(/<a [^>]*class="[^"]*leading-\[44px\][^"]*"[^>]*>Ana Cruz<\/a>/);
+    expect(c).toMatch(/<a [^>]*class="[^"]*leading-\[44px\][^"]*"[^>]*>@ana_pets<\/a>/);
+    expect(c).toMatch(/aria-label="Copy email ana@example.com" class="[^"]*leading-\[44px\]/);
+    expect(c).toMatch(/aria-label="Copy mobile 09171234567" class="[^"]*leading-\[44px\]/);
+    expect(c).toMatch(/aria-label="Fix Instagram handle for Ana Cruz"[^>]*class="[^"]*size-11/);
+    expect(c).not.toContain('grid-rows-[22px_22px]');
+    const t = table(html);
+    expect(t).not.toContain('leading-[44px]');
+    expect(t).not.toContain('size-11');
+    expect(t.match(/grid-rows-\[22px_22px\]/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+});
