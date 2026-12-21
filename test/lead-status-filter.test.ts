@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {ContactState, ContactStatus} from '../src/person-identity';
 import type {SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
-import {customerView, STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
+import {CONTACTED_STATES, activeBand, bandView, customerView, STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
 
 const lead = (n: number): SpinLead => ({
   email: `l${n}@example.com`, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: 'm',
@@ -179,7 +179,6 @@ describe('stopView (the Stop toggle and the banner "Show them")', () => {
 });
 
 // RET-30: the summary bars as filters.
-import {CONTACTED_STATES, activeBand, bandView} from '../src/lead-status-filter';
 describe('bandView / activeBand (RET-30)', () => {
   const saved = new Set<ContactState>(['not_contacted', 'unknown']);
   it('contacted shows the five contacted states', () => {
@@ -211,5 +210,9 @@ describe('bandView / activeBand (RET-30)', () => {
     expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: false})).toBe('contacted');
     expect(activeBand(stopView(true, saved))).toBeNull();
     expect(activeBand({shown: new Set<ContactState>(['contacted']), stopOnly: false, customerOnly: false})).toBeNull();
+    // Customer flag wins over the ticks; every status shown with no flag lights nothing.
+    expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: true})).toBe('customer');
+    expect(activeBand({shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: false})).toBeNull();
+    expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: true, customerOnly: false})).toBeNull();
   });
 });
