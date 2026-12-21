@@ -389,15 +389,36 @@ export function CopyValue({kind, value, push, card = false}: {kind: 'email' | 'm
   );
 }
 
-/** RET-31 Contact cell: line 1 the email, line 2 the mobile (12px, muted), each copied on click. */
+/**
+ * RET-31 Contact cell: line 1 the email, line 2 the mobile (12px, muted), each copied on click. The table keeps both lines ("—"
+ * when missing) so every row is one height; the phone card shows only the lines that have a value, and one muted "No email or
+ * mobile" line when neither does, so a dash never takes a 44px tap line.
+ */
 function ContactLines({lead, push, card = false}: {lead: SpinLead; push: Push; card?: boolean}) {
+  if (card) {
+    if (!lead.email && !lead.mobile) return <span className={cn(LINE, 'text-xs text-muted-foreground')}>No email or mobile</span>;
+    return (
+      <div className={CARD_LINES}>
+        {lead.email && (
+          <span className={CARD_LINE}>
+            <CopyValue kind="email" value={lead.email} push={push} card />
+          </span>
+        )}
+        {lead.mobile && (
+          <span className={cn(CARD_LINE, 'text-xs text-muted-foreground')}>
+            <CopyValue kind="mobile" value={lead.mobile} push={push} card />
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
-    <div className={card ? CARD_LINES : TWO_LINES}>
-      <span className={card ? CARD_LINE : LINE}>
-        <CopyValue kind="email" value={lead.email} push={push} card={card} />
+    <div className={TWO_LINES}>
+      <span className={LINE}>
+        <CopyValue kind="email" value={lead.email} push={push} />
       </span>
-      <span className={cn(card ? CARD_LINE : LINE, 'text-xs text-muted-foreground')}>
-        <CopyValue kind="mobile" value={lead.mobile} push={push} card={card} />
+      <span className={cn(LINE, 'text-xs text-muted-foreground')}>
+        <CopyValue kind="mobile" value={lead.mobile} push={push} />
       </span>
     </div>
   );
