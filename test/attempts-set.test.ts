@@ -56,7 +56,7 @@ describe('readAttemptsText (the editor box)', () => {
 });
 
 describe('canSetAttempts (P2)', () => {
-  it.each([['contacted', true], ['not_contacted', true], ['replied', true], ['liked', true], ['customer', false], ['invalid_handle', false], ['private_account', false], ['unknown', false]] as const)('%s: %s', (state, ok) => {
+  it.each([['contacted', true], ['not_contacted', true], ['replied', true], ['liked', true], ['customer', true], ['invalid_handle', true], ['private_account', true], ['unknown', false]] as const)('%s: %s', (state, ok) => {
     expect(canSetAttempts(status(state))).toBe(ok);
   });
 });
@@ -81,12 +81,16 @@ describe('setAttemptsWith', () => {
     expect(await setAttemptsWith(f.deps, null, 2)).toMatchObject({ok: false});
     expect(f.inserted).toEqual([]);
   });
-  it.each([['customer', 'Customer'], ['invalid_handle', 'Wrong IG'], ['private_account', 'Private IG'], ['unknown', 'unknown']] as const)('refuses a %s lead (the status is read first)', async (state, word) => {
-    const f = fake({state});
+  it('refuses only a lead whose status is unknown (the status is read first)', async () => {
+    const f = fake({state: 'unknown'});
     const r = await setAttemptsWith(f.deps, LEAD, 2);
-    expect(r).toEqual({ok: false, error: expect.stringContaining('Attempts are not counted for')});
-    expect(!r.ok && r.error).toContain(word);
+    expect(r).toEqual({ok: false, error: 'The count cannot be set for a lead whose status is unknown.'});
     expect(f.inserted).toEqual([]);
+  });
+  it.each(['customer', 'invalid_handle', 'private_account', 'not_contacted'] as const)('sets the total on a %s lead', async (state) => {
+    const f = fake({state});
+    expect(await setAttemptsWith(f.deps, LEAD, 5)).toEqual({ok: true, id: ID});
+    expect(f.inserted).toHaveLength(1);
   });
   it('inserts the set with only the lead\'s loggable keys and returns the id', async () => {
     const f = fake();

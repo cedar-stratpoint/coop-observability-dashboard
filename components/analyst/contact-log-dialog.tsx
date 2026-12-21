@@ -16,7 +16,7 @@ import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, hasLoggableKey, logga
 import {deleteContact, logContact, logContacts} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {ATTEMPT_LIMIT, type ContactStatus, type Person} from '@/src/person-identity';
-import {attemptsSoFar} from '@/src/spin-leads-types';
+import {timesContactedSoFar} from '@/src/spin-leads-types';
 import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
 import {useDialogA11y} from './use-dialog-a11y';
 
@@ -94,8 +94,8 @@ export function ContactLogDialog({
   const results = resultChoices(wrongIgOk);
   const skippedNoIg = bulk && needsInstagram(outcome) ? bulk.people.length - withIg : 0;
   const toLog = bulk ? (needsInstagram(outcome) ? withIg : bulkable) : 1;
-  // RET-22: one person only; null when unknown, Wrong IG or Private IG (attempts mean nothing there). Never blocks the log.
-  const tally = !bulk && status ? attemptsSoFar(status) : null;
+  // RET-28: one person only; null when unknown. Never blocks the log.
+  const tally = !bulk && status ? timesContactedSoFar(status) : null;
 
   function pickResult(o: ContactOutcome | null) {
     setOutcome(o);
@@ -196,7 +196,7 @@ export function ContactLogDialog({
                   </p>
                   {tally.stop && (
                     <p className={cn('rounded-lg border px-3 py-2 text-xs font-medium leading-snug', CRIT_TINT)}>
-                      Already {ATTEMPT_LIMIT} attempts with no reply. You can still log it.
+                      Already {ATTEMPT_LIMIT} contacts in a row with no reply. You can still log it.
                     </p>
                   )}
                 </div>
