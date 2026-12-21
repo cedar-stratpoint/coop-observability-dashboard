@@ -3,8 +3,8 @@
 import {revalidatePath, updateTag} from 'next/cache';
 import {setAttemptsWith} from './attempts-set';
 import {CUSTOMER_CONTACTS_TAG, getCustomerContactLog} from './customer-contacts-data';
-import {getCustomerLinks} from './customer-links-data';
-import {contactsOf, contactStatus, type Person} from './person-identity';
+import {getCustomerLinks, getCustomerLinksRead} from './customer-links-data';
+import {contactStatus, customerMarksOf, type Person} from './person-identity';
 import {deleteContactWith, removeCustomerTagWith, type RemoveTagResult, logContactsWith, logContactWith, undoContactsWith, type BulkContactDeps, type BulkLogResult, type ContactChannel, type ContactKeys, type ContactLogDeps, type ContactOutcome, type ContactResult, type UndoResult} from './customer-contacts';
 import {posClient, usingPosMock} from './pos-data';
 import {reportsViewerEmail} from './reports-session';
@@ -125,11 +125,10 @@ export async function removeCustomerTag(person: Person): Promise<RemoveTagResult
   const supabase = posClient();
   return done(await removeCustomerTagWith({
     actor: reportsViewerEmail,
+    // customer_links not applied here = no links (own keys only); any other failed read refuses (customerMarksOf).
     customerRowsOf: async (p) => {
-      const [log, links] = await Promise.all([getCustomerContactLog().catch(() => null), getCustomerLinks().catch(() => null)]);
-      if (!log || !links) return null;
-      const rows = contactsOf(p, log.rows, links, {legacy: log.legacy, sets: log.sets});
-      return rows ? rows.filter((r) => r.outcome === 'customer') : null;
+      const [log, links] = await Promise.all([getCustomerContactLog().catch(() => null), getCustomerLinksRead().catch(() => null)]);
+      return customerMarksOf(p, log, links);
     },
     // One statement; still filtered on outcome so it can never remove any other kind of contact.
     deleteCustomerMarks: async (ids) => {
