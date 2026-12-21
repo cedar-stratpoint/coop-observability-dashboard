@@ -22,7 +22,7 @@ vi.mock('@/src/leads-summary', async () => await import('../src/leads-summary'))
 vi.mock('@/src/lead-marks', async () => await import('../src/lead-marks'));
 vi.mock('@/src/pawsport', async () => await import('../src/pawsport'));
 vi.mock('@/components/analyst/leads-summary', () => ({LeadsSummary: () => null}));
-vi.mock('@/components/analyst/info-tip', () => ({InfoTip: () => null}));
+vi.mock('@/components/analyst/info-tip', async () => await import('../components/analyst/info-tip'));
 vi.mock('../components/analyst/status-checklist', () => ({StatusChecklist: () => null}));
 vi.mock('../components/analyst/customer-profile', () => ({CopyButton: () => null}));
 vi.mock('../components/analyst/filter-select', () => ({FilterSelect: () => null}));
@@ -162,5 +162,17 @@ describe('RET-31 Prize cell', () => {
     expect(t).toMatch(/>Free shipping<\/span><span[^>]*>bgc-weekend<\/span>/);
     expect(t).toMatch(/>Added by hand<\/span><\/div><\/td>/);
     expect(t).not.toContain('>added-by-hand<');
+  });
+});
+
+describe('RET-31 Customer tag on the name line', () => {
+  it('the table shows just "Customer" (date in the tooltip) so the name keeps its room; the phone card keeps the date', () => {
+    const cust = {...st('contacted'), customer: true, customerAt: '2026-12-18T04:00:00Z'};
+    const html = render([full], {[leadKey(full)]: cust});
+    const c = cell(html, 'lead');
+    expect(c).toMatch(/<span class="[^"]*flex-none[^"]*"><button[^>]*aria-label="Customer since Dec 18"[^>]*>.*?Customer<\/button>/);
+    expect(c).not.toContain('Customer · Dec 18');
+    expect(c).toMatch(/<a [^>]*class="[^"]*min-w-0 truncate[^"]*"[^>]*>Ana Cruz<\/a>/);
+    expect(html.slice(html.indexOf('</table>'))).toContain('Customer · Dec 18');
   });
 });

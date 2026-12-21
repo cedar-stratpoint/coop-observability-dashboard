@@ -168,16 +168,28 @@ function StopPill({status}: {status: ContactStatus}) {
   );
 }
 
-/** RET-29: "Customer · Dec 14" (filled sage, no border). RET-31: it sits on the name line and never shrinks; the name truncates instead. Null unless tagged. */
-function CustomerTag({status}: {status: ContactStatus}) {
+/**
+ * RET-29: "Customer · Dec 14" (filled sage, no border); null unless tagged. RET-31: `compact` (the table's name line) is just "Customer",
+ * the date in its tooltip, so the name keeps its room (owner: the name has priority).
+ */
+function CustomerTag({status, compact = false}: {status: ContactStatus; compact?: boolean}) {
   if (!status.customer) return null;
-  const day = status.customerAt && Number.isFinite(Date.parse(status.customerAt)) ? ` · ${phDayShort(status.customerAt)}` : '';
-  return (
-    <span className="inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground">
+  const when = status.customerAt && Number.isFinite(Date.parse(status.customerAt)) ? phDayShort(status.customerAt) : null;
+  const cls = 'inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground';
+  const tag = (
+    <>
       <ShoppingBag className="size-3" aria-hidden />
-      Customer{day}
-    </span>
+      Customer{when && !compact ? ` · ${when}` : ''}
+    </>
   );
+  if (compact && when) {
+    return (
+      <InfoTip text={`Customer since ${when}`} label={`Customer since ${when}`} className="flex-none" triggerClassName={cn(cls, 'cursor-help')}>
+        {tag}
+      </InfoTip>
+    );
+  }
+  return <span className={cls}>{tag}</span>;
 }
 
 /**
@@ -304,7 +316,7 @@ const LINE = 'flex h-[22px] min-w-0 items-center';
  * RET-31 Lead cell. Line 1: the name (opens Instagram when there is a handle; "—" when none) and its chips, which never shrink.
  * Line 2 (12px, muted): the @handle link, struck through when logged as wrong, or "No handle"; the pencil fixes or adds it.
  */
-function LeadLines({lead, status, badge, onFix}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onFix: () => void}) {
+function LeadLines({lead, status, badge, onFix, compactTag = false}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onFix: () => void; compactTag?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const wrong = status.state === 'invalid_handle';
@@ -324,7 +336,7 @@ function LeadLines({lead, status, badge, onFix}: {lead: SpinLead; status: Contac
         )}
         <HandChip lead={lead} />
         <PawsportChip badge={badge} />
-        <CustomerTag status={status} />
+        <CustomerTag status={status} compact={compactTag} />
       </span>
       <span className={cn(LINE, 'gap-0.5 text-xs text-muted-foreground')}>
         {handle && ig ? (
@@ -922,10 +934,10 @@ export function LeadsContacts({
         <table className="w-full table-fixed text-[13px]">
           <colgroup>
             {canSelect && <col className="w-10" />}
-            <col className="w-[150px]" />
+            <col className="w-[164px]" />
             <col className="w-[112px]" />
             <col />
-            <col className="w-[210px]" />
+            <col className="w-[196px]" />
             <col className="w-[200px]" />
             <col className="w-[150px]" />
             <col className="w-20" />
@@ -963,7 +975,7 @@ export function LeadsContacts({
                 </td>
                 <td className="px-3 py-1">{attemptsFor(l)}</td>
                 <td className="px-3 py-1" data-cell="lead">
-                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} />
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} compactTag />
                 </td>
                 <td className="px-3 py-1" data-cell="contact">
                   <ContactLines lead={l} push={push} />
