@@ -371,7 +371,7 @@ describe('RET-28 / RET-29: times_contacted and is_customer in Ask Coop', () => {
   it('a customer-only key plus an unread Same person list stays a customer, not unknown', () => {
     const f = personFacts({...FACTS, links: null, log: {rows, legacy: false}})(keys('only@example.com'));
     expect(f).toMatchObject({customer: true, state: 'not_contacted'});
-    expect(factRow(f, false)).toMatchObject({contact_status: 'customer', is_customer: 'yes'});
+    expect(factRow(f, false)).toMatchObject({contact_status: 'customer', is_customer: 'yes', times_contacted: null});
   });
   it('the CRM list note describes its own times_contacted (emails + manual), not the team-log total', () => {
     const crm = factNotes(null, false).join(' ');
