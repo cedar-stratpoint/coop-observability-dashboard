@@ -152,9 +152,9 @@ export function contactStatus(p: Person, contacts: readonly CustomerContact[] | 
   const has = (o: string) => mine.some((c) => outcomeOf(c) === o);
   const state: ContactState = has('replied') ? 'replied' : has('liked') ? 'liked' : has('private_account') ? 'private_account' : has('invalid_handle') ? 'invalid_handle' : 'contacted';
   // Streak (RET-22, owner 2026-12-18: every log counts): each no-reply / liked log strictly after the reply (timestamps, not
-  // days), on top of the newest hand-set count after the reply (RET-23), counted from the set's time. An unparseable
-  // contactedAt is never counted (and never a reply, so it resets nothing).
-  const base = baseAfter(reply?.contactedAt ?? null);
+  // days). RET-23 / RET-28: the newest hand-set count seeds the streak (counted from the set's time) only when no reply was ever
+  // logged; with a logged reply the set is the shown total only. An unparseable contactedAt is never counted (and never a reply).
+  const base = reply ? null : newestSet;
   const from = base ? Date.parse(base.at) : reply ? Date.parse(reply.contactedAt) : -Infinity;
   const inStreak = mine.filter((c) => { const o = outcomeOf(c); return parses(c) && (o === null || o === 'liked') && Date.parse(c.contactedAt) > from; })
     .sort((a, b) => Date.parse(a.contactedAt) - Date.parse(b.contactedAt));

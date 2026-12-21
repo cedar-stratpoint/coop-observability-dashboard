@@ -319,10 +319,11 @@ describe('attempts set by hand (RET-23)', () => {
     const log = [at('2026-12-13T02:00:00Z'), at('2026-12-12T02:00:00Z', {outcome: 'replied', replied: true})];
     expect(contactStatus(M, log, [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'replied', attempts: 1});
   });
-  it('a set after a reply counts from the set; the reply time is kept ("3 attempts since reply")', () => {
+  it('a set after a reply is not the streak; the reply time is kept', () => {
     const log = [at('2026-12-13T02:00:00Z'), at('2026-12-10T02:00:00Z', {outcome: 'replied', replied: true})];
     const s = contactStatus(M, log, [], {sets: [S(2, '2026-12-12T03:00:00Z')]});
-    expect(s).toMatchObject({state: 'replied', attempts: 3, stop: true, lastReplyAt: '2026-12-10T02:00:00Z'});
+    // RET-28: with a logged reply the set no longer seeds the streak (only the logs after the reply count).
+    expect(s).toMatchObject({state: 'replied', attempts: 1, stop: false, lastReplyAt: '2026-12-10T02:00:00Z', streakSetAt: null});
   });
   it('a set on a customer lead: the set is the count, no stop', () => {
     expect(contactStatus(M, [at('2026-12-11T02:00:00Z', {outcome: 'customer'})], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'contacted', customer: true, attempts: 2, contacts: 2, stop: false});
@@ -396,5 +397,18 @@ describe('Times contacted, streak and Customer tag (RET-28, RET-29)', () => {
   it('a hand-set of 0 with no logs stays not contacted, contacts 0; a set above 0 reads contacted with that total', () => {
     expect(contactStatus(M, [], [], {sets: [SET(0, '2026-12-10T00:00:00Z')]})).toMatchObject({state: 'not_contacted', contacts: 0});
     expect(contactStatus(M, [], [], {sets: [SET(4, '2026-12-10T00:00:00Z')]})).toMatchObject({state: 'contacted', contacts: 4, streakSetAt: '2026-12-10T00:00:00Z'});
+  });
+
+  it('a set after a logged reply is the total only: the streak counts the logs after the reply, no Stop from the set', () => {
+    const s = contactStatus(M, [at('2026-12-01T02:00:00Z', REPLY), at('2026-12-02T02:00:00Z')], [], {sets: [SET(7, '2026-12-05T00:00:00Z')]});
+    expect(s).toMatchObject({contacts: 7, attempts: 1, stop: false, streakAt: ['2026-12-02T02:00:00Z'], streakSetAt: null});
+  });
+  it('a set with no reply ever seeds the streak (and Stop)', () => {
+    const s = contactStatus(M, [at('2026-12-06T02:00:00Z')], [], {sets: [SET(2, '2026-12-05T00:00:00Z')]});
+    expect(s).toMatchObject({contacts: 3, attempts: 3, stop: true, streakAt: ['2026-12-06T02:00:00Z'], streakSetAt: '2026-12-05T00:00:00Z'});
+  });
+  it('a reply after the set resets the streak and drops the set from it', () => {
+    const s = contactStatus(M, [at('2026-12-06T02:00:00Z', REPLY)], [], {sets: [SET(5, '2026-12-05T00:00:00Z')]});
+    expect(s).toMatchObject({contacts: 6, attempts: 0, stop: false, streakAt: [], streakSetAt: null});
   });
 });
