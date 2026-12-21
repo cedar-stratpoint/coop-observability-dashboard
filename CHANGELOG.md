@@ -8,6 +8,16 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
+## Unreleased — Event leads redesign: summary bars, two-line rows, Mark menu, Lead details, remove a wrong Customer tag (Dec 21)
+
+Syl feedback (RET-30 to RET-34), on the Event leads page (`/customers/leads`). No SQL. Version bump at release (next minor after v1.54.0).
+
+- **Summary bars (RET-30):** a band at the top counts Collected, Contacted, Replied, Customer and still to contact, each a click that filters the table. **Decision:** "Leads per order" is dropped, because on this page it was always "—" (orders = 0). **Decision:** Replied = ever replied (not only the latest status). **Decision:** still to contact = the "Not contacted yet" toggle count exactly, Customer-only leads included, so the two numbers always match and a click agrees with the figure. Contacted / Replied / Customer change the Status view only; Collected clears every filter. **Why:** the quick toggles are locked, so the summary follows them; Unknown leads are not counted, so the number can be smaller than total minus contacted.
+- **Two-line rows (RET-31):** each lead is one row with a name line and a contact line, replacing the tall card layout. **Decision:** the name and the @handle still open Instagram. **Why:** more leads per screen and one x per control column.
+- **Mark menu (RET-32):** the status chip and the loose mark buttons become one Mark menu with a reason per mark. **Decision:** Wrong IG and Private IG keep their reasons and the Fix handle popover. **Why:** fewer controls per row.
+- **Lead details (RET-33):** a new modal from the row menu (Details) with the logged-by-team history and a field grid. **Decision:** Pet, Website order, Bought at booth and "was @old" moved into Lead details, out of the row. **Why:** they were noise on every row; they stay one click away. Fix handle is inline in the dialog (no title, no Cancel, Esc closes the dialog). The shared dialog hook now takes an explicit return-focus target and handles Escape in the capture phase.
+- **Remove a wrong Customer tag (RET-34):** a Customer mark may be removed by anyone; every other log stays delete-own. **Decision:** removing the tag deletes every row that makes it (including rows seen through a linked website customer), and the toast names the person. Undo re-creates the mark (original PH day, noon PH), authored by whoever pressed Undo, not the original author. **Why:** a wrong tag must be fixable by the team without asking the author; the server delete always filters `outcome = 'customer'`, so no other log is reachable.
+
 ## v1.54.0 (2026-12-21): Times contacted, Stop reason and Customer tag on Event leads (prod release)
 
 Syl feedback 2026-12-20 (RET-28, RET-29), on the Event leads list and Ask Coop.
