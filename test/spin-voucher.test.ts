@@ -35,4 +35,9 @@ describe('spinVoucherCsv', () => {
     expect(text).toContain('35% Off');
     expect(text).not.toMatch(/GRAND|BDAY-|recover|https?:/i);
   });
+  it('writes No email for no_email and Unknown for a null state', () => {
+    const since = (state: 'no_email' | null) => spinVoucherCsv([{lead: lead(), state, orderAt: null, lastContactAt: null}], '2026-11-23T00:00:00Z')[2][6];
+    expect(since('no_email')).toBe('No email');
+    expect(since(null)).toBe('Unknown');
+  });
 });

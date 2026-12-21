@@ -47,7 +47,7 @@ export function spinVoucherCsv(
     lead.prize,
     lead.campaign ?? '',
     fmtPh(lead.collectedAt),
-    state === 'ordered' ? fmtPhDate(orderAt) : state === 'not_used' ? 'No' : 'Unknown',
+    state === 'ordered' ? fmtPhDate(orderAt) : state === 'not_used' ? 'No' : state === 'no_email' ? 'No email' : 'Unknown',
     lastContactAt ? fmtPhDate(lastContactAt) : 'Never',
   ]);
   return [[`Spin voucher winners, as of ${fmtPh(asOf)}`], head, ...body];
