@@ -141,7 +141,7 @@ describe('RET-31 CopyValue', () => {
     const push = vi.fn();
     await click(CopyValue({kind: 'mobile', value: '09171234567', push}));
     expect(writeText).toHaveBeenCalledWith('09171234567');
-    expect(push).toHaveBeenCalledWith({kind: 'ok', text: copiedText('mobile', '09171234567')});
+    expect(push).toHaveBeenCalledWith({kind: 'ok', text: copiedText('09171234567')});
   });
   it('a refused clipboard says so', async () => {
     vi.stubGlobal('navigator', {clipboard: {writeText: vi.fn(async () => { throw new Error('denied'); })}});

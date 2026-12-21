@@ -71,8 +71,8 @@ describe('primaryReach', () => {
 
 describe('copiedText', () => {
   it('names the copied value', () => {
-    expect(copiedText('email', 'sample@x.com')).toBe('Copied sample@x.com');
-    expect(copiedText('mobile', '09171002924')).toBe('Copied 09171002924');
+    expect(copiedText('sample@x.com')).toBe('Copied sample@x.com');
+    expect(copiedText('09171002924')).toBe('Copied 09171002924');
   });
 });
 
