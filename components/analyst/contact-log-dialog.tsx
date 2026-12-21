@@ -139,7 +139,7 @@ export function ContactLogDialog({
                 : `${name ? `${name}${who ? ', ' : ''}` : ''}${who || (name ? '' : 'no email, Instagram or mobile')}`}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-muted-foreground transition-colors hover:text-foreground">
+          <button type="button" onClick={onClose} aria-label="Close" className="grid shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:-m-3.5 max-md:size-11">
             <X className="size-4" />
           </button>
         </div>
