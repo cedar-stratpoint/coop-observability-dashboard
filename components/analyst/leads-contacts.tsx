@@ -9,7 +9,7 @@ import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Ma
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
-  attemptsCell,
+  countCell,
   contactStatusLabel,
   countStates,
   igMarkShown,
@@ -19,14 +19,16 @@ import {
   leadPerson,
   leadsCsv,
   matchesLeadSearch,
+  phDayShort,
   prizeTally,
   type SpinLead,
 } from '@/src/spin-leads-types';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {logContacts, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
 import {ATTEMPTS_SET_MAX, canSetAttempts, readAttemptsText} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
@@ -86,7 +88,7 @@ function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
   );
 }
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, contacts: null, attempts: null, stop: false, lastReplyAt: null, customer: false, customerAt: null, streakAt: [], streakSetAt: null};
 /** RET-18 P1b: a lead's PawSport state; no usable email or mobile (Instagram-only) can't be matched, so it reads unknown ("Can't tell"). */
 const leadPawsport = (l: SpinLead, passports: LeadsContactsData['passports'], read: LeadsContactsData['pawsportRead']) =>
   pawsportState(passports[leadKey(l)], read, pawsportMatchable(leadPerson(l)));
@@ -96,14 +98,13 @@ export const hasContactKey = (l: SpinLead): boolean => hasLoggableKey(l);
 const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
-  customer: OUTCOME_UI.customer.chip,
   replied: OUTCOME_UI.replied.chip,
   liked: OUTCOME_UI.liked.chip,
   private_account: OUTCOME_UI.private_account.chip,
   invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, customer: OUTCOME_UI.customer.icon, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -140,26 +141,45 @@ export function StatusChip({status, onLog, name}: {status: ContactStatus; onLog?
 }
 
 /**
- * RET-22: "1 attempt", "2 attempts since reply", or at Stop "3 attempts" in red with a Stop tag. "not counted" for Wrong IG and
- * Private IG; a muted dash (table) or nothing (`compact`, phone card) for Not contacted and Unknown.
+ * RET-28: the Times contacted total, a plain number (red and bold at Stop); the phone card reads "3× contacted". A muted dash (table)
+ * or nothing (`compact`, phone card) for Not contacted with nothing logged and Unknown. The Stop pill is `StopPill`, beside it.
  */
 function AttemptsText({status, compact = false}: {status: ContactStatus; compact?: boolean}) {
-  const c = attemptsCell(status);
+  const c = countCell(status);
   if (c.kind === 'empty') return compact ? null : <span className="text-muted-foreground">—</span>;
-  if (c.kind === 'not_counted') return <span className="text-muted-foreground">not counted</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
-      <span className={cn(c.stop && 'font-semibold text-[var(--status-crit)]')}>
-        {c.count}
-        {c.sinceReply && <span className="font-normal text-muted-foreground"> since reply</span>}
-      </span>
-      {c.stop && <span className={STOP_CHIP}>Stop</span>}
+    <span className={cn('whitespace-nowrap tabular-nums', c.stop && 'font-semibold text-[var(--status-crit)]')}>
+      {c.n.toLocaleString()}
+      {compact && '× contacted'}
+    </span>
+  );
+}
+
+/** RET-28: the small red "Stop" pill; why it is Stop shows on hover, keyboard focus and tap (aria-label "Stop: <reason>"). Null unless Stop. */
+function StopPill({status}: {status: ContactStatus}) {
+  const c = countCell(status);
+  if (c.kind === 'empty' || !c.stop || !c.reason) return null;
+  return (
+    <InfoTip text={c.reason} label={`Stop: ${c.reason}`} triggerClassName={cn(STOP_CHIP, 'cursor-help hover:brightness-95')}>
+      Stop
+    </InfoTip>
+  );
+}
+
+/** RET-29: "Customer · Dec 14" on its own line under the name (filled sage, no border), so the name is never cut short by it. Null unless tagged. */
+function CustomerTag({status}: {status: ContactStatus}) {
+  if (!status.customer) return null;
+  const day = status.customerAt && Number.isFinite(Date.parse(status.customerAt)) ? ` · ${phDayShort(status.customerAt)}` : '';
+  return (
+    <span className="mt-0.5 inline-flex h-5 w-fit items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground">
+      <ShoppingBag className="size-3" aria-hidden />
+      Customer{day}
     </span>
   );
 }
 
 /**
- * RET-23: the Attempts cell as an editor. The count reads the same; a click (or Enter on it) opens a number field with Save and
+ * RET-23: the Times contacted cell as an editor. The count reads the same; a click (or Enter on it) opens a number field with Save and
  * Cancel. Enter saves, Esc or leaving the field cancels. On an error the editor stays open (the toast says why). No motion on
  * open: it is keyboard reachable and used often.
  */
@@ -179,7 +199,8 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
     refocus.current = true;
     setEditing(false);
   }
-  const current = status.attempts ?? 0;
+  // Prefill with the shown total (not the Stop streak): saving sets the total, so an untouched Save changes nothing.
+  const current = status.contacts ?? 0;
   const read = readAttemptsText(value);
   const valid = typeof read === 'number';
   function open() {
@@ -198,7 +219,7 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
         type="button"
         ref={cell}
         onClick={open}
-        aria-label={`Edit attempts for ${name}`}
+        aria-label={`Edit times contacted for ${name}`}
         className="group inline-flex min-h-6 items-center gap-1 rounded-md text-left transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none"
       >
         <AttemptsText status={status} compact={compact} />
@@ -231,7 +252,7 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
             close();
           }
         }}
-        aria-label={`Attempts for ${name}, 0 to ${ATTEMPTS_SET_MAX}`}
+        aria-label={`Times contacted for ${name}, 0 to ${ATTEMPTS_SET_MAX}`}
         aria-invalid={!valid}
         className="h-7 w-14 rounded-md border border-input bg-background px-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-[invalid=true]:border-destructive"
       />
@@ -395,7 +416,7 @@ function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good
 }
 
 // RET-26 (P4): Stop is a flag across statuses, not a status, so it is its own shortcut and not a Status checkbox.
-const STOP_LABEL = `${ATTEMPT_LIMIT}+ attempts, no reply`;
+const STOP_LABEL = `${ATTEMPT_LIMIT}+ contacts, no reply`;
 
 /** A quick filter beside the heading: one click = only that Status, again = back to the saved ticks. The count is the checklist's. */
 function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {on: boolean; onToggle: () => void; icon: typeof CircleDashed; label: string; count: number; crit?: boolean}) {
@@ -451,6 +472,7 @@ export function LeadsContacts({
   const [shown, setShown] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
   const [saved, setSaved] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
   const [stopOnly, setStopOnly] = useState(false);
+  const [customerOnly, setCustomerOnly] = useState(false);
   useEffect(() => {
     let raw: string | null = null;
     try {
@@ -474,7 +496,7 @@ export function LeadsContacts({
   const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
   // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
   const [bulkOpen, setBulkOpen] = useState(false);
-  // RET-22: how many of the selection were already at Stop when the bulk Log opened, for the toast ("· 2 already had 3+ attempts").
+  // RET-22: how many of the selection were already at Stop when the bulk Log opened, for the toast ("· 2 already had 3+ contacts, no reply").
   const [bulkAtLimit, setBulkAtLimit] = useState(0);
   const [fixing, setFixing] = useState<SpinLead | null>(null);
   const router = useRouter();
@@ -531,10 +553,10 @@ export function LeadsContacts({
   );
   const counts = useMemo(() => countStates(psScoped, statuses), [psScoped, statuses]);
   const psCounts = useMemo(
-    () => countPawsportStates(byStatuses(scoped, shown, stopOnly, statuses), (l) => leadPawsport(l, passports, pawsportRead)),
-    [scoped, shown, stopOnly, statuses, passports, pawsportRead],
+    () => countPawsportStates(byStatuses(scoped, shown, stopOnly, statuses, customerOnly), (l) => leadPawsport(l, passports, pawsportRead)),
+    [scoped, shown, stopOnly, customerOnly, statuses, passports, pawsportRead],
   );
-  const filtered = useMemo(() => byStatuses(psScoped, shown, stopOnly, statuses), [psScoped, shown, stopOnly, statuses]);
+  const filtered = useMemo(() => byStatuses(psScoped, shown, stopOnly, statuses, customerOnly), [psScoped, shown, stopOnly, customerOnly, statuses]);
   const filtering = filtered.length !== leads.length;
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / size));
@@ -551,15 +573,15 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle');
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle', statusOf(l).customer);
   // Private IG outranks Wrong IG and Customer outranks both (RET-24), so a mark that would change nothing visible is hidden (igMarkShown).
-  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account');
+  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account', statusOf(l).customer);
   // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
-  const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle'));
-  const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account'));
-  const customerTargets = chosen.filter((l) => statusOf(l).state !== 'customer');
+  const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle', statusOf(l).customer));
+  const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account', statusOf(l).customer));
+  const customerTargets = chosen.filter((l) => !statusOf(l).customer);
   // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
-  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
+  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && !statusOf(l).customer;
   // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
   const canEditAttempts = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && canSetAttempts(statusOf(l));
   async function saveAttempts(l: SpinLead, n: number): Promise<boolean> {
@@ -571,12 +593,12 @@ export function LeadsContacts({
     const id = res.id;
     push({
       kind: 'ok',
-      text: `Attempts set to ${n} for ${leadName(l)}`,
+      text: `Times contacted set to ${n} for ${leadName(l)}`,
       action: {
         label: 'Undo',
         onClick: () => {
           void undoAttempts(id).then((r) => {
-            push(r.ok ? {kind: 'ok', text: `Attempts for ${leadName(l)} restored`} : {kind: 'error', text: r.error});
+            push(r.ok ? {kind: 'ok', text: `Times contacted for ${leadName(l)} restored`} : {kind: 'error', text: r.error});
             if (r.ok) router.refresh();
           });
         },
@@ -585,8 +607,13 @@ export function LeadsContacts({
     router.refresh();
     return true;
   }
-  const attemptsFor = (l: SpinLead, compact = false) =>
-    canEditAttempts(l) ? <AttemptsEditor status={statusOf(l)} name={leadName(l)} compact={compact} onSave={(n) => saveAttempts(l, n)} /> : <AttemptsText status={statusOf(l)} compact={compact} />;
+  // The pill sits beside the editor button, not inside it (no button in a button).
+  const attemptsFor = (l: SpinLead, compact = false) => (
+    <span className="inline-flex items-center gap-1.5">
+      {canEditAttempts(l) ? <AttemptsEditor status={statusOf(l)} name={leadName(l)} compact={compact} onSave={(n) => saveAttempts(l, n)} /> : <AttemptsText status={statusOf(l)} compact={compact} />}
+      <StopPill status={statusOf(l)} />
+    </span>
+  );
   function markOutcome(people: SpinLead[], outcome: Extract<ContactOutcome, 'invalid_handle' | 'private_account' | 'customer'>, clearAfter = false) {
     startMarking(async () => {
       const res = await logContacts(people.map((l) => {
@@ -615,6 +642,7 @@ export function LeadsContacts({
     setCollectedTo('all');
     setShown(new Set(STATUS_CHOICES));
     setStopOnly(false);
+    setCustomerOnly(false);
     setPsFilter('all');
     setUnused(false);
     setSource('all');
@@ -657,9 +685,10 @@ export function LeadsContacts({
   const view = (v: StatusView) => {
     reset(setShown)(v.shown);
     setStopOnly(v.stopOnly);
+    setCustomerOnly(v.customerOnly);
   };
-  const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly));
-  const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly;
+  const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly || customerOnly));
+  const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly && !customerOnly;
   const hidden = hiddenText(shown);
 
   return (
@@ -678,7 +707,7 @@ export function LeadsContacts({
           <StatusToggle on={onOf('not_contacted')} onToggle={() => shortcut('not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
           <StatusToggle on={onOf('invalid_handle')} onToggle={() => shortcut('invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
           <StatusToggle on={onOf('private_account')} onToggle={() => shortcut('private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
-          <StatusToggle on={onOf('customer')} onToggle={() => shortcut('customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
+          <StatusToggle on={customerOnly} onToggle={() => view(customerView(!customerOnly, saved))} icon={ShoppingBag} label="Customer" count={counts.customer} />
           <StatusToggle on={stopOnly} onToggle={() => view(stopView(!stopOnly, saved))} icon={OctagonX} label={STOP_LABEL} count={counts.stop} crit />
         </div>
       </div>
@@ -798,7 +827,7 @@ export function LeadsContacts({
                 </th>
               )}
               <th className="px-3 py-2 font-semibold">Status</th>
-              <th className="px-3 py-2 font-semibold">Attempts</th>
+              <th className="px-3 py-2 font-semibold">Times contacted</th>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Actions</th>
               <th className="px-3 py-2 font-semibold">Instagram</th>
@@ -836,10 +865,13 @@ export function LeadsContacts({
                     {attemptsFor(l)}
                   </td>
                   <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
-                    <span className="flex min-w-0 items-center">
-                      <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
-                      <HandChip lead={l} />
-                      <PawsportChip badge={passports[leadKey(l)]} />
+                    <span className="flex min-w-0 flex-col items-start">
+                      <span className="flex min-w-0 max-w-full items-center">
+                        <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
+                        <HandChip lead={l} />
+                        <PawsportChip badge={passports[leadKey(l)]} />
+                      </span>
+                      <CustomerTag status={statusOf(l)} />
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
@@ -885,6 +917,7 @@ export function LeadsContacts({
                     <HandChip lead={l} />
                     <PawsportChip badge={passports[leadKey(l)]} />
                   </div>
+                  <CustomerTag status={statusOf(l)} />
                   <div className="truncate text-xs text-muted-foreground">
                     {l.name && leadHandle(l) && (
                       <>
