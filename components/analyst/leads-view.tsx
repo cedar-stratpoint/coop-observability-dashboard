@@ -70,7 +70,7 @@ export function LeadsView({
     <div className="flex flex-col gap-6">
       <SegmentedControl ariaLabel="Leads view" options={VIEWS} value={view} onChange={setView} />
       {view === 'contacts' ? (
-        <LeadCapture leads={leads} orders={0} summary={false} matches={matches} list={<LeadsContacts leads={leads} matches={matches} data={{vouchers, statuses, passports, pawsportRead}} logRead={logRead} legacy={legacy} onLog={setLogFor} onDetails={(l, opener) => {
+        <LeadCapture leads={leads} orders={0} summary={false} matches={matches} list={<LeadsContacts leads={leads} data={{vouchers, statuses, passports, pawsportRead}} logRead={logRead} legacy={legacy} onLog={setLogFor} onDetails={(l, opener) => {
           setDetailsOpener(opener);
           setDetailsKey(leadKey(l));
         }} />} />
