@@ -21,7 +21,7 @@ const VIEWS = [
   {value: 'followups', label: 'Follow-ups'},
 ] as const;
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, contacts: null, attempts: null, stop: false, lastReplyAt: null, customer: false, customerAt: null, streakAt: [], streakSetAt: null};
 
 /**
  * /customers/leads: the contact list (status first, RET-17), or the day's follow-up messages built from it. One Log dialog
