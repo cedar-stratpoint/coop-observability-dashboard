@@ -215,9 +215,9 @@ describe('bulkLoggedText', () => {
     expect(bulkLoggedText({logged: 3, skipped: 2, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram');
     expect(bulkLoggedText({logged: 3, skipped: 5, noInstagram: 2})).toBe('3 logged · 2 skipped: no Instagram · 3 skipped: no contact info');
   });
-  it('RET-22: adds "· k already had 3+ attempts" only when k > 0', () => {
-    expect(bulkLoggedText({logged: 3, skipped: 0}, 2)).toBe('3 logged · 2 already had 3+ attempts');
-    expect(bulkLoggedText({logged: 3, skipped: 2}, 1)).toBe('3 logged · 2 skipped: no contact info · 1 already had 3+ attempts');
+  it('RET-22: adds "· k already had 3+ contacts, no reply" only when k > 0', () => {
+    expect(bulkLoggedText({logged: 3, skipped: 0}, 2)).toBe('3 logged · 2 already had 3+ contacts, no reply');
+    expect(bulkLoggedText({logged: 3, skipped: 2}, 1)).toBe('3 logged · 2 skipped: no contact info · 1 already had 3+ contacts, no reply');
     expect(bulkLoggedText({logged: 3, skipped: 0}, 0)).toBe('3 logged');
   });
 });
