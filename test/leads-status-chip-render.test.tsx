@@ -20,6 +20,7 @@ vi.mock('@/src/spin-voucher', async () => await import('../src/spin-voucher'));
 vi.mock('@/src/lead-status-filter', async () => await import('../src/lead-status-filter'));
 vi.mock('../components/analyst/status-checklist', () => ({StatusChecklist: () => null}));
 vi.mock('../components/analyst/customer-profile', () => ({CopyButton: () => null}));
+vi.mock('@/components/analyst/info-tip', () => ({InfoTip: () => null}));
 vi.mock('@/auth', async () => await import('../auth'));
 vi.mock('../components/analyst/filter-select', () => ({FilterSelect: () => null}));
 vi.mock('../components/analyst/bulk-log-bar', () => ({BulkLogBar: () => null, BULK_BAR_BTN: ''}));

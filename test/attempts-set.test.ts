@@ -8,9 +8,14 @@ import type {ContactState, ContactStatus, Person} from '../src/person-identity';
 
 const ME = 'ana@zoomy.ph';
 const ID = '0b6f6a52-2f6e-4f5e-9d33-6f1b8a3c9e01';
-const status = (state: ContactState): ContactStatus => ({state, lastAt: null, lastChannel: null, attempts: state === 'customer' || state === 'unknown' ? null : 1, stop: false, lastReplyAt: null});
+// RET-29: Customer is a tag; 'customer' here = a replied lead tagged Customer.
+const status = (k: ContactState | 'customer'): ContactStatus => {
+  const customer = k === 'customer';
+  const state = customer ? 'replied' : k;
+  return {state, lastAt: null, lastChannel: null, contacts: state === 'unknown' ? null : 1, attempts: state === 'unknown' ? null : 1, stop: false, lastReplyAt: null, customer, customerAt: null, streakAt: [], streakSetAt: null};
+};
 
-function fake(o: {actor?: string | null; state?: ContactState; error?: DbError | null} = {}) {
+function fake(o: {actor?: string | null; state?: ContactState | 'customer'; error?: DbError | null} = {}) {
   const inserted: Record<string, unknown>[] = [];
   const asked: Person[] = [];
   const deps = {
@@ -35,7 +40,7 @@ describe('readAttemptsInput', () => {
     expect(readAttemptsInput(20)).toBe(20);
   });
   it.each([21, -1, 2.5, '2', null, Number.NaN])('refuses %j', (n) => {
-    expect(readAttemptsInput(n)).toEqual({error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
+    expect(readAttemptsInput(n)).toEqual({error: `Times contacted must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
   });
 });
 
@@ -46,12 +51,12 @@ describe('readAttemptsText (the editor box)', () => {
     expect(readAttemptsText(String(ATTEMPTS_SET_MAX))).toBe(ATTEMPTS_SET_MAX);
   });
   it.each(['', '  ', '21', '-1', '2.5', 'abc'])('refuses %j (an empty box is not 0)', (t) => {
-    expect(readAttemptsText(t)).toEqual({error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
+    expect(readAttemptsText(t)).toEqual({error: `Times contacted must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`});
   });
 });
 
 describe('canSetAttempts (P2)', () => {
-  it.each([['contacted', true], ['not_contacted', true], ['replied', true], ['liked', true], ['customer', false], ['invalid_handle', false], ['private_account', false], ['unknown', false]] as const)('%s: %s', (state, ok) => {
+  it.each([['contacted', true], ['not_contacted', true], ['replied', true], ['liked', true], ['customer', true], ['invalid_handle', true], ['private_account', true], ['unknown', false]] as const)('%s: %s', (state, ok) => {
     expect(canSetAttempts(status(state))).toBe(ok);
   });
 });
@@ -76,12 +81,16 @@ describe('setAttemptsWith', () => {
     expect(await setAttemptsWith(f.deps, null, 2)).toMatchObject({ok: false});
     expect(f.inserted).toEqual([]);
   });
-  it.each([['customer', 'Customer'], ['invalid_handle', 'Wrong IG'], ['private_account', 'Private IG'], ['unknown', 'unknown']] as const)('refuses a %s lead (the status is read first)', async (state, word) => {
-    const f = fake({state});
+  it('refuses only a lead whose status is unknown (the status is read first)', async () => {
+    const f = fake({state: 'unknown'});
     const r = await setAttemptsWith(f.deps, LEAD, 2);
-    expect(r).toEqual({ok: false, error: expect.stringContaining('Attempts are not counted for')});
-    expect(!r.ok && r.error).toContain(word);
+    expect(r).toEqual({ok: false, error: 'The count cannot be set for a lead whose status is unknown.'});
     expect(f.inserted).toEqual([]);
+  });
+  it.each(['customer', 'invalid_handle', 'private_account', 'not_contacted'] as const)('sets the total on a %s lead', async (state) => {
+    const f = fake({state});
+    expect(await setAttemptsWith(f.deps, LEAD, 5)).toEqual({ok: true, id: ID});
+    expect(f.inserted).toHaveLength(1);
   });
   it('inserts the set with only the lead\'s loggable keys and returns the id', async () => {
     const f = fake();

@@ -5,23 +5,20 @@
  * src/customer-contacts-actions.ts wires the session, the status read and the insert. Undo = undoAttempts(id).
  */
 import {loggableKeys, NOT_SET_UP as LOG_NOT_SET_UP, SIGN_IN, type ContactKeys, type NewContactRow} from './customer-contacts';
-import type {ContactState, ContactStatus, Person} from './person-identity';
-import {notCounted} from './spin-leads-types';
+import type {ContactStatus, Person} from './person-identity';
 import {isMissingColumn, isMissingTable, type DbError} from './supabase-errors';
 
 /** The highest count the team can set (the database check says the same). */
 export const ATTEMPTS_SET_MAX = 20;
 
-export const ATTEMPTS_NOT_SET_UP = 'Setting attempts by hand is not set up yet in this environment (supabase/customer_contacts_attempts_set.sql has not been applied). Nothing was saved.';
+export const ATTEMPTS_NOT_SET_UP = 'Setting times contacted by hand is not set up yet in this environment (supabase/customer_contacts_attempts_set.sql has not been applied). Nothing was saved.';
 
-/** P2: no editor, and the server refuses, where attempts are not counted (Customer, Wrong IG, Private IG) or the status is unknown. */
-export const canSetAttempts = (s: ContactStatus): boolean => s.state !== 'unknown' && !notCounted(s);
-
-const NOT_COUNTED_FOR: Partial<Record<ContactState, string>> = {customer: 'Customer leads (already bought)', invalid_handle: 'Wrong IG leads (fix the handle first)', private_account: 'Private IG leads', unknown: 'a lead whose status is unknown'};
+/** P2 / RET-28: every known status can be edited (the set is the shown Times contacted total from that moment); only an unknown status cannot. */
+export const canSetAttempts = (s: ContactStatus): boolean => s.state !== 'unknown';
 
 /** A whole number from 0 to ATTEMPTS_SET_MAX; a string "2" is refused (the client sends a number). */
 export function readAttemptsInput(n: unknown): number | {error: string} {
-  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= ATTEMPTS_SET_MAX ? n : {error: `Attempts must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`};
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= ATTEMPTS_SET_MAX ? n : {error: `Times contacted must be a whole number from 0 to ${ATTEMPTS_SET_MAX}.`};
 }
 
 /** The editor's typed text, read through readAttemptsInput; an empty box is refused (Number('') would be 0). */
@@ -62,15 +59,15 @@ export async function setAttemptsWith(deps: AttemptsSetDeps, person: unknown, n:
   const alts = Array.isArray(o.instagramAlts) ? o.instagramAlts.filter((a): a is string => typeof a === 'string') : [];
   const p: Person = {email: str(o.email), instagram: str(o.instagram), mobile: str(o.mobile), instagramAlts: alts};
   const keys = loggableKeys(p);
-  if (!keys.email && !keys.instagram && !keys.mobile) return fail('This person has no email, Instagram or mobile to set attempts against.');
+  if (!keys.email && !keys.instagram && !keys.mobile) return fail('This person has no email, Instagram or mobile to set times contacted against.');
   const status = await deps.statusOf(p);
-  if (!canSetAttempts(status)) return fail(`Attempts are not counted for ${NOT_COUNTED_FOR[status.state] ?? 'this lead'}.`);
+  if (!canSetAttempts(status)) return fail('The count cannot be set for a lead whose status is unknown.');
   const {error, id} = await deps.insert(attemptsSetRow(keys, v, by));
   if (error) {
     if (isMissingTable(error)) return fail(LOG_NOT_SET_UP);
     if (isMissingColumn(error) || isAttemptsCheck(error)) return fail(ATTEMPTS_NOT_SET_UP);
     console.warn(`customer_contacts attempts set failed: ${error.code ?? ''} ${error.message}`);
-    return fail('Setting the attempts failed. Nothing was saved; try again.');
+    return fail('Setting times contacted failed. Nothing was saved; try again.');
   }
-  return id ? {ok: true, id} : fail('Setting the attempts failed; refresh to check.');
+  return id ? {ok: true, id} : fail('Setting times contacted failed; refresh to check.');
 }

@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {draftLeads} from '../src/chat/contacts/draft';
 import {listEventLeads, readContactsInput, type LeadsSource} from '../src/chat/contacts/leads';
 import {listPeople, findPeople, type PeopleSource} from '../src/chat/contacts/people';
-import {factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
+import {factColumns, factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
 import {crmCustomersResult, readCustomersInput, type CrmGet} from '../src/chat/crm/tools';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {EnrichedCustomer} from '../src/crm-compute';
@@ -112,6 +112,11 @@ describe('list_crm_customers: status, PawSport and the identity rule (D3)', () =
     expect(JSON.stringify(r.rows)).not.toMatch(/ZMY26|Mimi/);
     expect(r.rows.find((x) => x.email === 'ana@example.com')).toMatchObject({pawsport: 'yes', contact_status: 'contacted'});
     expect(r.meta.checks.map((c) => c.text).join(' ')).toMatch(/Shopify has 1 PawSport holders in all/);
+  });
+  it('its status note explains the list\'s own times_contacted (emails + manual), not the team-log total', async () => {
+    const text = (await run({}, false)).meta.checks.map((c) => c.text).join(' ');
+    expect(text).toMatch(/times_contacted in this list = emails sent \+ manual contacts/);
+    expect(text).not.toMatch(/never resets on a reply/);
   });
   it('an allowlisted viewer also gets the passport details', async () => {
     const r = await run({}, true);
@@ -340,6 +345,50 @@ describe('RET-19 fix wave M1: hand-added leads without an event are not booth le
   });
 });
 
+describe('RET-28 / RET-29: times_contacted and is_customer in Ask Coop', () => {
+  const at = (day: string) => `${day}T02:00:00Z`;
+  const keys = (email: string) => ({emails: [email], mobiles: [], instagram: null});
+  const rows = [
+    contact({email: 'r@example.com', contactedAt: at('2026-10-01')}),
+    contact({email: 'r@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-02')}),
+    contact({email: 'r@example.com', contactedAt: at('2026-10-03')}),
+    contact({email: 'only@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-04')}),
+  ];
+  const read = personFacts({...FACTS, log: {rows, legacy: false}});
+  it('times_contacted never resets on a reply; the streak (attempts) does; a Customer mark is not a contact', () => {
+    expect(factRow(read(keys('r@example.com')), false)).toMatchObject({times_contacted: 3, attempts: 1, is_customer: 'no'});
+    expect(factRow(read(keys('only@example.com')), false)).toMatchObject({times_contacted: 0, is_customer: 'yes', contact_status: 'customer', attempts: null});
+  });
+  it('an unknown person reads times_contacted null and is_customer null', () => {
+    expect(factRow(personFacts(null)(keys('r@example.com')), false)).toMatchObject({times_contacted: null, is_customer: null});
+  });
+  it('columns: times_contacted (count), is_customer, and the streak label', () => {
+    const cols = factColumns(false);
+    expect(cols.find((c) => c.key === 'times_contacted')).toMatchObject({label: 'Times contacted', unit: 'count'});
+    expect(cols.find((c) => c.key === 'is_customer')).toBeDefined();
+    expect(cols.find((c) => c.key === 'attempts')?.label).toBe('No-reply streak (Stop)');
+  });
+  it('a customer-only key plus an unread Same person list stays a customer, not unknown', () => {
+    const f = personFacts({...FACTS, links: null, log: {rows, legacy: false}})(keys('only@example.com'));
+    expect(f).toMatchObject({customer: true, state: 'not_contacted'});
+    expect(factRow(f, false)).toMatchObject({contact_status: 'customer', is_customer: 'yes', times_contacted: null});
+  });
+  it('the CRM list note describes its own times_contacted (emails + manual), not the team-log total', () => {
+    const crm = factNotes(null, false).join(' ');
+    expect(crm).toMatch(/times_contacted in this list = emails sent \+ manual contacts/);
+    expect(crm).not.toMatch(/never resets/);
+    expect(crm).toMatch(/customer \(Customer: already bought/);
+    expect(crm).toMatch(/attempts = the no-reply streak/);
+  });
+  it('the rule says times_contacted never resets, Customer is a tag, and lastAt skips the mark', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/times_contacted/);
+    expect(rule).toMatch(/never resets/);
+    expect(rule).toMatch(/no-reply streak/);
+    expect(rule).not.toMatch(/since reply|not counted/);
+  });
+});
+
 describe('RET-21 / RET-22: Private IG and attempts in Ask Coop', () => {
   const at = (day: string) => `${day}T02:00:00Z`;
   const R21: LeadsSource = {
@@ -432,7 +481,7 @@ describe('RET-24: customer', () => {
   const keys = (email: string) => ({emails: [email], mobiles: [], instagram: null});
   it('a tagged person reads customer: result Customer, attempts null, stop no, replied yes when they replied before', () => {
     const f = read(keys('buyer@example.com'));
-    expect(f).toMatchObject({state: 'customer', attempts: null, stop: false, lastReplyAt: at('2026-10-01')});
+    expect(f).toMatchObject({state: 'replied', customer: true, attempts: null, stop: false, lastReplyAt: at('2026-10-01')});
     expect(factRow(f, false)).toMatchObject({contact_status: 'customer', result: 'Customer', attempts: null, stop: 'no', replied: 'yes'});
   });
   it('contact_status customer keeps only tagged people', () => {
@@ -441,12 +490,13 @@ describe('RET-24: customer', () => {
     expect(keepFacts(read(keys('other@example.com')), filter)).toBe(false);
     expect(readContactsInput({mode: 'people', contact_status: 'customer'})).toMatchObject({filter: {contact_status: 'customer'}});
   });
-  it('two keys, one replied one customer: customer wins', () => {
+  it('two keys, one replied one customer: tagged, reads customer', () => {
     const two = personFacts(facts([
       contact({email: 'a@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-01')}),
       contact({email: 'b@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-02')}),
     ]))({emails: ['a@example.com', 'b@example.com'], mobiles: [], instagram: null});
-    expect(two.state).toBe('customer');
+    expect(two).toMatchObject({state: 'replied', customer: true});
+    expect(factRow(two, false)).toMatchObject({contact_status: 'customer'});
   });
   it('factCounts counts status_customer', () => {
     expect(factCounts([read(keys('buyer@example.com')), read(keys('other@example.com'))])).toMatchObject({status_customer: 1, status_contacted: 1});
