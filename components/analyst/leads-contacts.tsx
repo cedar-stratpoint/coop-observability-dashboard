@@ -27,7 +27,7 @@ import {LeadsSummary} from '@/components/analyst/leads-summary';
 import {copiedText, markOptions, primaryReach, type MarkKind, type MarkOption} from '@/src/lead-marks';
 import {leadsSummary} from '@/src/leads-summary';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
-import {leadKey, type LeadMatch} from '@/src/lead-order-match';
+import {leadKey} from '@/src/lead-order-match';
 import {eventLabel, leadName, stamp} from './lead-fields';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, restoreDay, type ContactOutcome} from '@/src/customer-contacts';
@@ -358,9 +358,8 @@ function LeadLines({lead, status, badge, onEditHandle, card = false}: {lead: Spi
 
 type Push = (t: {kind: 'ok' | 'error'; text: string}) => void;
 
-/** RET-31: a contact value that copies itself on click (Copied … toast); the full value is in the tooltip when it is cut short. Missing = "—". */
 /** Copies a contact value and toasts "Copied …" (or why it could not). Shared by the Contact cell and the row's ⋯ menu. */
-function copyValue(kind: 'email' | 'mobile', value: string, push: Push): Promise<void> | void {
+function copyValue(value: string, push: Push): Promise<void> | void {
   const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
   try {
     return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(value)}), blocked);
@@ -369,9 +368,10 @@ function copyValue(kind: 'email' | 'mobile', value: string, push: Push): Promise
   }
 }
 
+/** RET-31: a contact value that copies itself on click (Copied … toast); the full value is in the tooltip when it is cut short. Missing = "—". */
 export function CopyValue({kind, value, push, card = false}: {kind: 'email' | 'mobile'; value: string | null; push: Push; card?: boolean}) {
   if (!value) return <NoValue />;
-  const copy = () => copyValue(kind, value, push);
+  const copy = () => copyValue(value, push);
   return (
     <button
       type="button"
@@ -468,8 +468,8 @@ export function markMenuItems(
 export function moreMenuItems(lead: SpinLead, {push, onEditHandle, onDetails}: {push: Push; onEditHandle?: () => void; onDetails?: () => void}): RowMenuItem[] {
   const {email, mobile} = lead;
   const items: RowMenuItem[] = [
-    {label: 'Copy email', icon: Copy, disabled: !email, onClick: () => (email ? copyValue('email', email, push) : undefined)},
-    {label: 'Copy mobile', icon: Copy, disabled: !mobile, onClick: () => (mobile ? copyValue('mobile', mobile, push) : undefined)},
+    {label: 'Copy email', icon: Copy, disabled: !email, onClick: () => (email ? copyValue(email, push) : undefined)},
+    {label: 'Copy mobile', icon: Copy, disabled: !mobile, onClick: () => (mobile ? copyValue(mobile, push) : undefined)},
   ];
   if (onEditHandle) items.push({label: leadHandle(lead) ? 'Edit handle' : 'Add Instagram handle', icon: Pencil, onClick: onEditHandle});
   if (onDetails) items.push({label: 'Details', icon: FileText, onClick: onDetails});
@@ -616,7 +616,6 @@ function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {o
 
 export function LeadsContacts({
   leads,
-  matches,
   data,
   logRead,
   legacy = false,
@@ -624,7 +623,6 @@ export function LeadsContacts({
   onDetails,
 }: {
   leads: SpinLead[];
-  matches?: Record<string, LeadMatch>;
   data: LeadsContactsData;
   /** False = the contact log could not be read: every status is Unknown. */
   logRead: boolean;
