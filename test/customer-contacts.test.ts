@@ -116,11 +116,11 @@ describe('S5.0 deleteContact: only the person who logged it', () => {
   it('RET-23: undoing an attempts edit speaks of the attempts edit, not a contact', async () => {
     const failing: ContactLogDeps = {...fakeDeps().deps, deleteOwn: async () => ({error: {code: '500', message: 'boom'}, deleted: 0})};
     const r = await deleteContactWith(failing, ID, 'attempts');
-    expect(!r.ok && r.error).toBe('Undoing the attempts edit failed; try again.');
+    expect(!r.ok && r.error).toBe('Undoing the times-contacted edit failed; try again.');
     const other = await deleteContactWith(fakeDeps({owner: 'ben@zoomy.ph'}).deps, ID, 'attempts');
-    expect(!other.ok && other.error).toMatch(/only undo an attempts edit you made/i);
+    expect(!other.ok && other.error).toMatch(/only undo a times-contacted edit you made/i);
     const bad = await deleteContactWith(fakeDeps().deps, 'nope', 'attempts');
-    expect(!bad.ok && bad.error).toMatch(/attempts edit could not be found/i);
+    expect(!bad.ok && bad.error).toMatch(/times-contacted edit could not be found/i);
   });
 });
 

@@ -112,7 +112,7 @@ export const filterByStatus = (leads: readonly SpinLead[], status: StatusFilter,
   withState(leads, status, leadStatuses(leads, contacts, links, read));
 
 /** "Nov 21": a PH day without the year, for the status chip. */
-const phDayShort = (iso: string): string =>
+export const phDayShort = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
 /** The status word alone: "Not contacted", "Contacted", "Customer", "Liked", "Replied", "Private IG", "Wrong IG" or "Unknown". */
