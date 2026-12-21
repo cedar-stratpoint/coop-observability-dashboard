@@ -37,7 +37,7 @@ function stamp(iso: string): string {
  * Scoped by the day toggle above it, same as every other block on the card.
  * `list` replaces the event card's simple contact table (the Event leads page passes its status-first list, RET-17).
  */
-export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; orders: number; matches?: Record<string, LeadMatch>; list?: ReactNode}) {
+export function LeadCapture({leads, orders, matches, list, summary = true}: {leads: SpinLead[]; orders: number; matches?: Record<string, LeadMatch>; list?: ReactNode; summary?: boolean /* false: the caller renders its own summary (Event leads, RET-30) */}) {
   const [page, setPage] = useState(1);
   const [size, setSize] = usePageSize('zoomy-spin-leads', 10);
   const [copied, setCopied] = useState(false);
@@ -111,27 +111,31 @@ export function LeadCapture({leads, orders, matches, list}: {leads: SpinLead[]; 
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Stat label="Leads" value={String(leads.length)} />
-        <Stat label="With mobile" value={`${withMobile} of ${leads.length}`} />
-        {/* Leads per order: how much of the booth traffic the wheel converted into a contact. */}
-        <Stat label="Leads per order" value={orders ? (leads.length / orders).toFixed(2) : '—'} />
-      </div>
+      {summary && (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Stat label="Leads" value={String(leads.length)} />
+            <Stat label="With mobile" value={`${withMobile} of ${leads.length}`} />
+            {/* Leads per order: how much of the booth traffic the wheel converted into a contact. */}
+            <Stat label="Leads per order" value={orders ? (leads.length / orders).toFixed(2) : '—'} />
+          </div>
 
-      <div>
-        <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Prizes given out</div>
-        <ul className="flex flex-col gap-2.5">
-          {prizes.map((p) => (
-            <li key={p.prize} className="flex items-center gap-3 text-xs">
-              <span className="w-32 shrink-0 truncate text-muted-foreground" title={p.prize}>{p.prize}</span>
-              <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                <span className="block h-full rounded-full bg-[var(--chart-4)]" style={{width: `${(p.count / top) * 100}%`}} />
-              </span>
-              <span className="w-8 text-right tabular-nums">{p.count}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+          <div>
+            <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Prizes given out</div>
+            <ul className="flex flex-col gap-2.5">
+              {prizes.map((p) => (
+                <li key={p.prize} className="flex items-center gap-3 text-xs">
+                  <span className="w-32 shrink-0 truncate text-muted-foreground" title={p.prize}>{p.prize}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full bg-[var(--chart-4)]" style={{width: `${(p.count / top) * 100}%`}} />
+                  </span>
+                  <span className="w-8 text-right tabular-nums">{p.count}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
 
       {list ?? <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
