@@ -67,6 +67,9 @@ describe('Lead details dialog', () => {
     expect(show()).not.toContain('was @');
     expect(show({lead: {...lead, instagram: 'old_h', instagramFixed: 'ana_pets'} as SpinLead})).toContain('was @old_h');
   });
+  it('the header X is a 44px tap target on the phone (M6)', () => {
+    expect(show()).toMatch(/<button[^>]*aria-label="Close details"[^>]*class="[^"]*max-md:size-11/);
+  });
   it('fix handle form and footer', () => {
     const h = show();
     expect(h).toContain('aria-label="Instagram handle"');
