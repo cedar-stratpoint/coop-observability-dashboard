@@ -16,9 +16,12 @@ export const eventLabel = (campaign: string | null): string => (campaign === ADD
 export const stamp = (iso: string): string =>
   new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
 
+/** "Website order since spin" in words. Unknown only when there is no reading or the CRM orders were not read (state null). */
 export function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good' | 'muted'} {
   if (v?.state === 'ordered') return {text: `Ordered ${fmtPhDate(v.orderAt)}`, tone: 'good'};
   if (v?.state === 'not_used') return {text: 'No order', tone: 'muted'};
   if (v?.state === 'no_email') return {text: 'No email to check', tone: 'muted'};
+  // A booth discount or other prize: there is no website voucher to check, so this is never "Unknown".
+  if (v?.state === 'not_voucher') return {text: 'Not a website voucher', tone: 'muted'};
   return {text: 'Unknown', tone: 'muted'};
 }
