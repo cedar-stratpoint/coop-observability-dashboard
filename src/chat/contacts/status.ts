@@ -173,13 +173,21 @@ export function factCounts(all: readonly PersonFacts[]): FactCounts {
 }
 
 /** The rules said once (tool result notes; the skill topic says them too). */
-export const STATUS_RULE =
-  `contact_status is the team's own log in Coop (a DM, SMS, call, email by hand or other contact a team member logged): not_contacted, contacted (logged, no reply yet), liked (they liked a post or story, no reply), private_account (Private IG: right handle, private account, DM in requests; try email or SMS), invalid_handle (Wrong / can't find IG: the handle did not work), replied (the person answered a logged contact), customer (Customer: already bought; a TAG the team puts on a lead, shown as contact_status customer and is_customer yes; best result; a Customer mark is not a contact) or unknown. A person with several logs shows the best result: customer > replied > liked > private_account > invalid_handle > contacted. times_contacted = every contact the team logged for the person, any outcome, Customer marks excluded: a running total that never resets on a reply (a count set by hand is the total at that moment, plus the logs after it; null = unknown). "Times contacted" in the app. attempts = the no-reply streak behind Stop: no-reply / liked contacts logged after the person's last reply, each log counts (null = unknown, Wrong IG, Private IG or customer); it is not the number to quote as "times contacted"; min_attempts filters on this streak. stop yes = streak of ${ATTEMPT_LIMIT}+ no-reply contacts in a row: don't message again (never for Wrong IG, Private IG or customer). team_last_contacted is the newest contact and skips the Customer mark's time. A lead whose Instagram was fixed matches on both the fixed and the original handle, and a wrong-IG log on the old handle stops counting once it is fixed. Automated emails (cart reminder, win-back, Leave a review email, birthday voucher, membership email) never count as contacted. unknown means it could not be told: never say "not contacted" or "never" for it. The log keeps no reply time: "replied this week" = a replied contact logged this week (contacted_since). In SQL on customer_contacts, if attempts_set does not exist (E_COLUMN, 42703), attempts set by hand are not set up here yet: query without it (every row is then a contact).`;
+/** times_contacted differs by list: the team-log total on lead / people rows, emails sent + manual contacts on list_crm_customers (its own column). */
+const timesRule = (ownTotal: boolean): string =>
+  ownTotal
+    ? 'times_contacted = every contact the team logged for the person, any outcome, Customer marks excluded: a running total that never resets on a reply (a count set by hand is the total at that moment, plus the logs after it; null = unknown). "Times contacted" in the app. '
+    : 'times_contacted in this list = emails sent + manual contacts (the CRM\'s own total, not the team log\'s running total). ';
+/** `ownTotal` false on list_crm_customers (see factColumns). */
+export const statusRule = (ownTotal = true): string =>
+  `contact_status is the team's own log in Coop (a DM, SMS, call, email by hand or other contact a team member logged): not_contacted, contacted (logged, no reply yet), liked (they liked a post or story, no reply), private_account (Private IG: right handle, private account, DM in requests; try email or SMS), invalid_handle (Wrong / can't find IG: the handle did not work), replied (the person answered a logged contact), customer (Customer: already bought; a TAG the team puts on a lead, shown as contact_status customer and is_customer yes; best result; a Customer mark is not a contact) or unknown. A person with several logs shows the best result: customer > replied > liked > private_account > invalid_handle > contacted. ${timesRule(ownTotal)}attempts = the no-reply streak behind Stop: no-reply / liked contacts logged after the person's last reply, each log counts (null = unknown, Wrong IG, Private IG or customer); it is not the number to quote as "times contacted"; min_attempts filters on this streak. stop yes = streak of ${ATTEMPT_LIMIT}+ no-reply contacts in a row: don't message again (never for Wrong IG, Private IG or customer). team_last_contacted is the newest contact and skips the Customer mark's time. A lead whose Instagram was fixed matches on both the fixed and the original handle, and a wrong-IG log on the old handle stops counting once it is fixed. Automated emails (cart reminder, win-back, Leave a review email, birthday voucher, membership email) never count as contacted. unknown means it could not be told: never say "not contacted" or "never" for it. The log keeps no reply time: "replied this week" = a replied contact logged this week (contacted_since). In SQL on customer_contacts, if attempts_set does not exist (E_COLUMN, 42703), attempts set by hand are not set up here yet: query without it (every row is then a contact).`;
+export const STATUS_RULE = statusRule();
 export const PAWSPORT_RULE = 'PawSport = Zoomy\'s pet passport (a ZMY26-… number on the Shopify customer, also the raffle entry). pawsport yes / no / unknown: unknown = Shopify could not be read (or the list was cut off) for this person, never "no".';
 
 /** Notes about what could not be read, and the open count of holders (D3: counts are for everyone). */
-export function factNotes(facts: PeopleFacts | null): string[] {
-  if (!facts) return ['The contact log and PawSport were not read for this chat: contact_status and pawsport are unknown for everyone. Say so; never read unknown as "not contacted" or "no".', STATUS_RULE, PAWSPORT_RULE];
+export function factNotes(facts: PeopleFacts | null, ownTotal = true): string[] {
+  const rule = statusRule(ownTotal);
+  if (!facts) return ['The contact log and PawSport were not read for this chat: contact_status and pawsport are unknown for everyone. Say so; never read unknown as "not contacted" or "no".', rule, PAWSPORT_RULE];
   const out: string[] = [];
   if (!facts.log) out.push('The team\'s contact log could not be read (or is not set up here), so contact_status is unknown for everyone. Say so; never call anyone "not contacted".');
   else if (facts.log.legacy) out.push('The contact log is read without its Instagram / mobile / replied columns (not applied yet): people without an email read unknown, and nobody reads replied.');
@@ -188,7 +196,7 @@ export function factNotes(facts: PeopleFacts | null): string[] {
   else {
     out.push(`Shopify has ${facts.pawsport.holders.length} PawSport holders in all${facts.pawsport.incomplete ? ' found so far (the list was cut off, so there may be more: people without a match read unknown)' : ''}.`);
   }
-  out.push(STATUS_RULE, PAWSPORT_RULE);
+  out.push(rule, PAWSPORT_RULE);
   return out;
 }
 
