@@ -484,8 +484,8 @@ export function LeadRowActions({
   onRemoveCustomer: () => void;
   /** Opens the handle popover on the given anchor; absent = the handle cannot be edited here (no lead id). */
   onEditHandle?: (anchor: HTMLElement) => void;
-  /** Opens the lead's details; absent = no Details item. */
-  onDetails?: () => void;
+  /** Opens the lead's details, given the ⋯ button so focus can return to it; absent = no Details item. */
+  onDetails?: (opener: HTMLElement | null) => void;
   busy?: boolean;
   card?: boolean;
 }) {
@@ -504,7 +504,12 @@ export function LeadRowActions({
           if (more.current) onEditHandle(more.current);
         }
       : undefined,
-    onDetails,
+    onDetails: onDetails
+      ? () => {
+          handOff.current = true; // the details dialog returns focus to ⋯ itself on close
+          onDetails(more.current);
+        }
+      : undefined,
   });
   return (
     <span className={card ? 'flex flex-wrap items-center gap-2' : 'grid grid-cols-[80px_70px_28px] items-center gap-1'}>
@@ -606,7 +611,7 @@ export function LeadsContacts({
   legacy?: boolean;
   onLog: (l: SpinLead) => void;
   /** RET-32/33: opens a lead's details (the ⋯ menu's Details); absent = no Details item. */
-  onDetails?: (l: SpinLead) => void;
+  onDetails?: (l: SpinLead, opener: HTMLElement | null) => void;
 }) {
   const {vouchers, statuses, passports, pawsportRead} = data;
   const [page, setPage] = useState(1);
@@ -805,7 +810,7 @@ export function LeadsContacts({
       onMark={(kind) => markOutcome([l], kind)}
       onRemoveCustomer={() => removeCustomer(l)}
       onEditHandle={l.leadId ? editHandle(l) : undefined}
-      onDetails={onDetails ? () => onDetails(l) : undefined}
+      onDetails={onDetails ? (opener) => onDetails(l, opener) : undefined}
       busy={marking}
       card={card}
     />
