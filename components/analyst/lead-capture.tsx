@@ -113,27 +113,27 @@ export function LeadCapture({leads, orders, matches, list, summary = true}: {lea
     <div className="flex flex-col gap-6">
       {summary && (
         <>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Stat label="Leads" value={String(leads.length)} />
-          <Stat label="With mobile" value={`${withMobile} of ${leads.length}`} />
-          {/* Leads per order: how much of the booth traffic the wheel converted into a contact. */}
-          <Stat label="Leads per order" value={orders ? (leads.length / orders).toFixed(2) : '—'} />
-        </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Stat label="Leads" value={String(leads.length)} />
+            <Stat label="With mobile" value={`${withMobile} of ${leads.length}`} />
+            {/* Leads per order: how much of the booth traffic the wheel converted into a contact. */}
+            <Stat label="Leads per order" value={orders ? (leads.length / orders).toFixed(2) : '—'} />
+          </div>
 
-        <div>
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Prizes given out</div>
-          <ul className="flex flex-col gap-2.5">
-            {prizes.map((p) => (
-              <li key={p.prize} className="flex items-center gap-3 text-xs">
-                <span className="w-32 shrink-0 truncate text-muted-foreground" title={p.prize}>{p.prize}</span>
-                <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                  <span className="block h-full rounded-full bg-[var(--chart-4)]" style={{width: `${(p.count / top) * 100}%`}} />
-                </span>
-                <span className="w-8 text-right tabular-nums">{p.count}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+          <div>
+            <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Prizes given out</div>
+            <ul className="flex flex-col gap-2.5">
+              {prizes.map((p) => (
+                <li key={p.prize} className="flex items-center gap-3 text-xs">
+                  <span className="w-32 shrink-0 truncate text-muted-foreground" title={p.prize}>{p.prize}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full bg-[var(--chart-4)]" style={{width: `${(p.count / top) * 100}%`}} />
+                  </span>
+                  <span className="w-8 text-right tabular-nums">{p.count}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </>
       )}
 

@@ -25,7 +25,7 @@ import {
 } from '@/src/spin-leads-types';
 import {LeadsSummary} from '@/components/analyst/leads-summary';
 import {leadsSummary} from '@/src/leads-summary';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, activeBand, bandView, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
@@ -694,8 +694,11 @@ export function LeadsContacts({
   const [collectedOn, setCollectedOn] = useState(false);
   const summary = useMemo(() => leadsSummary(leads, statuses, logRead), [leads, statuses, logRead]);
   const narrowed = q.trim() !== '' || event !== 'all' || prize !== 'all' || collectedFrom !== 'all' || collectedTo !== 'all' || source !== 'all' || psFilter !== 'all' || unused;
-  const everything = shown.size === STATUS_CHOICES.length && !stopOnly && !customerOnly && !narrowed;
-  const lit: Band | null = activeBand({shown, stopOnly, customerOnly}) ?? (collectedOn && everything ? 'collected' : null);
+  const lit: Band | null = litBand({shown, stopOnly, customerOnly}, collectedOn, narrowed);
+  // Any change that leaves "everything" (a toggle, tick, search, filter) ends the Collected press, so it cannot relight later.
+  useEffect(() => {
+    if (collectedOn && lit !== 'collected') setCollectedOn(false);
+  }, [collectedOn, lit]);
   const pressBand = (bar: Band) => {
     const v = bandView(bar, lit, saved);
     view(v);

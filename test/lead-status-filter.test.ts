@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {ContactState, ContactStatus} from '../src/person-identity';
 import type {SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
-import {CONTACTED_STATES, activeBand, bandView, customerView, STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
+import {CONTACTED_STATES, activeBand, bandView, litBand, customerView, STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
 
 const lead = (n: number): SpinLead => ({
   email: `l${n}@example.com`, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: 'm',
@@ -214,5 +214,22 @@ describe('bandView / activeBand (RET-30)', () => {
     expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: true})).toBe('customer');
     expect(activeBand({shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: false})).toBeNull();
     expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: true, customerOnly: false})).toBeNull();
+  });
+});
+
+describe('litBand (RET-30)', () => {
+  const all = {shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: false};
+  it('lights nothing when idle, even if Collected was pressed earlier then reset', () => {
+    expect(litBand(all, false, false)).toBeNull();
+  });
+  it('lights Collected only right after it was pressed and while nothing narrows', () => {
+    expect(litBand(all, true, false)).toBe('collected');
+    expect(litBand(all, true, true)).toBeNull();
+    expect(litBand({...all, stopOnly: true}, true, false)).toBeNull();
+    expect(litBand({...all, customerOnly: true}, true, false)).toBe('customer');
+    expect(litBand({...all, shown: new Set(['replied'])}, true, false)).toBe('replied');
+  });
+  it('a hidden status ends the everything view', () => {
+    expect(litBand({...all, shown: new Set(STATUS_CHOICES.slice(1))}, true, false)).toBeNull();
   });
 });

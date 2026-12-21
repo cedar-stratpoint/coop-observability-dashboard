@@ -113,3 +113,14 @@ export function activeBand(view: StatusView): Band | null {
   if (shown.size === CONTACTED_STATES.length && CONTACTED_STATES.every((s) => shown.has(s))) return 'contacted';
   return null;
 }
+
+/**
+ * The bar to light. Collected is the "everything" view, so it is lit only while it was just pressed (`collectedOn`) and nothing
+ * narrows the list (`narrowed`: search, event, prize, range, source, PawSport, voucher). No bar reads as selected when unfiltered.
+ */
+export function litBand(view: StatusView, collectedOn: boolean, narrowed: boolean): Band | null {
+  const band = activeBand(view);
+  if (band) return band;
+  const everything = view.shown.size === STATUS_CHOICES.length && !view.stopOnly && !view.customerOnly && !narrowed;
+  return collectedOn && everything ? 'collected' : null;
+}
