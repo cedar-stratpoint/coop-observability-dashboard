@@ -10,6 +10,7 @@ import {SegmentedControl} from './segmented-control';
 import {LeadCapture} from './lead-capture';
 import {LeadsContacts, StatusChip, hasContactKey} from './leads-contacts';
 import {ContactLogDialog} from './contact-log-dialog';
+import {LeadDetailsDialog} from './lead-details-dialog';
 import {leadPerson} from '@/src/spin-leads-types';
 import type {CustomerContact} from '@/src/customer-contacts';
 import type {ContactStatus} from '@/src/person-identity';
@@ -59,15 +60,32 @@ export function LeadsView({
 }) {
   const [view, setView] = useState<'contacts' | 'followups'>('contacts');
   const [logFor, setLogFor] = useState<SpinLead | null>(null);
+  // Held by key, so the open details follow the refreshed row after a handle fix.
+  const [detailsKey, setDetailsKey] = useState<string | null>(null);
+  const detailsFor = detailsKey ? (leads.find((l) => leadKey(l) === detailsKey) ?? null) : null;
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
   const historyOf = (l: SpinLead): CustomerContact[] | null => (!logRead ? null : leadKey(l) in histories ? histories[leadKey(l)] : []);
   return (
     <div className="flex flex-col gap-6">
       <SegmentedControl ariaLabel="Leads view" options={VIEWS} value={view} onChange={setView} />
       {view === 'contacts' ? (
-        <LeadCapture leads={leads} orders={0} summary={false} matches={matches} list={<LeadsContacts leads={leads} matches={matches} data={{vouchers, statuses, passports, pawsportRead}} logRead={logRead} legacy={legacy} onLog={setLogFor} />} />
+        <LeadCapture leads={leads} orders={0} summary={false} matches={matches} list={<LeadsContacts leads={leads} matches={matches} data={{vouchers, statuses, passports, pawsportRead}} logRead={logRead} legacy={legacy} onLog={setLogFor} onDetails={(l) => setDetailsKey(leadKey(l))} />} />
       ) : (
         <FollowUps leads={leads} matches={matches} statusOf={statusOf} onLog={setLogFor} />
+      )}
+      {detailsFor && (
+        <LeadDetailsDialog
+          lead={detailsFor}
+          history={historyOf(detailsFor)}
+          viewer={viewer}
+          voucher={vouchers[leadKey(detailsFor)]}
+          match={matches[leadKey(detailsFor)]}
+          onClose={() => setDetailsKey(null)}
+          onLog={() => {
+            setDetailsKey(null);
+            setLogFor(detailsFor);
+          }}
+        />
       )}
       {logFor && (
         <ContactLogDialog
