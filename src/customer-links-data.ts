@@ -31,4 +31,4 @@ const linksCached = unstable_cache(async (): Promise<CustomerLink[] | 'missing' 
       .order('created_at', {ascending: false})
       .order('id', {ascending: true})
       .range(from, to));
-}, ['customer-links'], {revalidate: CRM_CACHE_REVALIDATE, tags: [CUSTOMER_LINKS_TAG, CRM_TAG]});
+}, ['customer-links', 'v2'], {revalidate: CRM_CACHE_REVALIDATE, tags: [CUSTOMER_LINKS_TAG, CRM_TAG]});
