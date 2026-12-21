@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {draftLeads} from '../src/chat/contacts/draft';
 import {listEventLeads, readContactsInput, type LeadsSource} from '../src/chat/contacts/leads';
 import {listPeople, findPeople, type PeopleSource} from '../src/chat/contacts/people';
-import {factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
+import {factColumns, factCounts, factNotes, factRow, keepFacts, NO_FACT_FILTER, PAWSPORT_SLOW, pawsportWithin, personFacts, STATUS_RULE, type PeopleFacts} from '../src/chat/contacts/status';
 import {crmCustomersResult, readCustomersInput, type CrmGet} from '../src/chat/crm/tools';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {EnrichedCustomer} from '../src/crm-compute';
@@ -337,6 +337,43 @@ describe('RET-19 fix wave M1: hand-added leads without an event are not booth le
     const after = listEventLeads(contactsReq({mode: 'list_leads'}) as never, src);
     if (!('model' in before) || !('model' in after)) throw new Error('expected lists');
     expect(after.model.counts.in_event).toBe(before.model.counts.in_event);
+  });
+});
+
+describe('RET-28 / RET-29: times_contacted and is_customer in Ask Coop', () => {
+  const at = (day: string) => `${day}T02:00:00Z`;
+  const keys = (email: string) => ({emails: [email], mobiles: [], instagram: null});
+  const rows = [
+    contact({email: 'r@example.com', contactedAt: at('2026-10-01')}),
+    contact({email: 'r@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-02')}),
+    contact({email: 'r@example.com', contactedAt: at('2026-10-03')}),
+    contact({email: 'only@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-04')}),
+  ];
+  const read = personFacts({...FACTS, log: {rows, legacy: false}});
+  it('times_contacted never resets on a reply; the streak (attempts) does; a Customer mark is not a contact', () => {
+    expect(factRow(read(keys('r@example.com')), false)).toMatchObject({times_contacted: 3, attempts: 1, is_customer: 'no'});
+    expect(factRow(read(keys('only@example.com')), false)).toMatchObject({times_contacted: 0, is_customer: 'yes', contact_status: 'customer', attempts: null});
+  });
+  it('an unknown person reads times_contacted null and is_customer null', () => {
+    expect(factRow(personFacts(null)(keys('r@example.com')), false)).toMatchObject({times_contacted: null, is_customer: null});
+  });
+  it('columns: times_contacted (count), is_customer, and the streak label', () => {
+    const cols = factColumns(false);
+    expect(cols.find((c) => c.key === 'times_contacted')).toMatchObject({label: 'Times contacted', unit: 'count'});
+    expect(cols.find((c) => c.key === 'is_customer')).toBeDefined();
+    expect(cols.find((c) => c.key === 'attempts')?.label).toBe('No-reply streak (Stop)');
+  });
+  it('a customer-only key plus an unread Same person list stays a customer, not unknown', () => {
+    const f = personFacts({...FACTS, links: null, log: {rows, legacy: false}})(keys('only@example.com'));
+    expect(f).toMatchObject({customer: true, state: 'not_contacted'});
+    expect(factRow(f, false)).toMatchObject({contact_status: 'customer', is_customer: 'yes'});
+  });
+  it('the rule says times_contacted never resets, Customer is a tag, and lastAt skips the mark', () => {
+    const rule = factNotes(null).join(' ');
+    expect(rule).toMatch(/times_contacted/);
+    expect(rule).toMatch(/never resets/);
+    expect(rule).toMatch(/no-reply streak/);
+    expect(rule).not.toMatch(/since reply|not counted/);
   });
 });
 
