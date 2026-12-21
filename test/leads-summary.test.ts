@@ -1,7 +1,7 @@
-// RET-30: the figures above the Event leads list. Ruling 1: "still to contact" = Not contacted AND not Customer-tagged (the toggle's set).
+// RET-30: the figures above the Event leads list. Ruling 1 (revised): toContact = the "Not contacted yet" toggle count (countStates().not_contacted).
 import {describe, expect, it} from 'vitest';
 import type {ContactState, ContactStatus} from '../src/person-identity';
-import type {SpinLead} from '../src/spin-leads-types';
+import {countStates, type SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
 import {leadsSummary, pct} from '../src/leads-summary';
 
@@ -35,11 +35,13 @@ describe('leadsSummary', () => {
     expect(s.contacted).toBe(0);
   });
 
-  it('a Customer-tagged lead with nothing else logged is a customer, not "still to contact"', () => {
-    const a = lead(1);
-    const s = leadsSummary([a], map([[a, st('not_contacted', true)]]), true);
+  it('a Customer-tagged, never-contacted lead counts in toContact AND customer, and toContact equals the toggle count', () => {
+    const a = lead(1), b = lead(2);
+    const sts = map([[a, st('not_contacted', true)], [b, st('not_contacted')]]);
+    const s = leadsSummary([a, b], sts, true);
     expect(s.customer).toBe(1);
-    expect(s.toContact).toBe(0);
+    expect(s.toContact).toBe(2);
+    expect(s.toContact).toBe(countStates([a, b], sts).not_contacted);
   });
 
   it('counts handle (fixed one wins), email, mobile and prizes', () => {

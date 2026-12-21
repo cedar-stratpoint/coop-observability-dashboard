@@ -1,9 +1,8 @@
-// RET-30: the summary figures above the Event leads list (pure). Ruling 1: "still to contact" is the Not contacted set without
-// Customer-tagged leads, the same set the "Not contacted yet" quick toggle filters, so the number matches the list it opens.
-import type {ContactState, ContactStatus} from './person-identity';
-import {leadKey} from './lead-order-match';
+// RET-30: the summary figures above the Event leads list (pure). Ruling 1 (revised): "still to contact" is exactly the live
+// "Not contacted yet" toggle count (countStates().not_contacted, Customer-tagged never-contacted leads included), so the two match.
+import type {ContactStatus} from './person-identity';
 import {CONTACTED_STATES} from './lead-status-filter';
-import {leadHandle, prizeTally, type SpinLead} from './spin-leads-types';
+import {countStates, leadHandle, prizeTally, type SpinLead} from './spin-leads-types';
 
 export type LeadsSummary = {
   total: number;
@@ -18,20 +17,19 @@ export type LeadsSummary = {
 };
 
 export function leadsSummary(leads: readonly SpinLead[], statuses: Readonly<Record<string, ContactStatus>>, logRead: boolean): LeadsSummary {
-  let toContact = 0, contacted = 0, replied = 0, customer = 0, instagram = 0, email = 0, mobile = 0;
-  for (const l of leads) {
-    const s = statuses[leadKey(l)];
-    const state: ContactState = s?.state ?? 'unknown';
-    if (state === 'not_contacted' && !s?.customer) toContact++;
-    if (CONTACTED_STATES.includes(state)) contacted++;
-    if (state === 'replied') replied++;
-    if (s?.customer) customer++;
-    if (leadHandle(l) !== null) instagram++;
-    if (l.email) email++;
-    if (l.mobile) mobile++;
-  }
+  const c = countStates(leads, statuses);
   const n = (v: number) => (logRead ? v : null);
-  return {total: leads.length, toContact: n(toContact), contacted: n(contacted), replied: n(replied), customer: n(customer), instagram, email, mobile, prizes: prizeTally([...leads])};
+  return {
+    total: leads.length,
+    toContact: n(c.not_contacted),
+    contacted: n(CONTACTED_STATES.reduce((sum, st) => sum + c[st], 0)),
+    replied: n(c.replied),
+    customer: n(c.customer),
+    instagram: leads.filter((l) => leadHandle(l) !== null).length,
+    email: leads.filter((l) => l.email).length,
+    mobile: leads.filter((l) => l.mobile).length,
+    prizes: prizeTally([...leads]),
+  };
 }
 
 /** A whole-number percent ("33%"); "0%" when there is nothing to divide by. */
