@@ -2,7 +2,7 @@ import 'server-only';
 import {cache} from 'react';
 import {unstable_cache} from 'next/cache';
 import {CRM_CACHE_REVALIDATE, CRM_TAG} from './crm-cache';
-import {loadLinkRows, type CustomerLink} from './customer-links';
+import {readLinkRows, type CustomerLink} from './customer-links';
 import {posClient, usingPosMock} from './pos-data';
 
 /**
@@ -12,13 +12,19 @@ import {posClient, usingPosMock} from './pos-data';
  */
 export const CUSTOMER_LINKS_TAG = 'customer-links';
 
-export const getCustomerLinks = cache((): Promise<CustomerLink[] | null> =>
+export const getCustomerLinks = cache(async (): Promise<CustomerLink[] | null> => {
+  const links = await getCustomerLinksRead();
+  return links === 'missing' ? null : links;
+});
+
+/** The same read, but 'missing' when customer_links is not applied here (null = mock mode or a failed read). RET-34 tag removal. */
+export const getCustomerLinksRead = cache((): Promise<CustomerLink[] | 'missing' | null> =>
   usingPosMock() ? Promise.resolve(null) : linksCached(),
 );
 
-const linksCached = unstable_cache(async (): Promise<CustomerLink[] | null> => {
+const linksCached = unstable_cache(async (): Promise<CustomerLink[] | 'missing' | null> => {
   const supabase = posClient();
-  return loadLinkRows((from, to) =>
+  return readLinkRows((from, to) =>
     supabase
       .from('customer_links')
       .select('id,customer_email,lead_email,lead_mobile,lead_instagram,lead_campaign,created_by')
