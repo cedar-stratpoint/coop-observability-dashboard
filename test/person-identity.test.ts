@@ -315,6 +315,10 @@ describe('attempts set by hand (RET-23)', () => {
     expect(contactStatus(M, [], [], {sets: [S(2, '2026-12-06T03:00:00Z'), S(1, '2026-12-05T03:00:00Z')]}).attempts).toBe(2);
     expect(contactStatus(M, [], [], {sets: [S(1, '2026-12-05T03:00:00Z'), S(2, '2026-12-06T03:00:00Z')]}).attempts).toBe(2);
   });
+  it('a Customer-tagged lead with a hand-set of 3 and no other logs never shows Stop', () => {
+    expect(contactStatus(M, [at('2026-12-11T02:00:00Z', {outcome: 'customer'})], [], {sets: [S(3, DEC10)]})).toMatchObject({customer: true, attempts: 3, stop: false});
+    expect(contactStatus(M, [], [], {sets: [S(3, DEC10)]})).toMatchObject({customer: false, stop: true});
+  });
   it('a reply after the set resets the count: the set no longer applies', () => {
     const log = [at('2026-12-13T02:00:00Z'), at('2026-12-12T02:00:00Z', {outcome: 'replied', replied: true})];
     expect(contactStatus(M, log, [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'replied', attempts: 1});
