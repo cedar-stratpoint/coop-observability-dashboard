@@ -91,7 +91,7 @@
     "components/analyst/inventory-table.tsx": 3,
     "components/analyst/inventory-view.tsx": 3,
     "components/analyst/lead-capture.tsx": 5,
-    "components/analyst/leads-contacts.tsx": 16,
+    "components/analyst/leads-contacts.tsx": 11,
     "components/analyst/offline-events.tsx": 1,
     "components/analyst/offline-orders.tsx": 4,
     "components/analyst/offline-sales.tsx": 14,

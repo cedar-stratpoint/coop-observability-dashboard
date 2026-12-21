@@ -24,6 +24,7 @@ import {
   type SpinLead,
 } from '@/src/spin-leads-types';
 import {LeadsSummary} from '@/components/analyst/leads-summary';
+import {copiedText} from '@/src/lead-marks';
 import {leadsSummary} from '@/src/leads-summary';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
@@ -50,7 +51,6 @@ import {AddLeadDialog} from './add-lead-dialog';
 import {addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
-import {BoughtCell, BoughtHelp} from './lead-capture';
 import {PawsportCardButton} from './pawsport-dialog';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 
@@ -69,7 +69,7 @@ export type LeadsContactsData = {
 function HandChip({lead}: {lead: SpinLead}) {
   if (!addedByHand(lead)) return null;
   return (
-    <span className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 align-middle text-[10.5px] font-medium leading-5 text-muted-foreground" title={`Added by hand by ${lead.addedBy}`}>
+    <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 align-middle text-[10.5px] font-medium leading-5 text-muted-foreground" title={`Added by hand by ${lead.addedBy}`}>
       Added by hand
     </span>
   );
@@ -83,7 +83,7 @@ function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
       badge={badge}
       title={pawsportLine(badge)}
       label={`View PawSport ${badge.number ?? '(no number)'}`}
-      className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-accent px-1.5 align-middle text-[10.5px] font-medium leading-5 text-accent-foreground transition-colors duration-150 hover:bg-[var(--sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-accent px-1.5 align-middle text-[10.5px] font-medium leading-5 text-accent-foreground transition-colors duration-150 hover:bg-[var(--sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       PawSport
     </PawsportCardButton>
@@ -168,12 +168,12 @@ function StopPill({status}: {status: ContactStatus}) {
   );
 }
 
-/** RET-29: "Customer · Dec 14" on its own line under the name (filled sage, no border), so the name is never cut short by it. Null unless tagged. */
+/** RET-29: "Customer · Dec 14" (filled sage, no border). RET-31: it sits on the name line and never shrinks; the name truncates instead. Null unless tagged. */
 function CustomerTag({status}: {status: ContactStatus}) {
   if (!status.customer) return null;
   const day = status.customerAt && Number.isFinite(Date.parse(status.customerAt)) ? ` · ${phDayShort(status.customerAt)}` : '';
   return (
-    <span className="mt-0.5 inline-flex h-5 w-fit items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground">
+    <span className="inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground">
       <ShoppingBag className="size-3" aria-hidden />
       Customer{day}
     </span>
@@ -284,48 +284,114 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
 const iconLink =
   'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-[color,border-color,transform] duration-150 hover:border-primary hover:text-foreground active:scale-[0.97]';
 
-/** The handle the lead originally gave when the team corrected it (shown as "was @old"); null when not fixed. */
+/** The handle the lead originally gave when the team corrected it ("was @old"); null when not fixed. RET-31: no longer in the row; kept for the details view (Task 9). */
 const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
 
-/** The Instagram cell: the handle in use (a link); struck through when logged as wrong; a fixed lead shows "was @old". */
-function HandleCell({lead, wrong, onFix}: {lead: SpinLead; wrong: boolean; onFix: () => void}) {
+/** A muted "—" for a missing value: text, not a button, so there is nothing to click. */
+const NoValue = () => <span className="text-muted-foreground">—</span>;
+
+// RET-31: Lead and Contact are ALWAYS two lines of 22px, so every row is one height and each element sits at the same place on every row.
+const TWO_LINES = 'grid min-w-0 grid-rows-[22px_22px] items-center';
+const LINE = 'flex h-[22px] min-w-0 items-center';
+
+/**
+ * RET-31 Lead cell. Line 1: the name (opens Instagram when there is a handle; "—" when none) and its chips, which never shrink.
+ * Line 2 (12px, muted): the @handle link, struck through when logged as wrong, or "No handle"; the pencil fixes or adds it.
+ */
+function LeadLines({lead, status, badge, onFix}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onFix: () => void}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
-  if (!handle || !ig) return <span className="text-muted-foreground">—</span>;
-  const was = wasOf(lead);
+  const wrong = status.state === 'invalid_handle';
   return (
-    <span className="flex min-w-0 flex-col">
-      <span className="flex min-w-0 items-center gap-1">
-        <a
-          href={ig}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={wrong ? 'Logged as wrong handle' : undefined}
-          className={cn('truncate underline-offset-2 hover:underline', wrong ? 'text-muted-foreground line-through' : 'text-primary')}
-        >
-          @{handle}
-        </a>
+    <div className={TWO_LINES}>
+      <span className={cn(LINE, 'gap-2')}>
+        {lead.name ? (
+          ig ? (
+            <a href={ig} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none">
+              {lead.name}
+            </a>
+          ) : (
+            <span className="min-w-0 truncate text-sm font-medium">{lead.name}</span>
+          )
+        ) : (
+          <NoValue />
+        )}
+        <HandChip lead={lead} />
+        <PawsportChip badge={badge} />
+        <CustomerTag status={status} />
+      </span>
+      <span className={cn(LINE, 'gap-0.5 text-xs text-muted-foreground')}>
+        {handle && ig ? (
+          <a
+            href={ig}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={wrong ? 'Logged as wrong handle' : undefined}
+            className={cn('min-w-0 truncate underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline', wrong && 'line-through')}
+          >
+            @{handle}
+          </a>
+        ) : (
+          <span>No handle</span>
+        )}
         <FixPencil lead={lead} onFix={onFix} />
       </span>
-      {was && <span className="truncate text-[11px] text-muted-foreground">was @{was}</span>}
-      {wrong && lead.leadId && (
-        <button type="button" onClick={onFix} className="mt-0.5 w-fit text-[11px] font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-          Fix handle
-        </button>
-      )}
-    </span>
+    </div>
   );
 }
 
-/** The pencil beside a handle: opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
+type Push = (t: {kind: 'ok' | 'error'; text: string}) => void;
+
+/** RET-31: a contact value that copies itself on click (Copied … toast); the full value is in the tooltip when it is cut short. Missing = "—". */
+export function CopyValue({kind, value, push}: {kind: 'email' | 'mobile'; value: string | null; push: Push}) {
+  if (!value) return <NoValue />;
+  const copy = () => {
+    const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
+    try {
+      return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(kind, value)}), blocked);
+    } catch {
+      blocked();
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      title={value}
+      aria-label={`Copy ${kind} ${value}`}
+      className={cn(
+        '-mx-1 block min-w-0 max-w-[calc(100%+0.5rem)] cursor-copy truncate rounded-[5px] px-1 text-left transition-[background-color,transform] duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none',
+        kind === 'mobile' && 'tabular-nums',
+      )}
+    >
+      {value}
+    </button>
+  );
+}
+
+/** RET-31 Contact cell: line 1 the email, line 2 the mobile (12px, muted), each copied on click. */
+function ContactLines({lead, push}: {lead: SpinLead; push: Push}) {
+  return (
+    <div className={TWO_LINES}>
+      <span className={LINE}>
+        <CopyValue kind="email" value={lead.email} push={push} />
+      </span>
+      <span className={cn(LINE, 'text-xs text-muted-foreground')}>
+        <CopyValue kind="mobile" value={lead.mobile} push={push} />
+      </span>
+    </div>
+  );
+}
+
+/** The pencil beside a handle (or "No handle"): opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
 function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
   if (!lead.leadId) return null;
   return (
     <button
       type="button"
       onClick={onFix}
-      aria-label={`Fix Instagram handle for ${leadName(lead)}`}
-      title="Fix handle"
+      aria-label={`${leadHandle(lead) ? 'Fix' : 'Add'} Instagram handle for ${leadName(lead)}`}
+      title={leadHandle(lead) ? 'Fix handle' : 'Add handle'}
       className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]"
     >
       <Pencil className="size-3" aria-hidden />
@@ -339,7 +405,7 @@ export function LeadActions({lead, onWrong, onPrivate, onCustomer, wrongBusy = f
   const ig = instagramUrl(handle);
   const who = leadName(lead);
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex flex-wrap items-center gap-1">
       {onWrong && (
         <button
           type="button"
@@ -495,7 +561,6 @@ export function LeadsContacts({
   const [psFilter, setPsFilter] = useState<PawsportFilter>('all');
   const psEffective: PawsportFilter = pawsportRead.status === 'ok' ? psFilter : 'all';
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
-  const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
   // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
   const [bulkOpen, setBulkOpen] = useState(false);
   // RET-22: how many of the selection were already at Stop when the bulk Log opened, for the toast ("· 2 already had 3+ contacts, no reply").
@@ -845,81 +910,71 @@ export function LeadsContacts({
 
       {/* Desktop: one table. Phone: a card per lead with the chip and the actions. */}
       <div className="hidden overflow-x-auto rounded-xl border md:block">
-        {/* w-max: columns size to their content, so a nowrap cell never spills into the next one; the card scrolls instead of the
-            page. Actions sit right after the name (owner 2026-11-25 on the Website CRM: Log next to the name), so nothing is pinned
-            over another column and the status chip is in reach without scrolling. Bought at booth, the widest and least used, goes last. */}
-        <table className="w-max min-w-full text-xs">
+        {/* RET-31: fixed layout with the approved column widths (v11 mock), so every column holds one x on every row and page; the
+            Lead and Contact cells are always two 22px lines, so every row is one height. Pet, Website and Bought at booth moved to
+            the lead's details. Prize takes what is left. */}
+        <table className="w-full table-fixed text-[13px]">
+          <colgroup>
+            {canSelect && <col className="w-10" />}
+            <col className="w-[176px]" />
+            <col className="w-[142px]" />
+            <col className="w-[290px]" />
+            <col className="w-[250px]" />
+            <col className="w-[214px]" />
+            <col />
+            <col className="w-[104px]" />
+          </colgroup>
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
               {canSelect && (
-                <th className="w-8 px-3 py-2">
+                <th className="px-3 py-2">
                   <input ref={pageBox} type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Select all shown" className="size-3.5 cursor-pointer accent-[var(--primary)]" />
                 </th>
               )}
-              <th className="px-3 py-2 font-semibold">Status</th>
+              <th className="px-2 py-2 font-semibold">Status</th>
               <th className="px-3 py-2 font-semibold">Times contacted</th>
-              <th className="px-3 py-2 font-semibold">Name</th>
-              <th className="px-3 py-2 font-semibold">Actions</th>
-              <th className="px-3 py-2 font-semibold">Instagram</th>
-              <th className="px-3 py-2 font-semibold">Email</th>
-              <th className="px-3 py-2 font-semibold">Mobile</th>
-              <th className="px-3 py-2 font-semibold">Pet</th>
+              <th className="px-3 py-2 font-semibold">Lead</th>
+              <th className="px-3 py-2 font-semibold">Contact</th>
+              <th className="px-1.5 py-2 font-semibold">Actions</th>
               <th className="px-3 py-2 font-semibold">Prize</th>
               <th className="px-3 py-2 text-right font-semibold">Collected</th>
-              <th className="px-3 py-2 font-semibold">Website</th>
-              {matches && (
-                <th className="px-3 py-2 font-semibold">
-                  <span className="inline-flex items-center gap-1">Bought at booth <BoughtHelp /></span>
-                </th>
-              )}
             </tr>
           </thead>
           <tbody>
-            {rows.map((l) => {
-              const w = websiteText(vouchers[leadKey(l)]);
-              return (
-                <tr
-                  key={leadKey(l)}
-                  data-lead-key={leadKey(l)}
-                  {...(canSelect ? rowSelectHandlers<React.MouseEvent<HTMLElement>>(() => toggleRange(l), () => toggle(l)) : {})}
-                  className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
-                  {canSelect && (
-                    <td className="px-3 py-2">
-                      <input type="checkbox" checked={selected.has(leadKey(l))} onClick={(e) => (clickIntent(e, 'box') === 'range' ? toggleRange(l) : toggle(l))} onChange={() => {}} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
-                    </td>
-                  )}
-                  <td className="px-3 py-2">
-                    <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+            {rows.map((l) => (
+              <tr
+                key={leadKey(l)}
+                data-lead-key={leadKey(l)}
+                {...(canSelect ? rowSelectHandlers<React.MouseEvent<HTMLElement>>(() => toggleRange(l), () => toggle(l)) : {})}
+                className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
+                {canSelect && (
+                  <td className="px-3 py-1">
+                    <input type="checkbox" checked={selected.has(leadKey(l))} onClick={(e) => (clickIntent(e, 'box') === 'range' ? toggleRange(l) : toggle(l))} onChange={() => {}} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
                   </td>
-                  <td className="px-3 py-2">
-                    {attemptsFor(l)}
-                  </td>
-                  <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
-                    <span className="flex min-w-0 flex-col items-start">
-                      <span className="flex min-w-0 max-w-full items-center">
-                        <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
-                        <HandChip lead={l} />
-                        <PawsportChip badge={passports[leadKey(l)]} />
-                      </span>
-                      <CustomerTag status={statusOf(l)} />
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-1.5">
-                    <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
-                  </td>
-                  <td className="max-w-[160px] px-3 py-2">
-                    <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
-                  </td>
-                  <td className="max-w-[200px] truncate px-3 py-2" title={l.email ?? undefined}>{l.email ?? <span className="text-muted-foreground">—</span>}</td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{l.mobile ?? '—'}</td>
-                  <td className="max-w-[160px] truncate px-3 py-2 text-muted-foreground" title={l.pet ?? undefined}>{l.pet ?? '—'}</td>
-                  <td className="max-w-[140px] truncate px-3 py-2 text-muted-foreground" title={l.prize}>{l.prize}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{stamp(l.collectedAt)}</td>
-                  <td className={cn('whitespace-nowrap px-3 py-2', w.tone === 'good' ? 'text-[var(--status-good)]' : 'text-muted-foreground')}>{w.text}</td>
-                  {matches && <BoughtCell match={matches[leadKey(l)]} />}
-                </tr>
-              );
-            })}
+                )}
+                <td className="px-2 py-1">
+                  <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+                </td>
+                <td className="px-3 py-1">{attemptsFor(l)}</td>
+                <td className="px-3 py-1" data-cell="lead">
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} />
+                </td>
+                <td className="px-3 py-1" data-cell="contact">
+                  <ContactLines lead={l} push={push} />
+                </td>
+                {/* Task 8 replaces these with Open IG / Email · Mark · ⋯; until then they wrap inside the 214px column. */}
+                <td className="px-1.5 py-1">
+                  <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
+                </td>
+                <td className="px-3 py-1">
+                  <div className={TWO_LINES}>
+                    <span className="truncate">{l.prize}</span>
+                    <span className="truncate text-xs text-muted-foreground">{l.campaign ?? ''}</span>
+                  </div>
+                </td>
+                <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums text-muted-foreground">{phDayShort(l.collectedAt)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         {rows.length === 0 && <div className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</div>}
@@ -936,52 +991,25 @@ export function LeadsContacts({
           const w = websiteText(vouchers[leadKey(l)]);
           return (
             <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
                 {canSelect && (
                   <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
                 )}
-                <div className="min-w-0 flex-1">
-                  {/* A lead with no name is titled by its handle: that title carries the strike-through. */}
-                  <div className="flex min-w-0 items-center text-sm font-medium">
-                    <span className={cn('truncate', !l.name && wrongOf(l) && 'text-muted-foreground line-through')} title={!l.name && wrongOf(l) ? 'Logged as wrong handle' : undefined}>{leadName(l)}</span>
-                    <HandChip lead={l} />
-                    <PawsportChip badge={passports[leadKey(l)]} />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} />
+                  <ContactLines lead={l} push={push} />
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                    <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+                    {attemptsFor(l, true)}
                   </div>
-                  <CustomerTag status={statusOf(l)} />
-                  <div className="truncate text-xs text-muted-foreground">
-                    {l.name && leadHandle(l) && (
-                      <>
-                        <span className={cn(wrongOf(l) && 'line-through')} title={wrongOf(l) ? 'Logged as wrong handle' : undefined}>@{leadHandle(l)}</span>
-                        {wasOf(l) && ` (was @${wasOf(l)})`}
-                        {(l.email || l.mobile) && ' · '}
-                      </>
-                    )}
-                    {!l.name && wasOf(l) && <>was @{wasOf(l)}{(l.email || l.mobile) && ' · '}</>}
-                    {[l.email, l.mobile].filter(Boolean).join(' · ') || (leadHandle(l) ? '' : 'No contact details')}
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1 text-[11px]">
-                  <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
-                  {attemptsFor(l, true)}
                 </div>
               </div>
               <div className="text-xs text-muted-foreground">
-                {[l.pet, l.prize, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
+                {[l.prize, l.campaign, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
                 <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
-                {leadHandle(l) && l.leadId && (
-                  <button
-                    type="button"
-                    onClick={() => setFixing(l)}
-                    aria-label={`Fix Instagram handle for ${leadName(l)}`}
-                    className={cn(iconLink, wrongOf(l) ? 'h-7 w-auto gap-1 border-primary/40 px-2 text-[11px] font-semibold text-primary' : '')}
-                  >
-                    <Pencil className="size-3.5" aria-hidden />
-                    {wrongOf(l) && 'Fix handle'}
-                  </button>
-                )}
               </div>
             </li>
           );
