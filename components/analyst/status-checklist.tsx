@@ -7,7 +7,8 @@ import {ChevronDown} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {FILTER_POPUP} from '@/components/ui/filter-select';
 import {STATUS_CHOICES} from '@/src/lead-status-filter';
-import {stateWord, type StatusKey} from '@/src/spin-leads-types';
+import type {ContactState} from '@/src/person-identity';
+import {stateWord} from '@/src/spin-leads-types';
 
 const BOX = 'size-3.5 cursor-pointer accent-[var(--primary)]';
 const ROW = 'flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-xs transition-colors duration-150 hover:bg-muted';
@@ -17,10 +18,10 @@ export function StatusChecklist({
   counts,
   onChange,
 }: {
-  shown: ReadonlySet<StatusKey>;
+  shown: ReadonlySet<ContactState>;
   /** Per status, over every other filter, so each count says what ticking it adds. */
-  counts: Readonly<Record<StatusKey, number>>;
-  onChange: (next: Set<StatusKey>) => void;
+  counts: Readonly<Record<ContactState, number>>;
+  onChange: (next: Set<ContactState>) => void;
 }) {
   const all = shown.size === STATUS_CHOICES.length;
   const none = STATUS_CHOICES.every((s) => !shown.has(s));
@@ -30,7 +31,7 @@ export function StatusChecklist({
     if (el) el.indeterminate = partial;
   };
   const total = STATUS_CHOICES.reduce((n, s) => n + counts[s], 0);
-  const flip = (s: StatusKey) => {
+  const flip = (s: ContactState) => {
     const next = new Set(shown);
     if (next.has(s)) next.delete(s);
     else next.add(s);

@@ -4,7 +4,6 @@ import {describe, expect, it} from 'vitest';
 import type {AttemptSet, CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
 import {ATTEMPT_LIMIT, ordinal, contactStatus, contactsOf, isStaleContact, samePerson, type Person} from '../src/person-identity';
-import {attemptsLabel} from '../src/spin-leads-types';
 
 const P = (o: Partial<Person>): Person => ({email: null, instagram: null, mobile: null, ...o});
 let n = 0;
@@ -324,7 +323,6 @@ describe('attempts set by hand (RET-23)', () => {
     const log = [at('2026-12-13T02:00:00Z'), at('2026-12-10T02:00:00Z', {outcome: 'replied', replied: true})];
     const s = contactStatus(M, log, [], {sets: [S(2, '2026-12-12T03:00:00Z')]});
     expect(s).toMatchObject({state: 'replied', attempts: 3, stop: true, lastReplyAt: '2026-12-10T02:00:00Z'});
-    expect(attemptsLabel(s)).toBe('3 attempts since reply');
   });
   it('a set on a customer lead: the set is the count, no stop', () => {
     expect(contactStatus(M, [at('2026-12-11T02:00:00Z', {outcome: 'customer'})], [], {sets: [S(2, DEC10)]})).toMatchObject({state: 'contacted', customer: true, attempts: 2, contacts: 2, stop: false});

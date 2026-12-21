@@ -9,7 +9,7 @@ import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Ma
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
-  attemptsCell,
+  countCell,
   contactStatusLabel,
   countStates,
   igMarkShown,
@@ -21,13 +21,13 @@ import {
   matchesLeadSearch,
   prizeTally,
   type SpinLead,
-  type StatusKey,
 } from '@/src/spin-leads-types';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
+import {InfoTip} from '@/components/analyst/info-tip';
 import {logContacts, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
 import {ATTEMPTS_SET_MAX, canSetAttempts, readAttemptsText} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
@@ -140,20 +140,17 @@ export function StatusChip({status, onLog, name}: {status: ContactStatus; onLog?
 }
 
 /**
- * RET-22: "1 attempt", "2 attempts since reply", or at Stop "3 attempts" in red with a Stop tag. "not counted" for Wrong IG and
- * Private IG; a muted dash (table) or nothing (`compact`, phone card) for Not contacted and Unknown.
+ * RET-28: the Times contacted total; at Stop it is red with a Stop tag whose title says why. A muted dash (table) or nothing
+ * (`compact`, phone card) for Not contacted with nothing logged and Unknown.
  */
 function AttemptsText({status, compact = false}: {status: ContactStatus; compact?: boolean}) {
-  const c = attemptsCell(status);
+  const c = countCell(status);
   if (c.kind === 'empty') return compact ? null : <span className="text-muted-foreground">—</span>;
-  if (c.kind === 'not_counted') return <span className="text-muted-foreground">not counted</span>;
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums">
-      <span className={cn(c.stop && 'font-semibold text-[var(--status-crit)]')}>
-        {c.count}
-        {c.sinceReply && <span className="font-normal text-muted-foreground"> since reply</span>}
-      </span>
+      <span className={cn(c.stop && 'font-semibold text-[var(--status-crit)]')}>{c.n.toLocaleString()}</span>
       {c.stop && <span className={STOP_CHIP}>Stop</span>}
+      {c.reason && <InfoTip text={c.reason} />}
     </span>
   );
 }
@@ -198,7 +195,7 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
         type="button"
         ref={cell}
         onClick={open}
-        aria-label={`Edit attempts for ${name}`}
+        aria-label={`Edit times contacted for ${name}`}
         className="group inline-flex min-h-6 items-center gap-1 rounded-md text-left transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none"
       >
         <AttemptsText status={status} compact={compact} />
@@ -448,9 +445,10 @@ export function LeadsContacts({
   const [collectedTo, setCollectedTo] = useState('all');
   // RET-26 (P5): the ticked statuses. `saved` = the ticks remembered on this browser; a shortcut sets a temporary `shown`, and
   // turning it off returns to `saved`. Stop is a separate flag (P4), ANDed with the ticks; turning it on shows every status.
-  const [shown, setShown] = useState<Set<StatusKey>>(() => new Set(STATUS_CHOICES));
-  const [saved, setSaved] = useState<Set<StatusKey>>(() => new Set(STATUS_CHOICES));
+  const [shown, setShown] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
+  const [saved, setSaved] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
   const [stopOnly, setStopOnly] = useState(false);
+  const [customerOnly, setCustomerOnly] = useState(false);
   useEffect(() => {
     let raw: string | null = null;
     try {
@@ -531,10 +529,10 @@ export function LeadsContacts({
   );
   const counts = useMemo(() => countStates(psScoped, statuses), [psScoped, statuses]);
   const psCounts = useMemo(
-    () => countPawsportStates(byStatuses(scoped, shown, stopOnly, statuses), (l) => leadPawsport(l, passports, pawsportRead)),
-    [scoped, shown, stopOnly, statuses, passports, pawsportRead],
+    () => countPawsportStates(byStatuses(scoped, shown, stopOnly, statuses, customerOnly), (l) => leadPawsport(l, passports, pawsportRead)),
+    [scoped, shown, stopOnly, customerOnly, statuses, passports, pawsportRead],
   );
-  const filtered = useMemo(() => byStatuses(psScoped, shown, stopOnly, statuses), [psScoped, shown, stopOnly, statuses]);
+  const filtered = useMemo(() => byStatuses(psScoped, shown, stopOnly, statuses, customerOnly), [psScoped, shown, stopOnly, customerOnly, statuses]);
   const filtering = filtered.length !== leads.length;
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / size));
@@ -615,6 +613,7 @@ export function LeadsContacts({
     setCollectedTo('all');
     setShown(new Set(STATUS_CHOICES));
     setStopOnly(false);
+    setCustomerOnly(false);
     setPsFilter('all');
     setUnused(false);
     setSource('all');
@@ -644,7 +643,7 @@ export function LeadsContacts({
   };
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   // RET-26: a checkbox change is remembered on this browser; a shortcut is a temporary view over the saved ticks.
-  const tick = (next: Set<StatusKey>) => {
+  const tick = (next: Set<ContactState>) => {
     reset(setShown)(next);
     setSaved(next);
     try {
@@ -657,9 +656,10 @@ export function LeadsContacts({
   const view = (v: StatusView) => {
     reset(setShown)(v.shown);
     setStopOnly(v.stopOnly);
+    setCustomerOnly(v.customerOnly);
   };
-  const shortcut = (s: StatusKey) => view(shortcutView(s, shown, saved, stopOnly));
-  const onOf = (s: StatusKey) => isOnly(shown, s) && !stopOnly;
+  const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly || customerOnly));
+  const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly && !customerOnly;
   const hidden = hiddenText(shown);
 
   return (
@@ -678,7 +678,7 @@ export function LeadsContacts({
           <StatusToggle on={onOf('not_contacted')} onToggle={() => shortcut('not_contacted')} icon={CircleDashed} label="Not contacted yet" count={counts.not_contacted} />
           <StatusToggle on={onOf('invalid_handle')} onToggle={() => shortcut('invalid_handle')} icon={TriangleAlert} label="Wrong IG" count={counts.invalid_handle} />
           <StatusToggle on={onOf('private_account')} onToggle={() => shortcut('private_account')} icon={Lock} label="Private IG" count={counts.private_account} />
-          <StatusToggle on={onOf('customer')} onToggle={() => shortcut('customer')} icon={ShoppingBag} label="Customer" count={counts.customer} />
+          <StatusToggle on={customerOnly} onToggle={() => view(customerView(!customerOnly, saved))} icon={ShoppingBag} label="Customer" count={counts.customer} />
           <StatusToggle on={stopOnly} onToggle={() => view(stopView(!stopOnly, saved))} icon={OctagonX} label={STOP_LABEL} count={counts.stop} crit />
         </div>
       </div>
@@ -798,7 +798,7 @@ export function LeadsContacts({
                 </th>
               )}
               <th className="px-3 py-2 font-semibold">Status</th>
-              <th className="px-3 py-2 font-semibold">Attempts</th>
+              <th className="px-3 py-2 font-semibold">Times contacted</th>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Actions</th>
               <th className="px-3 py-2 font-semibold">Instagram</th>
