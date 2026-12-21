@@ -60,6 +60,8 @@ export function LeadDetailsDialog({
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const [saved, setSaved] = useState(false);
+  // A history delete's outcome (as in the Log dialog): a failure is never silent.
+  const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
   useDialogA11y(box, onClose, returnTo);
 
   if (typeof document === 'undefined') return null;
@@ -87,7 +89,14 @@ export function LeadDetailsDialog({
           {history === null ? (
             <p className="rounded-lg border border-dashed px-3 py-2 text-xs leading-snug text-muted-foreground">Contact history unavailable. The log could not be read right now.</p>
           ) : (
-            <ContactHistoryList scroll history={history} viewer={viewer} />
+            <div>
+              <ContactHistoryList scroll history={history} viewer={viewer} onDeleted={setMsg} />
+              {msg && (
+                <p role="status" className={cn('mt-2 text-xs', msg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive')}>
+                  {msg.text}
+                </p>
+              )}
+            </div>
           )}
 
           <div className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
