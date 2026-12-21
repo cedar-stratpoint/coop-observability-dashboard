@@ -210,9 +210,10 @@ const POPUP =
  * came from a click elsewhere. A press on the anchor itself is left to the anchor (it toggles the popover), so it does not close and
  * reopen. The popup (role=dialog) is named by the form's title.
  */
-export function HandleEditPopover({lead, wrong, anchor, onClose, onSaved}: {lead: SpinLead; wrong?: boolean; anchor: HTMLElement; onClose: () => void; onSaved: (handle: string | null) => void}) {
+export function HandleEditPopover({lead, wrong, anchor, onClose, onSaved, busyRef}: {lead: SpinLead; wrong?: boolean; anchor: HTMLElement; onClose: () => void; onSaved: (handle: string | null) => void; busyRef?: React.MutableRefObject<boolean>}) {
   const input = useRef<HTMLInputElement>(null);
-  const busy = useRef(false);
+  const own = useRef(false);
+  const busy = busyRef ?? own;
   const titleId = useId();
   const close = (refocus: boolean) => {
     if (busy.current) return;
