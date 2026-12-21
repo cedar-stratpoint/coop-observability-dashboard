@@ -29,7 +29,9 @@ vi.mock('../components/analyst/filter-select', () => ({FilterSelect: () => null}
 vi.mock('../components/analyst/bulk-log-bar', () => ({BulkLogBar: () => null, BULK_BAR_BTN: ''}));
 vi.mock('../components/analyst/use-bulk-selection', () => ({bulkLoggedToast: () => {}, useBulkSelection: () => ({})}));
 vi.mock('../components/analyst/contact-log-dialog', () => ({ContactLogDialog: () => null}));
-vi.mock('../components/analyst/fix-handle-dialog', () => ({FixHandleDialog: () => null}));
+vi.mock('@/src/spin-leads-actions', () => ({fixLeadInstagram: async () => ({ok: true, handle: null})}));
+vi.mock('@/src/spin-leads-fix', async () => await import('../src/spin-leads-fix'));
+vi.mock('@/src/customer-links', async () => await import('../src/customer-links'));
 vi.mock('../components/analyst/add-lead-dialog', () => ({AddLeadDialog: () => null}));
 vi.mock('@/components/analyst/pagination', async () => await import('../components/analyst/pagination'));
 vi.mock('@/components/ui/native-select', async () => await import('../components/ui/native-select'));
@@ -37,7 +39,7 @@ vi.mock('@/components/ui/filter-select', async () => await import('../components
 vi.mock('@/src/pos-format', async () => await import('../src/pos-format'));
 vi.mock('@/src/pawsport', async () => await import('../src/pawsport'));
 vi.mock('next/navigation', () => ({useRouter: () => ({refresh: () => {}, push: () => {}})}));
-import {LeadActions, StatusChip} from '../components/analyst/leads-contacts';
+import {LeadRowActions, StatusChip} from '../components/analyst/leads-contacts';
 import type {ContactStatus} from '../src/person-identity';
 import type {SpinLead} from '../src/spin-leads-types';
 
@@ -60,7 +62,7 @@ describe('status chip opens Log', () => {
 
 describe('the Log button is gone', () => {
   it('row actions have no Log button', () => {
-    const html = renderToStaticMarkup(<LeadActions lead={lead} />);
+    const html = renderToStaticMarkup(<LeadRowActions lead={lead} status={status} marks={[]} push={() => {}} onMark={() => {}} onRemoveCustomer={() => {}} />);
     expect(html).not.toContain('Log a contact');
     expect(html).not.toContain('>Log<');
   });

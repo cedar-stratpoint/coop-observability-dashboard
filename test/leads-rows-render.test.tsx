@@ -32,7 +32,9 @@ vi.mock('../components/analyst/use-bulk-selection', () => ({
   useBulkSelection: () => ({selected: new Set(), clear: () => {}, toggle: () => {}, toggleRange: () => {}, togglePage: () => {}, allOnPage: false, pageBox: undefined}),
 }));
 vi.mock('../components/analyst/contact-log-dialog', () => ({ContactLogDialog: () => null}));
-vi.mock('../components/analyst/fix-handle-dialog', () => ({FixHandleDialog: () => null}));
+vi.mock('@/src/spin-leads-actions', () => ({fixLeadInstagram: async () => ({ok: true, handle: null})}));
+vi.mock('@/src/spin-leads-fix', async () => await import('../src/spin-leads-fix'));
+vi.mock('@/src/customer-links', async () => await import('../src/customer-links'));
 vi.mock('../components/analyst/add-lead-dialog', () => ({AddLeadDialog: () => null}));
 vi.mock('../components/analyst/pager-bar', () => ({PagerBar: () => null, usePageSize: () => [25, () => {}]}));
 vi.mock('../components/analyst/pawsport-dialog', () => ({PawsportCardButton: () => null}));
@@ -91,7 +93,7 @@ describe('RET-31 Lead cell', () => {
     expect(c).toContain('grid-rows-[22px_22px]');
     expect(c).toMatch(/<a href="https:\/\/www\.instagram\.com\/ana_pets\/?" target="_blank"[^>]*>Ana Cruz<\/a>/);
     expect(c).toMatch(/>@ana_pets<\/a>/);
-    expect(c).toContain('aria-label="Fix Instagram handle for Ana Cruz"');
+    expect(c).toContain('aria-label="Edit Instagram handle for Ana Cruz"');
   });
   it('no name = a muted dash; no handle = "No handle" and an Add pencil, still two lines', () => {
     const c = cell(render([bare]), 'lead');
@@ -187,7 +189,7 @@ describe('RET-31 phone card tap targets', () => {
     expect(c).toMatch(/<a [^>]*class="[^"]*leading-\[44px\][^"]*"[^>]*>@ana_pets<\/a>/);
     expect(c).toMatch(/aria-label="Copy email ana@example.com" class="[^"]*leading-\[44px\]/);
     expect(c).toMatch(/aria-label="Copy mobile 09171234567" class="[^"]*leading-\[44px\]/);
-    expect(c).toMatch(/aria-label="Fix Instagram handle for Ana Cruz"[^>]*class="[^"]*size-11/);
+    expect(c).toMatch(/aria-label="Edit Instagram handle for Ana Cruz"[^>]*class="[^"]*size-11/);
     expect(c).not.toContain('grid-rows-[22px_22px]');
     const t = table(html);
     expect(t).not.toContain('leading-[44px]');

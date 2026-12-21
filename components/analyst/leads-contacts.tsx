@@ -5,14 +5,14 @@
 // instagram.com, email is a mailto link, mobile is copied. A lead with none of the three has a plain chip and reads "Unknown", never "Not contacted".
 import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Mail, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
+import {Menu} from '@base-ui/react/menu';
+import {ArrowUpRight, ChevronDown, CircleDashed, CircleHelp, Check, Copy, Download, FileText, Lock, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
   countCell,
   contactStatusLabel,
   countStates,
-  igMarkShown,
   igMarkTarget,
   inDayRange,
   leadHandle,
@@ -24,15 +24,15 @@ import {
   type SpinLead,
 } from '@/src/spin-leads-types';
 import {LeadsSummary} from '@/components/analyst/leads-summary';
-import {copiedText} from '@/src/lead-marks';
+import {copiedText, markOptions, primaryReach, type MarkKind, type MarkOption} from '@/src/lead-marks';
 import {leadsSummary} from '@/src/leads-summary';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
 import {fmtPhDate} from '@/src/crm-compute';
 import {downloadCsv} from '@/src/csv';
-import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
+import {BULK_MAX, hasLoggableKey, loggableKeys, restoreDay, type ContactOutcome} from '@/src/customer-contacts';
 import {InfoTip} from '@/components/analyst/info-tip';
-import {logContacts, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
+import {logContacts, removeCustomerTag, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
 import {ATTEMPTS_SET_MAX, canSetAttempts, readAttemptsText} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
@@ -46,7 +46,8 @@ import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
 import {clickIntent, rowSelectHandlers} from '../../src/range-select';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
-import {FixHandleDialog} from './fix-handle-dialog';
+import {HandleEditPopover, handleSavedToast} from './handle-edit';
+import {MENU_POPUP, RowMenu, RowMenuItems, type RowMenuItem} from './table-parts';
 import {AddLeadDialog} from './add-lead-dialog';
 import {ADDED_BY_HAND, addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
@@ -296,9 +297,6 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
   );
 }
 
-const iconLink =
-  'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-[color,border-color,transform] duration-150 hover:border-primary hover:text-foreground active:scale-[0.97]';
-
 /** The handle the lead originally gave when the team corrected it ("was @old"); null when not fixed. RET-31: no longer in the row; kept for the details view (Task 9). */
 const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
 
@@ -321,7 +319,7 @@ const CARD_HIT = 'block leading-[44px]';
  * RET-31 Lead cell. Line 1: the name (opens Instagram when there is a handle; "—" when none) and its chips, which never shrink.
  * Line 2 (12px, muted): the @handle link, struck through when logged as wrong, or "No handle"; the pencil fixes or adds it.
  */
-function LeadLines({lead, status, badge, onFix, card = false}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onFix: () => void; card?: boolean}) {
+function LeadLines({lead, status, badge, onEditHandle, card = false}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onEditHandle: (anchor: HTMLElement) => void; card?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
   const wrong = status.state === 'invalid_handle';
@@ -358,7 +356,7 @@ function LeadLines({lead, status, badge, onFix, card = false}: {lead: SpinLead; 
         ) : (
           <span>No handle</span>
         )}
-        <FixPencil lead={lead} onFix={onFix} card={card} />
+        <FixPencil lead={lead} onEdit={onEditHandle} card={card} />
       </span>
     </div>
   );
@@ -367,16 +365,19 @@ function LeadLines({lead, status, badge, onFix, card = false}: {lead: SpinLead; 
 type Push = (t: {kind: 'ok' | 'error'; text: string}) => void;
 
 /** RET-31: a contact value that copies itself on click (Copied … toast); the full value is in the tooltip when it is cut short. Missing = "—". */
+/** Copies a contact value and toasts "Copied …" (or why it could not). Shared by the Contact cell and the row's ⋯ menu. */
+function copyValue(kind: 'email' | 'mobile', value: string, push: Push): Promise<void> | void {
+  const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
+  try {
+    return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(kind, value)}), blocked);
+  } catch {
+    blocked();
+  }
+}
+
 export function CopyValue({kind, value, push, card = false}: {kind: 'email' | 'mobile'; value: string | null; push: Push; card?: boolean}) {
   if (!value) return <NoValue />;
-  const copy = () => {
-    const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
-    try {
-      return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(kind, value)}), blocked);
-    } catch {
-      blocked();
-    }
-  };
+  const copy = () => copyValue(kind, value, push);
   return (
     <button
       type="button"
@@ -408,15 +409,16 @@ function ContactLines({lead, push, card = false}: {lead: SpinLead; push: Push; c
   );
 }
 
-/** The pencil beside a handle (or "No handle"): opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
-function FixPencil({lead, onFix, card = false}: {lead: SpinLead; onFix: () => void; card?: boolean}) {
+/** The pencil beside a handle (or "No handle"): opens the handle popover on it. Needs the lead's id (absent on a row read before the id was loaded). */
+function FixPencil({lead, onEdit, card = false}: {lead: SpinLead; onEdit: (anchor: HTMLElement) => void; card?: boolean}) {
   if (!lead.leadId) return null;
   return (
     <button
       type="button"
-      onClick={onFix}
-      aria-label={`${leadHandle(lead) ? 'Fix' : 'Add'} Instagram handle for ${leadName(lead)}`}
-      title={leadHandle(lead) ? 'Fix handle' : 'Add handle'}
+      onClick={(e) => onEdit(e.currentTarget)}
+      aria-haspopup="dialog"
+      aria-label={`${leadHandle(lead) ? 'Edit' : 'Add'} Instagram handle for ${leadName(lead)}`}
+      title={leadHandle(lead) ? 'Edit handle' : 'Add handle'}
       className={cn('inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]', card ? 'size-11' : 'size-6')}
     >
       <Pencil className="size-3" aria-hidden />
@@ -424,70 +426,140 @@ function FixPencil({lead, onFix, card = false}: {lead: SpinLead; onFix: () => vo
   );
 }
 
-/** Wrong IG · Private · Customer · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-export function LeadActions({lead, onWrong, onPrivate, onCustomer, wrongBusy = false}: {lead: SpinLead; onWrong?: () => void; onPrivate?: () => void; onCustomer?: () => void; wrongBusy?: boolean}) {
-  const handle = leadHandle(lead);
-  const ig = instagramUrl(handle);
+// RET-32: the row's mark options in the Mark menu, each with its outcome's icon and ink (Remove customer tag keeps the Customer look).
+const MARK_UI: Record<MarkKind, {icon: typeof Check; ink: string}> = {
+  invalid_handle: {icon: TriangleAlert, ink: OUTCOME_UI.invalid_handle.text},
+  private_account: {icon: Lock, ink: OUTCOME_UI.private_account.text},
+  customer: {icon: ShoppingBag, ink: OUTCOME_UI.customer.text},
+  remove_customer: {icon: ShoppingBag, ink: OUTCOME_UI.customer.text},
+};
+
+/** The Mark menu's items from markOptions: an off mark is disabled with its reason; Remove customer tag calls onRemoveCustomer. */
+export function markMenuItems(
+  options: MarkOption[],
+  {onMark, onRemoveCustomer}: {onMark: (kind: Exclude<MarkKind, 'remove_customer'>) => void; onRemoveCustomer: () => void},
+): RowMenuItem[] {
+  return options.map((o) => ({
+    label: o.label,
+    icon: MARK_UI[o.kind].icon,
+    iconClassName: MARK_UI[o.kind].ink,
+    disabled: o.reason !== null,
+    hint: o.reason ?? undefined,
+    onClick: () => (o.kind === 'remove_customer' ? onRemoveCustomer() : onMark(o.kind)),
+  }));
+}
+
+/** The ⋯ menu's items: Copy email / mobile (off when missing), Edit or Add handle (when it can be edited), Details (when there is a view). */
+export function moreMenuItems(lead: SpinLead, {push, onEditHandle, onDetails}: {push: Push; onEditHandle?: () => void; onDetails?: () => void}): RowMenuItem[] {
+  const {email, mobile} = lead;
+  const items: RowMenuItem[] = [
+    {label: 'Copy email', icon: Copy, disabled: !email, onClick: () => (email ? copyValue('email', email, push) : undefined)},
+    {label: 'Copy mobile', icon: Copy, disabled: !mobile, onClick: () => (mobile ? copyValue('mobile', mobile, push) : undefined)},
+  ];
+  if (onEditHandle) items.push({label: leadHandle(lead) ? 'Edit handle' : 'Add Instagram handle', icon: Pencil, onClick: onEditHandle});
+  if (onDetails) items.push({label: 'Details', icon: FileText, onClick: onDetails});
+  return items;
+}
+
+// The table's Actions column is 200px: Open IG 80 + Mark 70 + ⋯ 28 with 4px gaps fit on one line, the same x on every row.
+// Phone card: each is a 44px tap target.
+const REACH =
+  'inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border bg-card text-xs font-semibold transition-[background-color,border-color,transform] duration-150 hover:border-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none';
+const MARK_TRIGGER =
+  'inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border bg-card text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 data-[popup-open]:bg-muted motion-reduce:transition-none';
+
+/** Open IG / Email (or an empty slot) · Mark ▾ · ⋯. Opening and copying only: nothing is sent from Coop. */
+export function LeadRowActions({
+  lead,
+  status,
+  marks,
+  push,
+  onMark,
+  onRemoveCustomer,
+  onEditHandle,
+  onDetails,
+  busy = false,
+  card = false,
+}: {
+  lead: SpinLead;
+  status: ContactStatus;
+  /** markOptions for this row. */
+  marks: MarkOption[];
+  push: Push;
+  onMark: (kind: Exclude<MarkKind, 'remove_customer'>) => void;
+  onRemoveCustomer: () => void;
+  /** Opens the handle popover on the given anchor; absent = the handle cannot be edited here (no lead id). */
+  onEditHandle?: (anchor: HTMLElement) => void;
+  /** Opens the lead's details; absent = no Details item. */
+  onDetails?: () => void;
+  busy?: boolean;
+  card?: boolean;
+}) {
   const who = leadName(lead);
+  const reach = primaryReach(lead);
+  const wrong = status.state === 'invalid_handle';
+  const more = useRef<HTMLButtonElement>(null);
+  // Edit handle hands focus to the popover, so the ⋯ menu must not pull it back to its trigger as it closes.
+  const handOff = useRef(false);
+  const size = card ? 'h-11 px-3.5' : 'h-7 w-full px-2';
+  const items = moreMenuItems(lead, {
+    push,
+    onEditHandle: onEditHandle
+      ? () => {
+          handOff.current = true;
+          if (more.current) onEditHandle(more.current);
+        }
+      : undefined,
+    onDetails,
+  });
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      {onWrong && (
-        <button
-          type="button"
-          onClick={onWrong}
-          disabled={wrongBusy}
-          aria-label={`Mark @${handle} as wrong IG`}
-          title="Mark this handle as wrong / can't find IG"
-          className={cn(
-            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
-            OUTCOME_UI.invalid_handle.chip,
-          )}
+    <span className={card ? 'flex flex-wrap items-center gap-2' : 'grid grid-cols-[80px_70px_28px] items-center gap-1'}>
+      {reach?.kind === 'ig' ? (
+        <a
+          href={reach.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open @${leadHandle(lead)} on Instagram`}
+          title={wrong ? 'Logged as wrong handle' : 'Open on Instagram'}
+          className={cn(REACH, size, !card && 'w-[80px]', wrong && 'text-muted-foreground')}
         >
-          <TriangleAlert className="size-3" aria-hidden />
-          Wrong IG
-        </button>
-      )}
-      {onPrivate && (
-        <button
-          type="button"
-          onClick={onPrivate}
-          disabled={wrongBusy}
-          aria-label={`Mark @${handle} as private IG`}
-          className={cn(
-            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
-            OUTCOME_UI.private_account.chip,
-          )}
-        >
-          <Lock className="size-3" aria-hidden />
-          Private
-        </button>
-      )}
-      {onCustomer && (
-        <button
-          type="button"
-          onClick={onCustomer}
-          disabled={wrongBusy}
-          aria-label={`Mark ${who} as customer (already bought)`}
-          className={cn(
-            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
-            OUTCOME_UI.customer.chip,
-          )}
-        >
-          <ShoppingBag className="size-3" aria-hidden />
-          Customer
-        </button>
-      )}
-      {ig && (
-        <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${handle} on Instagram`} title="Open on Instagram">
-          <AtSign className="size-3.5" aria-hidden />
+          Open IG
+          <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden />
         </a>
-      )}
-      {lead.email && (
-        <a href={`mailto:${lead.email}`} className={iconLink} aria-label={`Email ${lead.email}`} title="Write an email (opens your mail app)">
-          <Mail className="size-3.5" aria-hidden />
+      ) : reach?.kind === 'email' ? (
+        <a href={reach.href} aria-label={`Email ${lead.email}`} title="Write an email (opens your mail app)" className={cn(REACH, size, !card && 'w-[80px]')}>
+          Email
+          <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden />
         </a>
+      ) : card ? null : (
+        <span data-reach-slot aria-disabled="true" title="No Instagram or email to open" className="h-7 w-[80px] rounded-md border border-dashed border-border">
+          <span className="sr-only">No Instagram or email to open</span>
+        </span>
       )}
-      {lead.mobile && <CopyButton text={lead.mobile} className="h-7 px-2 text-[11px]">Mobile</CopyButton>}
+      <Menu.Root>
+        <Menu.Trigger disabled={busy} aria-label={`Mark ${who}`} className={cn(MARK_TRIGGER, size)}>
+          Mark
+          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
+            <Menu.Popup className={cn(MENU_POPUP, 'min-w-56')}>
+              <RowMenuItems items={markMenuItems(marks, {onMark, onRemoveCustomer})} />
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+      <RowMenu
+        name={who}
+        items={items}
+        triggerRef={more}
+        className={card ? 'size-11' : undefined}
+        finalFocus={() => {
+          const keep = !handOff.current;
+          handOff.current = false;
+          return keep;
+        }}
+      />
     </span>
   );
 }
@@ -542,6 +614,7 @@ export function LeadsContacts({
   logRead,
   legacy = false,
   onLog,
+  onDetails,
 }: {
   leads: SpinLead[];
   matches?: Record<string, LeadMatch>;
@@ -551,6 +624,8 @@ export function LeadsContacts({
   /** The log was read without the Instagram / mobile columns: bulk logging keeps the email only, like the single log. */
   legacy?: boolean;
   onLog: (l: SpinLead) => void;
+  /** RET-32/33: opens a lead's details (the ⋯ menu's Details); absent = no Details item. */
+  onDetails?: (l: SpinLead) => void;
 }) {
   const {vouchers, statuses, passports, pawsportRead} = data;
   const [page, setPage] = useState(1);
@@ -590,7 +665,9 @@ export function LeadsContacts({
   const [bulkOpen, setBulkOpen] = useState(false);
   // RET-22: how many of the selection were already at Stop when the bulk Log opened, for the toast ("· 2 already had 3+ contacts, no reply").
   const [bulkAtLimit, setBulkAtLimit] = useState(0);
-  const [fixing, setFixing] = useState<SpinLead | null>(null);
+  // RET-32: the handle popover: which lead, anchored where (the ✎ or the row's ⋯). A press on the open anchor closes it.
+  const [editing, setEditing] = useState<{lead: SpinLead; anchor: HTMLElement} | null>(null);
+  const editHandle = (lead: SpinLead) => (anchor: HTMLElement) => setEditing((cur) => (cur?.anchor === anchor ? null : {lead, anchor}));
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
   const [marking, startMarking] = useTransition();
@@ -665,15 +742,12 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle', statusOf(l).customer);
-  // Private IG outranks Wrong IG and Customer outranks both (RET-24), so a mark that would change nothing visible is hidden (igMarkShown).
-  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account', statusOf(l).customer);
   // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
   const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle', statusOf(l).customer));
   const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account', statusOf(l).customer));
   const customerTargets = chosen.filter((l) => !statusOf(l).customer);
-  // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
-  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && !statusOf(l).customer;
+  // RET-32: the row's Mark menu; an off mark says why (markOptions mirrors the old row-button rules, igMarkShown included).
+  const marksOf = (l: SpinLead): MarkOption[] => markOptions({handle: igOf(l), hasKey: hasContactKey(l), status: statusOf(l), logReady: logRead && !legacy});
   // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
   const canEditAttempts = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && canSetAttempts(statusOf(l));
   async function saveAttempts(l: SpinLead, n: number): Promise<boolean> {
@@ -718,6 +792,43 @@ export function LeadsContacts({
       router.refresh();
     });
   }
+  // RET-34: removes a lead's Customer tag (every Customer mark behind it); Undo logs one back on the day the newest was.
+  function removeCustomer(l: SpinLead) {
+    startMarking(async () => {
+      const p = leadPerson(l);
+      const res = await removeCustomerTag(p);
+      if (!res.ok) return push({kind: 'error', text: res.error});
+      const name = leadName(l);
+      push({
+        kind: 'ok',
+        text: `Customer tag removed from ${name}`,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            void logContacts([{email: p.email, instagram: p.instagram, mobile: p.mobile}], {channel: 'other', outcome: 'customer', contactedAt: restoreDay(res.newestAt)}, legacy).then((r) => {
+              push(r.ok ? {kind: 'ok', text: `Customer tag back on ${name}`} : {kind: 'error', text: r.error});
+              if (r.ok) router.refresh();
+            });
+          },
+        },
+      });
+      router.refresh();
+    });
+  }
+  const rowActions = (l: SpinLead, card = false) => (
+    <LeadRowActions
+      lead={l}
+      status={statusOf(l)}
+      marks={marksOf(l)}
+      push={push}
+      onMark={(kind) => markOutcome([l], kind)}
+      onRemoveCustomer={() => removeCustomer(l)}
+      onEditHandle={l.leadId ? editHandle(l) : undefined}
+      onDetails={onDetails ? () => onDetails(l) : undefined}
+      busy={marking}
+      card={card}
+    />
+  );
   function onBulkLogged(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}) {
     setBulkOpen(false);
     clear();
@@ -982,15 +1093,12 @@ export function LeadsContacts({
                 </td>
                 <td className="px-3 py-1">{attemptsFor(l)}</td>
                 <td className="px-3 py-1" data-cell="lead">
-                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} />
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onEditHandle={editHandle(l)} />
                 </td>
                 <td className="px-3 py-1" data-cell="contact">
                   <ContactLines lead={l} push={push} />
                 </td>
-                {/* Task 8 replaces these with Open IG / Email · Mark · ⋯; until then they wrap inside the 214px column. */}
-                <td className="px-1.5 py-1">
-                  <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
-                </td>
+                <td className="px-1.5 py-1">{rowActions(l)}</td>
                 <td className="px-3 py-1">
                   <div className={TWO_LINES}>
                     <span className="truncate">{l.prize}</span>
@@ -1021,7 +1129,7 @@ export function LeadsContacts({
                   <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
                 )}
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onFix={() => setFixing(l)} card />
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onEditHandle={editHandle(l)} card />
                   <ContactLines lead={l} push={push} card />
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                     <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
@@ -1033,9 +1141,7 @@ export function LeadsContacts({
                 {[l.prize, eventLabel(l.campaign), stamp(l.collectedAt)].filter(Boolean).join(' · ')}
                 <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
               </div>
-              <div className="flex flex-wrap items-center gap-1">
-                <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
-              </div>
+              {rowActions(l, true)}
             </li>
           );
         })}
@@ -1104,12 +1210,14 @@ export function LeadsContacts({
           onAdded={(text) => push({kind: 'ok', text})}
         />
       )}
-      {fixing && (
-        <FixHandleDialog
-          lead={fixing}
-          name={leadName(fixing)}
-          onClose={() => setFixing(null)}
-          onSaved={(h) => push({kind: 'ok', text: h ? `Handle fixed: @${h}. The original is kept.` : 'Fix removed. The original handle is back in use.'})}
+      {editing && (
+        <HandleEditPopover
+          key={leadKey(editing.lead)}
+          lead={editing.lead}
+          wrong={statusOf(editing.lead).state === 'invalid_handle'}
+          anchor={editing.anchor}
+          onClose={() => setEditing(null)}
+          onSaved={(h) => handleSavedToast({before: editing.lead, name: leadName(editing.lead), handle: h, push, refresh: () => router.refresh()})}
         />
       )}
       <ToastStack toasts={toasts} dismiss={dismiss} />
