@@ -21,6 +21,7 @@ import {
   matchesLeadSearch,
   prizeTally,
   type SpinLead,
+  type StatusKey,
 } from '@/src/spin-leads-types';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
@@ -86,7 +87,7 @@ function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
   );
 }
 
-const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, attempts: null, stop: false, lastReplyAt: null};
+const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, contacts: null, attempts: null, stop: false, lastReplyAt: null, customer: false, customerAt: null, streakAt: [], streakSetAt: null};
 /** RET-18 P1b: a lead's PawSport state; no usable email or mobile (Instagram-only) can't be matched, so it reads unknown ("Can't tell"). */
 const leadPawsport = (l: SpinLead, passports: LeadsContactsData['passports'], read: LeadsContactsData['pawsportRead']) =>
   pawsportState(passports[leadKey(l)], read, pawsportMatchable(leadPerson(l)));
@@ -96,14 +97,13 @@ export const hasContactKey = (l: SpinLead): boolean => hasLoggableKey(l);
 const STATE_TONE: Record<ContactState, string> = {
   not_contacted: 'border-[var(--amber-fg)]/30 bg-[var(--amber-bg)] text-[var(--bhr-warn)] dark:text-[var(--amber-fg)]',
   contacted: 'border-primary/25 bg-accent text-accent-foreground',
-  customer: OUTCOME_UI.customer.chip,
   replied: OUTCOME_UI.replied.chip,
   liked: OUTCOME_UI.liked.chip,
   private_account: OUTCOME_UI.private_account.chip,
   invalid_handle: OUTCOME_UI.invalid_handle.chip,
   unknown: 'border-dashed border-border bg-transparent text-muted-foreground',
 };
-const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, customer: OUTCOME_UI.customer.icon, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
+const STATE_ICON: Record<ContactState, typeof Check> = {not_contacted: CircleDashed, contacted: Check, replied: OUTCOME_UI.replied.icon, liked: OUTCOME_UI.liked.icon, private_account: OUTCOME_UI.private_account.icon, invalid_handle: OUTCOME_UI.invalid_handle.icon, unknown: CircleHelp};
 
 /**
  * The status chip: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". With `onLog` it is the Last
@@ -448,8 +448,8 @@ export function LeadsContacts({
   const [collectedTo, setCollectedTo] = useState('all');
   // RET-26 (P5): the ticked statuses. `saved` = the ticks remembered on this browser; a shortcut sets a temporary `shown`, and
   // turning it off returns to `saved`. Stop is a separate flag (P4), ANDed with the ticks; turning it on shows every status.
-  const [shown, setShown] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
-  const [saved, setSaved] = useState<Set<ContactState>>(() => new Set(STATUS_CHOICES));
+  const [shown, setShown] = useState<Set<StatusKey>>(() => new Set(STATUS_CHOICES));
+  const [saved, setSaved] = useState<Set<StatusKey>>(() => new Set(STATUS_CHOICES));
   const [stopOnly, setStopOnly] = useState(false);
   useEffect(() => {
     let raw: string | null = null;
@@ -551,15 +551,15 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle');
+  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle', statusOf(l).customer);
   // Private IG outranks Wrong IG and Customer outranks both (RET-24), so a mark that would change nothing visible is hidden (igMarkShown).
-  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account');
+  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account', statusOf(l).customer);
   // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
-  const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle'));
-  const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account'));
-  const customerTargets = chosen.filter((l) => statusOf(l).state !== 'customer');
+  const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle', statusOf(l).customer));
+  const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account', statusOf(l).customer));
+  const customerTargets = chosen.filter((l) => !statusOf(l).customer);
   // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
-  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && statusOf(l).state !== 'customer';
+  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && !statusOf(l).customer;
   // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
   const canEditAttempts = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && canSetAttempts(statusOf(l));
   async function saveAttempts(l: SpinLead, n: number): Promise<boolean> {
@@ -644,7 +644,7 @@ export function LeadsContacts({
   };
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   // RET-26: a checkbox change is remembered on this browser; a shortcut is a temporary view over the saved ticks.
-  const tick = (next: Set<ContactState>) => {
+  const tick = (next: Set<StatusKey>) => {
     reset(setShown)(next);
     setSaved(next);
     try {
@@ -658,8 +658,8 @@ export function LeadsContacts({
     reset(setShown)(v.shown);
     setStopOnly(v.stopOnly);
   };
-  const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly));
-  const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly;
+  const shortcut = (s: StatusKey) => view(shortcutView(s, shown, saved, stopOnly));
+  const onOf = (s: StatusKey) => isOnly(shown, s) && !stopOnly;
   const hidden = hiddenText(shown);
 
   return (

@@ -8,9 +8,14 @@ import type {ContactState, ContactStatus, Person} from '../src/person-identity';
 
 const ME = 'ana@zoomy.ph';
 const ID = '0b6f6a52-2f6e-4f5e-9d33-6f1b8a3c9e01';
-const status = (state: ContactState): ContactStatus => ({state, lastAt: null, lastChannel: null, attempts: state === 'customer' || state === 'unknown' ? null : 1, stop: false, lastReplyAt: null});
+// RET-29: Customer is a tag; 'customer' here = a replied lead tagged Customer.
+const status = (k: ContactState | 'customer'): ContactStatus => {
+  const customer = k === 'customer';
+  const state = customer ? 'replied' : k;
+  return {state, lastAt: null, lastChannel: null, contacts: state === 'unknown' ? null : 1, attempts: state === 'unknown' ? null : 1, stop: false, lastReplyAt: null, customer, customerAt: null, streakAt: [], streakSetAt: null};
+};
 
-function fake(o: {actor?: string | null; state?: ContactState; error?: DbError | null} = {}) {
+function fake(o: {actor?: string | null; state?: ContactState | 'customer'; error?: DbError | null} = {}) {
   const inserted: Record<string, unknown>[] = [];
   const asked: Person[] = [];
   const deps = {
