@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {CustomerContact} from '../src/customer-contacts';
 import type {CustomerLink} from '../src/customer-links';
 import type {ContactStatus} from '../src/person-identity';
-import {attemptsCell, attemptsLabel, igMarkShown, igMarkTarget, attemptsSoFar, contactStatusLabel, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
+import {countCell, stopReason, timesContactedSoFar, igMarkShown, igMarkTarget, contactStatusLabel, filterByStatus, leadsCsv, leadStatusCounts, leadStatuses, type SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
 
 const lead = (o: Partial<SpinLead>): SpinLead => ({
@@ -102,11 +102,19 @@ describe('leadsCsv', () => {
     expect(leadsCsv([l], st('liked'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Liked', 'Nov 21, 2026', 'No']);
     expect(leadsCsv([l], st('invalid_handle'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Wrong IG', 'Nov 21, 2026', 'No']);
   });
-  it('the Attempts cell is empty for Wrong IG, Private IG and unknown, a number otherwise', () => {
+  it('Times contacted is the running total, empty only when unknown; Customer is Yes/No, empty when unknown', () => {
     const l = LEADS[0];
-    const cell = (state: ContactStatus['state']) => leadsCsv([l], {[leadKey(l)]: S({state, attempts: state === 'unknown' ? null : 3, lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram'})}, {}, '2026-11-25T03:00:00Z')[2][3];
-    expect(['invalid_handle', 'private_account', 'unknown'].map((s) => cell(s as ContactStatus['state']))).toEqual(['', '', '']);
-    expect(cell('contacted')).toBe('3');
+    const row = (state: ContactStatus['state'], o: Partial<ContactStatus> = {}) => {
+      const r = leadsCsv([l], {[leadKey(l)]: S({state, contacts: state === 'unknown' ? null : 4, lastAt: '2026-11-21T02:00:00Z', ...o})}, {}, '2026-11-25T03:00:00Z');
+      return {t: r[2][r[1].indexOf('Times contacted')], c: r[2][r[1].indexOf('Customer')]};
+    };
+    expect(row('unknown')).toEqual({t: '', c: ''});
+    expect(row('contacted')).toEqual({t: '4', c: 'No'});
+    expect(row('invalid_handle')).toEqual({t: '4', c: 'No'});
+    expect(row('replied', {customer: true})).toEqual({t: '4', c: 'Yes'});
+    const head = leadsCsv([l], {}, {}, '2026-11-25T03:00:00Z')[1];
+    expect(head.slice(0, 6)).toEqual(['Status', 'Last contacted', 'Replied', 'Times contacted', 'Customer', 'Name']);
+    expect(head).not.toContain('Attempts');
   });
 });
 
@@ -133,37 +141,46 @@ describe('Private IG and attempts (RET-21/RET-22)', () => {
   it('the chip reads "Private IG · Dec 9"', () => {
     expect(contactStatusLabel(S({state: 'private_account', lastAt: '2026-12-09T02:00:00Z', lastChannel: 'instagram'}))).toBe('Private IG · Dec 9');
   });
-  it('attemptsLabel: "1 attempt", "3 attempts", "2 attempts since reply", null for unknown / Wrong IG / Private IG', () => {
-    expect(attemptsLabel(S({attempts: 1}))).toBe('1 attempt');
-    expect(attemptsLabel(S({attempts: 3, stop: true}))).toBe('3 attempts');
-    expect(attemptsLabel(S({state: 'replied', attempts: 2, lastReplyAt: day(1)}))).toBe('2 attempts since reply');
-    expect(attemptsLabel(S({state: 'unknown', attempts: null}))).toBeNull();
-    expect(attemptsLabel(S({state: 'invalid_handle', attempts: 2}))).toBeNull();
-    expect(attemptsLabel(S({state: 'private_account', attempts: 3}))).toBeNull();
+  it('countCell: empty for unknown and for Not contacted with 0, else the running total', () => {
+    expect(countCell(S({state: 'unknown', contacts: null, attempts: null}))).toEqual({kind: 'empty'});
+    expect(countCell(S({state: 'not_contacted', contacts: 0, attempts: 0}))).toEqual({kind: 'empty'});
+    expect(countCell(S({contacts: 1, attempts: 1}))).toEqual({kind: 'count', n: 1, stop: false, reason: null});
+    expect(countCell(S({state: 'invalid_handle', contacts: 2, attempts: 2}))).toEqual({kind: 'count', n: 2, stop: false, reason: null});
+    expect(countCell(S({state: 'replied', contacts: 7, attempts: 1, lastReplyAt: day(1)}))).toEqual({kind: 'count', n: 7, stop: false, reason: null});
+    expect(countCell(S({state: 'not_contacted', contacts: 2, attempts: 0}))).toMatchObject({kind: 'count', n: 2});
   });
-  it('attemptsCell: empty for Not contacted / Unknown, not counted for Wrong IG / Private IG, else attemptsLabel split', () => {
-    expect(attemptsCell(S({state: 'not_contacted', attempts: 0}))).toEqual({kind: 'empty'});
-    expect(attemptsCell(S({state: 'unknown', attempts: null}))).toEqual({kind: 'empty'});
-    expect(attemptsCell(S({state: 'invalid_handle', attempts: 2}))).toEqual({kind: 'not_counted'});
-    expect(attemptsCell(S({state: 'private_account', attempts: 3}))).toEqual({kind: 'not_counted'});
-    expect(attemptsCell(S({attempts: 1}))).toEqual({kind: 'count', count: '1 attempt', sinceReply: false, stop: false});
-    expect(attemptsCell(S({attempts: 3, stop: true}))).toEqual({kind: 'count', count: '3 attempts', sinceReply: false, stop: true});
-    const replied = S({state: 'replied', attempts: 2, lastReplyAt: day(1)});
-    const c = attemptsCell(replied);
-    expect(c).toEqual({kind: 'count', count: '2 attempts', sinceReply: true, stop: false});
-    expect(c.kind === 'count' && `${c.count}${c.sinceReply ? ' since reply' : ''}`).toBe(attemptsLabel(replied));
+  it('countCell at Stop: the total, the Stop flag and the reason', () => {
+    const s = S({contacts: 5, attempts: 3, stop: true, streakAt: [day(1), day(2), day(3)]});
+    expect(countCell(s)).toEqual({kind: 'count', n: 5, stop: true, reason: stopReason(s)});
+    expect(stopReason(s)).not.toBeNull();
   });
-  it('attemptsSoFar: "Attempts so far" or "since their reply on Dec 1", null when attempts mean nothing', () => {
-    expect(attemptsSoFar(S({attempts: 3, stop: true}))).toEqual({label: 'Attempts so far', n: 3, stop: true});
-    expect(attemptsSoFar(S({state: 'not_contacted', attempts: 0}))).toEqual({label: 'Attempts so far', n: 0, stop: false});
-    expect(attemptsSoFar(S({state: 'replied', attempts: 2, lastReplyAt: day(1)}))).toEqual({label: 'Attempts since their reply on Dec 1', n: 2, stop: false});
-    expect(attemptsSoFar(S({state: 'unknown', attempts: null}))).toBeNull();
-    expect(attemptsSoFar(S({state: 'invalid_handle', attempts: 2}))).toBeNull();
-    expect(attemptsSoFar(S({state: 'private_account', attempts: 3}))).toBeNull();
+  it('stopReason: never replied, exact text, PH days oldest first', () => {
+    const s = S({contacts: 3, attempts: 3, stop: true, streakAt: ['2026-12-11T02:00:00Z', '2026-12-13T02:00:00Z', '2026-12-15T02:00:00Z']});
+    expect(stopReason(s)).toBe('3 contacts in a row with no reply (Dec 11, Dec 13, Dec 15). Never replied.');
   });
-  it('the CSV has an Attempts column: the number, empty when unknown', () => {
+  it('stopReason: replied before', () => {
+    const s = S({state: 'replied', contacts: 6, attempts: 3, stop: true, lastReplyAt: '2026-12-09T02:00:00Z', streakAt: ['2026-12-11T02:00:00Z', '2026-12-13T02:00:00Z', '2026-12-15T02:00:00Z']});
+    expect(stopReason(s)).toBe('Replied Dec 9, then 3 contacts in a row with no reply (Dec 11, Dec 13, Dec 15).');
+  });
+  it('stopReason: a hand-set base adds the note before the final sentence and lists only logged dates', () => {
+    const base = {contacts: 5, attempts: 3, stop: true, streakSetAt: '2026-12-10T03:00:00Z', streakAt: ['2026-12-11T02:00:00Z', '2026-12-13T02:00:00Z']};
+    expect(stopReason(S(base))).toBe('3 contacts in a row with no reply (Dec 11, Dec 13). Count set by hand on Dec 10. Never replied.');
+    expect(stopReason(S({...base, state: 'replied', lastReplyAt: '2026-12-09T02:00:00Z'}))).toBe('Replied Dec 9, then 3 contacts in a row with no reply (Dec 11, Dec 13). Count set by hand on Dec 10.');
+  });
+  it('stopReason: no logged dates (all hand-set) omits the parenthesis; null when not at Stop', () => {
+    expect(stopReason(S({contacts: 3, attempts: 3, stop: true, streakSetAt: '2026-12-10T03:00:00Z'}))).toBe('3 contacts in a row with no reply. Count set by hand on Dec 10. Never replied.');
+    expect(stopReason(S({contacts: 2, attempts: 2}))).toBeNull();
+  });
+  it('timesContactedSoFar: the label, the total, Stop and the reason; null when unknown', () => {
+    expect(timesContactedSoFar(S({contacts: 3, attempts: 1}))).toEqual({label: 'Times contacted so far', n: 3, stop: false, reason: null});
+    expect(timesContactedSoFar(S({state: 'not_contacted', contacts: 0, attempts: 0}))).toEqual({label: 'Times contacted so far', n: 0, stop: false, reason: null});
+    const s = S({contacts: 4, attempts: 3, stop: true, streakAt: [day(1), day(2), day(3)]});
+    expect(timesContactedSoFar(s)).toEqual({label: 'Times contacted so far', n: 4, stop: true, reason: stopReason(s)});
+    expect(timesContactedSoFar(S({state: 'unknown', contacts: null, attempts: null}))).toBeNull();
+  });
+  it('the CSV has a Times contacted column: the total, empty when unknown', () => {
     const rows = leadsCsv([STOPPED, NO_KEYS], leadStatuses([STOPPED, NO_KEYS], log, LINKS), {}, '2026-12-10T03:00:00Z');
-    const col = rows[1].indexOf('Attempts');
+    const col = rows[1].indexOf('Times contacted');
     expect(col).toBeGreaterThan(-1);
     expect(rows[2][col]).toBe('3');
     expect(rows[3][col]).toBe('');
@@ -184,15 +201,27 @@ describe('Customer (RET-24)', () => {
   it('the chip reads the state (the Customer tag is shown by Task 3)', () => {
     expect(contactStatusLabel(CUSTOMER)).toBe('Replied · Dec 17');
   });
-  it('attempts are not counted', () => {
-    expect(attemptsLabel(CUSTOMER)).toBeNull();
-    expect(attemptsCell(CUSTOMER)).toEqual({kind: 'not_counted'});
+  it('state counts sum to the lead count; customer is the number of tagged leads', () => {
+    const c = leadStatusCounts([BOUGHT, IG_ONLY], log, LINKS);
+    const {customer, stop, ...states} = c;
+    expect(Object.values(states).reduce((x, y) => x + y, 0)).toBe(2);
+    expect(customer).toBe(1);
   });
-  it('the CSV: Status is the state for now, Attempts empty, Replied Yes when they replied before', () => {
+  it('the count cell still shows the running total (a Customer-tagged lead has one)', () => {
+    expect(countCell({...CUSTOMER, contacts: 2, attempts: 1})).toEqual({kind: 'count', n: 2, stop: false, reason: null});
+  });
+  it('a lead with only a Customer mark is Not contacted and its count shows nothing', () => {
+    const only = [contact({email: 'buyer@example.com', channel: 'other', outcome: 'customer', contactedAt: '2026-12-18T02:00:00Z'})];
+    const s = leadStatuses([BOUGHT], only, LINKS)[leadKey(BOUGHT)];
+    expect(s).toMatchObject({state: 'not_contacted', customer: true});
+    expect(countCell(s)).toEqual({kind: 'empty'});
+  });
+  it('the CSV: Status is the state (never Customer), Times contacted the total, Customer Yes, Replied Yes when they replied before', () => {
     const rows = leadsCsv([BOUGHT], leadStatuses([BOUGHT], log, LINKS), {}, '2026-12-18T03:00:00Z');
     const head = rows[1];
     expect(rows[2][head.indexOf('Status')]).toBe('Replied');
-    expect(rows[2][head.indexOf('Attempts')]).toBe('');
+    expect(rows[2][head.indexOf('Times contacted')]).toBe('1');
+    expect(rows[2][head.indexOf('Customer')]).toBe('Yes');
     expect(rows[2][head.indexOf('Replied')]).toBe('Yes');
   });
   it('the CSV Replied column reads the reply time, not the state', () => {

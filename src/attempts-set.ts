@@ -6,7 +6,6 @@
  */
 import {loggableKeys, NOT_SET_UP as LOG_NOT_SET_UP, SIGN_IN, type ContactKeys, type NewContactRow} from './customer-contacts';
 import type {ContactStatus, Person} from './person-identity';
-import {notCounted, type StatusKey} from './spin-leads-types';
 import {isMissingColumn, isMissingTable, type DbError} from './supabase-errors';
 
 /** The highest count the team can set (the database check says the same). */
@@ -14,10 +13,8 @@ export const ATTEMPTS_SET_MAX = 20;
 
 export const ATTEMPTS_NOT_SET_UP = 'Setting attempts by hand is not set up yet in this environment (supabase/customer_contacts_attempts_set.sql has not been applied). Nothing was saved.';
 
-/** P2: no editor, and the server refuses, where attempts are not counted (Customer, Wrong IG, Private IG) or the status is unknown. */
-export const canSetAttempts = (s: ContactStatus): boolean => s.state !== 'unknown' && !notCounted(s);
-
-const NOT_COUNTED_FOR: Partial<Record<StatusKey, string>> = {customer: 'Customer leads (already bought)', invalid_handle: 'Wrong IG leads (fix the handle first)', private_account: 'Private IG leads', unknown: 'a lead whose status is unknown'};
+/** P2 / RET-28: every known status can be edited (the set is the shown Times contacted total from that moment); only an unknown status cannot. */
+export const canSetAttempts = (s: ContactStatus): boolean => s.state !== 'unknown';
 
 /** A whole number from 0 to ATTEMPTS_SET_MAX; a string "2" is refused (the client sends a number). */
 export function readAttemptsInput(n: unknown): number | {error: string} {
@@ -64,7 +61,7 @@ export async function setAttemptsWith(deps: AttemptsSetDeps, person: unknown, n:
   const keys = loggableKeys(p);
   if (!keys.email && !keys.instagram && !keys.mobile) return fail('This person has no email, Instagram or mobile to set attempts against.');
   const status = await deps.statusOf(p);
-  if (!canSetAttempts(status)) return fail(`Attempts are not counted for ${NOT_COUNTED_FOR[status.customer ? 'customer' : status.state] ?? 'this lead'}.`);
+  if (!canSetAttempts(status)) return fail('The count cannot be set for a lead whose status is unknown.');
   const {error, id} = await deps.insert(attemptsSetRow(keys, v, by));
   if (error) {
     if (isMissingTable(error)) return fail(LOG_NOT_SET_UP);
