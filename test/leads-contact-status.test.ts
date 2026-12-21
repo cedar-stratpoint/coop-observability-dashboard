@@ -32,7 +32,7 @@ const LOG = [
   contact({instagram: 'jo.pets', replied: true, contactedAt: '2026-11-21T02:00:00Z'}),
 ];
 const LINKS: CustomerLink[] = [];
-const S = (o: Partial<ContactStatus>): ContactStatus => ({state: 'contacted', lastAt: null, lastChannel: null, attempts: 0, stop: false, lastReplyAt: null, ...o});
+const S = (o: Partial<ContactStatus>): ContactStatus => ({state: 'contacted', lastAt: null, lastChannel: null, contacts: 0, attempts: 0, stop: false, lastReplyAt: null, customer: false, customerAt: null, streakAt: [], streakSetAt: null, ...o});
 
 describe('leadStatusCounts', () => {
   it('counts each lead once by its status; a lead with no keys is unknown, never not contacted', () => {
@@ -66,7 +66,7 @@ describe('filterByStatus', () => {
 describe('leadStatuses', () => {
   it('keys each status by leadKey, with the last contact day', () => {
     const s = leadStatuses(LEADS, LOG, LINKS);
-    expect(s[leadKey(REPLIED)]).toEqual({state: 'replied', lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram', attempts: 0, stop: false, lastReplyAt: '2026-11-21T02:00:00Z'});
+    expect(s[leadKey(REPLIED)]).toMatchObject({state: 'replied', lastAt: '2026-11-21T02:00:00Z', lastChannel: 'instagram', contacts: 2, attempts: 0, stop: false, lastReplyAt: '2026-11-21T02:00:00Z', customer: false});
     expect(s[leadKey(NO_KEYS)].state).toBe('unknown');
   });
 });
@@ -177,26 +177,26 @@ describe('Customer (RET-24)', () => {
     contact({email: 'buyer@example.com', outcome: 'replied', replied: true, contactedAt: '2026-12-17T02:00:00Z'}),
     contact({email: 'buyer@example.com', channel: 'other', outcome: 'customer', contactedAt: '2026-12-18T02:00:00Z'}),
   ];
-  const CUSTOMER = S({state: 'customer', lastAt: '2026-12-18T02:00:00Z', lastChannel: 'other', attempts: null, lastReplyAt: '2026-12-17T02:00:00Z'});
-  it('is counted as customer', () => {
-    expect(leadStatusCounts([BOUGHT], log, LINKS)).toMatchObject({customer: 1, replied: 0});
+  const CUSTOMER = S({state: 'replied', customer: true, customerAt: '2026-12-18T02:00:00Z', lastAt: '2026-12-17T02:00:00Z', lastChannel: 'instagram', attempts: null, lastReplyAt: '2026-12-17T02:00:00Z'});
+  it('is counted as customer (the tag) and under its state', () => {
+    expect(leadStatusCounts([BOUGHT], log, LINKS)).toMatchObject({customer: 1, replied: 1});
   });
-  it('the chip reads "Customer · Dec 18"', () => {
-    expect(contactStatusLabel(CUSTOMER)).toBe('Customer · Dec 18');
+  it('the chip reads the state (the Customer tag is shown by Task 3)', () => {
+    expect(contactStatusLabel(CUSTOMER)).toBe('Replied · Dec 17');
   });
   it('attempts are not counted', () => {
     expect(attemptsLabel(CUSTOMER)).toBeNull();
     expect(attemptsCell(CUSTOMER)).toEqual({kind: 'not_counted'});
   });
-  it('the CSV: Status Customer, Attempts empty, Replied Yes when they replied before', () => {
+  it('the CSV: Status is the state for now, Attempts empty, Replied Yes when they replied before', () => {
     const rows = leadsCsv([BOUGHT], leadStatuses([BOUGHT], log, LINKS), {}, '2026-12-18T03:00:00Z');
     const head = rows[1];
-    expect(rows[2][head.indexOf('Status')]).toBe('Customer');
+    expect(rows[2][head.indexOf('Status')]).toBe('Replied');
     expect(rows[2][head.indexOf('Attempts')]).toBe('');
     expect(rows[2][head.indexOf('Replied')]).toBe('Yes');
   });
   it('the CSV Replied column reads the reply time, not the state', () => {
-    const noReply = leadsCsv([BOUGHT], {[leadKey(BOUGHT)]: {...CUSTOMER, lastReplyAt: null}}, {}, '2026-12-18T03:00:00Z');
+    const noReply = leadsCsv([BOUGHT], {[leadKey(BOUGHT)]: {...CUSTOMER, state: 'contacted' as const, lastReplyAt: null}}, {}, '2026-12-18T03:00:00Z');
     expect(noReply[2][noReply[1].indexOf('Replied')]).toBe('No');
   });
 });
@@ -205,16 +205,16 @@ describe('Customer (RET-24)', () => {
 describe('Wrong IG / Private IG marks on Customer leads (RET-24)', () => {
   it('the row buttons: Wrong IG hidden on Wrong IG, Private IG and Customer; Private hidden on Private IG and Customer', () => {
     expect((['not_contacted', 'contacted', 'liked', 'replied'] as const).every((s) => igMarkShown(s, 'invalid_handle') && igMarkShown(s, 'private_account'))).toBe(true);
-    expect(igMarkShown('customer', 'invalid_handle')).toBe(false);
-    expect(igMarkShown('customer', 'private_account')).toBe(false);
+    expect(igMarkShown('replied', 'invalid_handle', true)).toBe(false);
+    expect(igMarkShown('replied', 'private_account', true)).toBe(false);
     expect(igMarkShown('private_account', 'invalid_handle')).toBe(false);
     expect(igMarkShown('invalid_handle', 'invalid_handle')).toBe(false);
     expect(igMarkShown('private_account', 'private_account')).toBe(false);
     expect(igMarkShown('invalid_handle', 'private_account')).toBe(true);
   });
   it('the bulk targets: customers are left out of both marks, Private IG leads out of Wrong IG', () => {
-    expect(igMarkTarget('customer', 'invalid_handle')).toBe(false);
-    expect(igMarkTarget('customer', 'private_account')).toBe(false);
+    expect(igMarkTarget('replied', 'invalid_handle', true)).toBe(false);
+    expect(igMarkTarget('replied', 'private_account', true)).toBe(false);
     expect(igMarkTarget('private_account', 'invalid_handle')).toBe(false);
     expect(igMarkTarget('private_account', 'private_account')).toBe(true);
     expect(igMarkTarget('invalid_handle', 'invalid_handle')).toBe(true);

@@ -23,7 +23,8 @@ export const factFilterOn = (f: FactFilter): boolean => f.contact_status !== 'al
 /** Every key a person is known by (a merged person can carry several emails and mobiles). */
 export type PersonKeys = {emails: readonly (string | null)[]; mobiles: readonly (string | null)[]; instagram: string | null; /** RET-19: the original handle of a lead whose handle was fixed (leadPerson's instagramAlts). */ instagramAlts?: readonly string[]; shopifyCustomerId?: string | null};
 export type PawsportYesNo = 'yes' | 'no' | 'unknown';
-export type PersonFacts = {state: ContactState; lastAt: string | null; /** RET-22: null when unknown or customer. */ attempts: number | null; stop: boolean; /** RET-24: the latest reply's time, whatever the status; null = none seen. */ lastReplyAt: string | null; contacts: CustomerContact[] | null; pawsport: PawsportYesNo; badge: PawsportBadge | null};
+/** RET-29: `customer` is the tag; Ask Coop still reads it as the status `customer` (`statusOf`), as before. */
+export type PersonFacts = {state: ContactState; customer: boolean; lastAt: string | null; /** RET-22: null when unknown or customer. */ attempts: number | null; stop: boolean; /** RET-24: the latest reply's time, whatever the status; null = none seen. */ lastReplyAt: string | null; contacts: CustomerContact[] | null; pawsport: PawsportYesNo; badge: PawsportBadge | null};
 
 const YES_NO: Record<PawsportState, PawsportYesNo> = {has: 'yes', none: 'no', unknown: 'unknown'};
 const MAX_KEYS = 5;
@@ -34,7 +35,7 @@ const uniq = (xs: readonly (string | null)[]): (string | null)[] => {
 /** One Person per email x mobile, so each carries the email when the person has one (the legacy log then still reads them). */
 const expand = (k: PersonKeys): Person[] => uniq(k.emails).flatMap((email) => uniq(k.mobiles).map((mobile) => ({email, instagram: k.instagram, instagramAlts: k.instagramAlts ?? [], mobile})));
 
-const RANK: Record<ContactState, number> = {customer: 7, replied: 6, liked: 5, private_account: 4, invalid_handle: 3, contacted: 2, not_contacted: 1, unknown: 0};
+const RANK: Record<ContactState, number> = {replied: 6, liked: 5, private_account: 4, invalid_handle: 3, contacted: 2, not_contacted: 1, unknown: 0};
 
 /** The facts reader for one result. `facts` null = the seam is absent or failed: everything reads unknown. */
 export function personFacts(facts: PeopleFacts | null) {
@@ -45,16 +46,17 @@ export function personFacts(facts: PeopleFacts | null) {
     const log = facts?.log ?? null;
     const read = {legacy: log?.legacy ?? false, sets: log?.sets ?? []};
     const states = persons.map((p) => contactStatus(p, log?.rows ?? null, links, read));
-    // Customer beats replied beats contacted beats not contacted; "not contacted" only when every key says so (any unknown key keeps it unknown).
+    // Replied beats contacted beats not contacted; "not contacted" only when every key says so (any unknown key keeps it unknown).
     // On a tie the key with more attempts wins (attempts and stop follow the best state's key).
+    const customer = states.some((s) => s.customer);
     const best = states.reduce((a, b) => (RANK[b.state] > RANK[a.state] || (RANK[b.state] === RANK[a.state] && (b.attempts ?? -1) > (a.attempts ?? -1)) ? b : a));
     // Unread Same person links: a contact logged under a linked key could be missed, so "not contacted" cannot be told (unknown);
     // contacted / replied stay, they were seen.
     const unsure = states.some((s) => s.state === 'unknown') || (facts !== null && facts.links === null);
-    const state: ContactState = best.state === 'not_contacted' && unsure ? 'unknown' : best.state;
+    const state: ContactState = best.state === 'not_contacted' && unsure && !customer ? 'unknown' : best.state;
     // Wrong / Private IG and Customer: attempts are not counted (same as the page), so min_attempts never matches them.
-    const attempts = state === 'unknown' || state === 'invalid_handle' || state === 'private_account' || state === 'customer' ? null : best.attempts;
-    const stop = state !== 'unknown' && best.stop;
+    const attempts = state === 'unknown' || state === 'invalid_handle' || state === 'private_account' || customer ? null : best.attempts;
+    const stop = state !== 'unknown' && !customer && best.stop;
     const lastAt = states.map((s) => s.lastAt).filter((x): x is string => x !== null).sort().pop() ?? null;
     const lastReplyAt = state === 'unknown' ? null : (states.map((s) => s.lastReplyAt).filter((x): x is string => x !== null).sort().pop() ?? null);
     let contacts: CustomerContact[] | null = null;
@@ -63,20 +65,22 @@ export function personFacts(facts: PeopleFacts | null) {
       for (const p of persons) for (const c of contactsOf(p, log.rows, links, read) ?? []) if (!isStaleContact(p, c)) seen.set(c.id, c);
       contacts = [...seen.values()];
     }
-    if (!facts || !match) return {state, lastAt, attempts, stop, lastReplyAt, contacts, pawsport: 'unknown', badge: null};
+    if (!facts || !match) return {state, customer, lastAt, attempts, stop, lastReplyAt, contacts, pawsport: 'unknown', badge: null};
     const badge = persons.map((p, i) => match({...p, shopifyCustomerId: i === 0 ? (k.shopifyCustomerId ?? null) : null})).find((b) => b !== null) ?? null;
-    return {state, lastAt, attempts, stop, lastReplyAt, contacts, pawsport: YES_NO[pawsportState(badge, facts.pawsport)], badge};
+    return {state, customer, lastAt, attempts, stop, lastReplyAt, contacts, pawsport: YES_NO[pawsportState(badge, facts.pawsport)], badge};
   };
 }
 
+/** The status Ask Coop shows: the Customer tag reads as the status `customer`, the best result as before. */
+export const statusOf = (f: Pick<PersonFacts, 'state' | 'customer'>): ContactState | 'customer' => (f.customer ? 'customer' : f.state);
 const RESULT_OF: Record<string, true | undefined> = {customer: true, replied: true, liked: true, private_account: true, invalid_handle: true};
 const resultOf = (c: CustomerContact): string | null => c.outcome ?? (c.replied ? 'replied' : null);
 
 /** The filter: unknown matches only "unknown" (never "not contacted" or "no"); contacted_since needs a logged contact on or after that PH day (a replied one with contact_status replied). */
 export function keepFacts(f: PersonFacts, filter: FactFilter): boolean {
   // With a contact day, "contacted" includes those who replied (a reply implies a contact); without one it is "contacted, no reply yet".
-  const logged = f.state === 'customer' || f.state === 'replied' || f.state === 'liked' || f.state === 'private_account' || f.state === 'invalid_handle';
-  const okState = f.state === filter.contact_status || (filter.contacted_since !== '' && filter.contact_status === 'contacted' && logged);
+  const logged = f.customer || f.state === 'replied' || f.state === 'liked' || f.state === 'private_account' || f.state === 'invalid_handle';
+  const okState = statusOf(f) === filter.contact_status || (filter.contacted_since !== '' && filter.contact_status === 'contacted' && logged);
   if (filter.contact_status !== 'all' && !okState) return false;
   if (filter.has_pawsport !== 'all' && f.pawsport !== filter.has_pawsport) return false;
   if (filter.min_attempts > 0 && (f.attempts === null || f.attempts < filter.min_attempts)) return false;
@@ -135,14 +139,14 @@ export const factColumns = (identity: boolean): ResultColumn[] => [
 /** Customer-typed pet text stays one plain line. */
 const plain = (s: string): string => s.replace(/[<>{}]/g, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 /** What came back, in the team's words (the Result field): contacted with no outcome = no reply yet. */
-const RESULT_LABEL: Record<ContactState, string | null> = {customer: 'Customer', replied: 'Replied', liked: 'Liked, no reply', private_account: 'Private IG', invalid_handle: "Wrong / can't find IG", contacted: 'No reply yet', not_contacted: null, unknown: null};
+const RESULT_LABEL: Record<ContactState | 'customer', string | null> = {customer: 'Customer', replied: 'Replied', liked: 'Liked, no reply', private_account: 'Private IG', invalid_handle: "Wrong / can't find IG", contacted: 'No reply yet', not_contacted: null, unknown: null};
 export function factRow(f: PersonFacts, identity: boolean): MetricRow {
   return {
-    contact_status: f.state,
+    contact_status: statusOf(f),
     team_last_contacted: f.lastAt && Number.isFinite(Date.parse(f.lastAt)) ? manilaDayKey(f.lastAt) : null,
     // RET-24: a fact about a reply, not the status: a customer who replied first reads yes.
     replied: f.state === 'unknown' ? null : f.state === 'replied' || f.lastReplyAt ? 'yes' : 'no',
-    result: RESULT_LABEL[f.state],
+    result: RESULT_LABEL[statusOf(f)],
     attempts: f.attempts,
     stop: f.state === 'unknown' ? null : f.stop ? 'yes' : 'no', // MetricRow cells are text / number, like replied
     pawsport: f.pawsport,
@@ -150,11 +154,11 @@ export function factRow(f: PersonFacts, identity: boolean): MetricRow {
   };
 }
 
-export type FactCounts = Record<`status_${ContactState}` | `pawsport_${PawsportYesNo}`, number>;
+export type FactCounts = Record<`status_${ContactState | 'customer'}` | `pawsport_${PawsportYesNo}`, number>;
 export function factCounts(all: readonly PersonFacts[]): FactCounts {
   const c: FactCounts = {status_not_contacted: 0, status_contacted: 0, status_customer: 0, status_replied: 0, status_liked: 0, status_private_account: 0, status_invalid_handle: 0, status_unknown: 0, pawsport_yes: 0, pawsport_no: 0, pawsport_unknown: 0};
   for (const f of all) {
-    c[`status_${f.state}`] += 1;
+    c[`status_${statusOf(f)}`] += 1;
     c[`pawsport_${f.pawsport}`] += 1;
   }
   return c;

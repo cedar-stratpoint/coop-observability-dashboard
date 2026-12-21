@@ -78,24 +78,28 @@ export const leadPerson = (l: SpinLead): Person => ({
 });
 
 /** Leads per status, plus `stop` (RET-22): leads at ATTEMPT_LIMIT attempts with no reply, across statuses. */
-export type StatusCounts = Record<ContactState | 'stop', number>;
+/** RET-29: Customer is a tag, not a state; the filters and counts still offer it as a key (`StatusKey`), matched by `ContactStatus.customer`. */
+export type StatusKey = ContactState | 'customer';
+export type StatusCounts = Record<StatusKey | 'stop', number>;
 /** How many leads are in each status, from statuses already computed (a lead missing from `statuses` counts as unknown). */
 export function countStates(leads: readonly SpinLead[], statuses: Readonly<Record<string, ContactStatus>>): StatusCounts {
   const c: StatusCounts = {not_contacted: 0, contacted: 0, customer: 0, replied: 0, liked: 0, private_account: 0, invalid_handle: 0, unknown: 0, stop: 0};
   for (const l of leads) {
     const s = statuses[leadKey(l)];
     c[s?.state ?? 'unknown']++;
+    if (s?.customer) c.customer++;
     if (s?.stop) c.stop++;
   }
   return c;
 }
 
 /** A status, 'all', or 'stop' (RET-22: 3+ attempts, no reply). */
-export type StatusFilter = ContactState | 'all' | 'stop';
+export type StatusFilter = StatusKey | 'all' | 'stop';
 /** The leads in one status, from statuses already computed; 'all' keeps every lead, 'stop' the leads whose status has `stop`. */
 export function withState<T extends SpinLead>(leads: readonly T[], status: StatusFilter, statuses: Readonly<Record<string, ContactStatus>>): T[] {
   if (status === 'all') return [...leads];
   if (status === 'stop') return leads.filter((l) => statuses[leadKey(l)]?.stop === true);
+  if (status === 'customer') return leads.filter((l) => statuses[leadKey(l)]?.customer === true);
   return leads.filter((l) => (statuses[leadKey(l)]?.state ?? 'unknown') === status);
 }
 
@@ -112,7 +116,7 @@ const phDayShort = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
 /** The status word alone: "Not contacted", "Contacted", "Customer", "Liked", "Replied", "Private IG", "Wrong IG" or "Unknown". */
-const STATE_WORD: Record<ContactStatus['state'], string> = {
+const STATE_WORD: Record<StatusKey, string> = {
   not_contacted: 'Not contacted',
   contacted: 'Contacted',
   customer: 'Customer',
@@ -124,7 +128,7 @@ const STATE_WORD: Record<ContactStatus['state'], string> = {
 };
 
 /** The status word for one state ("Wrong IG"), for menus and the RET-26 hidden line. */
-export const stateWord = (s: ContactState): string => STATE_WORD[s];
+export const stateWord = (s: StatusKey): string => STATE_WORD[s];
 
 /** The chip text: "Not contacted", "Contacted · Nov 20", "Liked · Nov 20", "Replied · Nov 21", "Wrong IG · Nov 20" or "Unknown". */
 export function contactStatusLabel(s: ContactStatus): string {
@@ -138,13 +142,13 @@ export function contactStatusLabel(s: ContactStatus): string {
  * RET-21 / RET-24: a Wrong IG or Private IG mark is left out where a better result already shows, since it would change nothing
  * visible: Customer outranks both, Private IG outranks Wrong IG. `igMarkTarget` = the bulk bar's targets.
  */
-export const igMarkTarget = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean =>
-  state !== 'customer' && !(mark === 'invalid_handle' && state === 'private_account');
+export const igMarkTarget = (state: ContactState, mark: 'invalid_handle' | 'private_account', customer = false): boolean =>
+  !customer && !(mark === 'invalid_handle' && state === 'private_account');
 /** The row's one-click button: also hidden on a lead that already has that result. */
-export const igMarkShown = (state: ContactState, mark: 'invalid_handle' | 'private_account'): boolean => state !== mark && igMarkTarget(state, mark);
+export const igMarkShown = (state: ContactState, mark: 'invalid_handle' | 'private_account', customer = false): boolean => state !== mark && igMarkTarget(state, mark, customer);
 
 /** Attempts are not counted for Wrong IG, Private IG and Customer (RET-24). */
-export const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.state === 'customer';
+export const notCounted = (s: ContactStatus): boolean => s.state === 'invalid_handle' || s.state === 'private_account' || s.customer;
 
 /**
  * RET-22: "1 attempt", "3 attempts", or "2 attempts since reply" after a reply. Null when attempts mean nothing: unknown,

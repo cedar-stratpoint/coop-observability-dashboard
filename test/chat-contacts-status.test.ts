@@ -432,7 +432,7 @@ describe('RET-24: customer', () => {
   const keys = (email: string) => ({emails: [email], mobiles: [], instagram: null});
   it('a tagged person reads customer: result Customer, attempts null, stop no, replied yes when they replied before', () => {
     const f = read(keys('buyer@example.com'));
-    expect(f).toMatchObject({state: 'customer', attempts: null, stop: false, lastReplyAt: at('2026-10-01')});
+    expect(f).toMatchObject({state: 'replied', customer: true, attempts: null, stop: false, lastReplyAt: at('2026-10-01')});
     expect(factRow(f, false)).toMatchObject({contact_status: 'customer', result: 'Customer', attempts: null, stop: 'no', replied: 'yes'});
   });
   it('contact_status customer keeps only tagged people', () => {
@@ -441,12 +441,13 @@ describe('RET-24: customer', () => {
     expect(keepFacts(read(keys('other@example.com')), filter)).toBe(false);
     expect(readContactsInput({mode: 'people', contact_status: 'customer'})).toMatchObject({filter: {contact_status: 'customer'}});
   });
-  it('two keys, one replied one customer: customer wins', () => {
+  it('two keys, one replied one customer: tagged, reads customer', () => {
     const two = personFacts(facts([
       contact({email: 'a@example.com', outcome: 'replied', replied: true, contactedAt: at('2026-10-01')}),
       contact({email: 'b@example.com', channel: 'other', outcome: 'customer', contactedAt: at('2026-10-02')}),
     ]))({emails: ['a@example.com', 'b@example.com'], mobiles: [], instagram: null});
-    expect(two.state).toBe('customer');
+    expect(two).toMatchObject({state: 'replied', customer: true});
+    expect(factRow(two, false)).toMatchObject({contact_status: 'customer'});
   });
   it('factCounts counts status_customer', () => {
     expect(factCounts([read(keys('buyer@example.com')), read(keys('other@example.com'))])).toMatchObject({status_customer: 1, status_contacted: 1});

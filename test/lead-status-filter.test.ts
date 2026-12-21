@@ -3,7 +3,7 @@
 // Stop (3+ attempts, no reply) is a flag across statuses, so it stays a separate `stopOnly` filter ANDed with the ticks.
 import {describe, expect, it} from 'vitest';
 import type {ContactState, ContactStatus} from '../src/person-identity';
-import type {SpinLead} from '../src/spin-leads-types';
+import type {SpinLead, StatusKey} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
 
@@ -11,7 +11,8 @@ const lead = (n: number): SpinLead => ({
   email: `l${n}@example.com`, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: 'm',
   collectedAt: `2026-11-15T03:0${n}:00Z`,
 });
-const st = (state: ContactState, stop = false): ContactStatus => ({state, lastAt: null, lastChannel: null, attempts: null, stop, lastReplyAt: null});
+// RET-29: Customer is a tag; st('customer') = a contacted lead tagged Customer.
+const st = (k: ContactState | 'customer', stop = false): ContactStatus => ({state: k === 'customer' ? 'contacted' : k, lastAt: null, lastChannel: null, contacts: null, attempts: null, stop, lastReplyAt: null, customer: k === 'customer', customerAt: null, streakAt: [], streakSetAt: null});
 
 const NOT_YET = lead(1);
 const WRONG = lead(2);
@@ -27,8 +28,8 @@ const STATUSES: Record<string, ContactStatus> = {
   [leadKey(CUSTOMER)]: st('customer'),
   [leadKey(STOP)]: st('contacted', true),
 };
-const ALL = new Set<ContactState>(STATUS_CHOICES);
-const without = (...h: ContactState[]) => new Set(STATUS_CHOICES.filter((s) => !h.includes(s)));
+const ALL = new Set<StatusKey>(STATUS_CHOICES);
+const without = (...h: StatusKey[]) => new Set(STATUS_CHOICES.filter((s) => !h.includes(s)));
 
 describe('STATUS_CHOICES', () => {
   it('lists the 8 statuses in the menu order, Stop is not one of them', () => {
@@ -52,7 +53,7 @@ describe('byStatuses', () => {
     expect(byStatuses(LEADS, without('contacted'), true, STATUSES)).toEqual([]);
   });
   it('a lead missing from statuses counts as unknown', () => {
-    expect(byStatuses(LEADS, new Set<ContactState>(['unknown']), false, STATUSES)).toEqual([MISSING]);
+    expect(byStatuses(LEADS, new Set<StatusKey>(['unknown']), false, STATUSES)).toEqual([MISSING]);
     expect(byStatuses(LEADS, without('unknown'), false, STATUSES)).not.toContain(MISSING);
   });
 });
@@ -70,7 +71,7 @@ describe('readHidden / writeHidden', () => {
     expect(readHidden(JSON.stringify(STATUS_CHOICES))).toEqual(new Set());
   });
   it('round-trips in menu order', () => {
-    const raw = writeHidden(new Set<ContactState>(['invalid_handle', 'private_account']));
+    const raw = writeHidden(new Set<StatusKey>(['invalid_handle', 'private_account']));
     expect(JSON.parse(raw)).toEqual(['private_account', 'invalid_handle']);
     expect(readHidden(raw)).toEqual(new Set(['private_account', 'invalid_handle']));
   });
@@ -84,8 +85,8 @@ describe('shownFrom / isOnly', () => {
     expect(shown.size).toBe(7);
   });
   it('isOnly = exactly that one status ticked', () => {
-    expect(isOnly(new Set<ContactState>(['invalid_handle']), 'invalid_handle')).toBe(true);
-    expect(isOnly(new Set<ContactState>(['invalid_handle', 'customer']), 'invalid_handle')).toBe(false);
+    expect(isOnly(new Set<StatusKey>(['invalid_handle']), 'invalid_handle')).toBe(true);
+    expect(isOnly(new Set<StatusKey>(['invalid_handle', 'customer']), 'invalid_handle')).toBe(false);
     expect(isOnly(ALL, 'invalid_handle')).toBe(false);
     expect(isOnly(new Set(), 'invalid_handle')).toBe(false);
   });
@@ -100,11 +101,11 @@ describe('hiddenText', () => {
     expect(hiddenText(without('invalid_handle', 'private_account', 'unknown'))).toBe('Private IG, Wrong IG, Unknown hidden');
   });
   it('counts them when more than 3 are hidden and more than one shows', () => {
-    expect(hiddenText(new Set<ContactState>(['not_contacted', 'contacted', 'liked', 'replied']))).toBe('4 statuses hidden');
-    expect(hiddenText(new Set<ContactState>(['not_contacted', 'contacted']))).toBe('6 statuses hidden');
+    expect(hiddenText(new Set<StatusKey>(['not_contacted', 'contacted', 'liked', 'replied']))).toBe('4 statuses hidden');
+    expect(hiddenText(new Set<StatusKey>(['not_contacted', 'contacted']))).toBe('6 statuses hidden');
   });
   it('says which one status shows when exactly one is ticked', () => {
-    expect(hiddenText(new Set<ContactState>(['invalid_handle']))).toBe('Only Wrong IG shown');
+    expect(hiddenText(new Set<StatusKey>(['invalid_handle']))).toBe('Only Wrong IG shown');
   });
   it('says when every status is hidden', () => {
     expect(hiddenText(new Set())).toBe('All statuses hidden');
@@ -121,17 +122,17 @@ describe('shortcutView (a status shortcut beside the heading)', () => {
   });
   it('turning it off returns to the saved ticks', () => {
     const saved = without('invalid_handle');
-    expect(shortcutView('customer', new Set<ContactState>(['customer']), saved, false)).toEqual({shown: saved, stopOnly: false});
+    expect(shortcutView('customer', new Set<StatusKey>(['customer']), saved, false)).toEqual({shown: saved, stopOnly: false});
   });
   it('turning it off when the saved ticks are exactly that status returns to every status (I1: never stuck on)', () => {
-    const only = new Set<ContactState>(['customer']);
+    const only = new Set<StatusKey>(['customer']);
     const v = shortcutView('customer', only, only, false);
     expect(v).toEqual({shown: ALL, stopOnly: false});
     expect(isOnly(v.shown, 'customer')).toBe(false);
   });
   it('returns a copy, never the saved set itself', () => {
     const saved = without('invalid_handle');
-    expect(shortcutView('customer', new Set<ContactState>(['customer']), saved, false).shown).not.toBe(saved);
+    expect(shortcutView('customer', new Set<StatusKey>(['customer']), saved, false).shown).not.toBe(saved);
   });
 });
 
@@ -142,7 +143,7 @@ describe('stopView (the Stop toggle and the banner "Show them")', () => {
     expect(byStatuses(LEADS, v.shown, v.stopOnly, STATUSES)).toEqual([STOP]);
   });
   it('turning Stop on after a shortcut still shows the Stop leads', () => {
-    const v = stopView(true, new Set<ContactState>(['not_contacted']));
+    const v = stopView(true, new Set<StatusKey>(['not_contacted']));
     expect(byStatuses(LEADS, v.shown, v.stopOnly, STATUSES)).toEqual([STOP]);
   });
   it('turning Stop off returns to the saved ticks', () => {
