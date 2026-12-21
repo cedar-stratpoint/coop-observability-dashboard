@@ -42,7 +42,7 @@ const SUGGESTIONS = [
   'Wrong IG leads',
   // RET-21 / RET-22
   'Private IG leads',
-  'Leads at 3+ attempts',
+  'Leads at 3+ contacts, no reply',
   // RET-24
   'Leads who already bought',
   'PawSport holders not contacted yet',

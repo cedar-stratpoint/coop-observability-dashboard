@@ -611,7 +611,7 @@ export async function crmCustomersResult(req: CrmCustomersRequest, get: CrmGet, 
     // the per-source breakdown stays on the outreach audiences only (the plain list would get too wide)
     const breakdownCols = audience ? [col('reminders', 'Cart reminders', 'count', 'measure'), col('winback', 'Win-back emails', 'count', 'measure'), col('review_requests', 'Leave a review emails', 'count', 'measure'), col('birthday_vouchers', 'Birthday vouchers', 'count', 'measure'), col('membership_emails', 'Membership emails', 'count', 'measure')] : [];
     const tallyCols = [...contactCols, ...breakdownCols];
-    const columns = [col('name', 'Name', 'text', 'category'), col('email', 'Email', 'text', 'category'), col('phone', 'Phone', 'text', 'category'), col('tier', 'Tier', 'text', 'category'), col('orders', 'Orders', 'count', 'measure'), col('spent', 'Spent', 'PHP', 'measure'), col('spend_ytd', 'Spent this membership year', 'PHP', 'measure'), col('first_order', 'First order (PH day)', 'date', 'category'), col('last_order', 'Last order (PH day)', 'date', 'category'), col('days_since_last_order', 'Days since last order', 'count', 'measure'), ...tallyCols, ...factColumns(identity), col('pet', 'Pet', 'text', 'category'), col('pet_birthday', 'Pet birthday', 'text', 'category'), col('email_marketing', 'Email marketing', 'text', 'category'), col('joined', 'Joined (PH day)', 'date', 'category')];
+    const columns = [col('name', 'Name', 'text', 'category'), col('email', 'Email', 'text', 'category'), col('phone', 'Phone', 'text', 'category'), col('tier', 'Tier', 'text', 'category'), col('orders', 'Orders', 'count', 'measure'), col('spent', 'Spent', 'PHP', 'measure'), col('spend_ytd', 'Spent this membership year', 'PHP', 'measure'), col('first_order', 'First order (PH day)', 'date', 'category'), col('last_order', 'Last order (PH day)', 'date', 'category'), col('days_since_last_order', 'Days since last order', 'count', 'measure'), ...tallyCols, ...factColumns(identity, false), col('pet', 'Pet', 'text', 'category'), col('pet_birthday', 'Pet birthday', 'text', 'category'), col('email_marketing', 'Email marketing', 'text', 'category'), col('joined', 'Joined (PH day)', 'date', 'category')];
     const tallyRow = (c: (typeof rows)[number]): MetricRow => {
       if (!t) return {};
       const k = t.tally.get((c.email ?? '').trim().toLowerCase());
@@ -647,7 +647,7 @@ export async function crmCustomersResult(req: CrmCustomersRequest, get: CrmGet, 
         last_order: last,
         days_since_last_order: daysSince(c.lastOrderAt),
         ...tallyRow(c),
-        ...factRow(factOf(c), identity),
+        ...factRow(factOf(c), identity, false),
         pet: safeText(c.petName),
         pet_birthday: safeText(c.petBirthday),
         email_marketing: safeText(c.emailMarketingState) ?? 'unknown',
