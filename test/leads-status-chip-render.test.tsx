@@ -18,6 +18,8 @@ vi.mock('@/src/spin-leads-sync', async () => await import('../src/spin-leads-syn
 vi.mock('@/src/spin-leads-types', async () => await import('../src/spin-leads-types'));
 vi.mock('@/src/spin-voucher', async () => await import('../src/spin-voucher'));
 vi.mock('@/src/lead-status-filter', async () => await import('../src/lead-status-filter'));
+vi.mock('@/src/leads-summary', async () => await import('../src/leads-summary'));
+vi.mock('@/components/analyst/leads-summary', () => ({LeadsSummary: () => null}));
 vi.mock('../components/analyst/status-checklist', () => ({StatusChecklist: () => null}));
 vi.mock('../components/analyst/customer-profile', () => ({CopyButton: () => null}));
 vi.mock('@/components/analyst/info-tip', () => ({InfoTip: () => null}));
