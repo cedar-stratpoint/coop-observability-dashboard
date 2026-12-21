@@ -672,7 +672,12 @@ export function LeadsContacts({
   const [bulkAtLimit, setBulkAtLimit] = useState(0);
   // RET-32: the handle popover: which lead, anchored where (the ✎ or the row's ⋯). A press on the open anchor closes it.
   const [editing, setEditing] = useState<{lead: SpinLead; anchor: HTMLElement} | null>(null);
-  const editHandle = (lead: SpinLead) => (anchor: HTMLElement) => setEditing((cur) => (cur?.anchor === anchor ? null : {lead, anchor}));
+  // A save in flight owns the popover: switching rows would unmount its form and lose the result (or close the next row's popover).
+  const editBusy = useRef(false);
+  const editHandle = (lead: SpinLead) => (anchor: HTMLElement) => {
+    if (editBusy.current) return;
+    setEditing((cur) => (cur?.anchor === anchor ? null : {lead, anchor}));
+  };
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
   const [marking, startMarking] = useTransition();
@@ -1217,6 +1222,7 @@ export function LeadsContacts({
           lead={editing.lead}
           wrong={statusOf(editing.lead).state === 'invalid_handle'}
           anchor={editing.anchor}
+          busyRef={editBusy}
           onClose={() => setEditing(null)}
           onSaved={(h) => handleSavedToast({before: editing.lead, name: leadName(editing.lead), handle: h, push, refresh: () => router.refresh()})}
         />
