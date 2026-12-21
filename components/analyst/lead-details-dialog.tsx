@@ -43,6 +43,7 @@ export function LeadDetailsDialog({
   match,
   onClose,
   onLog,
+  returnTo,
 }: {
   lead: SpinLead;
   /** This lead's logged contacts, newest first; null = the log could not be read. */
@@ -53,11 +54,13 @@ export function LeadDetailsDialog({
   onClose: () => void;
   /** Closes the details and opens the Log dialog for this lead. */
   onLog: () => void;
+  /** The ⋯ button that opened this: focus goes back to it on close. */
+  returnTo?: HTMLElement | null;
 }) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
   const [saved, setSaved] = useState(false);
-  useDialogA11y(box, onClose);
+  useDialogA11y(box, onClose, returnTo);
 
   if (typeof document === 'undefined') return null;
   const handle = leadHandle(lead);
@@ -106,7 +109,7 @@ export function LeadDetailsDialog({
 
           <Field label="Fix handle">
             {old && <p className="mb-1.5 text-xs text-muted-foreground">Handle was @{old} when they signed up.</p>}
-            <HandleEditForm lead={lead} autoFocus={false} compact={false} onSaved={() => setSaved(true)} onCancel={onClose} />
+            <HandleEditForm lead={lead} autoFocus={false} inline onSaved={() => setSaved(true)} />
             {saved && <p role="status" className="mt-1 text-xs text-muted-foreground">Handle saved.</p>}
           </Field>
         </div>
