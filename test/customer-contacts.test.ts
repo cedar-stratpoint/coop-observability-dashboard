@@ -38,6 +38,7 @@ function fakeDeps(o: {actor?: string | null; missing?: boolean; owner?: string} 
       deletes.push({id, by});
       return {error: null, deleted: by === (o.owner ?? ME) ? 1 : 0};
     },
+    deleteCustomerMark: async () => ({error: o.missing ? missing : null, deleted: 0}),
   };
   return {deps, inserted, deletes};
 }
@@ -257,6 +258,7 @@ describe('S7B Instagram / Facebook / Viber channels', () => {
         return {code: '23514', message: 'new row for relation "customer_contacts" violates check constraint "customer_contacts_channel_check"'};
       },
       deleteOwn: async () => ({error: null, deleted: 0}),
+      deleteCustomerMark: async () => ({error: null, deleted: 0}),
     };
     const r = await logContactWith(deps, {email: 'mia@example.com', channel: 'instagram', note: ''});
     expect(r.ok).toBe(false);
@@ -268,6 +270,7 @@ describe('S7B Instagram / Facebook / Viber channels', () => {
       actor: async () => ME,
       insert: async () => ({code: '23514', message: 'new row for relation "customer_contacts" violates check constraint "customer_contacts_note_check"'}),
       deleteOwn: async () => ({error: null, deleted: 0}),
+      deleteCustomerMark: async () => ({error: null, deleted: 0}),
     };
     const r = await logContactWith(deps, {email: 'mia@example.com', channel: 'viber', note: 'x'});
     expect(!r.ok && r.error).toMatch(/Saving the contact failed/);

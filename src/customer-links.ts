@@ -179,6 +179,15 @@ export async function unlinkPeopleWith(deps: LinkDeps, id: unknown): Promise<Lin
 
 /** Every saved link, paged. Null when the table is not applied or the read failed: the page then says "unknown", never "—". */
 export async function loadLinkRows(makePage: MakePage): Promise<CustomerLink[] | null> {
+  const links = await readLinkRows(makePage);
+  return links === 'missing' ? null : links;
+}
+
+/**
+ * Every saved link, paged, telling a table that is not applied ('missing') apart from a failed read (null). RET-34's tag removal
+ * needs the difference: no table = no links, but a failed read must refuse, or a linked Customer mark would be left behind.
+ */
+export async function readLinkRows(makePage: MakePage): Promise<CustomerLink[] | 'missing' | null> {
   let lastError: DbError | null = null;
   try {
     const rows = await fetchAllRows('customer_links', async (from, to) => {
@@ -196,7 +205,8 @@ export async function loadLinkRows(makePage: MakePage): Promise<CustomerLink[] |
       createdBy: String(r.created_by),
     }));
   } catch (e) {
-    if (!isMissingTable(lastError)) console.warn(`customer_links read failed: ${e instanceof Error ? e.message : String(e)}`);
+    if (isMissingTable(lastError)) return 'missing';
+    console.warn(`customer_links read failed: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }

@@ -3,9 +3,9 @@
 import {revalidatePath, updateTag} from 'next/cache';
 import {setAttemptsWith} from './attempts-set';
 import {CUSTOMER_CONTACTS_TAG, getCustomerContactLog} from './customer-contacts-data';
-import {getCustomerLinks} from './customer-links-data';
-import {contactStatus, type Person} from './person-identity';
-import {deleteContactWith, logContactsWith, logContactWith, undoContactsWith, type BulkContactDeps, type BulkLogResult, type ContactChannel, type ContactKeys, type ContactLogDeps, type ContactOutcome, type ContactResult, type UndoResult} from './customer-contacts';
+import {getCustomerLinks, getCustomerLinksRead} from './customer-links-data';
+import {contactStatus, customerMarksOf, type Person} from './person-identity';
+import {deleteContactWith, removeCustomerTagWith, type RemoveTagResult, logContactsWith, logContactWith, undoContactsWith, type BulkContactDeps, type BulkLogResult, type ContactChannel, type ContactKeys, type ContactLogDeps, type ContactOutcome, type ContactResult, type UndoResult} from './customer-contacts';
 import {posClient, usingPosMock} from './pos-data';
 import {reportsViewerEmail} from './reports-session';
 import {writeError} from './supabase-errors';
@@ -25,6 +25,11 @@ function deps(): ContactLogDeps {
     // Filtered by id AND created_by in one statement: another person's row matches nothing and is left alone.
     deleteOwn: async (id, by) => {
       const r = await supabase.from('customer_contacts').delete().eq('id', id).eq('created_by', by).select('id'); // pagination-ok: a delete by primary key returns at most one row
+      return {error: writeError(r), deleted: r.data?.length ?? 0};
+    },
+    // RET-34: the only widening of delete-own. Filtered by id AND outcome = 'customer': any other row matches nothing.
+    deleteCustomerMark: async (id) => {
+      const r = await supabase.from('customer_contacts').delete().eq('id', id).eq('outcome', 'customer').select('id'); // pagination-ok: a delete by primary key returns at most one row
       return {error: writeError(r), deleted: r.data?.length ?? 0};
     },
   };
@@ -109,4 +114,26 @@ export async function setAttempts(person: Person, attempts: number): Promise<{ok
       return {error: writeError(r), id: r.data?.[0]?.id ? String(r.data[0].id) : null};
     },
   }, person, attempts));
+}
+
+/**
+ * RET-34: removes a lead's Customer tag (every Customer mark behind it, linked rows included, by whoever logged it). Any signed-in
+ * team member may; other contacts stay delete-own. Undo = logContacts([keys], {channel: 'other', outcome: 'customer', contactedAt: restoreDay(newestAt)}).
+ */
+export async function removeCustomerTag(person: Person): Promise<RemoveTagResult> {
+  if (usingPosMock()) return {ok: false, error: 'The contact log is not connected in this environment.'};
+  const supabase = posClient();
+  return done(await removeCustomerTagWith({
+    actor: reportsViewerEmail,
+    // customer_links not applied here = no links (own keys only); any other failed read refuses (customerMarksOf).
+    customerRowsOf: async (p) => {
+      const [log, links] = await Promise.all([getCustomerContactLog().catch(() => null), getCustomerLinksRead().catch(() => null)]);
+      return customerMarksOf(p, log, links);
+    },
+    // One statement; still filtered on outcome so it can never remove any other kind of contact.
+    deleteCustomerMarks: async (ids) => {
+      const r = await supabase.from('customer_contacts').delete().in('id', ids).eq('outcome', 'customer').select('id'); // pagination-ok: ids come from one lead's marks
+      return {error: writeError(r), deleted: r.data?.length ?? 0};
+    },
+  }, person));
 }
