@@ -54,7 +54,8 @@ const BTN = 'h-8 rounded-md px-3 text-xs font-medium transition-[background-colo
 
 /**
  * The handle form: the field (focused and selected on open), an inline error, and Cancel / Save. Enter saves; Esc cancels.
- * `compact` = the popover (short help); otherwise the longer note on what a fix does.
+ * `compact` = the popover (short help); otherwise the longer note on what a fix does. `inline` (Lead details) has no Cancel,
+ * and Esc is left to the dialog, which closes.
  */
 export function HandleEditForm({
   lead,
@@ -65,6 +66,8 @@ export function HandleEditForm({
   autoFocus = true,
   inline = false,
   inputRef,
+  titleId: titleIdProp,
+  busyRef,
 }: {
   lead: SpinLead;
   /** The handle is logged as wrong (Wrong IG): the help says saving clears it. */
@@ -77,9 +80,14 @@ export function HandleEditForm({
   /** Inside Lead details: no title (the section is labelled) and no Cancel (the dialog's Close does that). */
   inline?: boolean;
   inputRef?: React.RefObject<HTMLInputElement>;
+  /** The title's id, when the popover names its dialog by it. */
+  titleId?: string;
+  /** True while a save is in flight, so the popover can refuse to close and lose a failed save's error. */
+  busyRef?: React.MutableRefObject<boolean>;
 }) {
   const router = useRouter();
-  const titleId = useId();
+  const ownTitleId = useId();
+  const titleId = titleIdProp ?? ownTitleId;
   const errId = useId();
   const own = useRef<HTMLInputElement>(null);
   const input = inputRef ?? own;
@@ -99,8 +107,14 @@ export function HandleEditForm({
   function save() {
     if (pending) return;
     if (unchanged) return onCancel?.();
+    if (busyRef) busyRef.current = true;
     startTransition(async () => {
-      const res = await submitHandle(lead, value);
+      let res: FixResult;
+      try {
+        res = await submitHandle(lead, value);
+      } finally {
+        if (busyRef) busyRef.current = false;
+      }
       if (!res.ok) return setError(res.error);
       router.refresh();
       onSaved(res.handle);
@@ -192,12 +206,16 @@ const POPUP =
 
 /**
  * The handle form in a popover anchored to `anchor` (the ✎ or the row's ⋯). Open while mounted; Esc, Cancel, Save or a click outside
- * closes it. Focus goes back to the anchor unless the close came from a click elsewhere. A press on the anchor itself is left to the
- * anchor (it toggles the popover), so it does not close and reopen.
+ * closes it, except while a save is in flight (its error would be lost with the form). Focus goes back to the anchor unless the close
+ * came from a click elsewhere. A press on the anchor itself is left to the anchor (it toggles the popover), so it does not close and
+ * reopen. The popup (role=dialog) is named by the form's title.
  */
 export function HandleEditPopover({lead, wrong, anchor, onClose, onSaved}: {lead: SpinLead; wrong?: boolean; anchor: HTMLElement; onClose: () => void; onSaved: (handle: string | null) => void}) {
   const input = useRef<HTMLInputElement>(null);
+  const busy = useRef(false);
+  const titleId = useId();
   const close = (refocus: boolean) => {
+    if (busy.current) return;
     if (refocus && anchor.isConnected) anchor.focus();
     onClose();
   };
@@ -213,12 +231,14 @@ export function HandleEditPopover({lead, wrong, anchor, onClose, onSaved}: {lead
     >
       <Popover.Portal>
         <Popover.Positioner anchor={anchor} side="bottom" align="start" sideOffset={6} collisionPadding={12} className="z-50">
-          <Popover.Popup initialFocus={input} finalFocus={false} className={POPUP}>
+          <Popover.Popup initialFocus={input} finalFocus={false} aria-labelledby={titleId} className={POPUP}>
             <HandleEditForm
               lead={lead}
               wrong={wrong}
               compact
               inputRef={input}
+              titleId={titleId}
+              busyRef={busy}
               onCancel={() => close(true)}
               onSaved={(h) => {
                 close(true);
