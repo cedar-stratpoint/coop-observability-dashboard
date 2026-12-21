@@ -98,7 +98,7 @@ export function LeadDetailsDialog({
             </Field>
             <Field label="Website order since spin">
               <div className={cn(web.tone === 'good' && 'text-[var(--status-good)]')}>{web.text}</div>
-              {web.text === 'Unknown' && <div className="text-xs text-muted-foreground">Shopify could not be read through the CRM</div>}
+              {voucher?.state === null && <div className="text-xs text-muted-foreground">Shopify could not be read through the CRM</div>}
             </Field>
             <Field label="Collected at">
               <div>{stamp(lead.collectedAt)}</div>
