@@ -31,7 +31,7 @@ export function primaryReach(l: SpinLead): {kind: 'ig' | 'email'; href: string} 
   return l.email ? {kind: 'email', href: `mailto:${l.email}`} : null;
 }
 
-export const copiedText = (_kind: 'email' | 'mobile', value: string): string => `Copied ${value}`;
+export const copiedText = (value: string): string => `Copied ${value}`;
 
 /** The handle to pass to fixLeadInstagram to undo a fix: the fix that was there, or '' (clears it, back to the original). */
 export const handleUndoValue = (l: Pick<SpinLead, 'instagramFixed'>): string => (l.instagramFixed ? `@${l.instagramFixed}` : '');

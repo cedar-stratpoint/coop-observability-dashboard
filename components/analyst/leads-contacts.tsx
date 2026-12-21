@@ -363,7 +363,7 @@ type Push = (t: {kind: 'ok' | 'error'; text: string}) => void;
 function copyValue(kind: 'email' | 'mobile', value: string, push: Push): Promise<void> | void {
   const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
   try {
-    return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(kind, value)}), blocked);
+    return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(value)}), blocked);
   } catch {
     blocked();
   }
