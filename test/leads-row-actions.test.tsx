@@ -145,7 +145,7 @@ describe('RET-32 ⋯ menu', () => {
     await moreMenuItems(ig, {push}).find((i) => i.label === 'Copy mobile')?.onClick?.();
     await Promise.resolve();
     expect(writeText).toHaveBeenCalledWith('09171234567');
-    expect(push).toHaveBeenCalledWith({kind: 'ok', text: copiedText('mobile', '09171234567')});
+    expect(push).toHaveBeenCalledWith({kind: 'ok', text: copiedText('09171234567')});
   });
   it('Edit handle and Details call their handlers', () => {
     const onEditHandle = vi.fn();

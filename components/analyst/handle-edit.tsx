@@ -111,7 +111,12 @@ export function HandleEditForm({
     <button
       type="submit"
       disabled={pending || !check.ok}
-      className={cn(BTN, 'bg-primary font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50')}
+      className={cn(
+        BTN,
+        inline
+          ? 'h-9 border bg-background hover:bg-muted max-md:h-11 disabled:cursor-not-allowed disabled:opacity-50'
+          : 'bg-primary font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50',
+      )}
     >
       {pending ? 'Saving…' : 'Save'}
     </button>

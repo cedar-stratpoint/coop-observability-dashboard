@@ -5,7 +5,7 @@
 // and on which day ("When", the editable last contacted). With `bulk` the same fields log one contact for many people at once
 // (RET-19): no per-person history, one insert, all or nothing. It records, it never sends: there is no send control anywhere
 // here. A wrong entry is fixed by deleting it and logging again (bulk: Undo on the toast). Only the person who logged a contact
-// sees its Delete control; the server action checks again.
+// sees its Delete control, plus a teammate's Customer mark (RET-34: anyone may remove one); the server action checks again.
 import {useId, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/navigation';

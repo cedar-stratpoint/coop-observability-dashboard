@@ -6,7 +6,7 @@ import {countStates, leadHandle, prizeTally, type SpinLead} from './spin-leads-t
 
 export type LeadsSummary = {
   total: number;
-  toContact: number | null; // Not contacted and not Customer-tagged; null when the log is unread
+  toContact: number | null; // = the "Not contacted yet" toggle count (customer-only leads included); null when the log is unread
   contacted: number | null; // state in CONTACTED_STATES
   replied: number | null; // state === 'replied' (ever replied)
   customer: number | null; // the Customer tag
