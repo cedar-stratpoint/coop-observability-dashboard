@@ -52,6 +52,16 @@ describe('Lead details dialog', () => {
     expect(h).toContain('BGC Market');
     expect(show()).toContain('bought at booth: —');
   });
+  it('Shopify sub-line only when the CRM orders were not read (I1)', () => {
+    const SUB = 'Shopify could not be read through the CRM';
+    expect(show({voucher: {state: null, orderAt: null}})).toContain(SUB);
+    const nv = show({voucher: {state: 'not_voucher', orderAt: null}});
+    expect(nv).toContain('Not a website voucher');
+    expect(nv).not.toContain(SUB);
+    expect(nv).not.toContain('Unknown');
+    expect(show({voucher: undefined})).not.toContain(SUB);
+    expect(show({voucher: {state: 'not_used', orderAt: null}})).not.toContain(SUB);
+  });
   it('added by hand; "was @old" only when a fix exists', () => {
     expect(show({lead: {...lead, addedBy: 'a@x.com'} as SpinLead})).toContain('Added by hand');
     expect(show()).not.toContain('was @');

@@ -28,7 +28,7 @@ import {copiedText, markOptions, primaryReach, type MarkKind, type MarkOption} f
 import {leadsSummary} from '@/src/leads-summary';
 import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
 import {leadKey, type LeadMatch} from '@/src/lead-order-match';
-import {eventLabel, leadName, stamp, websiteText} from './lead-fields';
+import {eventLabel, leadName, stamp} from './lead-fields';
 import {downloadCsv} from '@/src/csv';
 import {BULK_MAX, hasLoggableKey, loggableKeys, restoreDay, type ContactOutcome} from '@/src/customer-contacts';
 import {InfoTip} from '@/components/analyst/info-tip';
@@ -1106,31 +1106,27 @@ export function LeadsContacts({
         </label>
       )}
       <ul className="flex flex-col divide-y rounded-xl border md:hidden">
-        {rows.map((l) => {
-          const w = websiteText(vouchers[leadKey(l)]);
-          return (
-            <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
-              <div className="flex items-start gap-3">
-                {canSelect && (
-                  <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
-                )}
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onEditHandle={editHandle(l)} card />
-                  <ContactLines lead={l} push={push} card />
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                    <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
-                    {attemptsFor(l, true)}
-                  </div>
+        {rows.map((l) => (
+          <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
+            <div className="flex items-start gap-3">
+              {canSelect && (
+                <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
+              )}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onEditHandle={editHandle(l)} card />
+                <ContactLines lead={l} push={push} card />
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                  <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+                  {attemptsFor(l, true)}
                 </div>
               </div>
-              <div className="text-xs text-muted-foreground">
-                {[l.prize, eventLabel(l.campaign), stamp(l.collectedAt)].filter(Boolean).join(' · ')}
-                <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
-              </div>
-              {rowActions(l, true)}
-            </li>
-          );
-        })}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {[l.prize, eventLabel(l.campaign), stamp(l.collectedAt)].filter(Boolean).join(' · ')}
+            </div>
+            {rowActions(l, true)}
+          </li>
+        ))}
         {rows.length === 0 && <li className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</li>}
       </ul>
 
