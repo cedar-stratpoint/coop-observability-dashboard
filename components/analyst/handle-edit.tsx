@@ -63,16 +63,19 @@ export function HandleEditForm({
   onCancel,
   compact = false,
   autoFocus = true,
+  inline = false,
   inputRef,
 }: {
   lead: SpinLead;
   /** The handle is logged as wrong (Wrong IG): the help says saving clears it. */
   wrong?: boolean;
   onSaved: (handle: string | null) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   compact?: boolean;
   /** Focus and select the field on open (default). Off when the form sits inside a bigger dialog that owns focus. */
   autoFocus?: boolean;
+  /** Inside Lead details: no title (the section is labelled) and no Cancel (the dialog's Close does that). */
+  inline?: boolean;
   inputRef?: React.RefObject<HTMLInputElement>;
 }) {
   const router = useRouter();
@@ -95,7 +98,7 @@ export function HandleEditForm({
 
   function save() {
     if (pending) return;
-    if (unchanged) return onCancel();
+    if (unchanged) return onCancel?.();
     startTransition(async () => {
       const res = await submitHandle(lead, value);
       if (!res.ok) return setError(res.error);
@@ -104,18 +107,32 @@ export function HandleEditForm({
     });
   }
 
+  const saveButton = (
+    <button
+      type="submit"
+      disabled={pending || !check.ok}
+      className={cn(BTN, 'bg-primary font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50')}
+    >
+      {pending ? 'Saving…' : 'Save'}
+    </button>
+  );
+
   return (
     <form
-      aria-labelledby={titleId}
+      aria-labelledby={inline ? undefined : titleId}
+      aria-label={inline ? 'Fix handle' : undefined}
       className={cn('flex flex-col gap-2', compact && 'w-[270px] max-w-[calc(100vw-24px)]')}
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
-      <h3 id={titleId} className="text-[11.5px] font-medium text-muted-foreground">
-        {handleEditTitle(lead)}
-      </h3>
+      {!inline && (
+        <h3 id={titleId} className="text-[11.5px] font-medium text-muted-foreground">
+          {handleEditTitle(lead)}
+        </h3>
+      )}
+      <div className={cn(inline && 'flex items-center gap-2')}>
       <input
         ref={input}
         data-autofocus={autoFocus ? '' : undefined}
@@ -127,7 +144,7 @@ export function HandleEditForm({
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault();
-            onCancel();
+            onCancel?.();
           }
         }}
         placeholder="@handle"
@@ -137,8 +154,10 @@ export function HandleEditForm({
         spellCheck={false}
         aria-invalid={Boolean(error) || !check.ok}
         aria-describedby={error ? errId : undefined}
-        className="h-9 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-[invalid=true]:border-destructive max-md:h-11"
+        className="h-9 w-full min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-[invalid=true]:border-destructive max-md:h-11"
       />
+      {inline && saveButton}
+      </div>
       {error ? (
         <p id={errId} role="alert" className="text-xs text-destructive">
           {error}
@@ -149,20 +168,16 @@ export function HandleEditForm({
       {wrote && <p className="text-xs text-muted-foreground">They wrote @{wrote}. Leave it empty to go back to it.</p>}
       <p className="text-xs leading-snug text-muted-foreground">
         {wrong ? 'Logged as wrong handle. Saving a new one clears the Wrong IG mark.' : 'Saving clears a Wrong IG mark.'}
-        {!compact && ' The original stays on record, and logs under either handle stay in this lead’s history.'}
+        {!compact && !inline && ' The original stays on record, and logs under either handle stay in this lead’s history.'}
       </p>
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <button type="button" onClick={onCancel} className={cn(BTN, 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
-          Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={pending || !check.ok}
-          className={cn(BTN, 'bg-primary font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50')}
-        >
-          {pending ? 'Saving…' : 'Save'}
-        </button>
-      </div>
+      {!inline && (
+        <div className="mt-1 flex items-center justify-between gap-2">
+          <button type="button" onClick={onCancel} className={cn(BTN, 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+            Cancel
+          </button>
+          {saveButton}
+        </div>
+      )}
     </form>
   );
 }

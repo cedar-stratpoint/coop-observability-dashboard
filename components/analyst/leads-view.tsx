@@ -62,6 +62,7 @@ export function LeadsView({
   const [logFor, setLogFor] = useState<SpinLead | null>(null);
   // Held by key, so the open details follow the refreshed row after a handle fix.
   const [detailsKey, setDetailsKey] = useState<string | null>(null);
+  const [detailsOpener, setDetailsOpener] = useState<HTMLElement | null>(null);
   const detailsFor = detailsKey ? (leads.find((l) => leadKey(l) === detailsKey) ?? null) : null;
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
   const historyOf = (l: SpinLead): CustomerContact[] | null => (!logRead ? null : leadKey(l) in histories ? histories[leadKey(l)] : []);
@@ -69,7 +70,10 @@ export function LeadsView({
     <div className="flex flex-col gap-6">
       <SegmentedControl ariaLabel="Leads view" options={VIEWS} value={view} onChange={setView} />
       {view === 'contacts' ? (
-        <LeadCapture leads={leads} orders={0} summary={false} matches={matches} list={<LeadsContacts leads={leads} matches={matches} data={{vouchers, statuses, passports, pawsportRead}} logRead={logRead} legacy={legacy} onLog={setLogFor} onDetails={(l) => setDetailsKey(leadKey(l))} />} />
+        <LeadCapture leads={leads} orders={0} summary={false} matches={matches} list={<LeadsContacts leads={leads} matches={matches} data={{vouchers, statuses, passports, pawsportRead}} logRead={logRead} legacy={legacy} onLog={setLogFor} onDetails={(l, opener) => {
+          setDetailsOpener(opener);
+          setDetailsKey(leadKey(l));
+        }} />} />
       ) : (
         <FollowUps leads={leads} matches={matches} statusOf={statusOf} onLog={setLogFor} />
       )}
@@ -80,6 +84,7 @@ export function LeadsView({
           viewer={viewer}
           voucher={vouchers[leadKey(detailsFor)]}
           match={matches[leadKey(detailsFor)]}
+          returnTo={detailsOpener}
           onClose={() => setDetailsKey(null)}
           onLog={() => {
             setDetailsKey(null);

@@ -6,15 +6,25 @@ import {useEffect, type RefObject} from 'react';
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
 
-export function useDialogA11y(box: RefObject<HTMLElement | null>, onClose: () => void) {
+/**
+ * `returnTo`: the control to hand focus back to on close, for dialogs opened from a menu (which has already closed and dropped focus
+ * by the time this mounts, so document.activeElement is no longer the real opener). Default: whatever had focus on open.
+ */
+export function useDialogA11y(box: RefObject<HTMLElement | null>, onClose: () => void, returnTo?: HTMLElement | null) {
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = returnTo ?? (document.activeElement as HTMLElement | null);
     const first = box.current?.querySelector<HTMLInputElement>('[data-autofocus]');
     first?.focus();
     first?.select?.();
+    // A closing menu can hand focus back to its trigger just after this mounts: take it again so focus is inside the dialog.
+    const again = setTimeout(() => {
+      if (box.current && !box.current.contains(document.activeElement)) first?.focus();
+    }, 50);
     return () => {
+      clearTimeout(again);
       if (opener?.isConnected) opener.focus();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- opener is read once, at open
   }, [box]);
 
   useEffect(() => {
@@ -32,7 +42,8 @@ export function useDialogA11y(box: RefObject<HTMLElement | null>, onClose: () =>
         a.focus();
       }
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // Capture phase on the document: Escape closes wherever focus is (even on <body>), and no inner control can swallow it.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [box, onClose]);
 }

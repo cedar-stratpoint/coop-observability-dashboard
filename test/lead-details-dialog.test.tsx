@@ -66,3 +66,14 @@ describe('Lead details dialog', () => {
     expect(h).toContain('Log a contact');
   });
 });
+
+describe('Fix handle inside the dialog', () => {
+  it('inline form: no inner title, no Cancel, input + Save + the hint', () => {
+    const h = show();
+    expect(h).not.toContain('Edit Instagram handle');
+    expect(h).not.toContain('Cancel');
+    expect(h).toContain('>Save</button>');
+    expect(h).toContain('Saving clears a Wrong IG mark.');
+    expect(h).not.toContain('The original stays on record');
+  });
+});
