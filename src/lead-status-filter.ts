@@ -83,3 +83,6 @@ export const stopView = (on: boolean, saved: ReadonlySet<ContactState>): StatusV
 /** The Customer quick filter on or off: like Stop, on shows every status (so the list matches the Customer count), off returns to the saved ticks. */
 export const customerView = (on: boolean, saved: ReadonlySet<ContactState>): StatusView =>
   on ? {shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: true} : {shown: new Set(saved), stopOnly: false, customerOnly: false};
+
+/** RET-30: the states that count as "contacted" (the Contacted bar and the summary figure). */
+export const CONTACTED_STATES: readonly ContactState[] = ['contacted', 'liked', 'replied', 'private_account', 'invalid_handle'];
