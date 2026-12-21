@@ -8,7 +8,7 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Times contacted, Stop reason and Customer tag on Event leads (Dec 21)
+## v1.54.0 (2026-12-21): Times contacted, Stop reason and Customer tag on Event leads (prod release)
 
 Syl feedback 2026-12-20 (RET-28, RET-29), on the Event leads list and Ask Coop.
 
@@ -16,8 +16,6 @@ Syl feedback 2026-12-20 (RET-28, RET-29), on the Event leads list and Ask Coop.
 - **Stop keeps its own streak (RET-28):** Stop is still 3 contacts in a row with no reply (a reply resets it), but it is no longer the number on the page. **Decision:** the Stop tag shows its reason on hover, keyboard focus and tap (for example "Replied Dec 9, then 3 contacts in a row with no reply (Dec 11, Dec 13, Dec 15)."). **Decision:** a hand-set count seeds the streak only when no reply was ever logged; after a logged reply it is the shown total only, so it cannot fire Stop falsely. The filter reads "3+ contacts, no reply".
 - **Customer is a tag (RET-29):** Customer is no longer a status. **Decision:** it shows as "Customer · Dec 14" under the name (its own line, sage fill), and a Customer mark is not a contact: it adds nothing to Times contacted, and a lead with only that mark stays Not contacted ("—"). Status precedence is now replied > liked > Private IG > Wrong IG > contacted. Wrong IG / Private IG marks stay hidden for a Customer-tagged lead.
 - **Ask Coop:** list rows carry `times_contacted` (leads and people lists; `list_crm_customers` keeps its own emails-plus-manual `times_contacted`) and `is_customer`; `attempts` is relabelled "No-reply streak (Stop)" and `min_attempts` still filters on the streak; `contact_status = customer` keeps working (it maps to the tag); `team_last_contacted` skips the Customer mark's time. Rule text, topic `contacts.md` and the "Leads at 3+ contacts, no reply" chip reworded. Data catalog updated. No SQL change.
-
-## Unreleased — Customer result, editable attempts, status checkboxes, range select, lead total (Dec 18)
 
 ## v1.53.1 (2026-12-18): Ask Coop reads Lazada live; Shopee week from loaded days; staging deploy lock (prod release)
 
