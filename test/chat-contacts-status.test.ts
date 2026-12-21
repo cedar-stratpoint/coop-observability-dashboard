@@ -113,6 +113,11 @@ describe('list_crm_customers: status, PawSport and the identity rule (D3)', () =
     expect(r.rows.find((x) => x.email === 'ana@example.com')).toMatchObject({pawsport: 'yes', contact_status: 'contacted'});
     expect(r.meta.checks.map((c) => c.text).join(' ')).toMatch(/Shopify has 1 PawSport holders in all/);
   });
+  it('its status note explains the list\'s own times_contacted (emails + manual), not the team-log total', async () => {
+    const text = (await run({}, false)).meta.checks.map((c) => c.text).join(' ');
+    expect(text).toMatch(/times_contacted in this list = emails sent \+ manual contacts/);
+    expect(text).not.toMatch(/never resets on a reply/);
+  });
   it('an allowlisted viewer also gets the passport details', async () => {
     const r = await run({}, true);
     expect(r.rows.find((x) => x.email === 'ana@example.com')?.pawsport_detail).toMatch(/ZMY26-AAAA-0001 · Mimi \(cat\)/);
@@ -367,6 +372,13 @@ describe('RET-28 / RET-29: times_contacted and is_customer in Ask Coop', () => {
     const f = personFacts({...FACTS, links: null, log: {rows, legacy: false}})(keys('only@example.com'));
     expect(f).toMatchObject({customer: true, state: 'not_contacted'});
     expect(factRow(f, false)).toMatchObject({contact_status: 'customer', is_customer: 'yes'});
+  });
+  it('the CRM list note describes its own times_contacted (emails + manual), not the team-log total', () => {
+    const crm = factNotes(null, false).join(' ');
+    expect(crm).toMatch(/times_contacted in this list = emails sent \+ manual contacts/);
+    expect(crm).not.toMatch(/never resets/);
+    expect(crm).toMatch(/customer \(Customer: already bought/);
+    expect(crm).toMatch(/attempts = the no-reply streak/);
   });
   it('the rule says times_contacted never resets, Customer is a tag, and lastAt skips the mark', () => {
     const rule = factNotes(null).join(' ');

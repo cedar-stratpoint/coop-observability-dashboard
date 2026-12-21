@@ -598,7 +598,7 @@ export async function crmCustomersResult(req: CrmCustomersRequest, get: CrmGet, 
   if (!membership) notes.push({code: 'partial_coverage', status: 'warn', text: `The membership settings could not be read, so the default programme start (${MEMBERSHIP_FALLBACK.programStart}) was used.`});
   const contactRules = [...cohortRules, ...(scope.group?.cohorts.map((c) => c.rule) ?? [])].some(ruleUsesContact);
   const bdayRules = [...cohortRules, ...(scope.group?.cohorts.map((c) => c.rule) ?? [])].some(ruleUsesBday);
-  if (facts || factsOn) notes.push(...factNotes(facts).map((text) => info(text)));
+  if (facts || factsOn) notes.push(...factNotes(facts, false).map((text) => info(text)));
   if (bdayRules && (t === null || t.vouchers === null)) notes.push({code: 'partial_coverage', status: 'warn', text: 'The birthday voucher ledger could not be read, so every condition on the birthday voucher matches nobody here (unknown, never "not used"). Say so: the list or counts are missing those customers.'});
   if (contactRules && !contactKnown) notes.push({code: 'partial_coverage', status: 'warn', text: 'A contact source could not be read, so every condition on last contacted or times contacted matches nobody here (unknown, never "never"). Say so: the list or counts are missing those customers.'});
 
