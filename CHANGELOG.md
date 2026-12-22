@@ -8,9 +8,9 @@ sign-off); Conventional Commits; commits carry `Co-Authored-By: Claude` +
 a `Claude-Session` trailer. Reads the shared Coop Supabase (Staging on the
 `*-staging` deploy; PROD is the co-worker's project).
 
-## Unreleased — Event leads redesign: summary bars, two-line rows, Mark menu, Lead details, remove a wrong Customer tag (Dec 21)
+## v1.55.0 (2026-12-22): Event leads redesign: summary bars, two-line rows, Mark menu, Lead details, remove a wrong Customer tag (prod release)
 
-Syl feedback (RET-30 to RET-34), on the Event leads page (`/customers/leads`). No SQL. Version bump at release (next minor after v1.54.0).
+Syl feedback (RET-30 to RET-34), on the Event leads page (`/customers/leads`). No SQL.
 
 - **Summary band (RET-30):** a band at the top of the list. The headline "N of M still to contact" is a figure, not a button. Under it, the **Outreach** bars (Collected, Contacted, Replied, Customer) each filter the table on click and show pressed while their view is on; the **Can reach by** bars (Instagram, Email, Mobile) are read-only. **Decision:** "Leads per order" is dropped, because on this page it was always "—" (orders = 0). **Decision:** Replied = ever replied (not only the latest status). **Decision:** still to contact = the "Not contacted yet" toggle count exactly, Customer-only leads included, so the two numbers always match. Contacted / Replied / Customer change the Status view only; Collected clears every filter. **Why:** the quick toggles are locked, so the summary follows them; Unknown leads are not counted, so the number can be smaller than total minus contacted.
 - **Two-line rows (RET-31):** the wide desktop table (one long line per lead, a column per field) becomes seven fixed columns with a two-line Lead cell (name with its chips, then the @handle or "No handle" with ✎) and a two-line Contact cell (email, then mobile; each copies on click, "—" when missing). Every row is one height. The phone keeps its card, now with the same Lead and Contact lines as 44px tap targets; it shows only the contact lines it has, or one muted "No email or mobile" line. **Decision:** the name and the @handle still open Instagram. **Decision:** Pet, Website order since spin and Bought at booth leave the row (and the card's "Website:" line goes too); they live in Lead details. **Why:** more leads per screen and one x per control column.
