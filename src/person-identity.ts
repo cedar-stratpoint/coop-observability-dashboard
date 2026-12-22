@@ -112,6 +112,20 @@ export const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <=
 const UNKNOWN: ContactStatus = {state: 'unknown', lastAt: null, lastChannel: null, contacts: null, attempts: null, stop: false, lastReplyAt: null, customer: false, customerAt: null, streakAt: [], streakSetAt: null};
 
 /**
+ * RET-34: the Customer marks behind a lead's Customer tag, for removal. Null (refuse) when the log or the links could not be
+ * read. 'missing' links = customer_links is not applied in this environment, so there are no links: the lead's own keys only.
+ */
+export function customerMarksOf(
+  p: Person,
+  log: {rows: CustomerContact[]; legacy: boolean; sets: readonly AttemptSet[]} | null,
+  links: readonly CustomerLink[] | 'missing' | null,
+): CustomerContact[] | null {
+  if (!log || links === null) return null;
+  const rows = contactsOf(p, log.rows, links === 'missing' ? [] : links, {legacy: log.legacy, sets: log.sets});
+  return rows ? rows.filter((r) => r.outcome === 'customer') : null;
+}
+
+/**
  * Contacted = a contact the team logged (D1; automated CRM emails never count here). Replied = any of them has replied (D2).
  * Unknown is never "never": an unreadable log, or a person with no email, Instagram or mobile, is 'unknown', not 'not_contacted'.
  */

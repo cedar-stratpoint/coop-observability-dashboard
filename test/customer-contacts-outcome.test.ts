@@ -15,7 +15,7 @@ const MISSING_COLUMN = {code: '42703', message: 'column customer_contacts.outcom
 const base = {instagram: 'karla.sy', channel: 'instagram', note: ''};
 
 function deps(insert: (r: NewContactRow) => Promise<{code?: string; message: string} | null>): ContactLogDeps {
-  return {actor: async () => ME, insert, deleteOwn: async () => ({error: null, deleted: 0})};
+  return {actor: async () => ME, insert, deleteOwn: async () => ({error: null, deleted: 0}), deleteCustomerMark: async () => ({error: null, deleted: 0})};
 }
 
 describe('readContactInput: the outcome', () => {

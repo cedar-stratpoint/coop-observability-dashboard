@@ -5,14 +5,14 @@
 // instagram.com, email is a mailto link, mobile is copied. A lead with none of the three has a plain chip and reads "Unknown", never "Not contacted".
 import {useEffect, useMemo, useRef, useState, useTransition} from 'react';
 import {useRouter} from 'next/navigation';
-import {AtSign, ChevronDown, CircleDashed, CircleHelp, Check, Download, Lock, Mail, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
+import {Menu} from '@base-ui/react/menu';
+import {ArrowUpRight, ChevronDown, CircleDashed, CircleHelp, Check, Copy, Download, FileText, Lock, OctagonX, Pencil, Plus, ShoppingBag, TriangleAlert} from 'lucide-react';
 import {cn} from '@/lib/utils';
 import {ATTEMPT_LIMIT, type ContactState, type ContactStatus} from '@/src/person-identity';
 import {
   countCell,
   contactStatusLabel,
   countStates,
-  igMarkShown,
   igMarkTarget,
   inDayRange,
   leadHandle,
@@ -23,13 +23,16 @@ import {
   prizeTally,
   type SpinLead,
 } from '@/src/spin-leads-types';
-import {STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type StatusView} from '@/src/lead-status-filter';
-import {leadKey, type LeadMatch} from '@/src/lead-order-match';
-import {fmtPhDate} from '@/src/crm-compute';
+import {LeadsSummary} from '@/components/analyst/leads-summary';
+import {copiedText, markOptions, primaryReach, type MarkKind, type MarkOption} from '@/src/lead-marks';
+import {leadsSummary} from '@/src/leads-summary';
+import {STATUS_CHOICES, STATUS_HIDDEN_KEY, bandView, litBand, byStatuses, hiddenText, isOnly, readHidden, shortcutView, customerView, shownFrom, stopView, writeHidden, type Band, type StatusView} from '@/src/lead-status-filter';
+import {leadKey} from '@/src/lead-order-match';
+import {eventLabel, leadName, stamp} from './lead-fields';
 import {downloadCsv} from '@/src/csv';
-import {BULK_MAX, hasLoggableKey, loggableKeys, type ContactOutcome} from '@/src/customer-contacts';
+import {BULK_MAX, hasLoggableKey, loggableKeys, restoreDay, type ContactOutcome} from '@/src/customer-contacts';
 import {InfoTip} from '@/components/analyst/info-tip';
-import {logContacts, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
+import {logContacts, removeCustomerTag, setAttempts, undoAttempts} from '@/src/customer-contacts-actions';
 import {ATTEMPTS_SET_MAX, canSetAttempts, readAttemptsText} from '@/src/attempts-set';
 import {instagramUrl} from '@/src/instagram';
 import {isVoucherPrize} from '@/src/spin-leads-sync';
@@ -43,12 +46,12 @@ import {BulkLogBar, BULK_BAR_BTN} from './bulk-log-bar';
 import {clickIntent, rowSelectHandlers} from '../../src/range-select';
 import {bulkLoggedToast, useBulkSelection} from './use-bulk-selection';
 import {ContactLogDialog} from './contact-log-dialog';
-import {FixHandleDialog} from './fix-handle-dialog';
+import {HandleEditPopover, handleSavedToast} from './handle-edit';
+import {MENU_POPUP, RowMenu, RowMenuItems, type RowMenuItem} from './table-parts';
 import {AddLeadDialog} from './add-lead-dialog';
 import {addedByHand} from '@/src/spin-leads-add';
 import {useToasts, ToastStack} from './toast-stack';
 import {PagerBar, usePageSize} from './pager-bar';
-import {BoughtCell, BoughtHelp} from './lead-capture';
 import {PawsportCardButton} from './pawsport-dialog';
 import {countPawsportStates, matchesPawsportFilter, pawsportLine, pawsportMatchable, pawsportState, type PawsportBadge, type PawsportFilter, type PawsportRead} from '@/src/pawsport';
 
@@ -67,7 +70,7 @@ export type LeadsContactsData = {
 function HandChip({lead}: {lead: SpinLead}) {
   if (!addedByHand(lead)) return null;
   return (
-    <span className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 align-middle text-[10.5px] font-medium leading-5 text-muted-foreground" title={`Added by hand by ${lead.addedBy}`}>
+    <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 align-middle text-[10.5px] font-medium leading-5 text-muted-foreground" title={`Added by hand by ${lead.addedBy}`}>
       Added by hand
     </span>
   );
@@ -81,7 +84,7 @@ function PawsportChip({badge}: {badge: PawsportBadge | undefined}) {
       badge={badge}
       title={pawsportLine(badge)}
       label={`View PawSport ${badge.number ?? '(no number)'}`}
-      className="ml-1.5 inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-accent px-1.5 align-middle text-[10.5px] font-medium leading-5 text-accent-foreground transition-colors duration-150 hover:bg-[var(--sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="inline-flex shrink-0 items-center rounded-md border border-primary/25 bg-accent px-1.5 align-middle text-[10.5px] font-medium leading-5 text-accent-foreground transition-colors duration-150 hover:bg-[var(--sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       PawSport
     </PawsportCardButton>
@@ -166,16 +169,28 @@ function StopPill({status}: {status: ContactStatus}) {
   );
 }
 
-/** RET-29: "Customer · Dec 14" on its own line under the name (filled sage, no border), so the name is never cut short by it. Null unless tagged. */
-function CustomerTag({status}: {status: ContactStatus}) {
+/**
+ * RET-29: "Customer · Dec 14" (filled sage, no border); null unless tagged. RET-31: `compact` (the table's name line) is just "Customer",
+ * the date in its tooltip, so the name keeps its room (owner: the name has priority).
+ */
+function CustomerTag({status, compact = false}: {status: ContactStatus; compact?: boolean}) {
   if (!status.customer) return null;
-  const day = status.customerAt && Number.isFinite(Date.parse(status.customerAt)) ? ` · ${phDayShort(status.customerAt)}` : '';
-  return (
-    <span className="mt-0.5 inline-flex h-5 w-fit items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground">
+  const when = status.customerAt && Number.isFinite(Date.parse(status.customerAt)) ? phDayShort(status.customerAt) : null;
+  const cls = 'inline-flex h-5 flex-none items-center gap-1 whitespace-nowrap rounded-full bg-[var(--sage)] px-2 text-[11px] font-medium text-accent-foreground';
+  const tag = (
+    <>
       <ShoppingBag className="size-3" aria-hidden />
-      Customer{day}
-    </span>
+      Customer{when && !compact ? ` · ${when}` : ''}
+    </>
   );
+  if (compact && when) {
+    return (
+      <InfoTip text={`Customer since ${when}`} label={`Customer since ${when}`} className="flex-none" triggerClassName={cn(cls, 'cursor-help')}>
+        {tag}
+      </InfoTip>
+    );
+  }
+  return <span className={cls}>{tag}</span>;
 }
 
 /**
@@ -229,7 +244,10 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
   }
   return (
     <span
-      className={cn('inline-flex items-center gap-1', compact && 'justify-end')}
+      // Table: an overlay above the row (the column is narrower than the field + Save + Cancel), so nothing is pushed or overlapped
+      // as text. Phone card: inline.
+      className={cn('inline-flex items-center gap-1', compact ? 'justify-end' : 'absolute left-0 top-1/2 z-20 -translate-y-1/2 rounded-lg border bg-popover p-1 shadow-md')}
+      data-attempts-editor
       onBlur={(e) => {
         if (!saving && !e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false);
       }}
@@ -279,141 +297,295 @@ function AttemptsEditor({status, name, compact = false, onSave}: {status: Contac
   );
 }
 
-const iconLink =
-  'inline-flex size-7 items-center justify-center rounded-md border text-muted-foreground transition-[color,border-color,transform] duration-150 hover:border-primary hover:text-foreground active:scale-[0.97]';
+/** A muted "—" for a missing value: text, not a button, so there is nothing to click. */
+const NoValue = () => <span className="text-muted-foreground">—</span>;
 
-/** The handle the lead originally gave when the team corrected it (shown as "was @old"); null when not fixed. */
-const wasOf = (l: SpinLead): string | null => (l.instagramFixed && l.instagram && l.instagramFixed !== l.instagram ? l.instagram : null);
+// RET-31: Lead and Contact are ALWAYS two lines of 22px, so every row is one height and each element sits at the same place on every row.
+const TWO_LINES = 'grid min-w-0 grid-rows-[22px_22px] items-center';
+const LINE = 'flex h-[22px] min-w-0 items-center';
+// The phone card (`card`): the same lines, but every link and button is a 44px tap target.
+const CARD_LINES = 'grid min-w-0 items-center';
+const CARD_LINE = 'flex min-h-11 min-w-0 items-center';
+/** A truncating link or copy button 44px tall on the phone card (the line box, so the ellipsis still works). */
+const CARD_HIT = 'block leading-[44px]';
 
-/** The Instagram cell: the handle in use (a link); struck through when logged as wrong; a fixed lead shows "was @old". */
-function HandleCell({lead, wrong, onFix}: {lead: SpinLead; wrong: boolean; onFix: () => void}) {
+/**
+ * RET-31 Lead cell. Line 1: the name (opens Instagram when there is a handle; "—" when none) and its chips, which never shrink.
+ * Line 2 (12px, muted): the @handle link, struck through when logged as wrong, or "No handle"; the pencil fixes or adds it.
+ */
+function LeadLines({lead, status, badge, onEditHandle, card = false}: {lead: SpinLead; status: ContactStatus; badge: PawsportBadge | undefined; onEditHandle: (anchor: HTMLElement) => void; card?: boolean}) {
   const handle = leadHandle(lead);
   const ig = instagramUrl(handle);
-  if (!handle || !ig) return <span className="text-muted-foreground">—</span>;
-  const was = wasOf(lead);
+  const wrong = status.state === 'invalid_handle';
   return (
-    <span className="flex min-w-0 flex-col">
-      <span className="flex min-w-0 items-center gap-1">
-        <a
-          href={ig}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={wrong ? 'Logged as wrong handle' : undefined}
-          className={cn('truncate underline-offset-2 hover:underline', wrong ? 'text-muted-foreground line-through' : 'text-primary')}
-        >
-          @{handle}
-        </a>
-        <FixPencil lead={lead} onFix={onFix} />
+    <div className={card ? CARD_LINES : TWO_LINES}>
+      <span className={cn(card ? CARD_LINE : LINE, 'gap-2')}>
+        {lead.name ? (
+          ig ? (
+            <a href={ig} target="_blank" rel="noopener noreferrer" className={cn('min-w-0 truncate text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none', card && CARD_HIT)}>
+              {lead.name}
+            </a>
+          ) : (
+            <span className="min-w-0 truncate text-sm font-medium">{lead.name}</span>
+          )
+        ) : (
+          <NoValue />
+        )}
+        <HandChip lead={lead} />
+        <PawsportChip badge={badge} />
+        {/* The table's name line shows just "Customer" (the name has priority); the phone card has room for the date. */}
+        <CustomerTag status={status} compact={!card} />
       </span>
-      {was && <span className="truncate text-[11px] text-muted-foreground">was @{was}</span>}
-      {wrong && lead.leadId && (
-        <button type="button" onClick={onFix} className="mt-0.5 w-fit text-[11px] font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-          Fix handle
-        </button>
-      )}
-    </span>
+      <span className={cn(card ? CARD_LINE : LINE, 'gap-0.5 text-xs text-muted-foreground')}>
+        {handle && ig ? (
+          <a
+            href={ig}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={wrong ? 'Logged as wrong handle' : undefined}
+            className={cn('min-w-0 truncate underline-offset-2 transition-colors duration-150 hover:text-primary hover:underline', wrong && 'line-through', card && CARD_HIT)}
+          >
+            @{handle}
+          </a>
+        ) : (
+          <span>No handle</span>
+        )}
+        <FixPencil lead={lead} onEdit={onEditHandle} card={card} />
+      </span>
+    </div>
   );
 }
 
-/** The pencil beside a handle: opens Fix handle. Needs the lead's id (absent on a row read before the id was loaded). */
-function FixPencil({lead, onFix}: {lead: SpinLead; onFix: () => void}) {
+type Push = (t: {kind: 'ok' | 'error'; text: string}) => void;
+
+/** Copies a contact value and toasts "Copied …" (or why it could not). Shared by the Contact cell and the row's ⋯ menu. */
+function copyValue(value: string, push: Push): Promise<void> | void {
+  const blocked = () => push({kind: 'error', text: 'Copy blocked; select the text instead'});
+  try {
+    return navigator.clipboard.writeText(value).then(() => push({kind: 'ok', text: copiedText(value)}), blocked);
+  } catch {
+    blocked();
+  }
+}
+
+/** RET-31: a contact value that copies itself on click (Copied … toast); the full value is in the tooltip when it is cut short. Missing = "—". */
+export function CopyValue({kind, value, push, card = false}: {kind: 'email' | 'mobile'; value: string | null; push: Push; card?: boolean}) {
+  if (!value) return <NoValue />;
+  const copy = () => copyValue(value, push);
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      title={value}
+      aria-label={`Copy ${kind} ${value}`}
+      className={cn(
+        '-mx-1 block min-w-0 max-w-[calc(100%+0.5rem)] cursor-copy truncate rounded-[5px] px-1 text-left transition-[background-color,transform] duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none',
+        kind === 'mobile' && 'tabular-nums',
+        card && CARD_HIT,
+      )}
+    >
+      {value}
+    </button>
+  );
+}
+
+/**
+ * RET-31 Contact cell: line 1 the email, line 2 the mobile (12px, muted), each copied on click. The table keeps both lines ("—"
+ * when missing) so every row is one height; the phone card shows only the lines that have a value, and one muted "No email or
+ * mobile" line when neither does, so a dash never takes a 44px tap line.
+ */
+function ContactLines({lead, push, card = false}: {lead: SpinLead; push: Push; card?: boolean}) {
+  if (card) {
+    if (!lead.email && !lead.mobile) return <span className={cn(LINE, 'text-xs text-muted-foreground')}>No email or mobile</span>;
+    return (
+      <div className={CARD_LINES}>
+        {lead.email && (
+          <span className={CARD_LINE}>
+            <CopyValue kind="email" value={lead.email} push={push} card />
+          </span>
+        )}
+        {lead.mobile && (
+          <span className={cn(CARD_LINE, 'text-xs text-muted-foreground')}>
+            <CopyValue kind="mobile" value={lead.mobile} push={push} card />
+          </span>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className={TWO_LINES}>
+      <span className={LINE}>
+        <CopyValue kind="email" value={lead.email} push={push} />
+      </span>
+      <span className={cn(LINE, 'text-xs text-muted-foreground')}>
+        <CopyValue kind="mobile" value={lead.mobile} push={push} />
+      </span>
+    </div>
+  );
+}
+
+/** The pencil beside a handle (or "No handle"): opens the handle popover on it. Needs the lead's id (absent on a row read before the id was loaded). */
+function FixPencil({lead, onEdit, card = false}: {lead: SpinLead; onEdit: (anchor: HTMLElement) => void; card?: boolean}) {
   if (!lead.leadId) return null;
   return (
     <button
       type="button"
-      onClick={onFix}
-      aria-label={`Fix Instagram handle for ${leadName(lead)}`}
-      title="Fix handle"
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]"
+      onClick={(e) => onEdit(e.currentTarget)}
+      aria-haspopup="dialog"
+      aria-label={`${leadHandle(lead) ? 'Edit' : 'Add'} Instagram handle for ${leadName(lead)}`}
+      title={leadHandle(lead) ? 'Edit handle' : 'Add handle'}
+      className={cn('inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,transform] duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97]', card ? 'size-11' : 'size-6')}
     >
       <Pencil className="size-3" aria-hidden />
     </button>
   );
 }
 
-/** Wrong IG · Private · Customer · IG ↗ · Email · Copy mobile. Opening and copying only: nothing is sent from Coop. */
-export function LeadActions({lead, onWrong, onPrivate, onCustomer, wrongBusy = false}: {lead: SpinLead; onWrong?: () => void; onPrivate?: () => void; onCustomer?: () => void; wrongBusy?: boolean}) {
-  const handle = leadHandle(lead);
-  const ig = instagramUrl(handle);
+// RET-32: the row's mark options in the Mark menu, each with its outcome's icon and ink (Remove customer tag keeps the Customer look).
+const MARK_UI: Record<MarkKind, {icon: typeof Check; ink: string}> = {
+  invalid_handle: {icon: TriangleAlert, ink: OUTCOME_UI.invalid_handle.text},
+  private_account: {icon: Lock, ink: OUTCOME_UI.private_account.text},
+  customer: {icon: ShoppingBag, ink: OUTCOME_UI.customer.text},
+  remove_customer: {icon: ShoppingBag, ink: OUTCOME_UI.customer.text},
+};
+
+/** The Mark menu's items from markOptions: an off mark is disabled with its reason; Remove customer tag calls onRemoveCustomer. */
+export function markMenuItems(
+  options: MarkOption[],
+  {onMark, onRemoveCustomer}: {onMark: (kind: Exclude<MarkKind, 'remove_customer'>) => void; onRemoveCustomer: () => void},
+): RowMenuItem[] {
+  return options.map((o) => ({
+    label: o.label,
+    icon: MARK_UI[o.kind].icon,
+    iconClassName: MARK_UI[o.kind].ink,
+    disabled: o.reason !== null,
+    hint: o.reason ?? undefined,
+    onClick: () => (o.kind === 'remove_customer' ? onRemoveCustomer() : onMark(o.kind)),
+  }));
+}
+
+/** The ⋯ menu's items: Copy email / mobile (off when missing), Edit or Add handle (when it can be edited), Details (when there is a view). */
+export function moreMenuItems(lead: SpinLead, {push, onEditHandle, onDetails}: {push: Push; onEditHandle?: () => void; onDetails?: () => void}): RowMenuItem[] {
+  const {email, mobile} = lead;
+  const items: RowMenuItem[] = [
+    {label: 'Copy email', icon: Copy, disabled: !email, onClick: () => (email ? copyValue(email, push) : undefined)},
+    {label: 'Copy mobile', icon: Copy, disabled: !mobile, onClick: () => (mobile ? copyValue(mobile, push) : undefined)},
+  ];
+  if (onEditHandle) items.push({label: leadHandle(lead) ? 'Edit handle' : 'Add Instagram handle', icon: Pencil, onClick: onEditHandle});
+  if (onDetails) items.push({label: 'Details', icon: FileText, onClick: onDetails});
+  return items;
+}
+
+// The table's Actions column is 200px: Open IG 80 + Mark 70 + ⋯ 28 with 4px gaps fit on one line, the same x on every row.
+// Phone card: each is a 44px tap target.
+const REACH =
+  'inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border bg-card text-xs font-semibold transition-[background-color,border-color,transform] duration-150 hover:border-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none';
+const MARK_TRIGGER =
+  'inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border bg-card text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 data-[popup-open]:bg-muted motion-reduce:transition-none';
+
+/** Open IG / Email (or an empty slot) · Mark ▾ · ⋯. Opening and copying only: nothing is sent from Coop. */
+export function LeadRowActions({
+  lead,
+  status,
+  marks,
+  push,
+  onMark,
+  onRemoveCustomer,
+  onEditHandle,
+  onDetails,
+  busy = false,
+  card = false,
+}: {
+  lead: SpinLead;
+  status: ContactStatus;
+  /** markOptions for this row. */
+  marks: MarkOption[];
+  push: Push;
+  onMark: (kind: Exclude<MarkKind, 'remove_customer'>) => void;
+  onRemoveCustomer: () => void;
+  /** Opens the handle popover on the given anchor; absent = the handle cannot be edited here (no lead id). */
+  onEditHandle?: (anchor: HTMLElement) => void;
+  /** Opens the lead's details, given the ⋯ button so focus can return to it; absent = no Details item. */
+  onDetails?: (opener: HTMLElement | null) => void;
+  busy?: boolean;
+  card?: boolean;
+}) {
   const who = leadName(lead);
+  const reach = primaryReach(lead);
+  const wrong = status.state === 'invalid_handle';
+  const more = useRef<HTMLButtonElement>(null);
+  // Edit handle hands focus to the popover, so the ⋯ menu must not pull it back to its trigger as it closes.
+  const handOff = useRef(false);
+  const size = card ? 'h-11 px-3.5' : 'h-7 w-full px-2';
+  const items = moreMenuItems(lead, {
+    push,
+    onEditHandle: onEditHandle
+      ? () => {
+          handOff.current = true;
+          if (more.current) onEditHandle(more.current);
+        }
+      : undefined,
+    onDetails: onDetails
+      ? () => {
+          handOff.current = true; // the details dialog returns focus to ⋯ itself on close
+          onDetails(more.current);
+        }
+      : undefined,
+  });
   return (
-    <span className="inline-flex items-center gap-1">
-      {onWrong && (
-        <button
-          type="button"
-          onClick={onWrong}
-          disabled={wrongBusy}
-          aria-label={`Mark @${handle} as wrong IG`}
-          title="Mark this handle as wrong / can't find IG"
-          className={cn(
-            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
-            OUTCOME_UI.invalid_handle.chip,
-          )}
+    <span className={card ? 'flex flex-wrap items-center gap-2' : 'grid grid-cols-[80px_70px_28px] items-center gap-1'}>
+      {reach?.kind === 'ig' ? (
+        <a
+          href={reach.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open @${leadHandle(lead)} on Instagram`}
+          title={wrong ? 'Logged as wrong handle' : 'Open on Instagram'}
+          className={cn(REACH, size, !card && 'w-[80px]', wrong && 'text-muted-foreground')}
         >
-          <TriangleAlert className="size-3" aria-hidden />
-          Wrong IG
-        </button>
-      )}
-      {onPrivate && (
-        <button
-          type="button"
-          onClick={onPrivate}
-          disabled={wrongBusy}
-          aria-label={`Mark @${handle} as private IG`}
-          className={cn(
-            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
-            OUTCOME_UI.private_account.chip,
-          )}
-        >
-          <Lock className="size-3" aria-hidden />
-          Private
-        </button>
-      )}
-      {onCustomer && (
-        <button
-          type="button"
-          onClick={onCustomer}
-          disabled={wrongBusy}
-          aria-label={`Mark ${who} as customer (already bought)`}
-          className={cn(
-            'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-[background-color,transform] duration-150 hover:brightness-95 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 motion-reduce:transition-none',
-            OUTCOME_UI.customer.chip,
-          )}
-        >
-          <ShoppingBag className="size-3" aria-hidden />
-          Customer
-        </button>
-      )}
-      {ig && (
-        <a href={ig} target="_blank" rel="noopener noreferrer" className={iconLink} aria-label={`Open @${handle} on Instagram`} title="Open on Instagram">
-          <AtSign className="size-3.5" aria-hidden />
+          Open IG
+          <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden />
         </a>
-      )}
-      {lead.email && (
-        <a href={`mailto:${lead.email}`} className={iconLink} aria-label={`Email ${lead.email}`} title="Write an email (opens your mail app)">
-          <Mail className="size-3.5" aria-hidden />
+      ) : reach?.kind === 'email' ? (
+        <a href={reach.href} aria-label={`Email ${lead.email}`} title="Write an email (opens your mail app)" className={cn(REACH, size, !card && 'w-[80px]')}>
+          Email
+          <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden />
         </a>
+      ) : card ? null : (
+        <span data-reach-slot aria-disabled="true" title="No Instagram or email to open" className="h-7 w-[80px] rounded-md border border-dashed border-border">
+          <span className="sr-only">No Instagram or email to open</span>
+        </span>
       )}
-      {lead.mobile && <CopyButton text={lead.mobile} className="h-7 px-2 text-[11px]">Mobile</CopyButton>}
+      <Menu.Root>
+        <Menu.Trigger disabled={busy} aria-label={`Mark ${who}`} className={cn(MARK_TRIGGER, size)}>
+          Mark
+          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
+            <Menu.Popup className={cn(MENU_POPUP, 'min-w-56')}>
+              <RowMenuItems items={markMenuItems(marks, {onMark, onRemoveCustomer})} />
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+      <RowMenu
+        name={who}
+        items={items}
+        triggerRef={more}
+        className={card ? 'size-11' : undefined}
+        finalFocus={() => {
+          const keep = !handOff.current;
+          handOff.current = false;
+          return keep;
+        }}
+      />
     </span>
   );
 }
 
-const leadName = (l: SpinLead): string => l.name ?? (leadHandle(l) ? `@${leadHandle(l)}` : (l.email ?? l.mobile ?? 'this lead'));
-
 /** "2026-09-18" → "Sep 18" for the date filter. */
 const dayShort = (key: string): string => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'});
-
-/** "Sep 20, 9:32 PM" (Manila). */
-const stamp = (iso: string): string =>
-  new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila'});
-
-function websiteText(v: SpinVoucherInfo | undefined): {text: string; tone: 'good' | 'muted'} {
-  if (v?.state === 'ordered') return {text: `Ordered ${fmtPhDate(v.orderAt)}`, tone: 'good'};
-  if (v?.state === 'not_used') return {text: 'No order', tone: 'muted'};
-  if (v?.state === 'no_email') return {text: 'No email to check', tone: 'muted'};
-  return {text: 'Unknown', tone: 'muted'};
-}
 
 // RET-26 (P4): Stop is a flag across statuses, not a status, so it is its own shortcut and not a Status checkbox.
 const STOP_LABEL = `${ATTEMPT_LIMIT}+ contacts, no reply`;
@@ -444,20 +616,21 @@ function StatusToggle({on, onToggle, icon: Icon, label, count, crit = false}: {o
 
 export function LeadsContacts({
   leads,
-  matches,
   data,
   logRead,
   legacy = false,
   onLog,
+  onDetails,
 }: {
   leads: SpinLead[];
-  matches?: Record<string, LeadMatch>;
   data: LeadsContactsData;
   /** False = the contact log could not be read: every status is Unknown. */
   logRead: boolean;
   /** The log was read without the Instagram / mobile columns: bulk logging keeps the email only, like the single log. */
   legacy?: boolean;
   onLog: (l: SpinLead) => void;
+  /** RET-32/33: opens a lead's details (the ⋯ menu's Details); absent = no Details item. */
+  onDetails?: (l: SpinLead, opener: HTMLElement | null) => void;
 }) {
   const {vouchers, statuses, passports, pawsportRead} = data;
   const [page, setPage] = useState(1);
@@ -493,12 +666,18 @@ export function LeadsContacts({
   const [psFilter, setPsFilter] = useState<PawsportFilter>('all');
   const psEffective: PawsportFilter = pawsportRead.status === 'ok' ? psFilter : 'all';
   const statusOf = (l: SpinLead): ContactStatus => statuses[leadKey(l)] ?? UNKNOWN;
-  const wrongOf = (l: SpinLead) => statusOf(l).state === 'invalid_handle';
   // RET-19 bulk: the selected leads (leadKey). A filter or search change clears it: the bar always says what it acts on.
   const [bulkOpen, setBulkOpen] = useState(false);
   // RET-22: how many of the selection were already at Stop when the bulk Log opened, for the toast ("· 2 already had 3+ contacts, no reply").
   const [bulkAtLimit, setBulkAtLimit] = useState(0);
-  const [fixing, setFixing] = useState<SpinLead | null>(null);
+  // RET-32: the handle popover: which lead, anchored where (the ✎ or the row's ⋯). A press on the open anchor closes it.
+  const [editing, setEditing] = useState<{lead: SpinLead; anchor: HTMLElement} | null>(null);
+  // A save in flight owns the popover: switching rows would unmount its form and lose the result (or close the next row's popover).
+  const editBusy = useRef(false);
+  const editHandle = (lead: SpinLead) => (anchor: HTMLElement) => {
+    if (editBusy.current) return;
+    setEditing((cur) => (cur?.anchor === anchor ? null : {lead, anchor}));
+  };
   const router = useRouter();
   const {toasts, push, dismiss} = useToasts(10000);
   const [marking, startMarking] = useTransition();
@@ -573,15 +752,12 @@ export function LeadsContacts({
   // Leads without a handle are skipped and counted by the server; a database without the Result column answers with its own
   // "not set up yet ... Nothing was saved." message, shown as a toast.
   const igOf = (l: SpinLead): string | null => loggableKeys({email: null, instagram: leadHandle(l), mobile: null}).instagram;
-  const canMarkWrong = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'invalid_handle', statusOf(l).customer);
-  // Private IG outranks Wrong IG and Customer outranks both (RET-24), so a mark that would change nothing visible is hidden (igMarkShown).
-  const canMarkPrivate = (l: SpinLead): boolean => logRead && !legacy && igOf(l) !== null && igMarkShown(statusOf(l).state, 'private_account', statusOf(l).customer);
   // RET-24: customers are left out of both bulk marks (and Private IG leads out of Wrong IG), like the row buttons.
   const wrongTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'invalid_handle', statusOf(l).customer));
   const privateTargets = chosen.filter((l) => igMarkTarget(statusOf(l).state, 'private_account', statusOf(l).customer));
   const customerTargets = chosen.filter((l) => !statusOf(l).customer);
-  // RET-24: Customer (already bought) needs no handle, any key will do; it is the best result, so hidden once a lead has it.
-  const canMarkCustomer = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && !statusOf(l).customer;
+  // RET-32: the row's Mark menu; an off mark says why (markOptions mirrors the old row-button rules, igMarkShown included).
+  const marksOf = (l: SpinLead): MarkOption[] => markOptions({handle: igOf(l), hasKey: hasContactKey(l), status: statusOf(l), logReady: logRead && !legacy});
   // RET-23 (P2): attempts can be set by hand where they are counted; the server checks the status again.
   const canEditAttempts = (l: SpinLead): boolean => logRead && !legacy && hasContactKey(l) && canSetAttempts(statusOf(l));
   async function saveAttempts(l: SpinLead, n: number): Promise<boolean> {
@@ -609,7 +785,7 @@ export function LeadsContacts({
   }
   // The pill sits beside the editor button, not inside it (no button in a button).
   const attemptsFor = (l: SpinLead, compact = false) => (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="relative inline-flex items-center gap-1.5">
       {canEditAttempts(l) ? <AttemptsEditor status={statusOf(l)} name={leadName(l)} compact={compact} onSave={(n) => saveAttempts(l, n)} /> : <AttemptsText status={statusOf(l)} compact={compact} />}
       <StopPill status={statusOf(l)} />
     </span>
@@ -626,6 +802,43 @@ export function LeadsContacts({
       router.refresh();
     });
   }
+  // RET-34: removes a lead's Customer tag (every Customer mark behind it); Undo logs one back on the day the newest was.
+  function removeCustomer(l: SpinLead) {
+    startMarking(async () => {
+      const p = leadPerson(l);
+      const res = await removeCustomerTag(p);
+      if (!res.ok) return push({kind: 'error', text: res.error});
+      const name = leadName(l);
+      push({
+        kind: 'ok',
+        text: `Customer tag removed from ${name}`,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            void logContacts([{email: p.email, instagram: p.instagram, mobile: p.mobile}], {channel: 'other', outcome: 'customer', contactedAt: restoreDay(res.newestAt)}, legacy).then((r) => {
+              push(r.ok ? {kind: 'ok', text: `Customer tag restored for ${name}`} : {kind: 'error', text: r.error});
+              if (r.ok) router.refresh();
+            });
+          },
+        },
+      });
+      router.refresh();
+    });
+  }
+  const rowActions = (l: SpinLead, card = false) => (
+    <LeadRowActions
+      lead={l}
+      status={statusOf(l)}
+      marks={marksOf(l)}
+      push={push}
+      onMark={(kind) => markOutcome([l], kind)}
+      onRemoveCustomer={() => removeCustomer(l)}
+      onEditHandle={l.leadId ? editHandle(l) : undefined}
+      onDetails={onDetails ? (opener) => onDetails(l, opener) : undefined}
+      busy={marking}
+      card={card}
+    />
+  );
   function onBulkLogged(res: {logged: number; skipped: number; noInstagram?: number; ids: string[]}) {
     setBulkOpen(false);
     clear();
@@ -687,12 +900,40 @@ export function LeadsContacts({
     setStopOnly(v.stopOnly);
     setCustomerOnly(v.customerOnly);
   };
+  // RET-30: the summary bars. Collected is the "everything" view, so it is only lit right after it was pressed and while nothing
+  // narrows the list (owner v8.4: no bar reads as selected when nothing is filtered); activeBand never returns it.
+  const [collectedOn, setCollectedOn] = useState(false);
+  const summary = useMemo(() => leadsSummary(leads, statuses, logRead), [leads, statuses, logRead]);
+  const narrowed = q.trim() !== '' || event !== 'all' || prize !== 'all' || collectedFrom !== 'all' || collectedTo !== 'all' || source !== 'all' || psFilter !== 'all' || unused;
+  const lit: Band | null = litBand({shown, stopOnly, customerOnly}, collectedOn, narrowed);
+  // Any change that leaves "everything" (a toggle, tick, search, filter) ends the Collected press, so it cannot relight later.
+  useEffect(() => {
+    if (collectedOn && lit !== 'collected') setCollectedOn(false);
+  }, [collectedOn, lit]);
+  const pressBand = (bar: Band) => {
+    const v = bandView(bar, lit, saved);
+    view(v);
+    setCollectedOn(bar === 'collected' && lit !== 'collected');
+    if (v.clearFilters) {
+      setQ('');
+      setEvent('all');
+      setPrize('all');
+      setCollectedFrom('all');
+      setCollectedTo('all');
+      setSource('all');
+      setPsFilter('all');
+      setUnused(false);
+    }
+  };
   const shortcut = (s: ContactState) => view(shortcutView(s, shown, saved, stopOnly || customerOnly));
   const onOf = (s: ContactState) => isOnly(shown, s) && !stopOnly && !customerOnly;
   const hidden = hiddenText(shown);
 
   return (
     <section aria-labelledby="leads-contacts-title" className="flex flex-col gap-3">
+      <div className="mb-3">
+        <LeadsSummary summary={summary} active={lit} onBar={pressBand} />
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="leads-contacts-title" className="text-sm font-semibold">
@@ -722,7 +963,7 @@ export function LeadsContacts({
           className="h-8 w-64 rounded-lg border border-border bg-background px-3 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-primary max-sm:w-full"
         />
         {events.length > 1 && (
-          <FilterSelect label="Event" value={event} onChange={reset(setEvent)} options={[['all', 'All events'], ...events.map(([e, n]): [string, string] => [e, `${e} (${n})`])]} />
+          <FilterSelect label="Event" value={event} onChange={reset(setEvent)} options={[['all', 'All events'], ...events.map(([e, n]): [string, string] => [e, `${eventLabel(e)} (${n})`])]} />
         )}
         {days.length > 1 && (
           <>
@@ -815,81 +1056,68 @@ export function LeadsContacts({
 
       {/* Desktop: one table. Phone: a card per lead with the chip and the actions. */}
       <div className="hidden overflow-x-auto rounded-xl border md:block">
-        {/* w-max: columns size to their content, so a nowrap cell never spills into the next one; the card scrolls instead of the
-            page. Actions sit right after the name (owner 2026-11-25 on the Website CRM: Log next to the name), so nothing is pinned
-            over another column and the status chip is in reach without scrolling. Bought at booth, the widest and least used, goes last. */}
-        <table className="w-max min-w-full text-xs">
+        {/* RET-31: fixed layout, so every column holds one x on every row and page; the Lead and Contact cells are always two 22px
+            lines, so every row is one height. Widths fit a 1280px window with the rail (table ~1135px, no sideways scroll); Lead takes
+            the slack. Pet, Website and Bought at booth moved to the lead's details. */}
+        <table className="w-full table-fixed text-[13px]">
+          <colgroup>
+            {canSelect && <col className="w-10" />}
+            <col className="w-[164px]" />
+            <col className="w-[112px]" />
+            <col />
+            <col className="w-[196px]" />
+            <col className="w-[200px]" />
+            <col className="w-[150px]" />
+            <col className="w-20" />
+          </colgroup>
           <thead className="whitespace-nowrap border-b bg-muted/40 text-left text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
             <tr>
               {canSelect && (
-                <th className="w-8 px-3 py-2">
+                <th className="px-3 py-2">
                   <input ref={pageBox} type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Select all shown" className="size-3.5 cursor-pointer accent-[var(--primary)]" />
                 </th>
               )}
-              <th className="px-3 py-2 font-semibold">Status</th>
-              <th className="px-3 py-2 font-semibold">Times contacted</th>
-              <th className="px-3 py-2 font-semibold">Name</th>
-              <th className="px-3 py-2 font-semibold">Actions</th>
-              <th className="px-3 py-2 font-semibold">Instagram</th>
-              <th className="px-3 py-2 font-semibold">Email</th>
-              <th className="px-3 py-2 font-semibold">Mobile</th>
-              <th className="px-3 py-2 font-semibold">Pet</th>
+              <th className="px-2 py-2 font-semibold">Status</th>
+              <th className="whitespace-normal px-3 py-2 font-semibold leading-tight">Times contacted</th>
+              <th className="px-3 py-2 font-semibold">Lead</th>
+              <th className="px-3 py-2 font-semibold">Contact</th>
+              <th className="px-1.5 py-2 font-semibold">Actions</th>
               <th className="px-3 py-2 font-semibold">Prize</th>
               <th className="px-3 py-2 text-right font-semibold">Collected</th>
-              <th className="px-3 py-2 font-semibold">Website</th>
-              {matches && (
-                <th className="px-3 py-2 font-semibold">
-                  <span className="inline-flex items-center gap-1">Bought at booth <BoughtHelp /></span>
-                </th>
-              )}
             </tr>
           </thead>
           <tbody>
-            {rows.map((l) => {
-              const w = websiteText(vouchers[leadKey(l)]);
-              return (
-                <tr
-                  key={leadKey(l)}
-                  data-lead-key={leadKey(l)}
-                  {...(canSelect ? rowSelectHandlers<React.MouseEvent<HTMLElement>>(() => toggleRange(l), () => toggle(l)) : {})}
-                  className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
-                  {canSelect && (
-                    <td className="px-3 py-2">
-                      <input type="checkbox" checked={selected.has(leadKey(l))} onClick={(e) => (clickIntent(e, 'box') === 'range' ? toggleRange(l) : toggle(l))} onChange={() => {}} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
-                    </td>
-                  )}
-                  <td className="px-3 py-2">
-                    <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+            {rows.map((l) => (
+              <tr
+                key={leadKey(l)}
+                data-lead-key={leadKey(l)}
+                {...(canSelect ? rowSelectHandlers<React.MouseEvent<HTMLElement>>(() => toggleRange(l), () => toggle(l)) : {})}
+                className={cn('border-b last:border-0 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
+                {canSelect && (
+                  <td className="px-3 py-1">
+                    <input type="checkbox" checked={selected.has(leadKey(l))} onClick={(e) => (clickIntent(e, 'box') === 'range' ? toggleRange(l) : toggle(l))} onChange={() => {}} aria-label={`Select ${leadName(l)}`} className="size-3.5 cursor-pointer accent-[var(--primary)]" />
                   </td>
-                  <td className="px-3 py-2">
-                    {attemptsFor(l)}
-                  </td>
-                  <td className="max-w-[220px] px-3 py-2 font-medium" title={l.name ?? undefined}>
-                    <span className="flex min-w-0 flex-col items-start">
-                      <span className="flex min-w-0 max-w-full items-center">
-                        <span className="truncate">{l.name ?? <span className="font-normal text-muted-foreground">—</span>}</span>
-                        <HandChip lead={l} />
-                        <PawsportChip badge={passports[leadKey(l)]} />
-                      </span>
-                      <CustomerTag status={statusOf(l)} />
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-1.5">
-                    <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
-                  </td>
-                  <td className="max-w-[160px] px-3 py-2">
-                    <HandleCell lead={l} wrong={statusOf(l).state === 'invalid_handle'} onFix={() => setFixing(l)} />
-                  </td>
-                  <td className="max-w-[200px] truncate px-3 py-2" title={l.email ?? undefined}>{l.email ?? <span className="text-muted-foreground">—</span>}</td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{l.mobile ?? '—'}</td>
-                  <td className="max-w-[160px] truncate px-3 py-2 text-muted-foreground" title={l.pet ?? undefined}>{l.pet ?? '—'}</td>
-                  <td className="max-w-[140px] truncate px-3 py-2 text-muted-foreground" title={l.prize}>{l.prize}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{stamp(l.collectedAt)}</td>
-                  <td className={cn('whitespace-nowrap px-3 py-2', w.tone === 'good' ? 'text-[var(--status-good)]' : 'text-muted-foreground')}>{w.text}</td>
-                  {matches && <BoughtCell match={matches[leadKey(l)]} />}
-                </tr>
-              );
-            })}
+                )}
+                <td className="px-2 py-1">
+                  <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
+                </td>
+                <td className="px-3 py-1">{attemptsFor(l)}</td>
+                <td className="px-3 py-1" data-cell="lead">
+                  <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onEditHandle={editHandle(l)} />
+                </td>
+                <td className="px-3 py-1" data-cell="contact">
+                  <ContactLines lead={l} push={push} />
+                </td>
+                <td className="px-1.5 py-1">{rowActions(l)}</td>
+                <td className="px-3 py-1">
+                  <div className={TWO_LINES}>
+                    <span className="truncate">{l.prize}</span>
+                    <span className="truncate text-xs text-muted-foreground">{eventLabel(l.campaign)}</span>
+                  </div>
+                </td>
+                <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums text-muted-foreground">{phDayShort(l.collectedAt)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         {rows.length === 0 && <div className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</div>}
@@ -902,60 +1130,27 @@ export function LeadsContacts({
         </label>
       )}
       <ul className="flex flex-col divide-y rounded-xl border md:hidden">
-        {rows.map((l) => {
-          const w = websiteText(vouchers[leadKey(l)]);
-          return (
-            <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
-              <div className="flex items-start justify-between gap-3">
-                {canSelect && (
-                  <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
-                )}
-                <div className="min-w-0 flex-1">
-                  {/* A lead with no name is titled by its handle: that title carries the strike-through. */}
-                  <div className="flex min-w-0 items-center text-sm font-medium">
-                    <span className={cn('truncate', !l.name && wrongOf(l) && 'text-muted-foreground line-through')} title={!l.name && wrongOf(l) ? 'Logged as wrong handle' : undefined}>{leadName(l)}</span>
-                    <HandChip lead={l} />
-                    <PawsportChip badge={passports[leadKey(l)]} />
-                  </div>
-                  <CustomerTag status={statusOf(l)} />
-                  <div className="truncate text-xs text-muted-foreground">
-                    {l.name && leadHandle(l) && (
-                      <>
-                        <span className={cn(wrongOf(l) && 'line-through')} title={wrongOf(l) ? 'Logged as wrong handle' : undefined}>@{leadHandle(l)}</span>
-                        {wasOf(l) && ` (was @${wasOf(l)})`}
-                        {(l.email || l.mobile) && ' · '}
-                      </>
-                    )}
-                    {!l.name && wasOf(l) && <>was @{wasOf(l)}{(l.email || l.mobile) && ' · '}</>}
-                    {[l.email, l.mobile].filter(Boolean).join(' · ') || (leadHandle(l) ? '' : 'No contact details')}
-                  </div>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1 text-[11px]">
+        {rows.map((l) => (
+          <li key={leadKey(l)} data-lead-key={leadKey(l)} className={cn('flex flex-col gap-2 px-3.5 py-3 transition-colors duration-500', selected.has(leadKey(l)) && 'bg-primary/5', highlight === leadKey(l) && 'bg-accent ring-2 ring-inset ring-primary/40')}>
+            <div className="flex items-start gap-3">
+              {canSelect && (
+                <input type="checkbox" checked={selected.has(leadKey(l))} onChange={() => toggle(l)} aria-label={`Select ${leadName(l)}`} className="mt-1 size-4 shrink-0 cursor-pointer accent-[var(--primary)]" />
+              )}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <LeadLines lead={l} status={statusOf(l)} badge={passports[leadKey(l)]} onEditHandle={editHandle(l)} card />
+                <ContactLines lead={l} push={push} card />
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                   <StatusChip status={statusOf(l)} onLog={hasContactKey(l) ? () => onLog(l) : undefined} name={leadName(l)} />
                   {attemptsFor(l, true)}
                 </div>
               </div>
-              <div className="text-xs text-muted-foreground">
-                {[l.pet, l.prize, stamp(l.collectedAt)].filter(Boolean).join(' · ')}
-                <span className={cn('block', w.tone === 'good' && 'text-[var(--status-good)]')}>Website: {w.text}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                <LeadActions lead={l} onWrong={canMarkWrong(l) ? () => markOutcome([l], 'invalid_handle') : undefined} onPrivate={canMarkPrivate(l) ? () => markOutcome([l], 'private_account') : undefined} onCustomer={canMarkCustomer(l) ? () => markOutcome([l], 'customer') : undefined} wrongBusy={marking} />
-                {leadHandle(l) && l.leadId && (
-                  <button
-                    type="button"
-                    onClick={() => setFixing(l)}
-                    aria-label={`Fix Instagram handle for ${leadName(l)}`}
-                    className={cn(iconLink, wrongOf(l) ? 'h-7 w-auto gap-1 border-primary/40 px-2 text-[11px] font-semibold text-primary' : '')}
-                  >
-                    <Pencil className="size-3.5" aria-hidden />
-                    {wrongOf(l) && 'Fix handle'}
-                  </button>
-                )}
-              </div>
-            </li>
-          );
-        })}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {[l.prize, eventLabel(l.campaign), stamp(l.collectedAt)].filter(Boolean).join(' · ')}
+            </div>
+            {rowActions(l, true)}
+          </li>
+        ))}
         {rows.length === 0 && <li className="px-3 py-8 text-center text-xs text-muted-foreground">No leads match these filters.</li>}
       </ul>
 
@@ -1021,12 +1216,15 @@ export function LeadsContacts({
           onAdded={(text) => push({kind: 'ok', text})}
         />
       )}
-      {fixing && (
-        <FixHandleDialog
-          lead={fixing}
-          name={leadName(fixing)}
-          onClose={() => setFixing(null)}
-          onSaved={(h) => push({kind: 'ok', text: h ? `Handle fixed: @${h}. The original is kept.` : 'Fix removed. The original handle is back in use.'})}
+      {editing && (
+        <HandleEditPopover
+          key={leadKey(editing.lead)}
+          lead={editing.lead}
+          wrong={statusOf(editing.lead).state === 'invalid_handle'}
+          anchor={editing.anchor}
+          busyRef={editBusy}
+          onClose={() => setEditing(null)}
+          onSaved={(h) => handleSavedToast({before: editing.lead, name: leadName(editing.lead), handle: h, push, refresh: () => router.refresh()})}
         />
       )}
       <ToastStack toasts={toasts} dismiss={dismiss} />

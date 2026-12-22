@@ -5,31 +5,25 @@
 // and on which day ("When", the editable last contacted). With `bulk` the same fields log one contact for many people at once
 // (RET-19): no per-person history, one insert, all or nothing. It records, it never sends: there is no send control anywhere
 // here. A wrong entry is fixed by deleting it and logging again (bulk: Undo on the toast). Only the person who logged a contact
-// sees its Delete control; the server action checks again.
+// sees its Delete control, plus a teammate's Customer mark (RET-34: anyone may remove one); the server action checks again.
 import {useId, useRef, useState, useTransition} from 'react';
 import {createPortal} from 'react-dom';
 import {useRouter} from 'next/navigation';
-import {MessageSquarePlus, Trash2, X} from 'lucide-react';
+import {MessageSquarePlus, X} from 'lucide-react';
 import {cn} from '@/lib/utils';
-import {fmtPh} from '@/src/crm-compute';
 import {CHANNEL_LABEL, CONTACT_CHANNELS, CONTACT_NOTE_MAX, hasLoggableKey, loggableKeys, needsInstagram, outcomeLabel, resultChoices, type BulkLogResult, type ContactChannel, type ContactOutcome, type CustomerContact} from '@/src/customer-contacts';
-import {deleteContact, logContact, logContacts} from '@/src/customer-contacts-actions';
+import {logContact, logContacts} from '@/src/customer-contacts-actions';
 import {manilaDayKey} from '@/src/pos-sales-compute';
 import {ATTEMPT_LIMIT, type ContactStatus, type Person} from '@/src/person-identity';
 import {timesContactedSoFar} from '@/src/spin-leads-types';
 import {CRIT_TINT, OUTCOME_UI, STOP_CHIP} from './contact-outcome-ui';
+import {ContactHistoryList} from './contact-history-list';
 import {useDialogA11y} from './use-dialog-a11y';
 
 /** "2026-11-20" → "Nov 20". */
 const fmtDay = (day: string): string => new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-US', {timeZone: 'Asia/Manila', month: 'short', day: 'numeric'});
 
 // The Result choices come from resultChoices(); picking Wrong IG or Private IG also picks Instagram (you only find out on Instagram).
-/** The icon of a result, from the shared map. */
-function OutcomeIcon({outcome}: {outcome: ContactOutcome}) {
-  const Icon = OUTCOME_UI[outcome].icon;
-  return <Icon className="size-3" aria-hidden />;
-}
-
 const NO_REPLY_ON = 'border-primary bg-primary/10 text-primary';
 
 const label = 'mb-1.5 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground';
@@ -76,7 +70,6 @@ export function ContactLogDialog({
   const [note, setNote] = useState('');
   const [outcome, setOutcome] = useState<ContactOutcome | null>(null);
   const [when, setWhen] = useState(today);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<{ok: boolean; text: string} | null>(null);
   // Normalised and only the keys the server accepts: a junk booth mobile never blocks a good email (legacy: email only).
@@ -128,22 +121,6 @@ export function ContactLogDialog({
     });
   }
 
-  function remove(id: string) {
-    if (confirming !== id) {
-      setConfirming(id);
-      return;
-    }
-    setMsg(null);
-    startTransition(async () => {
-      const res = await deleteContact(id);
-      setConfirming(null);
-      if (res.ok) {
-        setMsg({ok: true, text: 'Contact deleted.'});
-        router.refresh();
-      } else setMsg({ok: false, text: res.error});
-    });
-  }
-
   if (typeof document === 'undefined') return null;
   const left = CONTACT_NOTE_MAX - note.length;
 
@@ -162,7 +139,7 @@ export function ContactLogDialog({
                 : `${name ? `${name}${who ? ', ' : ''}` : ''}${who || (name ? '' : 'no email, Instagram or mobile')}`}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-muted-foreground transition-colors hover:text-foreground">
+          <button type="button" onClick={onClose} aria-label="Close" className="grid shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-md:-m-3.5 max-md:size-11">
             <X className="size-4" />
           </button>
         </div>
@@ -295,56 +272,7 @@ export function ContactLogDialog({
             </>
           )}
 
-          {!bulk && history !== null && (
-            <div className="mt-5">
-              <span className={label}>Logged by the team ({history.length})</span>
-              {history.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No manual contacts logged yet.</p>
-              ) : (
-                <ul className="divide-y divide-border rounded-lg border">
-                  {history.map((h) => {
-                    const mine = viewer !== null && h.createdBy === viewer;
-                    return (
-                      <li key={h.id} className="flex items-start justify-between gap-3 px-3 py-2">
-                        <div className="min-w-0 text-xs">
-                          <div className="font-medium text-foreground">
-                            {CHANNEL_LABEL[h.channel] ?? h.channel}
-                            {h.outcome && (
-                              <span className={cn('ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium', OUTCOME_UI[h.outcome].text)}>
-                                <OutcomeIcon outcome={h.outcome} />{' '}
-                                {outcomeLabel(h.outcome)}
-                                {h.oldHandle && ' (old handle)'}
-                              </span>
-                            )}
-                            <span className="ml-1.5 font-normal text-muted-foreground">
-                              {fmtPh(h.contactedAt)}, {mine ? 'you' : h.createdBy}
-                            </span>
-                          </div>
-                          {h.note && <p className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{h.note}</p>}
-                        </div>
-                        {mine && (
-                          <button
-                            type="button"
-                            onClick={() => remove(h.id)}
-                            onBlur={() => setConfirming((v) => (v === h.id ? null : v))}
-                            disabled={pending}
-                            aria-label={confirming === h.id ? 'Confirm delete' : 'Delete this contact'}
-                            className={cn(
-                              'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-50',
-                              confirming === h.id ? 'bg-destructive/10 text-destructive' : 'text-muted-foreground hover:text-destructive',
-                            )}
-                          >
-                            <Trash2 className="size-3.5" />
-                            {confirming === h.id ? 'Delete?' : null}
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
+          {!bulk && history !== null && <ContactHistoryList className="mt-5" history={history} viewer={viewer} onDeleted={setMsg} />}
 
           {msg && (
             <p role="status" className={cn('mt-3 text-xs', msg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive')}>

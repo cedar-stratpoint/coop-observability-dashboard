@@ -5,7 +5,7 @@ import {describe, expect, it} from 'vitest';
 import type {ContactState, ContactStatus} from '../src/person-identity';
 import type {SpinLead} from '../src/spin-leads-types';
 import {leadKey} from '../src/lead-order-match';
-import {customerView, STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
+import {CONTACTED_STATES, activeBand, bandView, litBand, customerView, STATUS_CHOICES, STATUS_HIDDEN_KEY, byStatuses, hiddenText, isOnly, readHidden, shortcutView, shownFrom, stopView, writeHidden} from '../src/lead-status-filter';
 
 const lead = (n: number): SpinLead => ({
   email: `l${n}@example.com`, instagram: null, name: null, pet: null, picky: null, mobile: null, prize: 'Free treat', campaign: 'm',
@@ -175,5 +175,61 @@ describe('stopView (the Stop toggle and the banner "Show them")', () => {
     const v = stopView(false, saved);
     expect(v).toEqual({shown: saved, stopOnly: false, customerOnly: false});
     expect(v.shown).not.toBe(saved);
+  });
+});
+
+// RET-30: the summary bars as filters.
+describe('bandView / activeBand (RET-30)', () => {
+  const saved = new Set<ContactState>(['not_contacted', 'unknown']);
+  it('contacted shows the five contacted states', () => {
+    const v = bandView('contacted', null, saved);
+    expect([...v.shown].sort()).toEqual([...CONTACTED_STATES].sort());
+    expect(v).toMatchObject({stopOnly: false, customerOnly: false, clearFilters: false});
+  });
+  it('replied shows only replied', () => {
+    expect([...bandView('replied', null, saved).shown]).toEqual(['replied']);
+  });
+  it('customer matches customerView(true)', () => {
+    expect(bandView('customer', null, saved)).toMatchObject({...customerView(true, saved), clearFilters: false});
+  });
+  it('collected shows everything and asks to clear the other filters', () => {
+    const v = bandView('collected', null, saved);
+    expect([...v.shown]).toEqual([...STATUS_CHOICES]);
+    expect(v).toMatchObject({stopOnly: false, customerOnly: false, clearFilters: true});
+  });
+  it.each(['collected', 'contacted', 'replied', 'customer'] as const)('pressing the active %s bar returns to the saved ticks', (bar) => {
+    const v = bandView(bar, bar, saved);
+    expect([...v.shown]).toEqual([...saved]);
+    expect(v).toMatchObject({stopOnly: false, customerOnly: false, clearFilters: false});
+  });
+  it('activeBand is the inverse (never collected)', () => {
+    expect(activeBand(bandView('contacted', null, saved))).toBe('contacted');
+    expect(activeBand(bandView('replied', null, saved))).toBe('replied');
+    expect(activeBand(bandView('customer', null, saved))).toBe('customer');
+    expect(activeBand(bandView('collected', null, saved))).toBeNull();
+    expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: false})).toBe('contacted');
+    expect(activeBand(stopView(true, saved))).toBeNull();
+    expect(activeBand({shown: new Set<ContactState>(['contacted']), stopOnly: false, customerOnly: false})).toBeNull();
+    // Customer flag wins over the ticks; every status shown with no flag lights nothing.
+    expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: false, customerOnly: true})).toBe('customer');
+    expect(activeBand({shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: false})).toBeNull();
+    expect(activeBand({shown: new Set(CONTACTED_STATES), stopOnly: true, customerOnly: false})).toBeNull();
+  });
+});
+
+describe('litBand (RET-30)', () => {
+  const all = {shown: new Set(STATUS_CHOICES), stopOnly: false, customerOnly: false};
+  it('lights nothing when idle, even if Collected was pressed earlier then reset', () => {
+    expect(litBand(all, false, false)).toBeNull();
+  });
+  it('lights Collected only right after it was pressed and while nothing narrows', () => {
+    expect(litBand(all, true, false)).toBe('collected');
+    expect(litBand(all, true, true)).toBeNull();
+    expect(litBand({...all, stopOnly: true}, true, false)).toBeNull();
+    expect(litBand({...all, customerOnly: true}, true, false)).toBe('customer');
+    expect(litBand({...all, shown: new Set(['replied'])}, true, false)).toBe('replied');
+  });
+  it('a hidden status ends the everything view', () => {
+    expect(litBand({...all, shown: new Set(STATUS_CHOICES.slice(1))}, true, false)).toBeNull();
   });
 });

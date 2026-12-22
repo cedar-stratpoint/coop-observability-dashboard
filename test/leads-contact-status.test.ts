@@ -102,6 +102,17 @@ describe('leadsCsv', () => {
     expect(leadsCsv([l], st('liked'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Liked', 'Nov 21, 2026', 'No']);
     expect(leadsCsv([l], st('invalid_handle'), {}, '2026-11-25T03:00:00Z')[2].slice(0, 3)).toEqual(['Wrong IG', 'Nov 21, 2026', 'No']);
   });
+  it('last column says what Lead details says: Not a website voucher / No email / Unknown', () => {
+    const l = LEADS[0];
+    const cell = (v?: {state: 'not_voucher' | 'no_email' | null; orderAt: string | null}) => {
+      const r = leadsCsv([l], {}, v ? {[leadKey(l)]: v} : {}, '2026-11-25T03:00:00Z');
+      return r[2][r[2].length - 1];
+    };
+    expect(cell({state: 'not_voucher', orderAt: null})).toBe('Not a website voucher');
+    expect(cell({state: 'no_email', orderAt: null})).toBe('No email');
+    expect(cell({state: null, orderAt: null})).toBe('Unknown');
+    expect(cell()).toBe('Unknown');
+  });
   it('Times contacted is the running total, empty only when unknown; Customer is Yes/No, empty when unknown', () => {
     const l = LEADS[0];
     const row = (state: ContactStatus['state'], o: Partial<ContactStatus> = {}) => {
